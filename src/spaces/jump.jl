@@ -37,13 +37,13 @@ Returns a [MatrixElement](@ref) implementing the jump matrix for the mesh grid o
 @inline jumpᵢ(Wₕ::SpaceType, ::Val{3}) = jump₂(Wₕ)
 
 """
-	jump(Wₕ::SpaceType)
+	jumpₕ(Wₕ::SpaceType)
 
 Returns a tuple of [MatrixElement](@ref)s implementing the jump operators in the `x`, `y`, and `z` directions. If the problem is `1`-dimensional, it returns a single [MatrixElement](@ref).
 """
-@inline jump(Wₕ::SpaceType) = jump(Wₕ, Val(dim(mesh(Wₕ))))
-@inline jump(Wₕ::SpaceType, ::Val{1}) = jumpₓ(Wₕ)
-@inline jump(Wₕ::SpaceType, ::Val{D}) where D = ntuple(i -> jumpᵢ(Wₕ, Val(i)), D)
+@inline jumpₕ(Wₕ::SpaceType) = jumpₕ(Wₕ, Val(dim(mesh(Wₕ))))
+@inline jumpₕ(Wₕ::SpaceType, ::Val{1}) = jumpₓ(Wₕ)
+@inline jumpₕ(Wₕ::SpaceType, ::Val{D}) where D = ntuple(i -> jumpᵢ(Wₕ, Val(i)), D)
 
 # Jump operator applied to vectors
 """
@@ -92,33 +92,33 @@ Returns the jump, in the `z` direction, of the element `uₕ`.
 @inline jumpᵢ(uₕ::VectorElement, ::Val{3}) = jump₂(uₕ)
 
 """
-	jump(uₕ::VectorElement)
+	jumpₕ(uₕ::VectorElement)
 
 Returns a tuple of [VectorElement](@ref)s implementing the jump operators in the `x`, `y`, and `z` directions applied to `uₕ`. If the problem is `1`-dimensional, it returns a single [VectorElement](@ref).
 """
-@inline jump(uₕ::VectorElement) = jump(uₕ, Val(dim(mesh(space(uₕ)))))
-@inline jump(uₕ::VectorElement, ::Val{1}) = jumpₓ(uₕ)
-@inline jump(uₕ::VectorElement, ::Val{D}) where D = ntuple(i -> element(space(uₕ), jumpᵢ(space(uₕ), Val(i)).values * uₕ.values), D)
+@inline jumpₕ(uₕ::VectorElement) = jumpₕ(uₕ, Val(dim(mesh(space(uₕ)))))
+@inline jumpₕ(uₕ::VectorElement, ::Val{1}) = jumpₓ(uₕ)
+@inline jumpₕ(uₕ::VectorElement, ::Val{D}) where D = ntuple(i -> element(space(uₕ), jumpᵢ(space(uₕ), Val(i)).values * uₕ.values), D)
 
 # Jump operator applied to matrices
 """
 	jumpₓ(Uₕ::MatrixElement)
 
-Returns a [MatrixElement](@ref) resulting of the multiplication of the jump matrix [jumpₓ(Wₕ::SpaceType)](@ref) with the [MatrixElement](@ref) `Uₕ`.
+Returns a [MatrixElement](@ref) resulting of the multiplication of the jump matrix [jumpₓ](@ref jumpₓ(Wₕ::SpaceType)) with the [MatrixElement](@ref) `Uₕ`.
 """
 @inline jumpₓ(Uₕ::MatrixElement) = elements(space(Uₕ), jumpₓ(space(Uₕ)).values * Uₕ.values)
 
 """
 	jumpᵧ(Uₕ::MatrixElement)
 
-Returns a [MatrixElement](@ref) resulting of the multiplication of the jump matrix [jumpᵧ(Wₕ::SpaceType)](@ref) with the [MatrixElement](@ref) `Uₕ`.
+Returns a [MatrixElement](@ref) resulting of the multiplication of the jump matrix [jumpᵧ](@ref jumpᵧ(Wₕ::SpaceType)) with the [MatrixElement](@ref) `Uₕ`.
 """
 @inline jumpᵧ(Uₕ::MatrixElement) = elements(space(Uₕ), jumpᵧ(space(Uₕ)).values * Uₕ.values)
 
 """
 	jump₂(Uₕ::MatrixElement)
 
-Returns a [MatrixElement](@ref) resulting of the multiplication of the jump matrix [jump₂(Wₕ::SpaceType)](@ref) with the [MatrixElement](@ref) `Uₕ`.
+Returns a [MatrixElement](@ref) resulting of the multiplication of the jump matrix [jump₂](@ref jump₂(Wₕ::SpaceType)) with the [MatrixElement](@ref) `Uₕ`.
 """
 @inline jump₂(Uₕ::MatrixElement) = elements(space(Uₕ), jump₂(space(Uₕ)).values * Uₕ.values)
 
@@ -127,10 +127,10 @@ Returns a [MatrixElement](@ref) resulting of the multiplication of the jump matr
 @inline jumpᵢ(Uₕ::MatrixElement, ::Val{3}) = jump₂(Uₕ)
 
 """
-	jump(Uₕ::MatrixElement)
+	jumpₕ(Uₕ::MatrixElement)
 
 Returns a tuple of [MatrixElement](@ref)s implementing the jump operators in the `x`, `y`, and `z` directions applied to `Uₕ`. If the problem is `1`-dimensional, it returns a single [MatrixElement](@ref).
 """
-@inline jump(Uₕ::MatrixElement) = jump(Uₕ, Val(dim(mesh(space(Uₕ)))))
-@inline jump(Uₕ::MatrixElement, ::Val{1}) = jumpₓ(Uₕ)
-@inline jump(Uₕ::MatrixElement, ::Val{D}) where D = ntuple(i -> elements(space(Uₕ), jumpᵢ(space(Uₕ), Val(i)).values * Uₕ.values), D)
+@inline jumpₕ(Uₕ::MatrixElement) = jumpₕ(Uₕ, Val(dim(mesh(space(Uₕ)))))
+@inline jumpₕ(Uₕ::MatrixElement, ::Val{1}) = jumpₓ(Uₕ)
+@inline jumpₕ(Uₕ::MatrixElement, ::Val{D}) where D = ntuple(i -> elements(space(Uₕ), jumpᵢ(space(Uₕ), Val(i)).values * Uₕ.values), D)

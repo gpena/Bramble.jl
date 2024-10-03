@@ -20,36 +20,34 @@ if Sys.iswindows()
 	end
 end
 
-using DocStringExtensions
-using InteractiveUtils: @code_warntype, @code_llvm, @code_native
 import Base: eltype, similar, length, copyto!, axes, materialize!
-import Base: show, getindex, setindex!, iterate, size, ndims, diff, firstindex, lastindex
-#import Base: map, map!,
-import Base: *, +, -, /
+import Base: show, getindex, setindex!, iterate, size, ndims, firstindex, lastindex
+import Base: map, map!
+import Base: *, +, -, /, ^
 import Random: rand!
 
-using FunctionWrappers
-import FunctionWrappers: FunctionWrapper
-using LazyArrays
-using FastBroadcast: @..
-using LinearAlgebra
-using SparseArrays, FillArrays
+using FunctionWrappers: FunctionWrapper
 
-import LinearSolve: LinearProblem, solve, KrylovJL_GMRES, LinearSolve, LUFactorization
-import IncompleteLU: ilu
+using FastBroadcast: @..
+using LinearAlgebra: Diagonal, mul!
+using SparseArrays: spdiagm, SparseMatrixCSC, AbstractSparseMatrix
+using FillArrays: Ones, Eye
+
+using LinearSolve: LinearProblem, solve, KrylovJL_GMRES, LinearSolve, LUFactorization
+using IncompleteLU: ilu
 
 using Cubature
-import Integrals: solve, IntegralFunction, IntegralProblem, QuadGKJL, CubatureJLh
+using Integrals: solve, IntegralFunction, IntegralProblem, QuadGKJL, CubatureJLh
 using WriteVTK
 
 abstract type BrambleType end
 
 # domain/interval handling functions
 export interval, cartesianproduct
-export domain, ×, create_markers, markers, labels, embed, ↪
+export domain, ×, create_markers, markers, labels, @embed
 
 # Mesh handling
-export mesh, hₘₐₓ, points
+export mesh, hₘₐₓ, points, Iterator
 
 # Space handling
 export gridspace, element
@@ -59,12 +57,11 @@ export innerₕ
 export inner₊, inner₊ₓ, inner₊ᵧ, inner₊₂
 export snorm₁ₕ, norm₁ₕ, norm₊, normₕ
 
-export diff₋ₓ, diff₋ᵧ, diff₋₂, diff₋
-export D₋ₓ, D₋ᵧ, D₋₂, ∇ₕ
-export diffₓ, diffᵧ, diff₂, diff
-export jumpₓ, jumpᵧ, jump₂, jump
-export Mₕₓ, Mₕᵧ, Mₕ₂, Mₕ
-
+export diff₋ₓ, diff₋ᵧ, diff₋₂, diff₋ₕ
+export D₋ₓ, D₋ᵧ, D₋₂, ∇₋ₕ
+export diffₓ, diffᵧ, diff₂, diffₕ
+export jumpₓ, jumpᵧ, jump₂, jumpₕ
+export M₋ₕₓ, M₋ₕᵧ, M₋ₕ₂, M₋ₕ
 
 # Forms exports
 export BilinearForm, LinearForm, assemble, assemble!, Mass, Diff, update!
@@ -107,5 +104,5 @@ include("exporters/types.jl")
 include("exporters/exporter_vtk.jl")
 
 =#
-#include("precompile.jl")
+include("precompile.jl")
 end

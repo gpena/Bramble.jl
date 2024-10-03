@@ -19,7 +19,7 @@ end
 		f::F
 	end
 
-Structure to implement markers for a portion of a domain or even boundary conditions. Each [Marker](@ref) is composed of a symbol and a [BrambleFunction](@ref).
+Structure to implement markers for a portion of a domain or even boundary conditions. Each [Marker](@ref) is composed of a symbol and a [BrambleBareFunction](@ref).
 """
 struct Marker{F}
 	label::Symbol
@@ -36,7 +36,7 @@ Returns a [Domain](@ref) from a [CartesianProduct](@ref), assuming the single [M
 
 # Example
 
-```
+```@example
 julia> domain(interval(0,1))
 Type: Float64 
  Dim: 1 
@@ -45,8 +45,8 @@ Type: Float64
 Boundary markers: :dirichlet
 ```
 
-```
-julia> I = interval(0,1); m = markers( :dirichlet => ↪(I, x->x[1]-1)), :neumann => ↪(I, x->x[1]-0)); domain(interval(0,1), m)
+```@example
+julia> I = interval(0,1); m = markers( :dirichlet => @embed(I, x->x[1]-1)), :neumann => @embed(I, x->x[1]-0)); domain(interval(0,1), m)
 Type: Float64 
  Dim: 1 
  Set: [0.0, 1.0]
@@ -66,13 +66,13 @@ Returns the [CartesianProduct](@ref) associated with the [Domain](@ref) `Ω`.
 
 """
 	dim(Ω::Domain)
-	dim(::Type{<:Domain{SetType}})
+	dim(::Type{<:Domain})
 
 Returns the topological dimension of the [Domain](@ref) `Ω`.
 
 # Example
 
-```
+```@example
 julia> I = interval(0.0, 1.0); dim(domain(I × I))
 2
 ```
@@ -88,7 +88,7 @@ Returns the type of the bounds defining [Domain](@ref) `Ω`.
 
 # Example
 
-```
+```@example
 julia> I = interval(0.0, 1.0); eltype(domain(I × I))
 Float64
 ```
@@ -118,15 +118,15 @@ end
 """
 	create_markers(m::MarkerType...)
 
-Converts several `Pair{Symbol,F}` (:symbol => func) to [Marker](@ref)s. These are to be passed in the construction of a [Domain](@ref). The functions need to be defined as [BrambleFunction](@ref)s.
+Converts several `Pair{Symbol,F}` (:symbol => func) to [Marker](@ref)s. These are to be passed in the construction of a [Domain](@ref). The functions need to be defined as [BrambleBareFunction](@ref)s.
 
 # Example
 
-```
-julia> create_markers( :dirichlet => ↪(X, x -> x[1]-1), :neumann => ↪(X, x -> x[2]-0) )
+```@example
+julia> create_markers( :dirichlet => @embed(X, x -> x[1]-1), :neumann => @embed(X, x -> x[2]-0) )
 ```
 """
-@inline @generated function create_markers(m::MarkerType{BrambleFunction{D,T,H}}...) where {D,T,H}
+@inline @generated function create_markers(m::MarkerType{BrambleBareFunction{D,T,H}}...) where {D,T,H}
 	nPairs = length(m)
 
 	tuple_expr = Expr(:tuple)
@@ -154,34 +154,17 @@ Returns a generator with the labels of the [Marker](@ref)s associated with [Doma
 """
 	marker_funcs(Ω::Domain)
 
-Returns a generator with the [Marker](@ref)'s [BrambleFunction](@ref)s associated with [Domain](@ref) `Ω`.
+Returns a generator with the [Marker](@ref)'s [BrambleBareFunction](@ref)s associated with [Domain](@ref) `Ω`.
 """
 @inline marker_funcs(Ω::Domain) = (p.f for p in Ω.markers)
 
-"""
-	embed(f, Ω::Domain)
-	embed(f::BrambleFunction, Ω::Domain)
-
-Returns a [BrambleFunction](@ref). The dimension of [Domain](@ref) `Ω` is used to caracterize the types in the returning [BrambleFunction](@ref). The notation `↪` can also be used for this operation.
-
-# Example
-
-julia> Ω = domain(interval(0,1) × interval(0,1)); f = embed(Ω, x -> x[1]*x[2]+1);
-"""
-function embed(Ω::Domain, f)
+function _embed(Ω::Domain, f)
 	D = dim(Ω)
 	T = eltype(Ω)
 	wrapped_f_tuple = FunctionWrapper{T,Tuple{NTuple{D,T}}}(f)
 	wrapped_f_cartesian = FunctionWrapper{T,Tuple{CartesianIndex{D}}}(zero)
 
-	return BrambleFunction{D,T,false}(wrapped_f_tuple, wrapped_f_cartesian)
+	return BrambleBareFunction{D,T,false}(wrapped_f_tuple, wrapped_f_cartesian)
 end
 
-@inline embed(Ω::Domain, f::BrambleFunction) = f
-
-"""
-	↪(Ω::Domain, f)
-
-Alias for [embed](@ref embed(Ω::Domain, f)).
-"""
-@inline ↪(Ω::Domain, f) = embed(Ω, f)
+@inline _embed(Ω::Domain, f::BrambleBareFunction) = f

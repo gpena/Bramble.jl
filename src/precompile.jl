@@ -37,7 +37,7 @@ import PrecompileTools: @compile_workload, @setup_workload, @recompile_invalidat
 			Ii = ntuple(j -> I0, i)
 			Ω = reduce(×, Ii)
 
-			f1 = ↪(Ω, x->x[i])
+			f1 = @embed(Ω, x->x[i])
 
 			projection(Ω, 1)
 			tails(Ω)
@@ -55,7 +55,7 @@ import PrecompileTools: @compile_workload, @setup_workload, @recompile_invalidat
 			marker_funcs(X)
 
 			X = domain(reduce(×, ntuple(j -> I0, i)))
-			f2 = ↪(X, x->x[i])
+			f2 = @embed(X, x->x[i])
 
 			m1 = create_markers(:symbol1 => f2)
 			m2 = create_markers(:symbol1 => f2, :symbol2 => f2)
@@ -73,7 +73,7 @@ import PrecompileTools: @compile_workload, @setup_workload, @recompile_invalidat
 			indices(M), npoints(M), M(1), npoints(M, Tuple), hₘₐₓ(M)
 			points(M)
 
-			f3 = ↪(M, x->x[i])
+			f3 = @embed(M, x->x[i])
 
 			if i == 1
 				f1(0)
@@ -135,26 +135,26 @@ end
 @setup_workload begin
 	list_scalars = (1, 1.0, π, 1 // 2)
 
-	ops(::Val{1}) = (diff₋ₓ, diffₓ, jumpₓ, Mₕₓ, D₋ₓ)
+	ops(::Val{1}) = (diff₋ₓ, diffₓ, jumpₓ, M₋ₕₓ, D₋ₓ)
 
 	function ops(::Val{2})
-		ops2 = (D₋ᵧ, diffᵧ, jumpᵧ, diff₋ᵧ, Mₕᵧ)
+		ops2 = (D₋ᵧ, diffᵧ, jumpᵧ, diff₋ᵧ, M₋ₕᵧ)
 		return (ops2..., ops(Val(1))...)
 	end
 
 	function ops(::Val{3})
-		ops2 = (D₋₂, diff₂, jump₂, diff₋₂, Mₕ₂)
+		ops2 = (D₋₂, diff₂, jump₂, diff₋₂, M₋ₕ₂)
 		return (ops2..., ops(Val(2))...)
 	end
 
-	tuple_ops() = (∇ₕ, diff, jump, Mₕ, diff₋)
+	tuple_ops() = (∇₋ₕ, diffₕ, jumpₕ, M₋ₕ, diff₋ₕ)
 
 	@compile_workload begin
 		for i in 1:3
 			X = domain(reduce(×, ntuple(j -> I0, i)))
 			M = mesh(X, npts[i], ntuple(j -> false, i))
-			f = ↪(X, x->sum(x))
-			f2 = ↪(M, x->sum(x))
+			f = @embed(X, x->sum(x))
+			f2 = @embed(M, x->sum(x))
 			Wh = gridspace(M)
 			Wh
 
@@ -195,8 +195,8 @@ end
 				uh .= p .* wh .+ wh .- .+wh ./ p
 			end
 
-			Rₕ!(uh, f), avgₕ!(uh, f)
-			Rₕ(Wh, f), avgₕ(Wh, f)
+			Rₕ!(uh, f2), avgₕ!(uh, f2)
+			Rₕ(Wh, f2), avgₕ(Wh, f2)
 
 			Uh = elements(Wh)
 			Vh = elements(Wh, Uh.values)
@@ -238,7 +238,7 @@ end
 				tup_ops(Wh), tup_ops(uh), tup_ops(Uh)
 			end
 
-			z = ∇ₕ(uh)
+			z = ∇₋ₕ(uh)
 			normₕ(uh), snorm₁ₕ(uh), norm₁ₕ(uh), norm₊(z)
 		end
 	end

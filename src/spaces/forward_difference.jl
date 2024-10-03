@@ -37,13 +37,13 @@ Returns a [MatrixElement](@ref) implementing the forward difference matrix for t
 @inline diffᵢ(Wₕ::SpaceType, ::Val{3}) = diff₂(Wₕ)
 
 """
-	diff(Wₕ::SpaceType)
+	diffₕ(Wₕ::SpaceType)
 
-Returns a tuple of [MatrixElement](@ref)s implementing the forward difference operators in the `x`, `y`, and `z` directions. If the problem is `1`-dimensional, it returns a single [MatrixElement](@ref).
+Returns a tuple of [MatrixElement](@ref)s implementing the forward difference operators in the   `x`, `y` and `z` directions. If the problem is `1`-dimensional, it returns a single [MatrixElement](@ref).
 """
-@inline diff(Wₕ::SpaceType) = diff(Wₕ, Val(dim(mesh(Wₕ))))
-@inline diff(Wₕ::SpaceType, ::Val{1}) = diffₓ(Wₕ)
-@inline diff(Wₕ::SpaceType, ::Val{D}) where D = ntuple(i -> diffᵢ(Wₕ, Val(i)), D)
+@inline diffₕ(Wₕ::SpaceType) = diffₕ(Wₕ, Val(dim(mesh(Wₕ))))
+@inline diffₕ(Wₕ::SpaceType, ::Val{1}) = diffₓ(Wₕ)
+@inline diffₕ(Wₕ::SpaceType, ::Val{D}) where D = ntuple(i -> diffᵢ(Wₕ, Val(i)), D)
 
 # Implementation of the forward difference operators acting on vectors
 """
@@ -109,13 +109,13 @@ end
 @inline diffᵢ(uₕ::VectorElement, ::Val{3}) = diff₂(uₕ)
 
 """
-	diff(uₕ::VectorElement)
+	diffₕ(uₕ::VectorElement)
 
-Returns a tuple of [VectorElement](@ref)s implementing the forward difference operators in the `x`, `y`, and `z` directions applied to `uₕ`. If the problem is `1`-dimensional, it returns a single [VectorElement](@ref).
+Returns a tuple of [VectorElement](@ref)s implementing the forward difference operators in the `x`, `y` and `z` directions applied to `uₕ`. If the problem is `1`-dimensional, it returns a single [VectorElement](@ref).
 """
-@inline diff(uₕ::VectorElement) = diff(uₕ, Val(dim(mesh(space(uₕ)))))
-@inline diff(uₕ::VectorElement, ::Val{1}) = diffₓ(uₕ)
-@inline diff(uₕ::VectorElement, ::Val{D}) where D = ntuple(i -> diffᵢ(uₕ, Val(i)), D)
+@inline diffₕ(uₕ::VectorElement) = diffₕ(uₕ, Val(dim(mesh(space(uₕ)))))
+@inline diffₕ(uₕ::VectorElement, ::Val{1}) = diffₓ(uₕ)
+@inline diffₕ(uₕ::VectorElement, ::Val{D}) where D = ntuple(i -> diffᵢ(uₕ, Val(i)), D)
 
 # Implementation of the forward difference operators for matrix elements
 """
@@ -144,10 +144,10 @@ Returns a [MatrixElement](@ref) resulting of the multiplication of the forward d
 @inline diffᵢ(Uₕ::MatrixElement, ::Val{3}) = diff₂(Uₕ)
 
 """
-	diff(Uₕ::MatrixElement)
+	diffₕ(Uₕ::MatrixElement)
 
-Returns a tuple of [MatrixElement](@ref)s implementing the forward difference operators in the `x`, `y`, and `z` directions applied to `Uₕ`. If the problem is `1`-dimensional, it returns a single [MatrixElement](@ref).
+Returns a tuple of [MatrixElement](@ref)s implementing the forward difference operators in the   `x`, `y` and `z` directions applied to `Uₕ`. If the problem is `1`-dimensional, it returns a single [MatrixElement](@ref).
 """
-@inline diff(Uₕ::MatrixElement) = diff(Uₕ, Val(dim(mesh(space(Uₕ)))))
-@inline diff(Uₕ::MatrixElement, ::Val{1}) = diffₓ(Uₕ)
-@inline diff(Uₕ::MatrixElement, ::Val{D}) where D = ntuple(i -> diffᵢ(Uₕ, Val(i)), D)
+@inline diffₕ(Uₕ::MatrixElement) = diffₕ(Uₕ, Val(dim(mesh(space(Uₕ)))))
+@inline diffₕ(Uₕ::MatrixElement, ::Val{1}) = diffₓ(Uₕ)
+@inline diffₕ(Uₕ::MatrixElement, ::Val{D}) where D = ntuple(i -> diffᵢ(Uₕ, Val(i)), D)

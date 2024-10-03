@@ -1,12 +1,12 @@
 # Helper functions to calculate difference operators
 @inline ⊗(A, B) = kron(A, B)
 
-@inline _Eye(::Type{T}, npts::Int, ::Val{i}) where {T,i} = spdiagm(i => FillArrays.Ones(T, npts - abs(i)))
-@inline _Eye(::Type{T}, npts::Int, ::Val{0}) where T = FillArrays.Eye(npts)
+@inline _Eye(::Type{T}, npts::Int, ::Val{i}) where {T,i} = spdiagm(i => Ones(T, npts - abs(i)))
+@inline _Eye(::Type{T}, npts::Int, ::Val{0}) where T = Eye(npts)
 
 # shift functions
 #@inline shift(Ωₕ::MeshType, ::Val{i}) where i = _Eye(eltype(Ωₕ), npoints(Ωₕ, Tuple)[1], Val(i))
-#@inline shift(Ωₕ::MeshType, ::Val{0}) = FillArrays.Eye(npoints(Ωₕ, Tuple)[1])
+#@inline shift(Ωₕ::MeshType, ::Val{0}) = Eye(npoints(Ωₕ, Tuple)[1])
 
 @inline shiftₓ(Ωₕ::MeshType, ::Val{1}, ::Val{0}) = _Eye(eltype(Ωₕ), npoints(Ωₕ, Tuple)[1], Val(0))
 @inline shiftₓ(Ωₕ::MeshType, ::Val{D}, ::Val{0}) where D = Eye(npoints(Ωₕ))
@@ -58,6 +58,20 @@ In-place computation of the backward finite difference in the `x` direction of v
 	@simd for i in 2:N
 		aux2 = in[i]
 		out[i] = (aux2 - aux) / hx(i)
+		aux = aux2
+	end
+end
+
+@inline function _backward_finite_differencex!(out, in, hx::Vector, dims::NTuple{1,Int})
+	N = dims[1]
+	@assert length(out) == length(in) == N
+	aux = in[1]
+	out[1] = in[1] / hx[2]
+	aux2 = zero(eltype(in))
+
+	@simd for i in 2:N
+		aux2 = in[i]
+		out[i] = (aux2 - aux) / hx[i]
 		aux = aux2
 	end
 end

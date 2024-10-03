@@ -26,27 +26,33 @@ Returns a [VectorElement](@ref) for [GridSpace](@ref) `Wₕ` with the same coeff
 
 @inline ndims(::Type{<:VectorElement}) = 1
 
-Base.BroadcastStyle(::Type{<:VectorElement}) = Broadcast.DefaultArrayStyle{1}()
-#=function Base.similar(bc::Broadcast.Broadcasted{Broadcast.ArrayStyle{VectorElement}}, ::Type{ElType}) where ElType
+Base.BroadcastStyle(::Type{<:VectorElement}) = Broadcast.ArrayStyle{VectorElement}()
+function Base.similar(bc::Broadcast.Broadcasted{Broadcast.ArrayStyle{VectorElement}}, ::Type{ElType}) where ElType
 	# Scan the inputs for the VectorElement:
-	println("similar")
-	vec = find_aac(bc)
-	# Use the char field of A to create the output
-	element(vec.space, Vector{ElType}(undef, ndofs(vec)))
+	A = _find_vec_in_broadcast(bc)
+	return element(space(A), similar(A.values, ElType))
 end
 
-"`A = find_aac(As)` returns the first ArrayAndChar among the arguments."
-find_aac(bc::Base.Broadcast.Broadcasted) = find_aac(bc.args)
-find_aac(args::Tuple) = find_aac(find_aac(args[1]), Base.tail(args))
-find_aac(x) = x
-find_aac(::Tuple{}) = nothing
-find_aac(uₕ::VectorElement, rest) = a
-find_aac(::Any, rest) = find_aac(rest)
-=#
+_find_vec_in_broadcast(bc::Broadcast.Broadcasted{Broadcast.ArrayStyle{VectorElement}}) = _find_vec_in_broadcast(bc.args)
+_find_vec_in_broadcast(args::Tuple) = _find_vec_in_broadcast(_find_vec_in_broadcast(args[1]), Base.tail(args))
+_find_vec_in_broadcast(x) = x
+_find_vec_in_broadcast(::Tuple{}) = nothing
+_find_vec_in_broadcast(a::VectorElement, rest) = a
+_find_vec_in_broadcast(::Any, rest) = _find_vec_in_broadcast(rest)
 
-#=@inline function copyto!(dest::VectorElement, bc::Broadcast.Broadcasted{Broadcast.ArrayStyle{VectorElement}})
-	println("copyto!")
+@inline axes(uₕ::VectorElement) = axes(uₕ.values)
+
+@inline function copyto!(dest::VectorElement, bc::Broadcast.Broadcasted{Broadcast.ArrayStyle{VectorElement}})
+	#println("copyto!")
 	copyto!(dest.values, convert(Broadcast.Broadcasted{Nothing}, bc))
+
+	return dest
+end
+
+function Base.copyto!(dest::DestType, bc::Broadcast.Broadcasted{Nothing})where DestType
+	"here1111"
+	@show bc
+	copyto!(dest, convert(Broadcast.Broadcasted{Nothing}, bc))
 end
 
 @inline function copyto!(dest::VectorElement, bc::Broadcast.Broadcasted{<:Broadcast.AbstractArrayStyle{0}})
@@ -77,27 +83,32 @@ end
 	return dest
 end
 
-@inline function materialize!(dest::VectorElement, x)
+
+function materialize!(dest::VectorElement, x)
 	println("here1")
 	return materialize!(dest.values, instantiate(Broadcasted(identity, (x,), axes(dest.values))))
 end
-=#
-@inline function materialize!(dest::VectorElement, bc::Broadcast.Broadcasted{<:Any})
-	aux = Broadcast.instantiate(Broadcast.Broadcasted(bc.style, bc.f, bc.args, axes(dest.values)))
 
-	for i in eachindex(aux)
+
+@inline function materialize!(dest::VectorElement, bc::Broadcast.Broadcasted{<:Any})
+	aux = Broadcast.instantiate(Broadcast.Broadcasted(bc.style, bc.f, bc.args, axes(dest)))
+	@simd for i in eachindex(aux)
 		dest.values[i] = aux[i]
 	end
 
 	return dest
 end
-#=
+
+function materialize(v::Broadcast.Broadcasted{Broadcast.ArrayStyle{VectorElement}, Nothing, Any, Tuple{T1, VectorElement{S, T2}}} ) where {T1, T2, S}
+	println("materialize!")
+end
+
 @inline function materialize!(::Broadcast.BroadcastStyle, dest::VectorElement, bc::Broadcast.Broadcasted{<:Any})
 	println("here3")
 
 	return copyto!(dest.values, instantiate(Broadcasted(bc.style, bc.f, bc.args, axes(dest.values))))
 end
-=#
+
 @inline Base.@propagate_inbounds function getindex(uₕ::VectorElement, i)
 	@boundscheck checkbounds(uₕ.values, i)
 	return getindex(uₕ.values, i)
@@ -106,12 +117,12 @@ end
 	@boundscheck checkbounds(uₕ.values, i)
 	setindex!(uₕ.values, val, i)
 end
-
+#=
 @inline firstindex(uₕ::VectorElement) = firstindex(uₕ.values)
 @inline lastindex(uₕ::VectorElement) = lastindex(uₕ.values)
-
-@inline iterate(uₕ::VectorElement) = iterate(uₕ.values)
-@inline iterate(uₕ::VectorElement, state) = iterate(uₕ.values, state)
+=#
+#@inline iterate(uₕ::VectorElement) = iterate(uₕ.values)
+#@inline iterate(uₕ::VectorElement, state) = iterate(uₕ.values, state)
 
 show(io::IO, uₕ::VectorElement) = show(io, "text/plain", uₕ.values)
 
@@ -144,33 +155,14 @@ Returns a new [VectorElement](@ref) belonging to the same [GridSpace](@ref) as `
 
 """
 	copyto!(uₕ::VectorElement, vₕ::VectorElement)
-
-Copies the coefficients of [VectorElement](@ref) `vₕ` into [VectorElement](@ref) `uₕ`.
-"""
-@inline function copyto!(uₕ::VectorElement, vₕ::VectorElement)
-	@assert length(uₕ.values) == length(vₕ.values)
-	@.. uₕ.values = vₕ.values
-end
-
-"""
 	copyto!(uₕ::VectorElement, v::AbstractVector)
-
-Copies the entries of vector `v` into [VectorElement](@ref) `uₕ`.
-"""
-@inline function copyto!(uₕ::VectorElement, v::AbstractVector)
-	@assert length(uₕ.values) == length(v)
-	@.. uₕ.values = v
-end
-
-"""
 	copyto!(uₕ::VectorElement, α::Number)
 
-Copies the scalar `α` into the coefficients of [VectorElement](@ref) `uₕ`.
+Copies the coefficients of [VectorElement](@ref) `vₕ` into [VectorElement](@ref) `uₕ`. The second argument can also be a regular `Vector` or a `Number``.
 """
-@inline function copyto!(uₕ::VectorElement, α::Number)
-	s = convert(eltype(uₕ), α)::eltype(uₕ)
-	@.. uₕ.values = s
-end
+@inline copyto!(uₕ::VectorElement, vₕ::VectorElement) = ( @assert length(uₕ.values) == length(vₕ.values); @.. uₕ.values = vₕ.values)
+@inline copyto!(uₕ::VectorElement, v::AbstractVector) = ( @assert length(uₕ.values) == length(v); @.. uₕ.values = v )
+@inline copyto!(uₕ::VectorElement, α::Number) = ( s = convert(eltype(uₕ), α)::eltype(uₕ); @.. uₕ.values = s)
 
 """
 	map(f, uₕ::VectorElement)
@@ -179,7 +171,7 @@ Returns a new [VectorElement](@ref) with coefficients obtained by applying funct
 
 	yₕ[i] = f(uₕ[i])
 """
-@inline map(f, uₕ::VectorElement) = element(space(u), map(f, uₕ.values))
+#@inline map(f, uₕ::VectorElement) = element(space(u), map(f, uₕ.values))
 
 for op in (:-, :*, :/, :+, :^)
 	same_text = "\n\nReturns a new [VectorElement](@ref) with coefficients given by the elementwise evaluation of"
@@ -196,6 +188,7 @@ for op in (:-, :*, :/, :+, :^)
 
 		@doc $docstr2 @inline function (Base.$op)(uₕ::VectorElement, α::Number)
 			rₕ = similar(uₕ)
+			
 			map!(Base.Fix2(Base.$op, α), rₕ.values, uₕ.values)
 			return rₕ
 		end
@@ -214,7 +207,7 @@ end
 #                      #
 ########################
 
-@inline function _func2array!(u, f::BrambleFunction{D,T,true}, mesh) where {D,T}
+@inline function _func2array!(u, f::BrambleBareFunction{D,T,true}, mesh) where {D,T}
 	@assert length(u) === npoints(mesh) === length(indices(mesh))
 	idxs = indices(mesh)
 	fcart = f.f_cartesian
@@ -222,17 +215,20 @@ end
 		u[idx] = fcart(idx)
 	end=#
 	@.. u = fcart(idxs)
+	return nothing
 end
 
-_func2array!(u, f::BrambleFunction{D,T,false}, mesh) where {D,T} = @error "BrambleFunction needs to be embedded in a mesh."
+_func2array!(u, f::BrambleBareFunction{D,T,false}, mesh) where {D,T} = @error "BrambleBareFunction needs to be _embedded in a mesh."
 
-# fallback if f is not a BrambleFunction
+# fallback if f is not a BrambleBareFunction
 @inline function _func2array!(u, f, mesh)
 	pts = points(mesh)
 	idxs = indices(mesh)
 
 	g(idx) = _i2p(pts, idx)
-	@.. u = f(g(idxs))
+	fog = f ∘ g
+	@.. u = fog(idxs)
+	return nothing
 end
 
 """
@@ -249,7 +245,7 @@ end
 """
 	Rₕ(Wₕ::SpaceType, f)
 
-Standard nodal restriction operator. It returns a [VectorElement](@ref) with the result of evaluating the function `f` at the points of `mesh(Wₕ)`. It can accept any function (like `x->x[2]+x[1])`) or a [BrambleFunction](@ref). The latter is preferred.
+Standard nodal restriction operator. It returns a [VectorElement](@ref) with the result of evaluating the function `f` at the points of `mesh(Wₕ)`. It can accept any function (like `x->x[2]+x[1])`) or a [BrambleBareFunction](@ref). The latter is preferred.
 
   - 1D case
 
@@ -284,7 +280,7 @@ end
 """
 	avgₕ(Wₕ::SpaceType, f)
 
-Returns a [VectorElement](@ref) with the average of function `f` with respect to the [cell_measure](@ref) of `mesh(Wₕ)` around each grid point. It can accept any function (like `x->x[2]+x[1])`) or a [BrambleFunction](@ref). The latter is preferred. It is defined as follows
+Returns a [VectorElement](@ref) with the average of function `f` with respect to the [cell_measure](@ref) of `mesh(Wₕ)` around each grid point. It can accept any function (like `x->x[2]+x[1])`) or a [BrambleBareFunction](@ref). The latter is preferred. It is defined as follows
 
   - 1D case
 
@@ -330,9 +326,10 @@ function _avgₕ!(uₕ::VectorElement, f, ::Val{1})
 
 	param = (f, x, h, 1:npoints(Ωₕ)) ## indides(omegah)
 	__quad!(uₕ, (0, 1), param)
+	return nothing
 end
 
-function _avgₕ!(uₕ::VectorElement, f::BrambleFunction{1}, ::Val{1})
+function _avgₕ!(uₕ::VectorElement, f::BrambleBareFunction{1}, ::Val{1})
 	Ωₕ = mesh(space(uₕ))
 
 	x = Base.Fix1(half_points, Ωₕ)
@@ -340,6 +337,7 @@ function _avgₕ!(uₕ::VectorElement, f::BrambleFunction{1}, ::Val{1})
 
 	param = (f, x, h, 1:npoints(Ωₕ))
 	__quad!(uₕ, (0, 1), param)
+	return nothing
 end
 
 function _avgₕ!(uₕ::VectorElement, f, ::Val{D}) where D
@@ -353,7 +351,7 @@ function _avgₕ!(uₕ::VectorElement, f, ::Val{D}) where D
 	return nothing
 end
 
-function _avgₕ!(uₕ::VectorElement, f::BrambleFunction{D}, ::Val{D}) where D
+function _avgₕ!(uₕ::VectorElement, f::BrambleBareFunction{D}, ::Val{D}) where D
 	Ωₕ = mesh(space(uₕ))
 
 	x = Base.Fix1(half_points, Ωₕ)
@@ -361,6 +359,7 @@ function _avgₕ!(uₕ::VectorElement, f::BrambleFunction{D}, ::Val{D}) where D
 
 	param = (f, x, meas, indices(Ωₕ))
 	__quadnd!(uₕ, (zeros(D), ones(D)), param)
+	return nothing
 end
 
 """
@@ -381,6 +380,7 @@ function __integrand1d(y, t, p)
 		diff = (x(i + 1) - x(i))
 		y[i] = f(x(i) + t * diff) * diff / h(i)
 	end
+	return nothing
 end
 
 function __quad!(uₕ::VectorElement, domain::NTuple{2,T}, p::ParamType) where {T,ParamType}
@@ -420,6 +420,7 @@ function __integrandnd(y, t, p)
 		point, diff = __idx2points(t, x, idx)
 		y[idx] = f(point) * prod(diff) / meas(idx)
 	end
+	return nothing
 end
 
 function __quadnd!(uₕ::VectorElement, domain::NTuple{D,T}, p::ParamType) where {D,T,ParamType}

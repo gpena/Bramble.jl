@@ -10,14 +10,14 @@ struct CartesianProduct{D,T} <: BrambleType
 end
 
 """
-	struct BrambleFunction{D,T,has_cart} 
+	struct BrambleBareFunction{D,T,has_cart} 
 		f_tuple::FunctionWrapper{T, Tuple{NTuple{D,T}}}
 		f_cartesian::FunctionWrapper{T, Tuple{CartesianIndex{D}}}
 	end
 
 Structure to wrap around functions to make them more type agnostic. It uses `FunctionWrappers` to provide functions calculated on `Tuple`s and `CartesianIndices`. The type arguments are `D`, the dimension of the underlying domain in which the function is defined, `f_tuple`, a version of the function appliable to `Tuple`s and `f_cartesian`, a version of the function appliable to `CartesianIndices` (useful when dealing with meshes)
 """
-struct BrambleFunction{D,T,has_cart}
+struct BrambleBareFunction{D,T,has_cart}
 	f_tuple::FunctionWrapper{T,Tuple{NTuple{D,T}}}
 	f_cartesian::FunctionWrapper{T,Tuple{CartesianIndex{D}}}
 end
@@ -54,14 +54,14 @@ Returns a `1`-dimensional [CartesianProduct](@ref) to represent the interval [`x
 
 # Example
 
-```
+```@example
 julia> cartesianproduct(0, 1)
 Type: Float64 
  Dim: 1 
  Set: [0.0, 1.0]
 ```
 
-```
+```@example
 julia> cartesianproduct(((0,1), (4,5)))
 Type: Int64 
  Dim: 2 
@@ -94,7 +94,7 @@ Returns the element type of a [CartesianProduct](@ref).
 
 # Example
 
-```
+```@example
 julia> X = cartesianproduct(0, 1); eltype(X)
 Float64
 ```
@@ -103,19 +103,19 @@ Float64
 @inline eltype(::Type{<:CartesianProduct{D,T}}) where {D,T} = T
 
 """
-	dim(X::CartesianProduct{D})
-	dim(::Type{<:CartesianProduct{D}})
+	dim(X::CartesianProduct)
+	dim(::Type{<:CartesianProduct})
 
 Returns the topological dimension of a [CartesianProduct](@ref).
 
 # Example
 
-```
+```@example
 julia> X = cartesianproduct(0, 1); dim(X)
 1
 ```
 
-```
+```@example
 julia> Y = cartesianproduct(((0,1), (4,5))); dim(Y)
 2
 ```
@@ -131,12 +131,12 @@ Returns `i`-th interval in [CartesianProduct](@ref) `X` as a Tuple. It can also 
 
 # Example
 
-```
+```@example
 julia> X = cartesianproduct(0, 1) × cartesianproduct(4, 5); tails(X,1)
 (0.0, 1.0)
 ```
 
-```
+```@example
 julia> X = cartesianproduct(0, 1) × cartesianproduct(4, 5); tails(X)
 ((0.0, 1.0), (4.0, 5.0))
 ```
@@ -157,7 +157,7 @@ Returns the cartesian product of two [CartesianProduct](@ref)s `X` and `Y` as a 
 
 # Example
 
-```
+```@example
 julia> X = interval(0, 1); Y = interval(2, 3); X × Y;
 Type: Float64 
  Dim: 2 
@@ -179,7 +179,7 @@ Returns the `i`-th interval in [CartesianProduct](@ref) `X` as a new `1`-dimensi
 
 # Example
 
-```
+```@example
 julia> X = cartesianproduct(0, 1) × cartesianproduct(4, 5); projection(X, 1)
 Type: Float64 
  Dim: 1 
@@ -194,36 +194,47 @@ function show(io::IO, X::CartesianProduct{D}) where D
 	print(io, "Type: $(eltype(X)) \n Dim: $D \n Set: $sets_string")
 end
 
+
 """
-	embed(X::CartesianProduct, f)
-	embed(X::CartesianProduct, f::BrambleFunction)
+	@embed(X:CartesianProduct, f)
+	@embed(X:Domain, f)
+	@embed(X:MeshType, f)
+	@embed(X:SpaceType, f)
 
-Returns a [BrambleFunction](@ref). The dimension of [CartesianProduct](@ref) `X` is used to caracterize the types in the returning [BrambleFunction](@ref). The notation `↪` can also be used for this operation. The result can be used as a standard function.
+Returns a new wrapped version of function `f`. If 
+	
+ - `X` is not a [SpaceType](@ref), the topological dimension of `X` is used to caracterize the types in the returning [BrambleBareFunction](@ref); in this case, the new function can be applied to tuples (with point coordinates) or cartesian indices (if `X` is a [MeshType](@ref))
 
+ - `X` is a [SpaceType](@ref), the returning function type, [BrambleGridSpaceFunction](@ref), is caracterized by the dimension of the [element](@ref)s of the space.
+ 
 # Example
 
-julia> I = interval(0,1); f = embed(I, x -> x[1]+1);
+```@example
+julia> Ω = domain(interval(0,1) × interval(0,1)); f = @embed Ω x -> x[1]*x[2]+1;  # or f = @embed(Ω, x -> x[1]*x[2]+1)
+```
+
 """
-function embed(X::CartesianProduct{D,T}, f) where {D,T}
+macro embed(domain_expr, func_expr)
+    if func_expr isa Symbol || func_expr.head == :-> || func_expr.head == :.
+        return esc(:(Bramble._embed($domain_expr, $func_expr)))
+    end
+    
+    return :(@error "Don't know how to handle this expression")
+end
+
+function _embed(X::CartesianProduct{D,T}, f) where {D,T}
 	wrapped_f_tuple = FunctionWrapper{T,Tuple{NTuple{D,T}}}(f)
 	wrapped_f_cartesian = FunctionWrapper{T,Tuple{CartesianIndex{D}}}(zero)
 
-	return BrambleFunction{D,T,false}(wrapped_f_tuple, wrapped_f_cartesian)
+	return BrambleBareFunction{D,T,false}(wrapped_f_tuple, wrapped_f_cartesian)
 end
 
-@inline embed(X::CartesianProduct, f::BrambleFunction) = f
+@inline _embed(X::CartesianProduct, f::BrambleBareFunction) = f
 
-"""
-	↪(X::CartesianProduct, f)
+@inline (f::BrambleBareFunction{1,T})(x::Tin) where {T,Tin<:Number} = f.f_tuple((convert(T, x)::T,))
+@inline (f::BrambleBareFunction{1,T})(x::Tuple{Tin}) where {T,Tin} = f.f_tuple(Tuple(convert(T, x[1])::T))
+@inline (f::BrambleBareFunction{2,T})(x::Tuple{T1,T2}) where {T,T1,T2} = f.f_tuple(ntuple(i -> convert(T, x[i])::T, 2))
+@inline (f::BrambleBareFunction{3,T})(x::Tuple{T1,T2,T3}) where {T,T1,T2,T3} = f.f_tuple(ntuple(i -> convert(T, x[i])::T, 3))
 
-Alias for [embed](@ref embed(X::CartesianProduct, f)).
-"""
-@inline ↪(Ω::CartesianProduct, f) = embed(Ω, f)
-
-@inline (f::BrambleFunction{1,T})(x::Tin) where {T,Tin <: Number} = f.f_tuple((convert(T, x)::T,))
-@inline (f::BrambleFunction{1,T})(x::Tuple{Tin}) where {T,Tin} = f.f_tuple(Tuple(convert(T, x[1])::T))
-@inline (f::BrambleFunction{2,T})(x::Tuple{T1,T2}) where {T,T1,T2} = f.f_tuple(ntuple(i -> convert(T, x[i])::T, 2))
-@inline (f::BrambleFunction{3,T})(x::Tuple{T1,T2,T3}) where {T,T1,T2,T3} = f.f_tuple(ntuple(i -> convert(T, x[i])::T, 3))
-
-@inline (f::BrambleFunction{D,T,true})(x::CartesianIndex{D}) where {D,T} = f.f_cartesian(x)
-@inline (f::BrambleFunction{D,T,false})(x::CartesianIndex{D}) where {D,T} = @error "This function doesn't isn't embedded in a mesh"
+@inline (f::BrambleBareFunction{D,T,true})(x::CartesianIndex{D}) where {D,T} = f.f_cartesian(x)
+@inline (f::BrambleBareFunction{D,T,false})(x::CartesianIndex{D}) where {D,T} = @error "This function doesn't isn't _embedded in a mesh"

@@ -38,23 +38,24 @@ update!(m::BilinearMass, v::AbstractFloat) = ( fill!(m.vec, v) )
 update!(m::BilinearMass, v::VectorElement) = ( copyto!(m.vec, v) )
 
 function assemble(m::BilinearMass) 
-    E = sparse(eye(ndofs(m.space1)))
+    E = sparse(Eye(ndofs(m.space1)))
     assemble!(E, m)
 
     return E
 end
 
-@inline assemble!(A::SparseMatrixCSC, m::BilinearMass) = ( A.nzval .= m.vec .* innerh_weights(m.space1).diag )
+@inline assemble!(A::SparseMatrixCSC, m::BilinearMass) = ( A.nzval .= m.vec .* innerh_weights(m.space1) )
  
 
 ## implementation of stiffness operator with scaling
 function Diff(s1::SpaceType, s2::SpaceType)
     id = elements(s1)
-    Uh = ∇ₕ(id)
-    Vh = ∇ₕ(elements(s2))
-
+    T = eltype(s1)
+    D = dim(mesh(s1))
+    Uh = ∇₋ₕ(id)
+    Vh = ∇₋ₕ(elements(s2))
     E = zero(eltype(s1))*id.values #spzeros(eltype(s1), ndofs(s1), ndofs(s2))
-    S = BilinearDiff{typeof(s1),typeof(s2), dim(s1), eltype(s1)}(s1, s2, Uh, Vh, E, falses(ndofs(s1)))
+    S = D == 1 ? BilinearDiff{typeof(s1),typeof(s2), D, T}(s1, s2, (Uh,), (Vh,), E, falses(ndofs(s1))) : BilinearDiff{typeof(s1),typeof(s2), D, T}(s1, s2, Uh, Vh, E, falses(ndofs(s1)))
     update!(S, one(eltype(s1)))
     return S
 end
@@ -72,7 +73,7 @@ function update!(m::BilinearDiff{S1, S2, D, MType}, v::NTuple{D,T}) where {S1, S
         ftranspose!(m.aux[i].values, m.grad[i].values, identity)
 
         _stiffness_update!(m.aux[i].values, v[i])
-        x = innerplus_weights(m.space1, i).diag
+        x = innerplus_weights(m.space1, Val(i))
         spmatmul_rvec!(m.aux[i].values, x)
     end
 end
@@ -189,7 +190,7 @@ end
 #=
 function Advection(s1::SpaceType, s2::SpaceType)
     E = spzeros(eltype(s1), ndofs(s1), ndofs(s2))
-    S = BilinearDiff{typeof(s1),typeof(s2), dim(s1), eltype(s1)}(s1, s2, ∇ₕ(elements(s1)), ∇ₕ(elements(s2)), E, falses(ndofs(s1)))
+    S = BilinearDiff{typeof(s1),typeof(s2), dim(s1), eltype(s1)}(s1, s2, ∇₋ₕ(elements(s1)), ∇₋ₕ(elements(s2)), E, falses(ndofs(s1)))
     update!(S, one(eltype(s1)))
     return S
 end
@@ -255,18 +256,18 @@ _mat_scale!(x::AbstractVector,y::VecOrMatElem) = ( x .*= y.values )
 
 
 # special implementation of recurrent bilinear forms for GridSpaces
-mass(U::VecOrMatElem, V::VecOrMatElem; scaling::ScalingType = 1.0) = mass(U, V, Val(dim(U)), scaling)
+mass(U::VecOrMatElem, V::VecOrMatElem; scaling::ScalingType = 1.0) = mass(U, V, Val(dim(mesh(space(U)))), scaling)
 
 function mass(U::VecOrMatElem,_,::Val{1}, scaling::ScalingType)
-    D = _create_diagonal(test_space(U))
+    u = _create_vector(test_space(U))
     #D = Diagonal(Vector{eltype(U)}(undef, ndofs(mesh(U))))
-    @. D.diag = hmean_extended(mesh(U))
-    _mat_scale!(D.diag, scaling)
+    @. u = hmean_extended(mesh(test_space(U)))
+    _mat_scale!(u, scaling)
 
     return D
 end
 
-stiffness(U::VecOrMatElem, V::VecOrMatElem; scaling::ScalingType = 1.0) = stiffness(U, V, Val(dim(U)), scaling)
+stiffness(U::VecOrMatElem, V::VecOrMatElem; scaling::ScalingType = 1.0) = stiffness(U, V, Val(dim(mesh(space(U)))), scaling)
 
 function stiffness(U::VecOrMatElem, _, ::Val{1}, scaling::ScalingType)
     # implements a faster version of innerplus(U,V) = (D_x(U),D_x(V))_+ with scaling
@@ -289,7 +290,7 @@ end
 _update_advection_vec!(b::AbstractVector,a::AbstractVector,::Val{true}) = ( @views b[2:end-1] .= a[2:end-1] .- a[3:end])
 _update_advection_vec!(_, _, ::Val{false}) = nothing
 
-advection(U::VecOrMatElem, V::VecOrMatElem; scaling::ScalingType = 1.0) = advection(U, V, Val(dim(U)), scaling)
+advection(U::VecOrMatElem, V::VecOrMatElem; scaling::ScalingType = 1.0) = advection(U, V, Val(dim(mesh(space(U)))), scaling)
 
 function advection(U::VecOrMatElem, _, ::Val{1}, scaling::ScalingType)
     N = ndofs(space(U))

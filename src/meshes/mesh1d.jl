@@ -20,29 +20,10 @@ struct Mesh1D{T} <: MeshType{1}
 	pts::Vector{T}
 end
 
-"""
-	mesh(Ω::Domain, npts::Int, unif::Bool)
-
-Returns a [Mesh1D](@ref) based on [Domain](@ref) `Ω` and `npts` points with uniform spacing
-if `unif` is `true` (otherwise, the points are randomly generated on the domain). For future reference, we denote the `npts` entries of vector `pts` as
-
-```math
-x_i, \\, i=1,\\dots,N.
-```
-
-# Example
-
-```
-julia> I = interval(0,1); Ωₕ = mesh(domain(I), 10, true)
-1D mesh
-nPoints: 10
-Markers: Dirichlet
-```
-"""
-function mesh(Ω::Domain{CartesianProduct{1,T},MarkersType}, npts::Int, unif::Bool) where {T,MarkersType}
-	pts = Vector{eltype(Ω)}(undef, npts)
-	createpoints!(pts, set(Ω), unif)
-	R = generate_indices(npts)
+function _mesh(Ω::Domain{CartesianProduct{1,T},MarkersType}, npts::Tuple{Int}, unif::Tuple{Bool}) where {T,MarkersType}
+	pts = Vector{eltype(Ω)}(undef, npts[1])
+	createpoints!(pts, set(Ω), unif[1])
+	R = generate_indices(npts[1])
 
 	markersForMesh = MeshMarkers{1}()
 
@@ -59,10 +40,6 @@ function mesh(Ω::Domain{CartesianProduct{1,T},MarkersType}, npts::Int, unif::Bo
 	end
 
 	return Mesh1D{T}(markersForMesh, R, pts)
-end
-
-@inline function mesh(Ω::Domain{CartesianProduct{1,T},Markers}, npts::NTuple{1,Int}, unif::NTuple{1,Bool}) where {T,Markers}
-	return mesh(Ω, npts[1], unif[1])
 end
 
 @inline dim(_::Mesh1D) = 1
@@ -90,7 +67,7 @@ Returns the number of points ``x_i`` in `Ωₕ`. If the second argument is passe
 
 # Example
 
-```
+```@example
 julia> Ωₕ = mesh(domain(interval(0,1)), 10, true); npoints(Ωₕ)
 10
 ```

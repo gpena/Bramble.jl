@@ -1,4 +1,4 @@
-function spmatmul_rvec!(M::AbstractSparseMatrix, v::AbstractVector) 
+#=function spmatmul_rvec!(M::AbstractSparseMatrix, v::AbstractVector) 
     @assert length(v) == size(M)[1] == size(M)[2]
 
     m, _ = size(M)
@@ -24,3 +24,4 @@ function spmatmul_lvec!(M::AbstractSparseMatrix, v::AbstractVector)
         end
     end
 end
+=#

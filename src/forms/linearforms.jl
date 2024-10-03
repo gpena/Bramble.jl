@@ -1,12 +1,44 @@
-# define functions for creating and updating linear forms
-trial_space(l::LinearForm) = l.space
+abstract type LinearFormType <: BrambleType end
 
-#function LinearForm(form_expr::F, S::SType) where {F<:Function, SType<:SpaceType}
-    #vec = Element(S)
-    #_, preallocated_f = preallocate(form_expr, vec)
-    #return LinearForm(preallocated_f, S, S.backend)
-#    return LinearForm(form_expr, S)
-#end
+struct LinearForm{S,F} <: LinearFormType
+    form_expr::F
+    space::S
+end
+
+# define functions for creating and updating linear forms
+test_space(l::LinearForm) = l.space
+
+
+struct LinearMass{S,T} <: LinearFormType
+    space::S
+    vec::Vector{T}
+end
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -55,12 +87,12 @@ end
 
 
 ## implementation of mass operator with scaling: LinearForm(U -> innerₕ(uh, U), Wh)
-Mass(s::SpaceType) = LinearMass{typeof(s), eltype(s)}(s, vec(FillArrays.Ones(eltype(s), ndofs(s))))
+Mass(s::SpaceType) = LinearMass{typeof(s), eltype(s)}(s, vec(Ones(eltype(s), ndofs(s))))
 
 update!(m::LinearMass, v::AbstractFloat) = (fill!(m.vec, v))
 update!(m::LinearMass, v::VectorElement) = (m.vec .= v)
 
-assemble(m::LinearMass) = (m.vec .* m.space.innerh_weights.diag)::Vector{eltype(m.vec)}
+assemble(m::LinearMass) = (m.vec .* m.space.innerh_weights)::Vector{eltype(m.vec)}
 
 function assemble(m::LinearMass, bcs::DirichletBCs)
     u = assemble(m)

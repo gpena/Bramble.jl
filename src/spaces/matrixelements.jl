@@ -3,7 +3,7 @@
 
 Returns a [MatrixElement](@ref) from a given [SpaceType](@ref), initialized with the identity matrix.
 """
-@inline elements(Wₕ::SpaceType) = MatrixElement(Wₕ, spdiagm(0 => FillArrays.Ones(eltype(Wₕ), ndofs(Wₕ))))
+@inline elements(Wₕ::SpaceType) = MatrixElement(Wₕ, spdiagm(0 => Ones(eltype(Wₕ), ndofs(Wₕ))))
 
 """
 	elements(Wₕ::SpaceType, A::SparseMatrixCSC)
@@ -105,6 +105,17 @@ function *(uₕ::VectorElement, Vₕ::MatrixElement)
 	return Zₕ
 end
 
+function *(uₕ::VectorElement, Vₕ::NTuple{D,MatrixElement}) where D
+	Zₕ = ntuple(i-> similar(Vₕ[i]), D)
+	for i in 1:D
+		mul!(Zₕ[i].values, Diagonal(uₕ.values), Vₕ[i].values)
+	end
+	return Zₕ
+end
+
+@inline *(uₕ::Tuple{VectorElement}, Vₕ::MatrixElement) = uₕ[1] * Vₕ
+
+
 """
 	*(Uₕ::MatrixElement, vₕ::VectorElement)
 
@@ -116,6 +127,10 @@ Returns a new [MatrixElement](@ref) calculated by multiplying each coefficient o
 
 	return Zₕ
 end
+
+@inline *(Uₕ::MatrixElement, vₕ::Tuple{VectorElement}) = Uₕ * vₕ[1]
+
+@inline *(uₕ::NTuple{D, VectorElement}, Vₕ::NTuple{D,MatrixElement}) where D = ntuple(i-> uₕ[i] * Vₕ[i], D)
 
 for op in (:+, :-, :*)
 	dict = Dict(:+ => ("adding", "to", true), :- => ("subtracting", "to", false), :* => ("multiplying", "by", true))

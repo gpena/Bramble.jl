@@ -101,6 +101,28 @@ struct GridSpace{MType,D,T} <: SpaceType{MType}
 	diff_matrix_cache::Dict{Int, MatrixElement{GridSpace{MType,D,T},T}}
 end
 
+"""
+	struct BrambleGridSpaceFunction{S,T} 
+		f_tuple::FunctionWrapper{T, Tuple{VectorElement{S,T}}}
+	end
+
+Structure to wrap around functions defined on gridspaces to make them more type agnostic. It uses `FunctionWrappers` to provide functions calculated on [VectorElement](@ref). 
+"""
+struct BrambleGridSpaceFunction{ElemType}
+	f_vec::FunctionWrapper{ElemType,Tuple{ElemType}}
+end
+
+function _embed(Wₕ::SpaceType, f)
+	T = eltype(Wₕ)
+	dom_type = VectorElement{typeof(Wₕ),T}
+	wrapped_f_vec = FunctionWrapper{dom_type,Tuple{dom_type}}(f)
+	#wrapped_f_cartesian = FunctionWrapper{T,Tuple{CartesianIndex{1}}}(zero)
+
+	return BrambleGridSpaceFunction{dom_type}(wrapped_f_vec)
+end
+
+@inline (f::BrambleGridSpaceFunction{ElemType})(x::VectorElement) where ElemType = f.f_vec(x)
+
 # a tuple storing the symbols used for the different coordinate directions
 const var2symbol = ("ₓ", "ᵧ", "₂")
 

@@ -13,44 +13,12 @@ struct MeshnD{n,T} <: MeshType{n}
 	submeshes::NTuple{n,Mesh1D{T}}
 end
 
-"""
-	mesh(Ω::Domain, npts::NTuple{D,Int}, unif::NTuple{D,Bool})
-
-Returns a [MeshnD](@ref) (``n=2,3``) defined on the [Domain](@ref) `Ω`. The number of points for each coordinate projection mesh are given in the tuple `npts`. The distribution of points on the submeshes are encoded in the tuple `unif`. The [Domain](@ref) markers are translated to `markers` as for [Mesh1D](@ref).
-
-For future reference, the mesh points are denoted as
-
-  - 2D mesh, with `npts` = (``N_x``, ``N_y``)
-
-```math
-(x_i,y_j), \\, i=1,\\dots,N_x, \\, j=1,\\dots,N_y
-```
-
-  - 3D mesh, with `npts` = (``N_x``, ``N_y``, ``N_z``)
-
-```math
-(x_i,y_j,z_l), \\, i=1,\\dots,N_x, \\, j=1,\\dots,N_y, \\, l=1,\\dots,N_z.
-```
-
-# Example
-
-```
-julia> X = domain(interval(0,1) × interval(4,5)); Ωₕ = mesh(X, (10, 15), (true, false))
-2D mesh
-nPoints: 150
-Markers: ["Dirichlet"]
-
-Submeshes:
-  x direction | nPoints: 10
-  y direction | nPoints: 15
-```
-"""
-function mesh(Ω::Domain, npts::NTuple{D,Int}, unif::NTuple{D,Bool}) where D
+function _mesh(Ω::Domain, npts::NTuple{D,Int}, unif::NTuple{D,Bool}) where D
 	@assert dim(Ω) == D
 
 	T = eltype(Ω)
 	R = generate_indices(npts)
-	submeshes = ntuple(i -> mesh(domain(projection(Ω, i)), npts[i], unif[i])::Mesh1D{T}, D)
+	submeshes = ntuple(i -> _mesh(domain(projection(Ω, i)), (npts[i],), (unif[i],))::Mesh1D{T}, D)
 
 	markersForMesh::MeshMarkers{D} = MeshMarkers{D}()
 
