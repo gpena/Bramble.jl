@@ -3,8 +3,27 @@ CollapsedDocStrings = false
 ```
 
 # Geometry
+
+## Sets
+
 ```@autodocs
 Modules = [Bramble]
 Public = false
-Pages = ["sets.jl", "domains.jl"]
+Pages = ["geometry/set.jl"]
+```
+
+## Markers
+
+```@autodocs
+Modules = [Bramble]
+Public = false
+Pages = ["geometry/marker.jl"]
+```
+
+## Domains
+
+```@autodocs
+Modules = [Bramble]
+Public = false
+Pages = ["geometry/domain.jl"]
 ```
