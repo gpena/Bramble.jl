@@ -1,0 +1,10 @@
+name = "BrambleThreadTeams"
+uuid = "29875c9e-a1cf-4e1d-b12b-b37e0e6c6dc1"
+version = "0.0.1"
+
+[deps]
+Bramble = "72287966-2ff3-4442-8755-61ed245be5f7"
+ThreadTeams = "100744f9-5cbb-42a9-938e-f15a20f71997"
+
+[compat]
+ThreadTeams = "2"
