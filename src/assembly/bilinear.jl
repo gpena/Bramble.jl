@@ -565,12 +565,7 @@ end
 # read off the operand types, so a product with at most two folds to its early return.
 function _split_restricted_products(op::BilinearProduct{D, W}, ::Type{E}) where {D, W, E}
     _needs_rewrite(op, E) || return op
-    s = _split_bilinear(op, E)
-    # Scoped (#800, third prototype commit): a product the split left whole is padded only
-    # when it holds two restrictions or more, where its walk may box; one the split would
-    # have cut is padded in `_split_product`. A product of one restriction comes back as
-    # the reference builds it.
-    return _PAD_PRODUCTS && _restriction_count(op) > 1 ? _padded_product(s) : s
+    return _split_bilinear(op, E)
 end
 function _type_restriction_count(T)
     T isa DataType || return 0
@@ -582,6 +577,25 @@ function _type_restriction_count(T)
 end
 precompile(_type_restriction_count, (Any,))
 @generated _restriction_count(::T) where {T} = _type_restriction_count(T)
+# Whether every scale in `T` carries bits values: a `BigFloat` allocates at every product,
+# and each padded entry is one more product.
+function _type_bits_weights(T)
+    T isa DataType || return true
+    if T <: OperatorScale
+        S = T.parameters[2]
+        S isa DataType && S <: Base.RefValue && (S = S.parameters[1])
+        S isa Type && isbitstype(S) || return false
+    elseif T <: GridFunctionScale
+        V = T.parameters[2]
+        V isa Type && isbitstype(V <: AbstractArray ? eltype(V) : V) || return false
+    end
+    for p in T.parameters
+        p isa Type && !_type_bits_weights(p) && return false
+    end
+    return true
+end
+precompile(_type_bits_weights, (Any,))
+@generated _bits_weights(::T) where {T} = _type_bits_weights(T)
 
 function _split_bilinear(op::BilinearProduct{D, W}, ::Type{E}) where {D, W, E}
     _holds_restriction(op) || return _widened_product(op, E)
@@ -674,12 +688,18 @@ function _split_product(op::BilinearProduct{D, W}, l, r, ls, rs) where {D, W}
     if length(ls) == 1 && length(rs) == 1
         l = _hoisted(l, ls)
         r = _hoisted(r, rs)
-        return l === op.left_op && r === op.right_op ? op :
-               BilinearProduct{D, W, typeof(l), typeof(r)}(op.inner, l, r)
+        p = l === op.left_op && r === op.right_op ? op :
+            BilinearProduct{D, W, typeof(l), typeof(r)}(op.inner, l, r)
+        # #800, scoped: a whole product holding two restrictions or more, of bits
+        # weights, is padded; one restriction, or a `BigFloat` weight, as the reference.
+        return _PAD_PRODUCTS && _restriction_count(op) > 1 && _bits_weights(op) ?
+               _padded_product(p) : p
     end
     # #800 prototype: the groups are summed into one operand a side and the product kept
-    # whole, every restriction in it padded (`_padded_product`).
-    _PAD_PRODUCTS && return _padded_product(BilinearProduct{D, W, typeof(_group_sum(ls)),
+    # whole, every restriction in it padded (`_padded_product`). Past 16 pieces, under
+    # mixed scales or with a non-bits weight, the reference's own result above or below.
+    _PAD_PRODUCTS && _bits_weights(op) && !_scaled_restricted_sum(op) &&
+        return _padded_product(BilinearProduct{D, W, typeof(_group_sum(ls)),
         typeof(_group_sum(rs))}(op.inner, _group_sum(ls), _group_sum(rs)))
     return _product_sum(op, ls, rs)
 end
@@ -715,6 +735,20 @@ function _type_holds_restriction(T)
 end
 precompile(_type_holds_restriction, (Any,))
 @generated _holds_restriction(::T) where {T} = _type_holds_restriction(T)
+# Whether `T` holds a grid function scale over a sum holding a restriction: padded whole,
+# `gd * (R + R + R)` on both sides beside plain summands boxed more than the split
+# (85344 -> 1110816 B on 7x9), so such a product is split as the reference splits it.
+function _type_scaled_restricted_sum(T)
+    T isa DataType || return false
+    T <: GridFunctionScale && fieldtype(T, :inner_op) <: OperatorAdd &&
+        _type_holds_restriction(fieldtype(T, :inner_op)) && return true
+    for p in T.parameters
+        p isa Type && _type_scaled_restricted_sum(p) && return true
+    end
+    return false
+end
+precompile(_type_scaled_restricted_sum, (Any,))
+@generated _scaled_restricted_sum(::T) where {T} = _type_scaled_restricted_sum(T)
 @generated _scale_in_node(::T) where {T} = _type_scale_in_node(T)
 
 # Whether a product in the form type `T`, reached as `_split_restricted_products` descends,
