@@ -932,7 +932,12 @@ end
 @inline _chain_in(op::_Scale, space, J, markers, lin::Int,
     vdim, off) = scale_stencil(
     _chain_in(op.inner_op, space, J, markers, lin, vdim, off), _scale_value(op, lin))
-@inline function _chain_in(op::RegionRestriction, space, J, markers, lin::Int, vdim, off)
+# A padded restriction's chain marked live, the type its zeroed branch has (#800).
+@inline _chain_in(op::RegionRestriction, space, J, markers, lin::Int, vdim, off) = _chain_live(
+    op, _restriction_chain_in(op, space, J, markers, lin, vdim, off))
+@inline _chain_live(::RegionRestriction, s) = s
+@inline _chain_live(::RegionRestriction{D, <:Any, <:LazyOp{D}, _PadOutside}, s) where {D} = _pad_live(s)
+@inline function _restriction_chain_in(op::RegionRestriction, space, J, markers, lin::Int, vdim, off)
     inner = op.inner_op
     _scales_restriction(inner) && return _chain_in(inner, space, J, markers, lin, vdim, off)
     inner isa Union{OperatorAdd, TappedNode} && _fixes_restriction(inner) &&

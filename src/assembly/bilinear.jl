@@ -565,13 +565,12 @@ end
 # read off the operand types, so a product with at most two folds to its early return.
 function _split_restricted_products(op::BilinearProduct{D, W}, ::Type{E}) where {D, W, E}
     _needs_rewrite(op, E) || return op
+    s = _split_bilinear(op, E)
+    return _PAD_PRODUCTS && _holds_restriction(op) ? _padded_product(s) : s
+end
+
+function _split_bilinear(op::BilinearProduct{D, W}, ::Type{E}) where {D, W, E}
     _holds_restriction(op) || return _widened_product(op, E)
-    if _PAD_PRODUCTS
-        w = _widened_product(op, E)
-        l = _padded_restrictions(w.left_op)
-        r = _padded_restrictions(w.right_op)
-        return BilinearProduct{D, W, typeof(l), typeof(r)}(w.inner, l, r)
-    end
     l = _uniform_scales(op.left_op, E)
     r = _uniform_scales(op.right_op, E)
     nl = _vanishing_count(l)
@@ -607,6 +606,14 @@ end
 # of a source-free operand padded to its operand's stencil outside its region
 # (`_PadOutside`, region_restriction.jl), so each side has one stencil type at every point.
 const _PAD_PRODUCTS = true
+function _padded_product(p::BilinearProduct{D, W}) where {D, W}
+    l = _padded_restrictions(p.left_op)
+    r = _padded_restrictions(p.right_op)
+    return BilinearProduct{D, W, typeof(l), typeof(r)}(p.inner, l, r)
+end
+_padded_product(p::OperatorAdd) = OperatorAdd(
+    _padded_product(p.left_op), _padded_product(p.right_op))
+_padded_product(p) = p
 _padded_restrictions(op) = op
 _padded_restrictions(op::OperatorAdd) = OperatorAdd(
     _padded_restrictions(op.left_op), _padded_restrictions(op.right_op))
@@ -656,8 +663,14 @@ function _split_product(op::BilinearProduct{D, W}, l, r, ls, rs) where {D, W}
         return l === op.left_op && r === op.right_op ? op :
                BilinearProduct{D, W, typeof(l), typeof(r)}(op.inner, l, r)
     end
+    # #800 prototype: the groups are summed into one operand a side and the product kept
+    # whole, every restriction in it padded (`_padded_product`).
+    _PAD_PRODUCTS && return BilinearProduct{D, W, typeof(_group_sum(ls)),
+        typeof(_group_sum(rs))}(op.inner, _group_sum(ls), _group_sum(rs))
     return _product_sum(op, ls, rs)
 end
+@inline _group_sum(t::Tuple{Any}) = t[1]
+@inline _group_sum(t::Tuple) = OperatorAdd(_group_sum(Base.front(t)), t[end])
 
 # An operand left as one group is kept as written, unless a constant scale sits between a
 # stencil node and a restriction: its one group is then the operand distributed through the
