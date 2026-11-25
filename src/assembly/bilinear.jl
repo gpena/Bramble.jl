@@ -566,8 +566,22 @@ end
 function _split_restricted_products(op::BilinearProduct{D, W}, ::Type{E}) where {D, W, E}
     _needs_rewrite(op, E) || return op
     s = _split_bilinear(op, E)
-    return _PAD_PRODUCTS && _holds_restriction(op) ? _padded_product(s) : s
+    # Scoped (#800, third prototype commit): a product the split left whole is padded only
+    # when it holds two restrictions or more, where its walk may box; one the split would
+    # have cut is padded in `_split_product`. A product of one restriction comes back as
+    # the reference builds it.
+    return _PAD_PRODUCTS && _restriction_count(op) > 1 ? _padded_product(s) : s
 end
+function _type_restriction_count(T)
+    T isa DataType || return 0
+    n = T <: RegionRestriction ? 1 : 0
+    for p in T.parameters
+        p isa Type && (n += _type_restriction_count(p))
+    end
+    return n
+end
+precompile(_type_restriction_count, (Any,))
+@generated _restriction_count(::T) where {T} = _type_restriction_count(T)
 
 function _split_bilinear(op::BilinearProduct{D, W}, ::Type{E}) where {D, W, E}
     _holds_restriction(op) || return _widened_product(op, E)
@@ -665,8 +679,8 @@ function _split_product(op::BilinearProduct{D, W}, l, r, ls, rs) where {D, W}
     end
     # #800 prototype: the groups are summed into one operand a side and the product kept
     # whole, every restriction in it padded (`_padded_product`).
-    _PAD_PRODUCTS && return BilinearProduct{D, W, typeof(_group_sum(ls)),
-        typeof(_group_sum(rs))}(op.inner, _group_sum(ls), _group_sum(rs))
+    _PAD_PRODUCTS && return _padded_product(BilinearProduct{D, W, typeof(_group_sum(ls)),
+        typeof(_group_sum(rs))}(op.inner, _group_sum(ls), _group_sum(rs)))
     return _product_sum(op, ls, rs)
 end
 @inline _group_sum(t::Tuple{Any}) = t[1]
