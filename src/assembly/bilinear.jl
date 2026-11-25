@@ -566,6 +566,12 @@ end
 function _split_restricted_products(op::BilinearProduct{D, W}, ::Type{E}) where {D, W, E}
     _needs_rewrite(op, E) || return op
     _holds_restriction(op) || return _widened_product(op, E)
+    if _PAD_PRODUCTS
+        w = _widened_product(op, E)
+        l = _padded_restrictions(w.left_op)
+        r = _padded_restrictions(w.right_op)
+        return BilinearProduct{D, W, typeof(l), typeof(r)}(w.inner, l, r)
+    end
     l = _uniform_scales(op.left_op, E)
     r = _uniform_scales(op.right_op, E)
     nl = _vanishing_count(l)
@@ -596,6 +602,32 @@ function _split_restricted_products(op::BilinearProduct{D, W}, ::Type{E}) where 
         Val(!sl || sr))
     return _split_product(op, l, r, ls, rs)
 end
+
+# #800 prototype: a product holding a restriction is kept whole, every unprobed restriction
+# of a source-free operand padded to its operand's stencil outside its region
+# (`_PadOutside`, region_restriction.jl), so each side has one stencil type at every point.
+const _PAD_PRODUCTS = true
+_padded_restrictions(op) = op
+_padded_restrictions(op::OperatorAdd) = OperatorAdd(
+    _padded_restrictions(op.left_op), _padded_restrictions(op.right_op))
+_padded_restrictions(op::UnaryWrapper) = _rewrap_inner(op, _padded_restrictions(op.inner_op))
+function _padded_restrictions(op::RegionRestriction{D, R, O, Nothing}) where {D, R, O <: LazyOp{D}}
+    inner = _padded_restrictions(op.inner_op)
+    _pad_safe(inner) || return _rebuild_restriction(op, op.region, inner)
+    return RegionRestriction{D, R, typeof(inner), _PadOutside}(op.region, inner, _PadOutside())
+end
+# Whether an operand can be evaluated outside the region: no source or function in its type.
+function _type_pad_safe(T)
+    T isa DataType || return true
+    T <: Union{SourceFunction, DiracSource, SourceVector, SourceConstant, Function} &&
+        return false
+    for p in T.parameters
+        p isa Type && !_type_pad_safe(p) && return false
+    end
+    return true
+end
+precompile(_type_pad_safe, (Any,))
+@generated _pad_safe(::T) where {T} = _type_pad_safe(T)
 
 # A plain summand's own group (`_joins_restriction`) is one more per side; where that takes
 # the product past the cap in `_split_product`, the plain summands join the first group as

@@ -621,11 +621,13 @@ Base.@propagate_inbounds function _visit_entries(
         sink::SINK, stencil, lin_indices, I, row_offset::Int, col_offset::Int, slot::Int
 ) where {SINK}
     offs = entry_offsets(stencil)
-    wts = entry_weights(stencil)
+    wts = _padded_all(entry_weights(stencil))
     for k in eachindex(wts)
+        w = wts[k]
+        _present(w) || continue
         off_u, off_v = offs[k]
         _step_entry!(
-            sink, lin_indices, I, off_u, off_v, wts[k], row_offset, col_offset, slot
+            sink, lin_indices, I, off_u, off_v, _value(w), row_offset, col_offset, slot
         ) && (slot += 1)
     end
     return nothing
@@ -639,11 +641,13 @@ Base.@propagate_inbounds function _visit_entries_unguarded(
         sink::SINK, stencil, lin_indices, I, row_offset::Int, col_offset::Int, slot::Int
 ) where {SINK}
     offs = entry_offsets(stencil)
-    wts = entry_weights(stencil)
+    wts = _padded_all(entry_weights(stencil))
     for k in eachindex(wts)
+        w = wts[k]
+        _present(w) || continue
         off_u, off_v = offs[k]
         _step_entry_unguarded!(
-            sink, lin_indices, I, off_u, off_v, wts[k], row_offset, col_offset, slot
+            sink, lin_indices, I, off_u, off_v, _value(w), row_offset, col_offset, slot
         )
         slot += 1
     end

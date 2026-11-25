@@ -112,6 +112,19 @@ end
     end
 end
 
+# The zero stencil of a restriction `form` padded (`_padded_restrictions`, bilinear.jl): no
+# stored stencil, the operand itself is evaluated at every point and its entries outside the
+# region are padding, so the node has one stencil type at every point.
+struct _PadOutside end
+
+@inline function local_stencil(
+        op::RegionRestriction{D, <:Any, <:LazyOp{D}, _PadOutside}, space, I::CartesianIndex{D},
+        markers, lin_idx::Int
+) where {D}
+    s = local_stencil(op.inner_op, space, I, markers, lin_idx)
+    return _in_region(op, markers, lin_idx) ? _pad_live(s) : _pad_absent(s)
+end
+
 # Outside its region a node answers the empty stencil, or, once `form` has probed it, the
 # zero stencil it stored: the same length and type as inside, built without calling the
 # source, so the stencil has one concrete type at every point (gpena/Bramble.jl#639).
@@ -234,8 +247,15 @@ end
     sub = local_stencil(inner_op.inner_op, space, I, markers, lins[I])
     shifted = shifted_inner_stencil(inner_op.inner_op, sub, space, I, markers, Val(Dim), delta)
     T = eltype(space)
-    return scale_stencil(shifted, _in_region(inner_op, markers, lins[Ishift]) ? one(T) : zero(T))
+    return _region_gate(inner_op, shifted, _in_region(inner_op, markers, lins[Ishift]), T)
 end
+
+# A shifted tap outside the region: zeroed, or, for a padded restriction, kept dead.
+@inline _region_gate(::RegionRestriction, s, inside::Bool, ::Type{T}) where {T} = scale_stencil(
+    s, inside ? one(T) : zero(T))
+@inline _region_gate(
+    ::RegionRestriction{D, <:Any, <:LazyOp{D}, _PadOutside}, s, inside::Bool, ::Type{T}
+) where {D, T} = _pad_mask(scale_stencil(s, one(T)), inside ? _LIVE : _PRESENT)
 
 # A constant scale over a restriction, directly or through further scales and restrictions,
 # is shifted along that chain rather than re-evaluated at the neighbour. The trait path gave
@@ -279,7 +299,8 @@ end
     return (scale_stencil(s, _scale_value(op, lin_shift)), outside)
 end
 @inline function _shifted_chain(
-        op::RegionRestriction{<:Any, <:Any, <:Any, Nothing}, space, I, markers, vdim, delta,
+        op::RegionRestriction{<:Any, <:Any, <:Any, <:Union{Nothing, _PadOutside}}, space, I,
+        markers, vdim, delta,
         lin_shift::Int
 )
     out = !_in_region(op, markers, lin_shift)

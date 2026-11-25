@@ -1190,8 +1190,8 @@ end
 # The weights of `term`'s stencil at `P`, in entry order. From the cached geometry, an entry
 # whose trial and test taps lie on the same side of `P` along `Dim` is `+b`, otherwise `-b`.
 # `P` lies in the interior box, so every read is in bounds.
-@inline _mf_point_weights(::Nothing, term, sp, P, mesh_markers, lin, offs) = @inbounds entry_weights(
-    local_stencil(term, sp, P, mesh_markers, lin[P]))
+@inline _mf_point_weights(::Nothing, term, sp, P, mesh_markers, lin, offs) = @inbounds _each_entry(
+    _value, entry_weights(local_stencil(term, sp, P, mesh_markers, lin[P])))
 @inline function _mf_point_weights(
         ev::_MFSeparable{Dim, D}, _, _, P, _, _, offs
 ) where {Dim, D}
