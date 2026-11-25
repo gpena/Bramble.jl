@@ -17,6 +17,8 @@
 # `BrambleEnzymeExt` rules for its runners still in place.
 const HARNESS = joinpath(@__DIR__, "enzyme_policy_cases_tt.jl")
 const POLICY = get(ENV, "S52_AD_POLICY", "CpuPolyester")
+# `S52_MODES` (comma-separated) restricts the modes, `reverse,di_reverse,forward` by default.
+const MODES = Tuple(Symbol.(split(get(ENV, "S52_MODES", "reverse,di_reverse,forward"), ',')))
 const EXTRA = POLICY == "CpuThreaded" ?
               "Base.include(Main, $(repr(joinpath(@__DIR__, "threaded_on_teams.jl"))))" : ""
 
@@ -36,10 +38,13 @@ function child_source(hook)
         ft, xt = c.build(Bramble.$(POLICY)())
         gt = DI.gradient(ft, DI.AutoForwardDiff(), xt)
         println("ORACLE ", $(repr(hook)), " ", C._relerr(gt, gs))
-        for m in C.MODES
+        X = Base.get_extension(Bramble, :BrambleEnzymeExt)
+        entries() = sum(values(X._ENTRIES); init = 0)
+        for m in $(MODES)
+            e0 = entries()
             t = @elapsed r = C.evaluate(c; policy = Bramble.$(POLICY)(), mode = m)
             println("CASE_RESULT ", $(repr(hook)), " ", m, " ", r.status, " ", r.relerr, " ",
-                round(t; digits = 1))
+                round(t; digits = 1), " bramble_rule_entries ", entries() - e0)
             isempty(r.error) || println("CASE_ERROR ", m, ": ", r.error)
             flush(stdout)
         end
