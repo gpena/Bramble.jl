@@ -11,7 +11,14 @@
 # policy; and it prints how far that oracle is from ForwardDiff under `CpuSerial`. Polyester is
 # not loaded, so `BrambleEnzymePolyesterExt` is not either: the only rules between Enzyme and
 # the team are ThreadTeams' own. The child asserts that.
+#
+# With `S52_AD_POLICY=CpuThreaded` it runs the `THREADED` cases under `CpuThreaded` instead,
+# with `eval/threaded_on_teams.jl` included: `CpuThreaded` on the team, Bramble's own
+# `BrambleEnzymeExt` rules for its runners still in place.
 const HARNESS = joinpath(@__DIR__, "enzyme_policy_cases_tt.jl")
+const POLICY = get(ENV, "S52_AD_POLICY", "CpuPolyester")
+const EXTRA = POLICY == "CpuThreaded" ?
+              "Base.include(Main, $(repr(joinpath(@__DIR__, "threaded_on_teams.jl"))))" : ""
 
 function child_source(hook)
     return """
@@ -20,16 +27,17 @@ function child_source(hook)
         Base.get_extension(Bramble, :BrambleEnzymePolyesterExt) === nothing ||
             error("BrambleEnzymePolyesterExt is loaded")
         println("EXT BrambleEnzymeExt loaded: ", Base.get_extension(Bramble, :BrambleEnzymeExt) !== nothing)
+        $(EXTRA)
         Base.include(Main, $(repr(HARNESS)))
         C = EnzymePolicyCases
         c = C.case($(repr(hook)))
         fs, xs = c.build(Bramble.CpuSerial())
         gs = DI.gradient(fs, DI.AutoForwardDiff(), xs)
-        ft, xt = c.build(Bramble.CpuPolyester())
+        ft, xt = c.build(Bramble.$(POLICY)())
         gt = DI.gradient(ft, DI.AutoForwardDiff(), xt)
         println("ORACLE ", $(repr(hook)), " ", C._relerr(gt, gs))
         for m in C.MODES
-            t = @elapsed r = C.evaluate(c; policy = Bramble.CpuPolyester(), mode = m)
+            t = @elapsed r = C.evaluate(c; policy = Bramble.$(POLICY)(), mode = m)
             println("CASE_RESULT ", $(repr(hook)), " ", m, " ", r.status, " ", r.relerr, " ",
                 round(t; digits = 1))
             isempty(r.error) || println("CASE_ERROR ", m, ": ", r.error)
@@ -39,8 +47,9 @@ function child_source(hook)
 end
 
 Base.include(Main, HARNESS)
-hooks = isempty(ARGS) ?
-        [c.hook for c in (EnzymePolicyCases.CASES..., EnzymePolicyCases.CAPTURES...)] : ARGS
+hooks = !isempty(ARGS) ? ARGS : POLICY == "CpuThreaded" ?
+        [c.hook for c in EnzymePolicyCases.THREADED] :
+        [c.hook for c in (EnzymePolicyCases.CASES..., EnzymePolicyCases.CAPTURES...)]
 julia = Base.julia_cmd()
 for hook in hooks
     cmd = `$julia --startup-file=no --project=$(Base.active_project()) --threads=$(Threads.nthreads()) -e $(child_source(hook))`
@@ -50,6 +59,6 @@ for hook in hooks
     for line in split(text, '\n')
         any(k -> startswith(line, k), ("CASE_", "ORACLE", "EXT")) && println(line)
     end
-    p.exitcode == 0 || println("CHILD_FAILED ", hook, " exit ", p.exitcode, "\n", last(text, 1500))
+    success(p) || println("CHILD_FAILED ", hook, " exit ", p.exitcode, " signal ", p.termsignal, "\n", last(text, 1500))
     flush(stdout)
 end
