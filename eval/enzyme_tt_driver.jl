@@ -1,0 +1,55 @@
+# eval/enzyme_tt_driver.jl: Enzyme, directly and through DifferentiationInterface, through the
+# ThreadTeams hooks (S5.2, gpena/Bramble.jl#1125).
+#
+#     julia --startup-file=no --threads=4 --project=<env> eval/enzyme_tt_driver.jl [hook...]
+#
+# Each case of `test/ext/enzyme_policy_cases.jl` (`CASES` and `CAPTURES`, a copy that loads
+# BrambleThreadTeams in place of Polyester) runs in a child process of its own, since one
+# case's Enzyme compile can peak near 7 GB. The child takes the gradient under `CpuPolyester`,
+# which runs on the team, in the modes `:reverse` (Enzyme directly), `:di_reverse` and
+# `:forward` (through DifferentiationInterface), each against ForwardDiff under the same
+# policy; and it prints how far that oracle is from ForwardDiff under `CpuSerial`. Polyester is
+# not loaded, so `BrambleEnzymePolyesterExt` is not either: the only rules between Enzyme and
+# the team are ThreadTeams' own. The child asserts that.
+const HARNESS = joinpath(@__DIR__, "enzyme_policy_cases_tt.jl")
+
+function child_source(hook)
+    return """
+        using Bramble, BrambleThreadTeams, Enzyme, ForwardDiff
+        import DifferentiationInterface as DI
+        Base.get_extension(Bramble, :BrambleEnzymePolyesterExt) === nothing ||
+            error("BrambleEnzymePolyesterExt is loaded")
+        println("EXT BrambleEnzymeExt loaded: ", Base.get_extension(Bramble, :BrambleEnzymeExt) !== nothing)
+        Base.include(Main, $(repr(HARNESS)))
+        C = EnzymePolicyCases
+        c = C.case($(repr(hook)))
+        fs, xs = c.build(Bramble.CpuSerial())
+        gs = DI.gradient(fs, DI.AutoForwardDiff(), xs)
+        ft, xt = c.build(Bramble.CpuPolyester())
+        gt = DI.gradient(ft, DI.AutoForwardDiff(), xt)
+        println("ORACLE ", $(repr(hook)), " ", C._relerr(gt, gs))
+        for m in C.MODES
+            t = @elapsed r = C.evaluate(c; policy = Bramble.CpuPolyester(), mode = m)
+            println("CASE_RESULT ", $(repr(hook)), " ", m, " ", r.status, " ", r.relerr, " ",
+                round(t; digits = 1))
+            isempty(r.error) || println("CASE_ERROR ", m, ": ", r.error)
+            flush(stdout)
+        end
+        """
+end
+
+Base.include(Main, HARNESS)
+hooks = isempty(ARGS) ?
+        [c.hook for c in (EnzymePolicyCases.CASES..., EnzymePolicyCases.CAPTURES...)] : ARGS
+julia = Base.julia_cmd()
+for hook in hooks
+    cmd = `$julia --startup-file=no --project=$(Base.active_project()) --threads=$(Threads.nthreads()) -e $(child_source(hook))`
+    out = IOBuffer()
+    p = run(pipeline(ignorestatus(cmd); stdout = out, stderr = out))
+    text = String(take!(out))
+    for line in split(text, '\n')
+        any(k -> startswith(line, k), ("CASE_", "ORACLE", "EXT")) && println(line)
+    end
+    p.exitcode == 0 || println("CHILD_FAILED ", hook, " exit ", p.exitcode, "\n", last(text, 1500))
+    flush(stdout)
+end
