@@ -36,12 +36,12 @@ if KIND == "load"
     W = gridspace(Ω)
     u = Rₕ(W, x -> 1 + sum(abs2, x))
     w = similar(u)
-    t1 = @elapsed D₋ₓ!(w, u)
+    t1 = @elapsed Bramble.D₋ₓ!(w, u)
     println("LOAD\t$CONFIG\t$t\t$t1")
 elseif KIND == "inval"
     using Bramble
     using SnoopCompileCore
-    invs = @snoop_invalidations load_config()
+    invs = @eval Main SnoopCompileCore.@snoop_invalidations load_config()
     using SnoopCompile
     trees = invalidation_trees(invs)
     n = length(uinvalidated(invs))
@@ -60,7 +60,7 @@ elseif KIND == "metal"
         W = gridspace(Ω)
         u = element(W, 1.0f0)
         w = similar(u)
-        D₋ₓ!(w, u)
+        Bramble.D₋ₓ!(w, u)
         Array(parent(w))
     end
     println("METAL\t$CONFIG\t$t1\t$t2")
