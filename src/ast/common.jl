@@ -144,6 +144,48 @@ end
     _each_pair((l, r) -> (r[1], l[2] * r[2] * vol), left, right)
 end
 
+# --- Structural padding (gpena/Bramble.jl#800 prototype) --------------------------- #
+#
+# A weight of a restriction `form` padded (`_PadOutside`, region_restriction.jl) carries a
+# mask beside its value: bit 1 set when the entry is in the sparsity pattern, bit 2 when it
+# is live. Outside its region the restriction answers its operand's stencil with every entry
+# absent (mask 0, where an unpadded node answered `()`); a tap it zeroed in place (a shifted
+# restriction, a clamped tap) is present and dead (mask 1, a stored zero as before). Products
+# and scales keep the mask (`*` below), a product's entry is live only where both factors
+# are, and the walk (`_visit_entries`, bilinear_traversal.jl) skips an absent entry and adds
+# nothing for a dead one. So a padded slot is never multiplied into the matrix: an `Inf`
+# beside padding stays `Inf`, and the stencil has one length and one type at every point.
+struct _Padded{T}
+    w::T
+    m::UInt8
+end
+const _PRESENT = 0x01
+const _LIVE = 0x03
+@inline Base.:*(a::_Padded, b::Number) = _Padded(a.w * b, a.m)
+@inline Base.:*(b::Number, a::_Padded) = _Padded(b * a.w, a.m)
+@inline Base.:*(a::_Padded, b::_Padded) = _Padded(a.w * b.w, a.m & b.m)
+@inline _masked(w, m::UInt8) = _Padded(w, m)
+@inline _masked(w::_Padded, m::UInt8) = _Padded(w.w, w.m & m)
+@inline _pad_mask(s::Tuple, m::UInt8) = _each_entry(
+    t -> (Base.front(t)..., _masked(t[end], m)), s)
+@inline _pad_absent(s::Tuple) = _pad_mask(s, 0x00)
+@inline _pad_live(s::Tuple) = _pad_mask(s, _LIVE)
+# Whether an entry is in the pattern, and what it adds: its weight if live, else zero.
+@inline _present(::Any) = true
+@inline _present(w::_Padded) = (w.m & _PRESENT) != 0x00
+@inline _value(w) = w
+@inline _value(w::_Padded) = ifelse((w.m & 0x02) != 0x00, w.w, zero(w.w))
+# A stencil's weights all padded where one is, so the walk indexes one type.
+@inline _padded_all(wts::Tuple) = _any_padded(wts) ? _each_entry(w -> _masked(w, _LIVE), wts) :
+                                  wts
+@generated _any_padded(::T) where {T <: Tuple} = any(p -> p <: _Padded, fieldtypes(T))
+# A weight scaled by `one(T)` or zeroed: a padded one is kept and marked dead instead.
+@inline _gate_weight(w, keep::Bool, ::Type{T}) where {T} = w * (keep ? one(T) : zero(T))
+@inline _gate_weight(w::_Padded, keep::Bool, ::Type{T}) where {T} = _Padded(
+    w.w * one(T), keep ? w.m : w.m & _PRESENT)
+@inline _gate_stencil(s::Tuple, keep::Bool, ::Type{T}) where {T} = _each_entry(
+    t -> (Base.front(t)..., _gate_weight(t[end], keep, T)), s)
+
 @inline scale_stencil(inner::Tuple, scalar::Number) = _each_entry(
     t -> (Base.front(t)..., t[end] * scalar), inner)
 # The sign of `-` (`_MinusOne`, ast.jl) in an operator that never went through `form`, whose

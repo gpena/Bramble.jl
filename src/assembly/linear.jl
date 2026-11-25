@@ -382,7 +382,10 @@ end
 # The zero of every coefficient, offsets kept: `zero` rather than a `false` scale, so the
 # zero is `+0.0` whatever the sign of the probed value.
 # `_each_entry` rather than `map`, which boxes past 32 entries.
-@inline _zero_entries(s::Tuple) = _each_entry(t -> (Base.front(t)..., zero(t[end])), s)
+@inline _zero_entries(s::Tuple) = _each_entry(t -> (Base.front(t)..., _zeroed(t[end])), s)
+# A padded weight (#800) is not zeroed but marked dead, its value kept.
+@inline _zeroed(w) = zero(w)
+@inline _zeroed(w::_Padded) = _Padded(w.w, w.m & _PRESENT)
 
 # A label's column in the word matrix, or 0 for a label the mesh lacks: the walk reports
 # that one (`_validate_term_markers`), not `form`.

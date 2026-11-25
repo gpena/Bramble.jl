@@ -829,8 +829,7 @@ end
     Ishift = _clamped_shift(m, I, Val(Dim), delta)
     at = _fixed_stencil(op, space, Ishift, markers, LinearIndices(indices(m))[Ishift])
     T = eltype(space)
-    on_grid = Ishift[Dim] == I[Dim] + delta ? one(T) : zero(T)
-    return scale_stencil(shift_stencil(at, Val(Dim), delta), on_grid)
+    return _gate_stencil(shift_stencil(at, Val(Dim), delta), Ishift[Dim] == I[Dim] + delta, T)
 end
 
 # `op`'s stencil at `J`, of one length at every point. A tapped node over a restriction, or
