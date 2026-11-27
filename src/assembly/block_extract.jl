@@ -361,22 +361,39 @@ end
 
 _collect_region_labels(op) = ()
 
+# Whether `pred` holds for a node of type `T` or any node under it, found from the type
+# alone: the walk follows every field of a node that is a `LazyOp` or a `Tuple`. `pred(T)`
+# answers `true` (found), `false` (not here, look in the fields) or `nothing` (not here,
+# and nothing under it counts either). `on_abstract` is the answer for a node or a field
+# whose type is not concrete, as it cannot be read. One `@nospecialize` method, folded at
+# compile time, so each predicate below is one compiled instance. It is defined before
+# the generators that call it, which run in the world it was defined in.
+Base.@nospecializeinfer Base.@assume_effects :foldable function _type_any(
+        pred, @nospecialize(T), on_abstract::Bool)
+    T isa DataType || return on_abstract
+    found = pred(T)
+    found === nothing && return false
+    found && return true
+    isconcretetype(T) || return on_abstract
+    for i in 1:fieldcount(T)
+        F = fieldtype(T, i)
+        isconcretetype(F) || return on_abstract
+        F <: Union{LazyOp, Tuple} && _type_any(pred, F, on_abstract) && return true
+    end
+    return false
+end
+
+_is_restriction(@nospecialize(T)) = T <: RegionRestriction
+
 # Whether a node of type `T` can hold a `RegionRestriction` where `_collect_region_labels`
-# looks; `false` only when its labels are surely `()`. Read off the type alone, one
-# `@nospecialize` method folded at compile time, so a walk of a term restricting nothing
-# compiles no `_collect_region_labels` instance per node type. A field of abstract type
-# answers `true`.
+# looks; `false` only when its labels are surely `()`. Read off the type alone, so a walk
+# of a term restricting nothing compiles no `_collect_region_labels` instance per node
+# type. A field of abstract type answers `true`.
 Base.@nospecializeinfer Base.@assume_effects :foldable function _may_restrict(
         @nospecialize(T))
-    T isa DataType || return true
-    T <: RegionRestriction && return true
-    T <: UnaryWrapper && return _may_restrict(fieldtype(T, :inner_op))
-    if T <: Union{BilinearProduct, LinearProduct, OperatorAdd}
-        return _may_restrict(fieldtype(T, :left_op)) ||
-               _may_restrict(fieldtype(T, :right_op))
-    end
-    return !isconcretetype(T)
+    return _type_any(_is_restriction, T, true)
 end
+precompile(_may_restrict, (Any,))
 
 """
     _validate_term_markers(term, mesh_markers, context::String)
