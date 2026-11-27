@@ -1037,6 +1037,12 @@ _rt_negated(W) = form(W, W, (u, v) -> innerₕ(u, v) - innerₕ(D₋ₓ(u), v))
     @test ast.right_op.scalar === -1
     @test !occursin("_MinusOne", string(typeof(ast)))
     @test occursin(" - ", Bramble.expression(_rt_negated(Wₕ)))
+    # One walk lowers the sign always and a loose scalar only when asked (#1053).
+    Sc = Bramble.OperatorScale
+    s = Sc(2.0f0, -u) + (-u)
+    @test Bramble._lower_scalars(s, Val(false)) === Sc(2.0f0, Sc(-1, u)) + Sc(-1, u)
+    @test Bramble._lower_scalars(s, Val(true)) === Sc(2.0, Sc(-1, u)) + Sc(-1, u)
+    @test Bramble._lower_scalars(u + 2.0 * u, Val(true)) === u + 2.0 * u
 
     # Each of these threw `Int64(::_MinusOne)` while the sign was an `Integer`.
     lap(u, v) = innerₕ(D₋ₓ(u), D₋ₓ(v)) + innerₕ(D₋ᵧ(u), D₋ᵧ(v))

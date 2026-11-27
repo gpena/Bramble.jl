@@ -733,23 +733,27 @@ function _distribute_wrapper(op, inner)
     return s isa OperatorAdd ? _distribute_wrapper(op, s) : _rewrap_inner(op, s)
 end
 
-# --- The sign, lowered --------------------------------------------------------------- #
+# --- The sign and the loose scalars, lowered ----------------------------------------- #
 
-# `op` with each sign `_MinusOne` (ast.jl) left after `simplify_ast` stored as the `Int`
-# `-1` it stands for, every other node as it was. `form` calls it on the simplified tree, so
+# `op` with every constant scale's scalar lowered in one walk: each sign `_MinusOne`
+# (ast.jl) left after `simplify_ast` stored as the `Int` `-1` it stands for, and, when `N`,
+# each loose scalar made a `Float64` (`_LooseScalar`, bilinear.jl, which decides `N`); every
+# other node as it was. `form` calls it on the simplified tree (`_normalise_scalars`), so
 # what assembles, checks symmetry, splits into Kronecker factors or prints holds the `Int`
-# `-1` and the sign never meets Base's arithmetic. Read off the types: a node holding no sign
-# comes back as itself (`_rewrap_inner`'s shortcut, a sum or product rebuilt equal).
-@inline _lower_signs(op) = op
-@inline function _lower_signs(op::OperatorScale{D, _MinusOne}) where {D}
-    return OperatorScale(-1, _lower_signs(op.inner_op))
-end
-@inline _lower_signs(op::UnaryWrapper) = _rewrap_inner(op, _lower_signs(op.inner_op))
+# `-1` and the sign never meets Base's arithmetic. A node whose scalars do not change comes
+# back as itself (`_rewrap_inner`'s shortcut, a sum or product rebuilt equal).
+@inline _lower_scalars(op, ::Val) = op
+@inline _lower_scalars(op::UnaryWrapper, n::Val) = _rewrap_inner(
+    op, _lower_scalars(op.inner_op, n))
+@inline _lower_scalars(op::OperatorScale, n::Val) = OperatorScale(
+    _lowered_scalar(op.scalar, n), _lower_scalars(op.inner_op, n))
+@inline _lowered_scalar(c, ::Val) = c
+@inline _lowered_scalar(::_MinusOne, ::Val) = -1
 # A sum from one generated body, as `simplify_ast(::OperatorAdd)`: one method per partial sum
 # took 1.5 s to infer over the 256 products of a form mixing 16 terms on both sides
 # (gpena/Bramble.jl#1098). The generator is defined before it, as the precompile run needs.
 function _lowered_sum_expr(@nospecialize(T), path)
-    T <: OperatorAdd || return :(_lower_signs($path))
+    T <: OperatorAdd || return :(_lower_scalars($path, n))
     return :(OperatorAdd($(_lowered_sum_expr(fieldtype(T, :left_op), :($path.left_op))),
         $(_lowered_sum_expr(fieldtype(T, :right_op), :($path.right_op)))))
 end
@@ -757,18 +761,18 @@ end
 # The recursion it unrolls is kept for a sum whose type is not concrete, where a generator
 # cannot run and inference would give up on the whole tree: `form` with run-time component
 # indices infers a `Union` holding such a sum.
-@inline function _lower_signs(op::OperatorAdd)
+@inline function _lower_scalars(op::OperatorAdd, n::Val)
     if @generated
         return _lowered_sum_expr(op, :op)
     else
-        return OperatorAdd(_lower_signs(op.left_op), _lower_signs(op.right_op))
+        return OperatorAdd(_lower_scalars(op.left_op, n), _lower_scalars(op.right_op, n))
     end
 end
-@inline function _lower_signs(op::BilinearProduct{D, W}) where {D, W}
-    l, r = _lower_signs(op.left_op), _lower_signs(op.right_op)
+@inline function _lower_scalars(op::BilinearProduct{D, W}, n::Val) where {D, W}
+    l, r = _lower_scalars(op.left_op, n), _lower_scalars(op.right_op, n)
     return BilinearProduct{D, W}(op.inner, l, r)
 end
-@inline function _lower_signs(op::LinearProduct{D, W}) where {D, W}
-    l, r = _lower_signs(op.left_op), _lower_signs(op.right_op)
+@inline function _lower_scalars(op::LinearProduct{D, W}, n::Val) where {D, W}
+    l, r = _lower_scalars(op.left_op, n), _lower_scalars(op.right_op, n)
     return LinearProduct{D, W}(op.inner, l, r)
 end

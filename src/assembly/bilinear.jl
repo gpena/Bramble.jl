@@ -381,7 +381,7 @@ Base.@constprop :aggressive function _bilinear_form(Wₕ, Vₕ, raw_ast)
     E = promote_type(eltype(Wₕ), eltype(Vₕ))
     N = _join_eltype(_leaf_eltype(Wₕ), _leaf_eltype(Vₕ))
     ast = _split_restricted_products(
-        _normalise_scalars(_lower_signs(simplify_ast(resolved)), N), E)
+        _normalise_scalars(simplify_ast(resolved), N), E)
     _check_space_components(ast, Wₕ, trial_component_or_nothing, "trial")
     _check_space_components(ast, Vₕ, test_component_or_nothing, "test")
     _check_form_meshes(ast, Wₕ, Vₕ)  # linear.jl (gpena/Bramble.jl#629, #685)
@@ -454,11 +454,12 @@ function _type_scale_depth(T)
 end
 
 # Whether every scalar of `T` promotes with `Float64` to `Float64` and every data value
-# of `T` is a `Float64`.
+# of `T` is a `Float64`. A sign `_MinusOne` counts as the `Int` `-1` it is lowered to.
 function _float64_scalar(S)
-    S isa DataType &&
-        (S <: Base.RefValue ? _float64_scalar(S.parameters[1]) :
-         S <: Real && promote_type(Float64, S) === Float64)
+    S === _MinusOne && return true
+    S isa DataType || return false
+    S <: Base.RefValue && return _float64_scalar(S.parameters[1])
+    return S <: Real && promote_type(Float64, S) === Float64
 end
 function _float64_data(V)
     V === Float64 && return true
@@ -479,7 +480,6 @@ end
 precompile(_type_loose_scalars, (Any,))
 precompile(_type_scale_depth, (Any,))
 precompile(_type_float64_values, (Any,))
-@generated _holds_loose_scalar(::T) where {T} = _type_loose_scalars(T)
 # Julia 1.14 does not run a generator while inferring a call with a `Type{E}` argument if
 # the generator reads `E`: the call inferred `Any`, and so did `_split_restricted_products`
 # (gpena/Bramble.jl#1282). It does run one for a `Val{E}`, so the generators here and below
@@ -497,28 +497,14 @@ precompile(_type_float64_values, (Any,))
 @inline _join_eltype(T) = T
 @inline _join_eltype(T, U, rest...) = T === U ? _join_eltype(T, rest...) : Nothing
 
-# `ast` with its loose scalars converted where that keeps the matrix (above), for spaces
-# whose every leaf has element type `E` (`Nothing` where two leaves' differ). `::Bool`:
+# `ast` with its signs lowered and its loose scalars converted where that keeps the matrix
+# (above), in one walk (`_lower_scalars`, simplifier.jl), for spaces whose every leaf has
+# element type `E` (`Nothing` where two leaves' differ). Decided on the tree before its
+# signs are lowered, which `_float64_scalar` counts as the `Int` `-1` they become. `::Bool`:
 # JET saw a runtime dispatch on an `Any` operand here (#913); every method is `Bool`.
-@inline _normalise_scalars(ast, ::Type{E}) where {E} = _normalisable(ast, E)::Bool ?
-                                                       _normalised(ast) : ast
-@inline _normalised_in(op) = _holds_loose_scalar(op) ? _normalised(op) : op
-@inline _normalised(op) = op
-@inline _normalised(op::UnaryWrapper) = _rewrap_inner(op, _normalised_in(op.inner_op))
-@inline _normalised(op::OperatorScale) = OperatorScale(
-    _normalised_scalar(op.scalar), _normalised_in(op.inner_op))
-@inline _normalised(op::OperatorAdd) = OperatorAdd(
-    _normalised_in(op.left_op), _normalised_in(op.right_op))
-@inline function _normalised(op::BilinearProduct{D, W}) where {D, W}
-    l, r = _normalised_in(op.left_op), _normalised_in(op.right_op)
-    return BilinearProduct{D, W}(op.inner, l, r)
-end
-@inline function _normalised(op::LinearProduct{D, W}) where {D, W}
-    l, r = _normalised_in(op.left_op), _normalised_in(op.right_op)
-    return LinearProduct{D, W}(op.inner, l, r)
-end
-@inline _normalised_scalar(c) = c
-@inline _normalised_scalar(c::_LooseScalar) = Float64(c)
+@inline _normalise_scalars(ast, ::Type{E}) where {E} = _lower_scalars(
+    ast, Val(_normalisable(ast, E)::Bool))
+@inline _lowered_scalar(c::_LooseScalar, ::Val{true}) = Float64(c)
 
 # --- At most two restricted summands per product (gpena/Bramble.jl#727) ------------- #
 #
