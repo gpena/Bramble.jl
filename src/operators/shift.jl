@@ -309,11 +309,12 @@ end
     )
 end
 
-# The operand's stencil at `I` itself, read only where it is used: a bare leaf's is relabelled
-# as it stands. Every other operand is evaluated afresh at the shifted point, so reading it at
+# The operand's stencil at `I` itself, read only where it is used: a leaf's (`_AnyLeaf`) is
+# relabelled as it stands, so this method and the relabel one in `ast/common.jl` take the same
+# leaves. Every other operand is evaluated afresh at the shifted point, so reading it at
 # `I` too doubled the work per level of nested shifts, 2^depth in all, once `simplify_ast`
 # stopped merging them (gpena/Bramble.jl#530). The other paths ignore `nothing`.
-@inline _shift_operand_stencil(op::_BareLeaf, space, I, markers, lin_idx::Int) = local_stencil(
+@inline _shift_operand_stencil(op::_AnyLeaf, space, I, markers, lin_idx::Int) = local_stencil(
     op, space, I, markers, lin_idx
 )
 @inline _shift_operand_stencil(op, space, I, markers, lin_idx::Int) = nothing
@@ -321,7 +322,7 @@ end
 # A chain of shifts down to a bare leaf is re-evaluated inline, as the leaf itself is
 # (`_wraps_leaf`, `ast/common.jl`): each link has one tap, so inlining grows the code by the
 # chain's length, not taps^depth. Out of line, `S₊ₓ(S₊ₓ(u))` paid a call per link per point.
-# The one-link case is the `StencilNode{D, Dim, <:_BareLeaf}` method in `average.jl`.
+# The one-link case is the `StencilNode{D, Dim, <:_AnyLeaf}` method in `average.jl`.
 @inline _wraps_leaf(op::ShiftNode{D, Dim, <:ShiftNode}) where {D, Dim} = _wraps_leaf(op.inner_op)
 
 @inline _shift_node_stencil(

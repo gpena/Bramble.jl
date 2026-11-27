@@ -197,6 +197,26 @@ end
     @test Bramble._wraps_leaf(M₊ₓ(u))
     @test Bramble._wraps_leaf(Mcᵧ(v))
     @test !Bramble._wraps_leaf(M₊ₓ(D₋ᵧ(u)))
+
+    # a component leaf `u(i)` is a leaf too, so its averages relabel inline (#995)
+    r = Ref{Any}()
+    V = Wₕ^Val(2)
+    form(V, V, (u, v) -> (r[] = (u, v); innerₕ(u, v)))
+    u1, v2 = r[][1](1), r[][2](2)
+    @test u1 isa Bramble.IndexedTrialFunction
+    @test v2 isa Bramble.IndexedTestFunction
+    @test Bramble._wraps_leaf(M₊ₓ(u1))
+    @test Bramble._wraps_leaf(Mcᵧ(v2))
+    @test Bramble._wraps_leaf(Mₓ(u1))
+    @test !Bramble._wraps_leaf(M₊ₓ(D₋ᵧ(u1)))
+    @test Bramble._wraps_leaf(Bramble.D₋ₓ(u1))
+    # and a shift of one reads the scalar leaf's stencil at every point, the last included
+    lin = LinearIndices(Bramble.indices(Ωₕ))
+    for s in (Bramble.forward_shift, Bramble.backward_shift), I in (first(lin), last(lin))
+        J = CartesianIndices(lin)[I]
+        st(w) = Bramble.local_stencil(s(w, Val(1)), Wₕ, J, nothing, I)
+        @test st(u1) === st(u)
+    end
 end
 
 end # module SpaceAverageTests
