@@ -698,9 +698,9 @@ _lit_mixed_pair(V) = form(V, V, (u, v) -> innerₕ(u(1), (v(1) + v(2)) + (v(2) +
         D₋ₓ(test_function(Vₕ)(1) + test_function(Vₕ)(2)))
 end
 
-# A shift is a stencil node like a difference (src/ast/stencil_nodes.jl, #767), so the
-# restricted-product split distributes it over a restricted sum: one summand per
-# restriction, each a shift of its own, where it was one summand before.
+# A shift is a stencil node like a difference (`StencilNode`, src/operators/node_family.jl,
+# #767), so the restricted-product split distributes it over a restricted sum: one summand
+# per restriction, each a shift of its own, where it was one summand before.
 @testset "shift over a restricted sum: split" begin
     I = interval(0.0, 1.0)
     Ωd = domain(I × I, :l => :left, :r => :right, :b => :bottom, :t => :top)
