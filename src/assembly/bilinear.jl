@@ -962,7 +962,7 @@ end
 # before its distribution: each piece meets the other side's in a product of its own, and
 # where those box anyway the split only adds walks. `innerₕ(Mₓ(D₊ᵧ(Rₕ(:l, u) +
 # Rₕ(:r, u))), Mₓ(D₊ᵧ(Rₕ(:b, v) + Rₕ(:t, v))) + v)` refilled 157600 B against 130512 B.
-@inline _summands_of(op::_AverageNode, ::Val{true}) = (op,)
+@inline _summands_of(op::_AverageJumpNode, ::Val{true}) = (op,)
 @inline _summands_of(op, paired) = (op,)
 
 # A product's operand expanded as above, and a grid function scale over a sum holding a
@@ -1013,7 +1013,7 @@ end
 # twin, paired in one sum, boxed (62496 B, gpena/Bramble.jl#759). An average or a jump
 # reads several points too: `Mₓ(D₊ᵧ(Rₕ(:l, v)))` and `D₋ₓ(M₊ᵧ(Rₕ(:l, v)))` with their twins
 # boxed 38304 B. Each such level over a restricted one adds a bit, so such a summand takes a
-# sum of its own at any depth. A shift is a stencil node too (ast/stencil_nodes.jl) and
+# sum of its own at any depth. A shift is a stencil node too (`StencilNode`, node_family.jl) and
 # counts the same way.
 #
 # A restriction over such a summand adds a bit as well, as its `()` outside the region is

@@ -1,6 +1,7 @@
 module FormLinearTests
 
 using Test
+using InteractiveUtils: subtypes
 using Bramble
 using Bramble: execution_policy
 # Internal names: defined and documented, not exported.
@@ -45,6 +46,11 @@ using Bramble:
                weights
 using ..TestUtils: alloc_test, @test_allocs, _graded_mesh, _Const, _x1, _x2, _exp_x1,
                    _sin_x1, _x1_plus_x2
+
+# The concrete types below `T`, found through the abstract hierarchy.
+function _concrete_nodes(T)
+    return isabstracttype(T) ? reduce(vcat, _concrete_nodes.(subtypes(T)); init = Type[]) : [T]
+end
 
 # Assembling the right-hand side of a system.
 #
@@ -1746,16 +1752,45 @@ end
     @test Bramble._vector_storage(um) === parent(um)
     @test Bramble._host_array(2.5) === 2.5
 
-    # every `@node_family` node is rebuilt around its walked operand, here the test
-    # function, which the walk returns untouched
+    # every tapped node is rebuilt around its walked operand, here the test function,
+    # which the walk returns untouched
     v = TestFunction{2}()
     @test Bramble._host_sources(v) === v
-    for N in (:BackwardDifference, :ForwardDifference, :CenteredDifference,
-        :StarDifference, :CrossWeightedDifference, :BackwardAverage, :ForwardAverage,
-        :CenteredAverage, :JumpNode)
-        node = getfield(Bramble, N){2, 1, typeof(v)}(v)
+    for N in _concrete_nodes(Bramble.TappedNode)
+        node = N{2, 1, typeof(v)}(v)
         @test Bramble._host_sources(node) === node
     end
+end
+
+@testset "Tapped node family" begin
+    # Every list of the tapped nodes derives from `TappedNode` (#805), so a stencil node
+    # added without one of its two families would be missed by `_same_operator_shape`, the
+    # `_type_value` scaling and the restricted-product rule alike, silently.
+    stencil = _concrete_nodes(Bramble.StencilNode)
+    @test Bramble.ShiftNode in stencil
+    @test length(stencil) == 11
+    u, v = TrialFunction{2}(), TestFunction{2}()
+    host_fallback = Tuple{typeof(Bramble._host_sources), Any}
+    for N in stencil
+        N === Bramble.ShiftNode && continue
+        @test N <: Bramble.TappedNode
+        @test (N <: Bramble._DifferenceNode) != (N <: Bramble._AverageJumpNode)
+        # a trial and a test operand differ in `OpType` alone: the same operator
+        @test Bramble._same_operator_shape(N{2, 1, typeof(u)}(u), N{2, 1, typeof(v)}(v))
+        @test !Bramble._same_operator_shape(N{2, 1, typeof(u)}(u), N{2, 2, typeof(v)}(v))
+        @test !Bramble._same_operator_shape(N{2, 1, typeof(u)}(u), N{3, 1, TestFunction{3}}(
+            TestFunction{3}()))
+        for M in stencil
+            (M === Bramble.ShiftNode || M === N) && continue
+            @test !Bramble._same_operator_shape(
+                N{2, 1, typeof(u)}(u), M{2, 1, typeof(v)}(v))
+        end
+        m = which(Bramble._host_sources, Tuple{N{2, 1, typeof(v)}})
+        @test m.sig !== host_fallback
+    end
+    @test !(Bramble.ShiftNode <: Bramble.TappedNode)
+    @test Bramble.SecondDifference <: Bramble._DifferenceNode
+    @test Bramble.JumpNode <: Bramble._AverageJumpNode
 end
 
 end # module FormLinearTests

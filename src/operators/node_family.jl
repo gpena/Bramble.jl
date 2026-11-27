@@ -36,6 +36,27 @@ halves are methods of the same function: `D₋(uₕ, Val(1))` differences a grid
 abstract type StencilNode{D, Dim, OpType <: LazyOp{D}} <: LazyOp{D} end
 
 """
+    TappedNode{D, Dim, OpType}
+
+The nodes whose stencil is ordered taps from {+1, 0, -1} along `Dim` with per-node weights:
+the one-sided, extended and second differences, the three averages, and the jump.
+`ShiftNode` is not one of them: it relabels its child's whole stencil rather than combining
+taps, so it subtypes `StencilNode` directly. Every list of these ten nodes dispatches on
+this type or on one of its two families, so a new tapped node is one supertype declaration
+(gpena/Bramble.jl#805).
+"""
+abstract type TappedNode{D, Dim, OpType <: LazyOp{D}} <: StencilNode{D, Dim, OpType} end
+
+# The six differences: backward, forward, centered, star, cross-weighted and second. The
+# family a method names when it must tell a difference from an average or the jump.
+abstract type _DifferenceNode{D, Dim, OpType <: LazyOp{D}} <: TappedNode{D, Dim, OpType} end
+
+# The three averages and the jump, which a restricted product keeps whole when both sides
+# are restricted (`_summands_of`, bilinear.jl). The jump is no average, but it is kept whole
+# the same way, so it sits with them.
+abstract type _AverageJumpNode{D, Dim, OpType <: LazyOp{D}} <: TappedNode{D, Dim, OpType} end
+
+"""
     _node_dimensional_expr(node_name, alias_name, alias_stem, what; source = nothing)
 
 Returns the expressions defining a node family's dimensional entry point,
