@@ -219,7 +219,7 @@ function _lower_sources(op::ShiftNode{D, Dim}, space) where {D, Dim}
 end
 
 # Every other one-operand node (scales, differences, averages, jumps) lowers its operand,
-# as `_lower_signs` does: the node reads its operand at the same points either way.
+# as `_lower_scalars` does: the node reads its operand at the same points either way.
 _lower_sources(op::UnaryWrapper, space) = _rewrap_inner(op, _lower_sources(op.inner_op, space))
 
 # Two exceptions. A restricted source is called only at the points its region reaches, on
@@ -453,10 +453,11 @@ function form(Wₕ, f)
     raw_ast = f(test_function(Wₕ))
     _validate_form_expression(raw_ast, Val(D), Val(:linear))
     E = eltype(Wₕ)
-    # Real coefficients made `Float64` first where that keeps the bits (bilinear.jl, #912).
+    # Signs lowered and real coefficients made `Float64` where that keeps the bits, in one
+    # walk (bilinear.jl, #912).
     ast = _split_restricted_products(
         _normalise_scalars(
-            _lower_signs(simplify_ast(_resolve_surfaces_for_space(resolve_ast(raw_ast), Wₕ))),
+            simplify_ast(_resolve_surfaces_for_space(resolve_ast(raw_ast), Wₕ)),
             _leaf_eltype(Wₕ)),
         E)
     _check_centered_meshes(ast, Wₕ)
