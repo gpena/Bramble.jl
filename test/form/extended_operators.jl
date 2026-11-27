@@ -166,7 +166,7 @@ end
     # diagonal), so the rows are compared exactly. The averages run on Float32, where an
     # average promoted through a Float64 literal would show, and also against their
     # `stencil_matrix` (the `AvgOp` weights).
-    @testset "Node stencils against the Kronecker oracle (#1037)" begin
+    @testset "Node stencils vs Kronecker (#1037)" begin
         u = TrialFunction{2}()
 
         # the node's stencil as a matrix, one row per point; an off-grid tap is counted,
