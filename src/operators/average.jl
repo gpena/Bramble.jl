@@ -580,8 +580,9 @@ end
     return (q, 2q, q)
 end
 
-# The wrappers whose operand is a bare trial or test leaf (see `_wraps_leaf`, ast/common.jl).
-@inline _wraps_leaf(::StencilNode{D, Dim, <:_BareLeaf}) where {D, Dim} = true
+# The wrappers whose operand is a trial or test leaf, a component one (`u(i)`) included (see
+# `_wraps_leaf`, ast/common.jl).
+@inline _wraps_leaf(::StencilNode{D, Dim, <:_AnyLeaf}) where {D, Dim} = true
 
 # ==============================================================================
 # Expression rendering (gpena/Bramble.jl#274)

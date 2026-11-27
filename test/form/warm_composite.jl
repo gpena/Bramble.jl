@@ -17,7 +17,7 @@ using Bramble: ReplaySink, _factored_walk, visit_bilinear_stencil, local_stencil
                entry_offsets, entry_weights, matrix_free_operator, restrict_to, πₕ,
                padded_space, D₋ₓ, D₋ᵧ, Dcₓ, Mₓ, Mᵧ
 using LinearAlgebra: norm
-using SparseArrays: nnz
+using SparseArrays: nnz, findnz
 using Random: seed!
 using ..TestUtils: WITH_3D_TESTS
 
@@ -94,16 +94,16 @@ factored(term, sp) = _factored_walk(
     C = constrained(Wg, u -> (:xmin => ∂ₙ(u) => 1.0,))
     padded = form(C, C, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v))).padded
     @test factored(padded.ast, padded_space(Wg))
-    # It reads a scalar padded leaf through the mesh's walk state, a composite one's leaf
-    # through the space itself, its out-of-line taps passing the space at each call (#876).
+    # It reads a padded leaf through the mesh's walk state (#876), a composite one's too now
+    # its component taps relabel inline (#995).
     Pg = padded_space(Wg)
-    @test Bramble._walk_space(Pg, typeof(padded.ast)) isa
-          Bramble.ScalarGridSpace{2, Float64, <:Any, <:Bramble.GhostMeshState}
+    state_space = Bramble.ScalarGridSpace{2, Float64, <:Any, <:Bramble.GhostMeshState}
+    @test Bramble._walk_space(Pg, typeof(padded.ast)) isa state_space
     Cg = padded_space(gridspace(rmesh((9, 7)); ghosts = :boundary)^Val(2))
     cus = units(form(Cg, Cg, elasticity))
     @test length(cus) == 10
-    @test all(((t, sp),) -> factored(t, sp) && Bramble._walk_space(sp, typeof(t)) === sp,
-        cus)
+    @test all(((t, sp),) -> factored(t, sp) && Bramble._walk_space(sp, typeof(t)) isa
+                            state_space, cus)
     # The matrix-free walk reads the composite leaf the same way, and applies the matrix.
     ac = form(Cg, Cg, elasticity)
     seed!(11)
@@ -111,6 +111,29 @@ factored(term, sp) = _factored_walk(
     @test matrix_free_operator(ac) * x ≈ assemble(ac) * x rtol = 1e-13
     # The matrix-free sinks keep the stencil walk, so they check this one independently.
     @test !_factored_walk(Bramble.ActionSink, typeof(us[1][1]), typeof(us[1][2]))
+end
+
+# A tap over a component leaf `u(i)` relabels it inline, as one over a scalar leaf does
+# (#995). Each term of a composite form, assembled alone, against the same term unindexed
+# on the scalar space: its block bit for bit, every boundary row included. A term at a time,
+# since a block's terms summed in one scalar form accumulate in another order.
+@testset "Component leaves relabel inline, blocks vs the scalar space (#995)" begin
+    W = gridspace(rmesh((9, 7)))
+    n = ndofs(W)
+    V = W^Val(2)
+    for f in ((u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)), elasticity)
+        terms = Bramble._summands(form(V, V, f).ast)
+        @test length(terms) == (f === elasticity ? 13 : 4)
+        for term in terms
+            j, i = Bramble.block_of(term, 2, 2)
+            A = assemble(form(V, V, (u, v) -> term))
+            S = assemble(form(W, W, (u, v) -> Bramble._kron_unindex(term)))
+            blk = A[((i - 1) * n + 1):(i * n), ((j - 1) * n + 1):(j * n)]
+            @test nnz(A) == nnz(S)
+            @test findnz(blk)[1:2] == findnz(S)[1:2]
+            @test isequal(blk, S)
+        end
+    end
 end
 
 refill_bytes(A, a) = (assemble!(A, a); @allocated assemble!(A, a))

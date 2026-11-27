@@ -147,7 +147,7 @@ end
 @inline scale_stencil(inner::Tuple, scalar::Number) = _each_entry(
     t -> (Base.front(t)..., t[end] * scalar), inner)
 # The sign of `-` (`_MinusOne`, ast.jl) in an operator that never went through `form`, whose
-# `_lower_signs` would have made it the `Int` `-1` it stands for.
+# `_lower_scalars` would have made it the `Int` `-1` it stands for.
 @inline scale_stencil(inner::Tuple, ::_MinusOne) = scale_stencil(inner, -1)
 
 """
@@ -469,13 +469,14 @@ read at the clamped point, so the stencil keeps one length and one type at every
 
 The stencil `inner_op` contributes `delta` points away in direction `Dim`, given `inner`, its
 stencil already evaluated at `I`. Called from a [`ShiftNode`](@ref), `inner` is that stencil
-only for a bare `TrialFunction` or `TestFunction`, and `nothing` for any other operand, whose
-paths below re-evaluate it at the shifted point and never read `inner`.
+only for a trial or test leaf (`TrialFunction`, `TestFunction` or a component `u(i)`,
+`v(i)`), and `nothing` for any other operand, whose paths below re-evaluate it at the
+shifted point and never read `inner`.
 
 The one place the "shift by relabelling" assumption is made, so the one place a node that
 cannot be relabelled has to be handled. The default dispatches on
 `stencil_shift_trait`: [`TranslationInvariantStencil`](@ref) evaluates `inner_op` at the
-shifted point and relabels its offsets (a bare trial or test leaf relabels `inner` itself);
+shifted point and relabels its offsets (a trial or test leaf relabels `inner` itself);
 [`PointDependentStencil`](@ref) evaluates `inner_op` at the shifted point, relabelling its
 offsets only when they are offsets (`_has_relative_offsets`): not for an interpolation's
 absolute columns or a source's value.
@@ -542,7 +543,8 @@ end
     return scale_stencil(shift_stencil(at_shift, Val(Dim), delta), on_grid)
 end
 
-# Whether `op` wraps a bare trial or test leaf directly. Such an operand's re-evaluation is
+# Whether `op` wraps a trial or test leaf directly, of a scalar space or a component of a
+# composite one (`_AnyLeaf`). Such an operand's re-evaluation is
 # a handful of flops and is inlined into each tap; anything deeper is called out of line
 # instead, since inlining a fresh evaluation per tap makes the generated code (and so the
 # first-call compile time) grow like taps^depth. Answered by dispatch on the operand's type
@@ -558,12 +560,13 @@ const _LeafNode = Union{_AnyLeaf, SourceFunction, SourceVector, SourceConstant, 
     IdentityOperator, ZeroOperator}
 @inline _wraps_leaf(::Any) = false
 @inline _wraps_leaf(::Union{
-    OperatorScale{D, S, <:_BareLeaf}, GridFunctionScale{D, S, <:_BareLeaf}}) where {D, S} = true
+    OperatorScale{D, S, <:_AnyLeaf}, GridFunctionScale{D, S, <:_AnyLeaf}}) where {D, S} = true
 
-# A bare leaf's stencil is the same everywhere, so relabelling it is exact.
+# A leaf's stencil is the same everywhere, so relabelling it is exact: a component leaf's
+# too, `((zero_offset(Val(D)), 1),)` like the scalar one's (#995).
 @inline _shifted_inner_stencil(
     ::TranslationInvariantStencil,
-    inner_op::Union{TrialFunction, TestFunction},
+    inner_op::_AnyLeaf,
     inner,
     space,
     I::CartesianIndex{D},
