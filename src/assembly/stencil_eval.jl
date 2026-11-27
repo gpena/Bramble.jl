@@ -121,26 +121,6 @@ _all_interpolated(side::_InterpSide, op::UnaryWrapper) = _all_interpolated(side,
 _has_interp(side::_InterpSide, op::UnaryWrapper) = _has_interp(side, op.inner_op)
 _is_dirac(op::UnaryWrapper) = _is_dirac(op.inner_op)
 
-"""
-    TappedNode{D, Dim}
-
-The nodes whose stencil is ordered taps from {+1, 0, -1} along `Dim` with per-node weights:
-the one-sided, extended and second differences, the three averages, and the jump. `ShiftNode` is not
-one of them -- it relabels its child's whole stencil rather than combining taps.
-"""
-const TappedNode{D, Dim} = Union{
-    BackwardDifference{D, Dim},
-    ForwardDifference{D, Dim},
-    CenteredDifference{D, Dim},
-    StarDifference{D, Dim},
-    CrossWeightedDifference{D, Dim},
-    SecondDifference{D, Dim},
-    BackwardAverage{D, Dim},
-    ForwardAverage{D, Dim},
-    CenteredAverage{D, Dim},
-    JumpNode{D, Dim}
-}
-
 @inline function local_stencil(
         op::TappedNode{D, Dim}, space, I::CartesianIndex{D}, markers, lin_idx::Int
 ) where {D, Dim}

@@ -491,7 +491,7 @@ function _type_value(T, E, L = E)
         return Base.promote_op(
             *, Base.promote_op(*, _type_value(T.parameters[3], E, L),
                 _type_value(T.parameters[4], E, L)), E)
-    elseif T <: Union{_DifferenceNode, _AverageNode}
+    elseif T <: TappedNode
         # every stencil node but a shift, which moves its operand's weights and scales none
         return Base.promote_op(*, E, _type_value(fieldtype(T, :inner_op), E, L))
     elseif T <: UnaryWrapper
@@ -1794,10 +1794,7 @@ end
 # The nodes holding one `inner_op` and nothing to copy: `OperatorScale`, `ShiftNode`,
 # `RegionRestriction` (its region and zero stencil kept) and the `@node_family` nodes
 # (`operators/node_family.jl`), each rebuilt around the walked operand by `_rewrap_inner`.
-function _host_sources(op::Union{OperatorScale, ShiftNode, RegionRestriction,
-        BackwardDifference, ForwardDifference, CenteredDifference, StarDifference,
-        CrossWeightedDifference, SecondDifference, BackwardAverage, ForwardAverage,
-        CenteredAverage, JumpNode})
+function _host_sources(op::Union{OperatorScale, ShiftNode, RegionRestriction, TappedNode})
     return _rewrap_inner(op, _host_sources(op.inner_op))
 end
 

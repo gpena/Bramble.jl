@@ -484,7 +484,7 @@ end
 
 An AST node representing a backward spatial averaging operator acting in dimension `Dim`.
 """
-struct BackwardAverage{D, Dim, OpType <: LazyOp{D}} <: StencilNode{D, Dim, OpType}
+struct BackwardAverage{D, Dim, OpType <: LazyOp{D}} <: _AverageJumpNode{D, Dim, OpType}
     inner_op::OpType
 end
 
@@ -493,7 +493,7 @@ end
 
 An AST node representing a forward spatial averaging operator acting in dimension `Dim`.
 """
-struct ForwardAverage{D, Dim, OpType <: LazyOp{D}} <: StencilNode{D, Dim, OpType}
+struct ForwardAverage{D, Dim, OpType <: LazyOp{D}} <: _AverageJumpNode{D, Dim, OpType}
     inner_op::OpType
 end
 
@@ -503,7 +503,7 @@ end
 An AST node representing the centered spatial averaging operator acting in dimension `Dim`,
 ``(u_{i-1} + 2 u_{i} + u_{i+1})/4``, zero on both end slices of `Dim`.
 """
-struct CenteredAverage{D, Dim, OpType <: LazyOp{D}} <: StencilNode{D, Dim, OpType}
+struct CenteredAverage{D, Dim, OpType <: LazyOp{D}} <: _AverageJumpNode{D, Dim, OpType}
     inner_op::OpType
 end
 
