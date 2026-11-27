@@ -30,11 +30,13 @@ the value, decides the pattern.
 @inline _stencil_taps(::BackwardAvgOp) = (0, -1)
 @inline _stencil_taps(::ForwardAvgOp) = (1, 0)
 @inline _stencil_taps(::CenteredAvgOp) = (-1, 0, 1)
+@inline _stencil_taps(::ForwardShiftOp) = (1,)
+@inline _stencil_taps(::BackwardShiftOp) = (-1,)
 
 # --- Host mirror for the dense fallback's per-point weight reads --------------------- #
 #
-# `_stencil_weights` reads its mesh through four queries alone (checked against all ten
-# methods below): the spacing at a point, the spacing to its forward neighbour, the point
+# `_stencil_weights` reads its mesh through four queries alone (checked against every
+# method below): the spacing at a point, the spacing to its forward neighbour, the point
 # count along one axis, and the element type. For a device-backed mesh (Metal.jl), reading
 # spacing straight off the mesh scalar-indexes a device array and is refused outright by the
 # scalar-indexing guard -- not merely slow, an error before the dense fallback (below,
@@ -195,6 +197,13 @@ end
     return (q, 2q, q)
 end
 
+# The shifts relabel values and measure nothing, so the one weight is 1 on every row. The
+# row with no neighbour has no entry at all, which leaves the pattern `spdiagm` stores.
+@inline _stencil_weights(
+    ::Union{ForwardShiftOp, BackwardShiftOp}, Ωₕ::Union{AbstractMeshType, _HostAxisSpacings},
+    I::CartesianIndex
+) = (one(_axis_eltype(Ωₕ)),)
+
 # --- Single-pass operator matrices: stencil_matrix ----------------------------------- #
 #
 # `stencil_matrix` fills one family's matrix in one sweep (count, then fill), with no
@@ -318,8 +327,9 @@ function _stencil_matrix(
 
     # Built on the host, where `setindex!` is a plain memory write, and handed to `MT` in
     # one `copyto!` -- not one device-side scalar write per stored entry (gpena/Bramble.jl#94;
-    # see `_shift_ones` for the same trade). `mirror` (above) is what makes `_stencil_weights`
-    # itself safe to call in this loop despite `Ωₕ` possibly being device-backed.
+    # the Kronecker oracle's `_shift_ones` makes the same trade). `mirror` (above) is what
+    # makes `_stencil_weights` itself safe to call in this loop despite `Ωₕ` possibly being
+    # device-backed.
     h = host_spacings(Ωₕ(Dim))
     mirror = _HostAxisSpacings(h)
     host = zeros(T, N, N)

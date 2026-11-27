@@ -1,7 +1,7 @@
 # kronecker_oracle.jl
 #
 # The Kronecker construction of the operator matrices (gpena/Bramble.jl#185): each family's
-# matrix built out of `Bramble.shift` and a diagonal scaling, independent of
+# matrix built out of `shift` and a diagonal scaling, independent of
 # `stencil_matrix`, so the tests can check the one against the other entrywise. Only the
 # tests and `benchmark/operator_matrices.jl` read it, which is why it lives here and not
 # in `src/`. A test file or a benchmark script includes it; it defines `KroneckerOracle`
@@ -13,11 +13,11 @@
 module KroneckerOracle
 
 using Bramble
-using Bramble: shift, AbstractMeshType, Forward, Backward, Centered, GridDirection,
-               npoints, spacings, dim, backend, _check_stencil_dim,
+using Bramble: AbstractMeshType, Forward, Backward, Centered, GridDirection,
+               npoints, spacings, dim, backend, backend_eye, matrix_type, _check_stencil_dim,
                _throw_centered_too_few_points, forward_spacing_for_derivative,
                spacing_for_derivative, _BRAMBLE_var2symbol, __vector
-using SparseArrays: SparseMatrixCSC, rowvals, nonzeros, findnz, sparse
+using SparseArrays: SparseMatrixCSC, rowvals, nonzeros, findnz, sparse, spdiagm
 
 export kronecker_operator_matrix
 
@@ -26,12 +26,104 @@ export kronecker_operator_matrix
 
 The Kronecker-product construction `stencil_matrix` replaces in every operator family:
 `op` is one of the public per-axis aliases (`D₋ₓ`, `jumpᵧ`, `M₂`, ...) and this returns
-the same matrix built out of `Bramble.shift` and its combinations (`difference_shift`,
+the same matrix built out of `shift` and its combinations (`difference_shift`,
 `add_half_shift`). The equality test needs an independent construction, which is why it is
 kept. A dispatch method at the end of this file maps each public alias to its `_kron_*`
 builder.
 """
 function kronecker_operator_matrix end
+
+# --- The Kronecker shift ------------------------------------------------------------- #
+# The index shift as a Kronecker product of one-dimensional shifts: the construction the
+# public `S₊`/`S₋` matrices used before `stencil_matrix` took them over (gpena/Bramble.jl#1038).
+# It stays here as the independent construction the tests compare `stencil_matrix` with.
+
+# `⊗` is `kron`; the multidimensional shift below is a chain of them.
+@inline ⊗(A, B) = kron(A, B)
+
+# The identity or a shifted diagonal of size `npts`, in the matrix type the backend `be`
+# chose, through `backend_eye`/`matrix_type(be)` rather than a package-specific lazy type.
+# `Val(i)` is the diagonal offset: 0 the identity, 1 the superdiagonal, -1 the subdiagonal.
+@inline _Eye(be, npts::Int, ::Val{0}) = backend_eye(be, npts)
+@inline _Eye(be, npts::Int, ::Val{i}) where {i} = _shift_ones(matrix_type(be), npts, i, npts - abs(i))
+
+# The three-way dispatch mirrors `_backend_eye` (backend.jl): a fast path for
+# `SparseMatrixCSC` and for dense `Matrix`, and a generic fallback for anything else.
+# `spdiagm` alone carries the offset arithmetic, so the two fast paths only differ in
+# what the sparse result is converted to. `spdiagm` always returns `Int` indices, so the
+# sparse path converts to the backend's `Ti` as well; without it every `kron` factor, and so
+# every shift, came back `Int64` on an `Int32` backend. Hence `convert`. The constructor
+# would copy even an `Int` result that needs nothing.
+@inline _shift_ones(
+    ::Type{<:SparseMatrixCSC{T, Ti}}, npts::Int, i::Int, nz::Int
+) where {T, Ti} = convert(SparseMatrixCSC{T, Ti}, spdiagm(npts, npts, i => fill(one(T), nz)))
+@inline _shift_ones(::Type{<:Matrix{T}}, npts::Int, i::Int, nz::Int) where {T} = Matrix{T}(spdiagm(npts, npts, i =>
+    fill(one(T), nz)))
+# The generic fallback (gpena/Bramble.jl#94): `nz` scalar `setindex!` calls straight into a
+# device array error outright under Metal.jl's scalar-indexing guard, rather than merely
+# running slowly, as measured on a Metal device. Built on the host, where `setindex!` is a
+# plain memory write, and handed to `MT` in one `copyto!` instead.
+function _shift_ones(::Type{MT}, npts::Int, i::Int, nz::Int) where {T, MT <: AbstractMatrix{T}}
+    host = zeros(T, npts, npts)
+    r0, c0 = i >= 0 ? (0, i) : (-i, 0)
+    for k in 1:nz
+        host[r0 + k, c0 + k] = one(T)
+    end
+    A = MT(undef, npts, npts)
+    copyto!(A, host)
+    return A
+end
+
+@inline function _recursive_shift(
+        Ωₕ::AbstractMeshType, ::Val{1}, ::Val{DIFF_DIM}, ::Val{i}
+) where {DIFF_DIM, i}
+    dims = npoints(Ωₕ, Tuple)
+    be = backend(Ωₕ)
+
+    if DIFF_DIM == 1
+        return _Eye(be, dims[1], Val(i))
+    else
+        return backend_eye(be, dims[1])
+    end
+end
+
+@inline function _recursive_shift(
+        Ωₕ::AbstractMeshType, ::Val{D}, ::Val{DIFF_DIM}, ::Val{i}
+) where {D, DIFF_DIM, i}
+    dims = npoints(Ωₕ, Tuple)
+    be = backend(Ωₕ)
+
+    if DIFF_DIM == D
+        op_current = _Eye(be, dims[D], Val(i))
+    else
+        op_current = backend_eye(be, dims[D])
+    end
+
+    op_lower_dims = _recursive_shift(Ωₕ, Val(D - 1), Val(DIFF_DIM), Val(i))
+
+    return op_current ⊗ op_lower_dims
+end
+
+# The matrix that shifts a grid function by `i` points along direction `SHIFT_DIM`, over the
+# flattened degrees of freedom of `Ωₕ`, in the backend's `matrix_type`. The stencil is
+# truncated at the boundary rather than wrapped, so a direction has `n - |i|` nonzeros per
+# line. A mesh is a tensor product of its one-dimensional meshes and its dofs are flattened
+# column-major, so a shift along one direction is the identity in every other one. With
+# `E_k` the identity of size `n_k` and `S_k(i)` the one-dimensional shift:
+#
+#     along x:  E_z ⊗ E_y ⊗ S_x(i)
+#     along y:  E_z ⊗ S_y(i) ⊗ E_x
+#     along z:  S_z(i) ⊗ E_y ⊗ E_x
+#
+# `_recursive_shift` builds that, from the outermost dimension inwards, placing `S` at
+# `SHIFT_DIM`. `i == 0` is the identity of the whole grid, with no Kronecker product.
+function shift(Ωₕ::AbstractMeshType, ::Val{SHIFT_DIM}, ::Val{i}) where {SHIFT_DIM, i}
+    if i == 0
+        return backend_eye(backend(Ωₕ), npoints(Ωₕ))
+    end
+
+    return _recursive_shift(Ωₕ, Val(dim(Ωₕ)), Val(SHIFT_DIM), Val(i))
+end
 
 # --- Diagonal scaling of an operator matrix ----------------------------------------- #
 # Every weighted operator in this subsystem is a diagonal scaling of an unscaled one: build

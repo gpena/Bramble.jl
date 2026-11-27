@@ -244,6 +244,8 @@ struct CrossWeightedDiffOp{Dim} <: StencilOp{Dim} end
 struct BackwardAvgOp{Dim} <: StencilOp{Dim} end
 struct ForwardAvgOp{Dim} <: StencilOp{Dim} end
 struct CenteredAvgOp{Dim} <: StencilOp{Dim} end
+struct ForwardShiftOp{Dim} <: StencilOp{Dim} end
+struct BackwardShiftOp{Dim} <: StencilOp{Dim} end
 
 # --- Alias and docstring generators -------------------------------------------------- #
 #

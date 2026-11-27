@@ -2,11 +2,15 @@ module SpaceShiftTests
 
 using Test
 using Bramble
+using Bramble: stencil_matrix, ForwardShiftOp, BackwardShiftOp
 using Bramble: S₊ₓ, S₊ᵧ, S₊₂, S₋ₓ, S₋ᵧ, S₋₂, S₊ₓ!, S₊ᵧ!, S₊₂!, S₋ₓ!, S₋ᵧ!, S₋₂!, S₊, S₋,
                forward_shift, backward_shift, jumpₓ, jump, VectorElement
 using Random
 using SparseArrays
 using ..TestUtils: TEST_DIMS
+
+include("kronecker_oracle.jl")
+using .KroneckerOracle: shift
 
 # The index shifts: `S₊(u)ᵢ = u_{i+1}`, `S₋(u)ᵢ = u_{i-1}`, one grid
 # point along a direction, with 0 where the neighbour is off the grid. The reference below
@@ -40,6 +44,13 @@ _grid(u) = reshape(parent(u), npoints(mesh(space(u)), Tuple))
 
 _in_place_bytes(f!, v, u) = (f!(v, u); @allocated f!(v, u))
 
+# The same stored pattern, entry for entry: column starts, row indices and values, so
+# `nnz` and every explicit entry agree and not just the matrix the entries add up to.
+# The index vectors compare as `Int`, whichever index type either side stores.
+_same_pattern(A, B) = size(A) == size(B) && nnz(A) == nnz(B) &&
+                      Int.(SparseArrays.getcolptr(A)) == Int.(SparseArrays.getcolptr(B)) &&
+                      Int.(rowvals(A)) == Int.(rowvals(B)) && nonzeros(A) == nonzeros(B)
+
 @testset "shift: grid function and matrix" begin
     @test Base.isexported(Bramble, :S₊ₕ) && Base.isexported(Bramble, :S₋ₕ)
     @test !Base.isexported(Bramble, :S₊ₓ) && Base.ispublic(Bramble, :S₊ₓ)
@@ -63,7 +74,10 @@ _in_place_bytes(f!, v, u) = (f!(v, u); @allocated f!(v, u))
             @test parent(op(uₕ)) == E
             @test op(Ωₕ) * parent(uₕ) == E
             @test op(Wₕ) == op(Ωₕ)
-            @test op(Ωₕ) == Bramble.shift(Ωₕ, Val(d), Val(s))
+            # the public matrix is the Kronecker construction, pattern included
+            @test op(Ωₕ) == shift(Ωₕ, Val(d), Val(s))
+            @test _same_pattern(op(Ωₕ), shift(Ωₕ, Val(d), Val(s)))
+            @test op(Ωₕ) == stencil_matrix(Ωₕ, (s == 1 ? ForwardShiftOp : BackwardShiftOp){d}())
             vₕ = similar(uₕ)
             parent(vₕ) .= NaN
             @test bangs[op](vₕ, uₕ) === vₕ
@@ -93,15 +107,16 @@ _in_place_bytes(f!, v, u) = (f!(v, u); @allocated f!(v, u))
     end
 end
 
-# `spdiagm` returns `Int` indices whatever the backend asked for, so the shift
-# matrices on an `Int32` sparse backend came back `Int64`: the backend's index type must
-# survive every `kron` factor, and the values match the default backend's.
+# The shift matrices on an `Int32` sparse backend keep that index type, and their values
+# match the default backend's. The `spdiagm`-and-`kron` construction returned `Int64` here.
 @testset "shift: Int32 sparse index type kept" begin
     MT = SparseMatrixCSC{Float32, Int32}
     be = backend(vector_type = Vector{Float32}, matrix_type = MT)
-    @test Bramble._Eye(be, 5, Val(1)) isa MT
-    @test Bramble._Eye(be, 5, Val(-1)) isa MT
-    @test Bramble._Eye(be, 5, Val(1)) == spdiagm(5, 5, 1 => ones(Float32, 4))
+    Ω₅ = mesh(domain(interval(0.0, 1.0)), 5, false; backend = be)
+    @test forward_shift(Ω₅, Val(1)) isa MT
+    @test backward_shift(Ω₅, Val(1)) isa MT
+    @test forward_shift(Ω₅, Val(1)) == spdiagm(5, 5, 1 => ones(Float32, 4))
+    @test _same_pattern(backward_shift(Ω₅, Val(1)), spdiagm(5, 5, -1 => ones(Float32, 4)))
     for D in TEST_DIMS
         n = D == 1 ? 7 : ntuple(i -> 4 + i, D)
         unif = D == 1 ? false : ntuple(_ -> false, D)
@@ -116,12 +131,6 @@ end
             @test op(Ωₕ⁰) isa SparseMatrixCSC{Float64, Int}
         end
     end
-    # the conversion must not copy a matrix that already has the backend's index type
-    be⁰ = backend()
-    eye_bytes(n) = minimum(@allocated(Bramble._Eye(be⁰, n, Val(1))) for _ in 1:3)
-    diag_bytes(n) = minimum(@allocated(spdiagm(n, n, 1 => ones(n - 1))) for _ in 1:3)
-    eye_bytes(1000), diag_bytes(1000)
-    @test eye_bytes(1000) <= diag_bytes(1000)
 end
 
 @testset "shift: transpose and jump" begin

@@ -158,9 +158,10 @@ none of the three, so it had nothing left to win on once option 2 existed.
 `test/space/kronecker_oracle.jl` keeps the Kronecker-product construction, named
 `kronecker_operator_matrix`, rather than deleting it once `stencil_matrix` took
 over every family's public alias. It moved out of `src/` (gpena/Bramble.jl#944)
-because only the tests and `benchmark/operator_matrices.jl` read it; it builds on
-`Bramble.shift`, which stays in `src/` for the matrix forms of `forward_shift` and
-`backward_shift`. gpena/Bramble.jl#185's acceptance criterion is exact
+because only the tests and `benchmark/operator_matrices.jl` read it. It builds on its
+own `shift`, the Kronecker product of one-dimensional shifts, which also left `src/`
+(gpena/Bramble.jl#1038) once `forward_shift` and `backward_shift` took their matrices
+from `stencil_matrix` too. gpena/Bramble.jl#185's acceptance criterion is exact
 agreement between the old and new matrices, and proving that needs two independent
 constructions to compare -- checking `stencil_matrix`'s output against itself would prove
 nothing. `test/space/operators.jl`'s "stencil_matrix agrees with the Kronecker oracle
