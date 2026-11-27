@@ -1151,32 +1151,6 @@ end
 @inline _stencil_taps(::BackwardDifference) = (Val(0), Val(-1))
 @inline _stencil_taps(::ForwardDifference) = (Val(1), Val(0))
 
-@inline function _stencil_weights(
-        op::BackwardDifference{D, Dim}, space, I::CartesianIndex{D}
-) where {D, Dim}
-    h = spacing(mesh(space), I, Dim)
-    # select, not `mask / h`: a collapsed axis has h == 0 and only edge points (#622)
-    if I[Dim] == 1
-        z = zero(inv(h))
-        return (z, z)
-    end
-    c = inv(h)
-    return (c, -c)
-end
-
-@inline function _stencil_weights(
-        op::ForwardDifference{D, Dim}, space, I::CartesianIndex{D}
-) where {D, Dim}
-    m = mesh(space)
-    h = forward_spacing(m, I, Dim)
-    if I[Dim] == npoints(m, Tuple)[Dim]
-        z = zero(inv(h))
-        return (z, z)
-    end
-    c = inv(h)
-    return (c, -c)
-end
-
 # ==============================================================================
 # AST Resolution
 # ==============================================================================
@@ -1252,7 +1226,7 @@ end
 # The three extended families, as `@node_family` calls like the one-sided pair above. Their
 # prose is thinner than the space layer's: the boundary conventions and the order-of-accuracy
 # comparisons that `Dcₓ` and `D̽ₓ` carry there describe arithmetic, and the arithmetic of
-# these nodes is `_stencil_weights` below, which documents itself.
+# these nodes is the one in `stencil_matrix.jl`, which documents itself.
 #
 # `D̽ₕ` is the one family whose dispatch alias and tuple-valued alias are the same name,
 # so `D̽ₕ(op)` gives the `D`-tuple and `D̽ₕ(op, Val(2))` the `y` node. They coexist by
@@ -1279,72 +1253,27 @@ end
 @inline _stencil_taps(::CenteredDifference) = (Val(1), Val(-1))
 @inline _stencil_taps(::StarDifference) = (Val(1), Val(0))
 
-@inline function _stencil_weights(
-        op::CenteredDifference{D, Dim}, space, I::CartesianIndex{D}
-) where {D, Dim}
-    m = mesh(space)
-    # no neighbour on one side at either end
-    s = spacing(m, I, Dim) + forward_spacing(m, I, Dim)
-    edge = I[Dim] == 1 || I[Dim] == npoints(m, Tuple)[Dim]
-    if edge
-        z = zero(inv(s))
-        return (z, z)
-    end
-    c = inv(s)
-    return (c, -c)
-end
-
-@inline function _stencil_weights(
-        op::StarDifference{D, Dim}, space, I::CartesianIndex{D}
-) where {D, Dim}
-    m = mesh(space)
-    s = spacing(m, I, Dim) + forward_spacing(m, I, Dim)
-    # the averaged spacing, which is what D̃ divides by; `2 / s`, the weight of the forward star difference
-    if I[Dim] == npoints(m, Tuple)[Dim]
-        z = zero(2 / s)
-        return (z, z)
-    end
-    c = 2 / s
-    return (c, -c)
-end
-
-# Expanding the definition over the two one-sided differences gives a three-point stencil.
-# With S = h + hf,
-#
-#   D_h(u)_i = h/(S·hf) · u_{i+1} + (hf/(S·h) - h/(S·hf)) · u_i - hf/(S·h) · u_{i-1}
-#
-# which is where the two coefficients below come from: `a` is the weight of the forward
-# neighbour and `b` the magnitude of the backward one.
 @inline _stencil_taps(::CrossWeightedDifference) = (Val(1), Val(0), Val(-1))
 
+# --- Weights from the stencil operators ---------------------------------------------- #
+
+# The five nodes above are the AST face of the operators `stencil_matrix.jl` assembles, so
+# their weights are those operators' weights: `_stencil_op` names the operator, and one
+# method hands it the space's mesh (never the host mirror, which is for the dense fallback
+# alone). `SecondDifference` has no operator and keeps its own weights below.
+@inline _stencil_op(::BackwardDifference{D, Dim}) where {D, Dim} = BackwardFiniteDiffOp{Dim}()
+@inline _stencil_op(::ForwardDifference{D, Dim}) where {D, Dim} = ForwardFiniteDiffOp{Dim}()
+@inline _stencil_op(::CenteredDifference{D, Dim}) where {D, Dim} = CenteredDiffOp{Dim}()
+@inline _stencil_op(::StarDifference{D, Dim}) where {D, Dim} = StarDiffOp{Dim}()
+@inline _stencil_op(::CrossWeightedDifference{D, Dim}) where {D, Dim} = CrossWeightedDiffOp{Dim}()
+
 @inline function _stencil_weights(
-        op::CrossWeightedDifference{D, Dim}, space, I::CartesianIndex{D}
-) where {D, Dim}
-    m = mesh(space)
-
-    if I[Dim] == 1
-        # No point behind the first one: D̽ₕ has no truncated-boundary convention of its
-        # own, so it collapses to the one-sided difference the near side still gives,
-        # D₊(u)_1 = (u_2 - u_1)/h_1 (gpena/Bramble.jl#183). A one-point axis has h_1 == 0
-        # and no neighbour at all, so the weights are zero there (#622).
-        h = spacing(m, I, Dim)
-        a = inv(h)
-        z = zero(a)
-        npoints(m, Tuple)[Dim] == 1 && return (z, z, z)
-        return (a, -a, z)
-    elseif I[Dim] == npoints(m, Tuple)[Dim]
-        # No point past the last one: collapses to D₋(u)_n = (u_n - u_{n-1})/h_n.
-        b = inv(spacing(m, I, Dim))
-        return (zero(b), b, -b)
-    else
-        h = spacing(m, I, Dim)
-        hf = forward_spacing(m, I, Dim)
-        total = h + hf
-
-        a = h / (total * hf)
-        b = hf / (total * h)
-        return (a, b - a, -b)
-    end
+        op::Union{
+            BackwardDifference{D}, ForwardDifference{D}, CenteredDifference{D},
+            StarDifference{D}, CrossWeightedDifference{D}},
+        space, I::CartesianIndex{D}
+) where {D}
+    return _stencil_weights(_stencil_op(op), mesh(space), I)
 end
 
 # --- The second difference ---------------------------------------------------------- #

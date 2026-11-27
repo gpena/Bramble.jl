@@ -177,27 +177,30 @@ no regression.
 
 ### What unification was and was not achieved
 
-`stencil_matrix`'s own `_stencil_taps`/`_stencil_weights` methods
-(`stencil_matrix.jl`) are a second, reduced implementation of the same offsets and
-coefficients the form layer already computes under the same names in the AST half of
-`src/operators/{difference,average,jump}.jl`, for the AST node types
-(`BackwardDifference`, `JumpNode`, and the rest) that back `local_stencil`. They are not
-shared code: `stencil_matrix.jl` is included before the AST core and cannot depend on
-form-layer AST nodes without inverting the package's own layering (forms are built on top
-of the space layer's operators, not the other way around), so calling the form layer's
-methods from here was never an option.
-The two are held equal only by the equality test above, mesh point by mesh point, not by
-a function either implementation calls.
+`stencil_matrix`'s `_stencil_taps` and `_stencil_weights` methods (`stencil_matrix.jl`)
+are the single copy of the difference offsets and coefficients. The five difference nodes
+(`BackwardDifference`, `ForwardDifference`, `CenteredDifference`, `StarDifference`,
+`CrossWeightedDifference`) take their weights from them: `_stencil_op` maps a node to its
+`StencilOp` (`BackwardFiniteDiffOp` to `CrossWeightedDiffOp`), and one `_stencil_weights`
+method in `difference.jl` calls the operator's method with `mesh(space)`. The nodes keep
+their own `Val` taps, because an operator's taps are `Int`s indexed by a runtime `k`.
+`stencil_matrix.jl` is included before the AST core, so the dependency runs from the form
+layer to the space layer's operators and never back, which is the package's layering.
 
-This answers half of gpena/Bramble.jl#185's "eliminate logic triplication": the
-Kronecker construction, the third implementation the issue named, is retired from every
-production call site and demoted to a test oracle, but the matrix construction and the
-pointwise construction (form-layer `local_stencil`) still disagree in code even though
-they now agree in shape (both are keyed on a fixed set of neighbour offsets and matching
-weights). Finishing the unification would need the form layer's AST nodes to expose
-their offsets and weights through an interface `src/space/` can depend on -- a trait, or
-a plain function taking the offsets and weights rather than a `LazyOp` tree -- which is
-out of scope here and was not attempted.
+The nodes pass the mesh, never the host mirror (`_HostAxisSpacings`) the dense fallback
+builds for a device-backed mesh: the mirror is not a mesh, and the assembly loop reads the
+mesh it already has.
+
+Not every node is covered. `SecondDifference` has no operator and keeps its own weights,
+and the average and jump nodes (`average.jl`, `jump.jl`) still restate theirs. Those are
+held equal to the matrices only by the equality test above, mesh point by mesh point, not
+by a function both sides call.
+
+This answers part of gpena/Bramble.jl#185's "eliminate logic triplication": the Kronecker
+construction, the third implementation the issue named, is retired from every production
+call site and demoted to a test oracle, and the five difference nodes no longer carry a
+second copy of their weights. The average and jump nodes would need the same map to an
+operator.
 
 ### Adding a new operator family
 
