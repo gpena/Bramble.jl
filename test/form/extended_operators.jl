@@ -4,9 +4,12 @@ using Test
 using Bramble
 using Bramble: Dcₕ, D̃ₕ, D̽ₕ
 # Internal since v3.0 (gpena/Bramble.jl#211): defined and documented, not exported.
-import Bramble: D₊ₓ, M₊ₓ
+import Bramble: D₊ₓ, D₊ᵧ, M₊ₓ, M₊ᵧ
 using Random
 using ..TestUtils: WITH_3D_TESTS
+# The construction `stencil_matrix` is checked against, kept with the space tests.
+include(joinpath(@__DIR__, "..", "space", "kronecker_oracle.jl"))
+using .KroneckerOracle: kronecker_operator_matrix
 using Bramble:
                IdentityOperator,
                TrialFunction,
@@ -33,9 +36,12 @@ using Bramble:
                D̽ᵧ,
                D̽₂,
                D̽ₓ,
+               D₋ᵧ,
                D₋ₓ,
                Mᵧ,
                Mₓ,
+               Mcᵧ,
+               Mcₓ,
                jumpᵧ,
                jump₂,
                jumpₓ
@@ -148,6 +154,66 @@ end
                 got, escaped = apply_stencil(node, Wₕ, uₕ)
                 @test got ≈ parent(op(uₕ)) rtol=1e-12
                 @test escaped == 0
+            end
+        end
+    end
+
+    # Every node's weights, read off `local_stencil` over a trial leaf at every point, are
+    # the rows of the Kronecker oracle for its family (gpena/Bramble.jl#1037): both axes of
+    # a 2D mesh graded in both, so each axis reads its own spacings, and every boundary row.
+    # The oracle shares no code with the nodes; it builds the same arithmetic (a weight
+    # times the 0/±1 entries of the shift products, `+` in the same order for `D̽`'s
+    # diagonal), so the rows are compared exactly. The averages run on Float32, where an
+    # average promoted through a Float64 literal would show, and also against their
+    # `stencil_matrix` (the `AvgOp` weights).
+    @testset "Node stencils against the Kronecker oracle (#1037)" begin
+        u = TrialFunction{2}()
+
+        # the node's stencil as a matrix, one row per point; an off-grid tap is counted,
+        # and must carry no weight
+        function stencil_rows(node, Wₕ)
+            idx = indices(mesh(Wₕ))
+            lin = LinearIndices(idx)
+            A = zeros(eltype(Wₕ), length(idx), length(idx))
+            escaped = 0
+            for I in idx, (o, w) in local_stencil(node, Wₕ, I, nothing, lin[I])
+                J = CartesianIndex(Tuple(I) .+ o)
+                if J in idx
+                    A[lin[I], lin[J]] += w
+                elseif !iszero(w)
+                    escaped += 1
+                end
+            end
+            return A, escaped
+        end
+
+        Ωₕ = mesh(
+            domain(interval(0.0, 1.0) × interval(0.0, 2.0)), (7, 6), (false, false))
+        Wₕ = gridspace(Ωₕ)
+        for (name, ops) in (("D₋", (D₋ₓ, D₋ᵧ)), ("D₊", (D₊ₓ, D₊ᵧ)), ("Dc", (Dcₓ, Dcᵧ)),
+                ("D̃", (D̃ₓ, D̃ᵧ)), ("D̽", (D̽ₓ, D̽ᵧ))), d in 1:2
+
+            @testset "$name axis $d" begin
+                A, escaped = stencil_rows(ops[d](u), Wₕ)
+                @test escaped == 0
+                @test A == Matrix(kronecker_operator_matrix(Ωₕ, ops[d]))
+            end
+        end
+
+        Ω32 = mesh(domain(interval(0.0f0, 1.0f0) × interval(0.0f0, 2.0f0)), (7, 6),
+            (false, false); backend = backend(Float32))
+        W32 = gridspace(Ω32)
+        for (name, ops) in (("M", (Mₓ, Mᵧ)), ("M₊", (M₊ₓ, M₊ᵧ)), ("Mc", (Mcₓ, Mcᵧ))),
+            d in 1:2
+
+            @testset "$name axis $d, Float32" begin
+                lin = LinearIndices(indices(Ω32))
+                @test all(I -> all(((_, w),) -> w isa Float32,
+                        local_stencil(ops[d](u), W32, I, nothing, lin[I])), indices(Ω32))
+                A, escaped = stencil_rows(ops[d](u), W32)
+                @test escaped == 0
+                @test A == Matrix(kronecker_operator_matrix(Ω32, ops[d]))
+                @test A == Matrix(ops[d](Ω32))
             end
         end
     end
