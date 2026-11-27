@@ -4,15 +4,19 @@ using Test
 using Bramble
 using Bramble: vector_type, matrix_type
 using Bramble: D₋ᵧ, D₋₂, D₋ₓ, GpuKernel, set_points!
-import Bramble: space, eltype, ⊗, _Eye, shift, npoints, spacing, diff₋ₓ, diff₋ᵧ, diff₋₂, diff₊ₓ, diff₊ᵧ, diff₊₂, D₊ₓ,
+import Bramble: space, eltype, npoints, spacing, diff₋ₓ, diff₋ᵧ, diff₋₂, diff₊ₓ, diff₊ᵧ, diff₊₂, D₊ₓ,
                 D₊ᵧ, D₊₂
 using Bramble: diff₋ₓ, diff₋ᵧ, diff₋₂, diff₊ₓ, diff₊ᵧ, diff₊₂
 import SparseArrays: issparse, sprand, spdiagm, spzeros, nnz
+using Bramble: forward_shift, backward_shift
 using Bramble: forward_star_difference, centered_difference, cross_weighted_difference
 using Supposition
 using ..TestUtils: WITH_SLOW_TESTS, WITH_3D_TESTS, TEST_DIMS, _nonuniform_points,
                    MockDeviceMatrix, MockDeviceVector
 using ..SpaceVectorElementsTests: setup_test_grid
+
+include("kronecker_oracle.jl")
+using .KroneckerOracle: kronecker_operator_matrix, difference_shift, ⊗, _Eye, shift
 
 # Backward difference operators
 backward_ops(::Val{1}) = (diff₋ₓ, D₋ₓ)
@@ -83,6 +87,15 @@ end
         S_generic = _Eye(be_generic, 5, Val(-2))
         @test S_generic isa MockDeviceMatrix{T}
         @test S_generic.data == Matrix(spdiagm(-2 => ones(3)))
+
+        # the public shift matrices on the dense backend: `stencil_matrix`'s dense fallback
+        # builds on the host and hands the result over in the backend's own matrix type. A
+        # mock-device mesh cannot be built on the host, so the device type is left to the
+        # Metal gate
+        Ω_dense = mesh(domain(box(0, 1)), 5, false; backend = be_dense)
+        @test forward_shift(Ω_dense, Val(1)) isa Matrix{T}
+        @test forward_shift(Ω_dense, Val(1)) == S_dense
+        @test backward_shift(Ω_dense, Val(1)) == Matrix(spdiagm(-1 => ones(4)))
     end
 
     @testset "Shift operators" begin
@@ -201,12 +214,11 @@ end
 end
 
 @testset "Shift tensor product" begin
-    # The `shift` docstring states the per-direction Kronecker forms that
-    # `_recursive_shift` generalises. These assert them, so the docstring cannot drift
-    # from the code the way the commented block it replaced could.
-    # Eye/Ones (FillArrays) are gone; _Eye now builds through the mesh's own backend
-    # (backend_eye/matrix_type), so the reference values below use the same backend.
-    import Bramble: shift, _Eye, ⊗, backend, backend_eye
+    # The oracle's `shift` comment states the per-direction Kronecker forms that
+    # `_recursive_shift` generalises. These assert them, so the comment cannot drift from
+    # the code. `_Eye` builds through the mesh's own backend (backend_eye/matrix_type), so
+    # the reference values below use the same backend.
+    import Bramble: backend, backend_eye
 
     Ωₕ1 = mesh(domain(interval(0.0, 1.0)), 5, true)
     Ωₕ2 = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (4, 3), (true, true))
@@ -291,8 +303,6 @@ _cross_weighted_bytes(Ωₕ) = @allocated cross_weighted_difference(Ωₕ, Val(1
 end
 
 using LinearAlgebra: Diagonal
-include("kronecker_oracle.jl")
-using .KroneckerOracle: kronecker_operator_matrix, difference_shift
 using Bramble: stencil_matrix, BackwardFiniteDiffOp,
                D₋, D̃ₓ, D̽ᵧ, D̃ᵧ, D̽ₓ, Dcₓ, Dcᵧ, weights, Innerh, trial_function, test_function,
                εₕ, εcₕ, ε̽ₕ, divcₕ, div̽ₕ, ∇₊ₕ, Mₓ, Mᵧ, _macro_string, _tuple_args,

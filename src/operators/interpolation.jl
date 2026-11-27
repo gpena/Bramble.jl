@@ -603,7 +603,7 @@ Unlike [`D₋ₓ`](@ref)`(Wₕ)` and the other operator matrices, this is always
 are built by [`stencil_matrix`](@ref) from a fixed stencil of diagonal offsets, but which
 source cell a destination point falls in has no such regular structure across two
 independent meshes: it is genuinely sparse and irregular, assembled directly from `locate_cell`
-rather than composed from a handful of shifts. Converting the result to another matrix type,
+rather than read off a fixed stencil. Converting the result to another matrix type,
 where that is meaningful, is left to the caller.
 """
 function interpolation_matrix(
@@ -997,9 +997,10 @@ stencil_shift_trait(::DiracSource) = PointDependentStencil()
 # ..., Ishift)` returns a single entry at offset zero, not the trial column shifted by
 # `delta`. The five `shifted_inner_stencil` overrides (`GridFunctionScale` and `OperatorAdd`
 # in ast/common.jl, `RegionRestriction` and `OperatorScale` in operators/region_restriction.jl,
-# `TappedNode` in assembly/stencil_eval.jl) are what make this line correct: they shift the
-# operand by its own rule and read the coefficient at the shifted point separately, instead
-# of asking the trait's two stock branches to do both at once.
+# `TappedNode`, defined in operators/node_family.jl, in assembly/stencil_eval.jl) are what
+# make this line correct: they shift the operand by its own rule and read the coefficient at
+# the shifted point separately, instead of asking the trait's two stock branches to do both
+# at once.
 stencil_shift_trait(::GridFunctionScale) = PointDependentStencil()
 
 function stencil_shift_trait(op::OperatorAdd)
