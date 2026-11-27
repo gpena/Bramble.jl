@@ -37,9 +37,11 @@ the value, decides the pattern.
 #
 # `_stencil_weights` reads its mesh through four queries alone (checked against every
 # method below): the spacing at a point, the spacing to its forward neighbour, the point
-# count along one axis, and the element type. For a device-backed mesh (Metal.jl), reading
-# spacing straight off the mesh scalar-indexes a device array and is refused outright by the
-# scalar-indexing guard -- not merely slow, an error before the dense fallback (below,
+# count along one axis, and the element type. The five difference nodes of `difference.jl`
+# call these same methods with their space's mesh, so these are the one copy of the
+# difference weights. For a device-backed mesh (Metal.jl), reading spacing straight off the
+# mesh scalar-indexes a device array and is refused outright by the scalar-indexing guard --
+# not merely slow, an error before the dense fallback (below,
 # `_stencil_matrix`) ever gets to write anything (gpena/Bramble.jl#94, measured on a Metal
 # device). The dense fallback only ever needs `op`'s own axis, so this mirrors *that axis
 # alone* to the host once per `_stencil_matrix` call, via `host_spacings` (`mesh1d.jl`,
@@ -49,7 +51,8 @@ the value, decides the pattern.
 #
 # Neither an `AbstractMeshType` nor a `spacing`/`npoints` overload: either one made JET's
 # `report_package` widen unrelated mesh calls to include it (gpena/Bramble.jl#94).
-# The `_axis_*` accessors are called by nothing else.
+# The `_axis_*` accessors are called by nothing else, and the nodes never pass the mirror:
+# they pass the mesh.
 struct _HostAxisSpacings{T}
     h::Vector{T}
 end
@@ -125,6 +128,8 @@ end
 ) where {Dim}
     n = _axis_npoints(Ωₕ, Dim)
     s = _axis_spacing(Ωₕ, I, Dim) + _axis_forward_spacing(Ωₕ, I, Dim)
+    # the averaged spacing, which is what D̃ divides by; `2 / s`, the weight of the forward
+    # star difference
     if I[Dim] == n
         z = zero(2 / s)
         return (z, z)
@@ -137,6 +142,7 @@ end
         ::CenteredDiffOp{Dim}, Ωₕ::Union{AbstractMeshType, _HostAxisSpacings}, I::CartesianIndex
 ) where {Dim}
     n = _axis_npoints(Ωₕ, Dim)
+    # no neighbour on one side at either end
     s = _axis_spacing(Ωₕ, I, Dim) + _axis_forward_spacing(Ωₕ, I, Dim)
     if I[Dim] == 1 || I[Dim] == n
         z = zero(inv(s))
@@ -146,17 +152,29 @@ end
     return (c, -c)
 end
 
+# Expanding the definition over the two one-sided differences gives a three-point stencil.
+# With S = h + hf,
+#
+#   D_h(u)_i = h/(S·hf) · u_{i+1} + (hf/(S·h) - h/(S·hf)) · u_i - hf/(S·h) · u_{i-1}
+#
+# which is where the two coefficients below come from: `a` is the weight of the forward
+# neighbour and `b` the magnitude of the backward one.
 @inline function _stencil_weights(
         ::CrossWeightedDiffOp{Dim}, Ωₕ::Union{AbstractMeshType, _HostAxisSpacings}, I::CartesianIndex
 ) where {Dim}
     n = _axis_npoints(Ωₕ, Dim)
     if I[Dim] == 1
+        # No point behind the first one: D̽ₕ has no truncated-boundary convention of its
+        # own, so it collapses to the one-sided difference the near side still gives,
+        # D₊(u)_1 = (u_2 - u_1)/h_1 (gpena/Bramble.jl#183). A one-point axis has h_1 == 0
+        # and no neighbour at all, so the weights are zero there (#622).
         h = _axis_spacing(Ωₕ, I, Dim)
         a = inv(h)
         z = zero(a)
         n == 1 && return (z, z, z)
         return (a, -a, z)
     elseif I[Dim] == n
+        # No point past the last one: collapses to D₋(u)_n = (u_n - u_{n-1})/h_n.
         b = inv(_axis_spacing(Ωₕ, I, Dim))
         return (zero(b), b, -b)
     else
@@ -207,9 +225,9 @@ end
 # --- Single-pass operator matrices: stencil_matrix ----------------------------------- #
 #
 # `stencil_matrix` fills one family's matrix in one sweep (count, then fill), with no
-# intermediate Kronecker products. Its taps and weights mirror the node ones in
-# `difference.jl`/`average.jl`/`jump.jl`; the Kronecker oracle in
-# `test/space/kronecker_oracle.jl` checks them entrywise.
+# intermediate Kronecker products. The five difference nodes of `difference.jl` take their
+# weights from the operators here. The Kronecker oracle in
+# `test/space/kronecker_oracle.jl` checks the matrices entrywise.
 
 """
     stencil_matrix(Ωₕ::AbstractMeshType, op::StencilOp)
