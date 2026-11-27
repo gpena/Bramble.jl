@@ -163,8 +163,9 @@ end
     # a 2D mesh graded in both, so each axis reads its own spacings, and every boundary row.
     # The oracle shares no code with the nodes; it builds the same arithmetic (a weight
     # times the 0/±1 entries of the shift products, `+` in the same order for `D̽`'s
-    # diagonal), so the rows are compared exactly. The averages run on Float32, where an
-    # average promoted through a Float64 literal would show, and also against their
+    # diagonal), so the rows are compared exactly, on Float32 as on Float64. Every weight
+    # must also carry the space's element type, which a Float64 literal would break on the
+    # Float32 mesh. The averages run on Float32 only, and also against their
     # `stencil_matrix` (the `AvgOp` weights).
     @testset "Node stencils vs Kronecker (#1037)" begin
         u = TrialFunction{2}()
@@ -187,29 +188,38 @@ end
             return A, escaped
         end
 
-        Ωₕ = mesh(
-            domain(interval(0.0, 1.0) × interval(0.0, 2.0)), (7, 6), (false, false))
-        Wₕ = gridspace(Ωₕ)
-        for (name, ops) in (("D₋", (D₋ₓ, D₋ᵧ)), ("D₊", (D₊ₓ, D₊ᵧ)), ("Dc", (Dcₓ, Dcᵧ)),
-                ("D̃", (D̃ₓ, D̃ᵧ)), ("D̽", (D̽ₓ, D̽ᵧ))), d in 1:2
+        # every weight of the node's stencil, at every point, has the space's element type
+        function eltype_kept(node, Wₕ)
+            lin = LinearIndices(indices(mesh(Wₕ)))
+            T = eltype(Wₕ)
+            return all(I -> all(((_, w),) -> w isa T,
+                    local_stencil(node, Wₕ, I, nothing, lin[I])), indices(mesh(Wₕ)))
+        end
 
-            @testset "$name axis $d" begin
+        Ω64 = mesh(
+            domain(interval(0.0, 1.0) × interval(0.0, 2.0)), (7, 6), (false, false))
+        Ω32 = mesh(domain(interval(0.0f0, 1.0f0) × interval(0.0f0, 2.0f0)), (7, 6),
+            (false, false); backend = backend(Float32))
+        for Ωₕ in (Ω64, Ω32),
+            (name, ops) in (("D₋", (D₋ₓ, D₋ᵧ)), ("D₊", (D₊ₓ, D₊ᵧ)), ("Dc", (Dcₓ, Dcᵧ)),
+                ("D̃", (D̃ₓ, D̃ᵧ)), ("D̽", (D̽ₓ, D̽ᵧ))),
+            d in 1:2
+
+            Wₕ = gridspace(Ωₕ)
+            @testset "$name axis $d, $(eltype(Wₕ))" begin
+                @test eltype_kept(ops[d](u), Wₕ)
                 A, escaped = stencil_rows(ops[d](u), Wₕ)
                 @test escaped == 0
                 @test A == Matrix(kronecker_operator_matrix(Ωₕ, ops[d]))
             end
         end
 
-        Ω32 = mesh(domain(interval(0.0f0, 1.0f0) × interval(0.0f0, 2.0f0)), (7, 6),
-            (false, false); backend = backend(Float32))
         W32 = gridspace(Ω32)
         for (name, ops) in (("M", (Mₓ, Mᵧ)), ("M₊", (M₊ₓ, M₊ᵧ)), ("Mc", (Mcₓ, Mcᵧ))),
             d in 1:2
 
             @testset "$name axis $d, Float32" begin
-                lin = LinearIndices(indices(Ω32))
-                @test all(I -> all(((_, w),) -> w isa Float32,
-                        local_stencil(ops[d](u), W32, I, nothing, lin[I])), indices(Ω32))
+                @test eltype_kept(ops[d](u), W32)
                 A, escaped = stencil_rows(ops[d](u), W32)
                 @test escaped == 0
                 @test A == Matrix(kronecker_operator_matrix(Ω32, ops[d]))
