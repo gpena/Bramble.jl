@@ -393,17 +393,12 @@ end
 # whose type is not concrete answers `true`.
 Base.@nospecializeinfer Base.@assume_effects :foldable function _resimplify_moves(
         @nospecialize(T))
-    T isa DataType || return true
-    if T <: Union{BilinearProduct, LinearProduct}
-        (fieldtype(T, :left_op) <: OperatorScale ||
-         fieldtype(T, :right_op) <: OperatorScale) && return true
-    end
-    for i in 1:fieldcount(T)
-        F = fieldtype(T, i)
-        isconcretetype(F) || return true
-        F <: LazyOp && _resimplify_moves(F) && return true
-    end
-    return false
+    return _type_any(_scale_operand, T, true)
+end
+function _scale_operand(@nospecialize(T))
+    T <: Union{BilinearProduct, LinearProduct} || return false
+    return fieldtype(T, :left_op) <: OperatorScale ||
+           fieldtype(T, :right_op) <: OperatorScale
 end
 
 # `simplify_ast(_wrap_scale(c, x))` for an `x` already simplified that is not a sum mixing
@@ -713,15 +708,9 @@ const _LinearWrapper = Union{StencilNode, RegionRestriction}
 # at compile time; a field whose type is not concrete answers `true`.
 Base.@nospecializeinfer Base.@assume_effects :foldable function _may_hold_sum(
         @nospecialize(T))
-    T isa DataType || return true
-    T <: OperatorAdd && return true
-    for i in 1:fieldcount(T)
-        F = fieldtype(T, i)
-        isconcretetype(F) || return true
-        F <: LazyOp && _may_hold_sum(F) && return true
-    end
-    return false
+    return _type_any(_is_sum, T, true)
 end
+_is_sum(@nospecialize(T)) = T <: OperatorAdd
 
 function simplify_ast(op::_LinearWrapper)
     _mixes(op.inner_op) || return op

@@ -699,13 +699,13 @@ _check_walked_meshes(check::C, ast, Wₕ, Vₕ) where {C} = _check_summand_meshe
 # `_may_restrict` is (block_extract.jl); a field whose type is not concrete answers `true`.
 Base.@nospecializeinfer Base.@assume_effects :foldable function _reads_meshes(
         @nospecialize(T))
-    T isa DataType || return true
+    return _type_any(_reads_mesh_node, T, true)
+end
+function _reads_mesh_node(@nospecialize(T))
     T <: Union{CenteredDifference, CrossWeightedDifference} && return true
+    isconcretetype(T) || return false
     for i in 1:fieldcount(T)
-        F = fieldtype(T, i)
-        isconcretetype(F) || return true
-        F <: VectorElement && return true
-        F <: Union{LazyOp, Tuple} && _reads_meshes(F) && return true
+        fieldtype(T, i) <: VectorElement && return true
     end
     return false
 end

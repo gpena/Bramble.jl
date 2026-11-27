@@ -636,7 +636,7 @@ end
 function _type_scale_in_node(T, under::Bool = false)
     T isa DataType || return false
     under && T <: OperatorScale &&
-        _type_holds_restriction(fieldtype(T, :inner_op)) && return true
+        _may_restrict(fieldtype(T, :inner_op)) && return true
     T <: StencilNode && return _type_scale_in_node(fieldtype(T, :inner_op), true)
     T <: UnaryWrapper && return _type_scale_in_node(fieldtype(T, :inner_op), under)
     T <: OperatorAdd && return _type_scale_in_node(T.parameters[2], under) ||
@@ -644,25 +644,16 @@ function _type_scale_in_node(T, under::Bool = false)
     return false
 end
 
-# Whether a `RegionRestriction` appears anywhere in `T`, its parameters searched in turn.
-# Defined before the generator that calls it, which runs in the world it was defined in.
-function _type_holds_restriction(T)
-    T isa DataType || return false
-    T <: RegionRestriction && return true
-    for p in T.parameters
-        p isa Type && _type_holds_restriction(p) && return true
-    end
-    return false
-end
-precompile(_type_holds_restriction, (Any,))
-@generated _holds_restriction(::T) where {T} = _type_holds_restriction(T)
+# Whether a `RegionRestriction` appears anywhere in `T`: `_may_restrict` (block_extract.jl),
+# which the generator runs in the world it was defined in.
+@generated _holds_restriction(::T) where {T} = _may_restrict(T)
 @generated _scale_in_node(::T) where {T} = _type_scale_in_node(T)
 
 # Whether a product in the form type `T`, reached as `_split_restricted_products` descends,
 # has an operand whose summands' weights differ in type once multiplied by a weight of the
 # spaces' element type `E` (`_type_scales_differ`, read off the types): `0.1 * v +
 # 3 * D₋ₓ(v)`, `g * v + 0.5 * D₋ₓ(v)` on a Float32 mesh. Asked with
-# `_type_holds_restriction` as one question, so a form with uniform weights and no
+# `_holds_restriction` as one question, so a form with uniform weights and no
 # restriction folds to itself (+17–26% on the first `form` of the 3D elasticity form when
 # every product was rewritten).
 function _type_mixed_scales(T, E)
@@ -715,7 +706,7 @@ end
 function _type_tap_scalar(T, E)
     K = _type_constant_scalar(T)
     K === Union{} && return Union{}
-    _type_holds_restriction(fieldtype(T, :inner_op)) || return Union{}
+    _may_restrict(fieldtype(T, :inner_op)) || return Union{}
     S = Base.promote_op(*, K, E)
     return Base.promote_op(*, E, Base.promote_op(*, K, Int)) ===
            Base.promote_op(*, E, S) ? Union{} : S
@@ -752,7 +743,7 @@ precompile(_type_taps_differ, (Any, Any))
 precompile(_type_tap_scalar, (Any, Any))
 # Each takes its types as a `Val`, as `_normalisable` does (above), so it infers on 1.14.
 @inline _needs_rewrite(op, ::Type{E}) where {E} = _needs_rewrite(op, Val(E))
-@generated _needs_rewrite(::T, ::Val{E}) where {T, E} = _type_holds_restriction(T) ||
+@generated _needs_rewrite(::T, ::Val{E}) where {T, E} = _may_restrict(T) ||
                                                         _type_mixed_scales(T, E)
 @inline _value_type(op, ::Type{E}) where {E} = _value_type(op, Val(E))
 @generated _value_type(::T, ::Val{E}) where {T, E} = _type_value(T, E)

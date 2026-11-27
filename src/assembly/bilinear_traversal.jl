@@ -617,25 +617,20 @@ end
 # which `_factored_point!` walks: decided from the type alone, one compiled instance.
 Base.@nospecializeinfer Base.@assume_effects :foldable function _factored_type(
         @nospecialize(T))
-    T isa DataType || return false
-    T <: BilinearProduct && return true
-    T <: _Scale &&
-        return _factored_type(fieldtype(T, :inner_op))
-    T <: OperatorAdd &&
-        return _factored_type(fieldtype(T, :left_op)) && _factored_type(fieldtype(T, :right_op))
-    return false
+    return !_type_any(_unfactored_node, T, true)
+end
+# A product ends the walk, a scale or a sum looks in its operands, anything else is not one.
+function _unfactored_node(@nospecialize(T))
+    T <: BilinearProduct && return nothing
+    return !(T <: Union{_Scale, OperatorAdd})
 end
 
 # Whether `T` holds no interpolation, which would name rows or columns absolutely.
 Base.@nospecializeinfer Base.@assume_effects :foldable function _interp_free_type(
         @nospecialize(T))
-    T isa DataType || return false
-    T <: InterpolationNode && return false
-    for F in fieldtypes(T)
-        F <: LazyOp && !_interp_free_type(F) && return false
-    end
-    return true
+    return !_type_any(_is_interpolation, T, true)
 end
+_is_interpolation(@nospecialize(T)) = T <: InterpolationNode
 
 # Whether a walk with a sink of type `S` over a term of type `T` skips the absent-read check
 # (#876). The check at a point reads the term's scales and the space's weights; the
