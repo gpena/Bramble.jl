@@ -342,7 +342,7 @@ end
 # host traversal (`_stencil_ranges`) treats as the boundary: the last point for a forward
 # stencil, the first for a backward one.
 @testset "Boundary slice: device index vs host" begin
-    for dir in (Bramble.Forward(), Bramble.Backward()), n in (2, 7)
+    for dir in (Bramble.Forward(), Bramble.Backward(), Bramble.Star()), n in (2, 7)
 
         _, boundary = Bramble._stencil_ranges((1:n,), Val(1), dir)
         i = Bramble._stencil_boundary_dim(dir, n)
@@ -350,6 +350,17 @@ end
     end
     @test Bramble._stencil_boundary_dim(Bramble.Forward(), 7) == 7
     @test Bramble._stencil_boundary_dim(Bramble.Backward(), 7) == 1
+    @test Bramble._stencil_boundary_dim(Bramble.Star(), 7) == 7
+end
+
+# `Star` (`D̃`) walks the grid as `Forward` does; only the spacing it divides by differs.
+@testset "Star traverses as Forward" begin
+    F, S = Bramble.Forward(), Bramble.Star()
+    axs, I, step = (1:5, 1:4), CartesianIndex(2, 3), CartesianIndex(0, 1)
+    @test Bramble._stencil_ranges(axs, Val(2), S) == Bramble._stencil_ranges(axs, Val(2), F)
+    @test Bramble._neighbour(S, I, step) == Bramble._neighbour(F, I, step)
+    @test Bramble._difference_taps(S) == Bramble._difference_taps(F)
+    @test all(Bramble._has_neighbour(S, k, 4) == Bramble._has_neighbour(F, k, 4) for k in 1:4)
 end
 
 # `@operator_family` expanded here, at test time, into a family of its own: in `src/` the

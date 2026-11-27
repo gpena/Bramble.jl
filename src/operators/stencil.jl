@@ -16,6 +16,10 @@ centered traversal and its three-point precondition stay in `difference.jl`.
 abstract type GridDirection end
 struct Forward <: GridDirection end
 struct Backward <: GridDirection end
+# `D̃`: the forward traversal over the averaged spacing ``(h_i + h_{i+1})/2``. Its stencil
+# is `Forward()`'s; only `_compute_difference` reads the spacing differently, averaging the
+# two raw spacings itself, so the engines take the mesh's own spacings array (difference.jl).
+struct Star <: GridDirection end
 
 # --- Argument validation shared by every operator ----------------------------------- #
 # Thrown rather than asserted: these check caller arguments, and an @assert reports a
@@ -195,6 +199,7 @@ end
 
 @inline _neighbour(::Forward, I, step) = I + step
 @inline _neighbour(::Backward, I, step) = I - step
+@inline _neighbour(::Star, I, step) = _neighbour(Forward(), I, step)
 
 # The interior and boundary index ranges, as tuples of ranges to build
 # `CartesianIndices` from. A forward stencil reaches past the last slice along `DIM`, a
@@ -224,6 +229,9 @@ end
     )
     return interior, boundary
 end
+
+@inline _stencil_ranges(full_axes::NTuple{D, Any}, dim_val::Val, ::Star) where {D} = _stencil_ranges(
+    full_axes, dim_val, Forward())
 
 """
     StencilOp{Dim}
