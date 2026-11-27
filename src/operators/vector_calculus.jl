@@ -72,8 +72,10 @@ function _launch_fused_strain_offdiag!(out, ui, uj, hi, hj, dims, dim_i, dim_j, 
     )
 end
 
-@inline _direction_spacing(sub, ::Backward) = backward_spacings_for_derivative(sub)
-@inline _direction_spacing(sub, ::Forward) = forward_spacings_for_derivative(sub)
+# The spacing a one-sided fused device kernel divides by; only `Backward()` and `Forward()`
+# reach a device branch, the other families checking locality first.
+@inline _device_spacing(sub, ::Backward) = backward_spacings_for_derivative(sub)
+@inline _device_spacing(sub, ::Forward) = forward_spacings_for_derivative(sub)
 
 @inline _is_device(v::AbstractVector) = locality(typeof(v)) isa DeviceLocality
 
@@ -172,6 +174,23 @@ end
     @inbounds @simd for I in CartesianIndices(interior)
         idx, other = li[I], li[I + step]
         out[idx] += s * (u[other] - u[idx]) / _get_h_val(h, I[DIM])
+    end
+    return nothing
+end
+
+# `D̃`'s: `_accumulate_forward!` over the raw spacings `h`, divided by their average as `D̃`
+# divides (`_star_h`), so each term is exactly the value `D̃` writes.
+@inline function _accumulate_star!(
+        out, u, h::H, dims::NTuple{D, Int}, ::Val{DIM}, s, nbands::Int, b::Int
+) where {H, D, DIM}
+    li = LinearIndices(dims)
+    step = _stencil_step(Val(DIM), Val(D))
+    interior, _ = _stencil_ranges(axes(li), Val(DIM), Star())
+    interior = _band_slab(interior, _band_range(axes(li, D), nbands, b))
+
+    @inbounds @simd for I in CartesianIndices(interior)
+        idx, other = li[I], li[I + step]
+        out[idx] += s * (u[other] - u[idx]) / _star_h(h, I[DIM])
     end
     return nothing
 end
@@ -420,7 +439,7 @@ function _divergence!(vₕ, comps, Wₕ, dir, ::Val{D}) where {D}
     dims = npoints(Ωₕ, Tuple)
     out = parent(vₕ)
     if _is_device(out)
-        hs = ntuple(d -> _direction_spacing(Ωₕ(d), dir), Val(D))
+        hs = ntuple(d -> _device_spacing(Ωₕ(d), dir), Val(D))
         dev = ka_device(backend(Ωₕ))
         _launch_fused_divergence!(out, map(parent, comps), hs, dims, dir, dev)
     else
@@ -540,8 +559,8 @@ function _curl!(vₕ::VectorElement, uₕ, dir, op::String)
 
     out = parent(vₕ)
     if _is_device(out)
-        h1 = _resolve_device_spacing(_direction_spacing(Ωₕ(1), dir))
-        h2 = _resolve_device_spacing(_direction_spacing(Ωₕ(2), dir))
+        h1 = _resolve_device_spacing(_device_spacing(Ωₕ(1), dir))
+        h2 = _resolve_device_spacing(_device_spacing(Ωₕ(2), dir))
         dev = ka_device(backend(Ωₕ))
         _launch_fused_curl2d!(out, parent(comps[1]), parent(comps[2]), h1, h2, dims, dir, dev)
     else
@@ -564,7 +583,7 @@ function _curl!(vₕ::NTuple{3, VectorElement}, uₕ, dir, op::String)
 
     outs = map(parent, vₕ)
     if _is_device(outs[1])
-        hs = ntuple(d -> _resolve_device_spacing(_direction_spacing(Ωₕ(d), dir)), Val(3))
+        hs = ntuple(d -> _resolve_device_spacing(_device_spacing(Ωₕ(d), dir)), Val(3))
         dev = ka_device(backend(Ωₕ))
         _launch_fused_curl3d!(
             outs[1], outs[2], outs[3], parent(comps[1]), parent(comps[2]), parent(comps[3]),
@@ -911,17 +930,15 @@ end
 # destination (or, for the allocating forms, of its input) before any scalar indexing, and
 # throws a named error rather than `ScalarIndexingDisallowed` partway through.
 
-@inline _direction_spacing(sub, ::Centered) = star_spacings(sub)
-
 @inline _check_centered_host(v::VectorElement, fname) = _is_device(parent(v)) ?
                                                         _throw_no_device_kernel(:centered, fname) :
                                                         nothing
 @inline _check_centered_host(v::Tuple, fname) = _check_centered_host(first(v), fname)
 
 # `out[I] += s * (u[I + eᵢ] - u[I - eᵢ]) / (2 h*ᵢ)` over the slices with a neighbour on each
-# side; both end slices receive nothing, which is `Dc`'s zero there. `hs` is the averaged
-# spacing `star_spacings` returns, the same view `Dc` divides by, so each term is exactly the
-# value `Dc` writes.
+# side; both end slices receive nothing, which is `Dc`'s zero there. `hs` is the raw
+# spacings, averaged as `Dc` averages them (`_star_h`), so each term is exactly the value
+# `Dc` writes.
 @inline function _accumulate_centered!(
         out, u, hs::H, dims::NTuple{D, Int}, ::Val{DIM}, s, nbands::Int, b::Int
 ) where {H, D, DIM}
@@ -932,7 +949,7 @@ end
 
     @inbounds @simd for I in CartesianIndices(interior)
         idx = li[I]
-        out[idx] += s * (u[li[I + step]] - u[li[I - step]]) / (2 * _get_h_val(hs, I[DIM]))
+        out[idx] += s * (u[li[I + step]] - u[li[I - step]]) / (2 * _star_h(hs, I[DIM]))
     end
     return nothing
 end
@@ -940,7 +957,7 @@ end
 @inline function _accumulate_one!(pol, out, u, Ωₕ, dims, ::Centered, ::Val{d}, s) where {d}
     sub = Ωₕ(d)
     _check_centered_points(sub, d)
-    return _run_bands!(pol, _accumulate_centered!, out, u, star_spacings(sub), dims, Val(d), s)
+    return _run_bands!(pol, _accumulate_centered!, out, u, spacings(sub), dims, Val(d), s)
 end
 
 """
@@ -988,12 +1005,12 @@ function ∇cₕ!(dest, uₕ::VectorElement)
     return dest
 end
 
-# Shared by `∇cₕ!` and `∇̽ₕ!`: `dir` is `Centered()` or `CrossWeighted()`, and
-# `_direction_spacing` picks the spacing each divides by.
+# Shared by `∇cₕ!` and `∇̽ₕ!`: `dir` is `Centered()` or `CrossWeighted()`, both over the
+# raw spacings.
 @inline function _centered_gradient!(pol, outs, u, Ωₕ, dims, dir, ::Val{d}) where {d}
     sub = Ωₕ(d)
     _check_centered_points(sub, d)
-    _difference_engine!(pol, parent(outs[d]), u, _direction_spacing(sub, dir), dims, dir, Val(d))
+    _difference_engine!(pol, parent(outs[d]), u, spacings(sub), dims, dir, Val(d))
     _centered_gradient!(pol, outs, u, Ωₕ, dims, dir, Val(d - 1))
     return nothing
 end
@@ -1135,8 +1152,8 @@ end
 # mean into both, so the two entries are equal bit for bit.
 @inline function _centered_strain_pair!(pol, dest, comps, Ωₕ, dims, dir, ::Val{i}, ::Val{j}) where {i, j}
     dij, dji = dest[i][j], dest[j][i]
-    _difference_engine!(pol, parent(dij), parent(comps[i]), _direction_spacing(Ωₕ(j), dir), dims, dir, Val(j))
-    _difference_engine!(pol, parent(dji), parent(comps[j]), _direction_spacing(Ωₕ(i), dir), dims, dir, Val(i))
+    _difference_engine!(pol, parent(dij), parent(comps[i]), spacings(Ωₕ(j)), dims, dir, Val(j))
+    _difference_engine!(pol, parent(dji), parent(comps[j]), spacings(Ωₕ(i)), dims, dir, Val(i))
     dij .= (dij .+ dji) ./ 2
     dji .= dij
     return nothing
@@ -1153,7 +1170,7 @@ end
 @inline function _centered_strain_rows!(pol, dest, comps, Ωₕ, dims, dir, ::Val{i}, ::Val{D}) where {i, D}
     sub = Ωₕ(i)
     _check_centered_points(sub, i)
-    _difference_engine!(pol, parent(dest[i][i]), parent(comps[i]), _direction_spacing(sub, dir), dims, dir, Val(i))
+    _difference_engine!(pol, parent(dest[i][i]), parent(comps[i]), spacings(sub), dims, dir, Val(i))
     _centered_strain_offdiag!(pol, dest, comps, Ωₕ, dims, dir, Val(i), Val(D))
     _centered_strain_rows!(pol, dest, comps, Ωₕ, dims, dir, Val(i - 1), Val(D))
     return nothing
@@ -1163,27 +1180,22 @@ end
 
 # --- Tilde vector calculus and the forward strain ------------------- #
 #
-# `D̃` is a forward difference over the averaged spacing `star_spacings` returns, not over the
-# forward spacing. `StarForward` is the marker that lets the accumulating machinery above
-# select that spacing: `_accumulate_one!` gains a method that runs the forward engine over
-# `star_spacings`, and `diṽₕ`/`curl̃ₕ` then go through `_divergence!`/`_curl!` unchanged. It is
-# not a `GridDirection`, since no stencil traversal of its own is needed: the traversal is
-# `Forward()`'s.
+# `D̃` is a forward difference over the averaged spacing, not over the forward spacing: the
+# direction `Star()`, whose traversal is `Forward()`'s. `_accumulate_one!` gains a `Star`
+# method over its own accumulating engine, and `diṽₕ`/`curl̃ₕ` then go through
+# `_divergence!`/`_curl!` unchanged.
 #
 # As for the centered family, there is no device kernel yet, and each entry point checks
 # locality before any scalar indexing.
-
-struct StarForward end
 
 @inline _check_star_host(v::VectorElement, fname) = _is_device(parent(v)) ?
                                                     _throw_no_device_kernel(:star, fname) :
                                                     nothing
 @inline _check_star_host(v::Tuple, fname) = _check_star_host(first(v), fname)
 
-# `out[I] += s * (u[I + eᵢ] - u[I]) / h*ᵢ`, zero on the last slice: `_accumulate_forward!`
-# over the spacing `D̃` divides by, so each term is exactly the value `D̃` writes.
-@inline function _accumulate_one!(pol, out, u, Ωₕ, dims, ::StarForward, ::Val{d}, s) where {d}
-    return _run_bands!(pol, _accumulate_forward!, out, u, star_spacings(Ωₕ(d)), dims, Val(d), s)
+# `out[I] += s * (u[I + eᵢ] - u[I]) / h*ᵢ`, zero on the last slice.
+@inline function _accumulate_one!(pol, out, u, Ωₕ, dims, ::Star, ::Val{d}, s) where {d}
+    return _run_bands!(pol, _accumulate_star!, out, u, spacings(Ωₕ(d)), dims, Val(d), s)
 end
 
 """
@@ -1230,7 +1242,7 @@ function ∇̃ₕ!(dest, uₕ::VectorElement)
 end
 
 @inline function _star_gradient!(pol, outs, u, Ωₕ, dims, ::Val{d}) where {d}
-    _difference_engine!(pol, parent(outs[d]), u, star_spacings(Ωₕ(d)), dims, Forward(), Val(d))
+    _difference_engine!(pol, parent(outs[d]), u, spacings(Ωₕ(d)), dims, Star(), Val(d))
     _star_gradient!(pol, outs, u, Ωₕ, dims, Val(d - 1))
     return nothing
 end
@@ -1278,7 +1290,7 @@ function diṽₕ!(vₕ::VectorElement, uₕ)
     _check_field_grid(comps)
     _check_dest_grid(vₕ, first(comps))
     _check_dest_alias(vₕ, comps)
-    _divergence!(vₕ, comps, Wₕ, StarForward(), Val(D))
+    _divergence!(vₕ, comps, Wₕ, Star(), Val(D))
     return vₕ
 end
 
@@ -1308,7 +1320,7 @@ See also: [`curlₕ`](@ref), [`diṽₕ`](@ref), [`∇̃ₕ`](@ref)
 """
 function curl̃ₕ(uₕ)
     _check_star_host(first(_field_components(uₕ)), "curl̃ₕ")
-    return _curl(uₕ, StarForward(), "curl̃ₕ")
+    return _curl(uₕ, Star(), "curl̃ₕ")
 end
 
 @doc (@doc curl̃ₕ)
@@ -1316,7 +1328,7 @@ function curl̃ₕ!(vₕ, uₕ)
     _check_star_host(vₕ, "curl̃ₕ!")
     _check_dest_grid(vₕ, first(_field_components(uₕ)))
     _check_dest_alias(vₕ, _field_components(uₕ))
-    return _curl!(vₕ, uₕ, StarForward(), "curl̃ₕ!")
+    return _curl!(vₕ, uₕ, Star(), "curl̃ₕ!")
 end
 
 # The forward average, in place: `out[I] = (out[I] + out[I + eᵢ]) / 2` along `DIM`, zero on
@@ -1440,8 +1452,6 @@ end
 # nothing is truncated either. Each end slice takes the one-sided difference its near side
 # still defines, exactly as `D̽ₓ` does. The device story is the centered family's too, with no
 # kernel yet and the same named error before any scalar indexing.
-
-@inline _direction_spacing(sub, ::CrossWeighted) = spacings(sub)
 
 """
     ∇̽ₕ(uₕ::VectorElement) -> VectorElement or NTuple{D, VectorElement}

@@ -48,6 +48,7 @@ end
 # engines, since both stencils are one-sided in exactly the same sense.
 @inline _stencil_boundary_dim(::Forward, n::Int) = n
 @inline _stencil_boundary_dim(::Backward, n::Int) = 1
+@inline _stencil_boundary_dim(::Star, n::Int) = n
 
 # The kernels take the point and its neighbour in that order, whichever direction the
 # stencil runs, so that the engine can hand them `(cur, other)` without knowing which
@@ -73,6 +74,15 @@ end
     ::Backward, ::Val{false}, cur, other, h, i
 ) = (cur - other) / _get_h_val(h, i)
 
+# The averaged spacing `(h_i + h_{i+1}) / 2` that `D̃` divides by and `Dc` twice, read off
+# the mesh's raw spacings `h`, written as `StarSpacings` computes it so both agree bit for
+# bit. `i + 1` is in range on the interiors both read it on.
+@inline @propagate_inbounds _star_h(h, i) = (_get_h_val(h, i) + _get_h_val(h, i + 1)) / 2
+
+# `D̃`: the forward difference over the averaged spacing.
+@inline @propagate_inbounds _compute_difference(::Star, ::Val{false}, cur, other, h, i) = (other - cur) /
+                                                                                          _star_h(h, i)
+
 # The finite-difference boundary case (zero) is the one `GridDirection` method below; the
 # centered families' is the `CenteredStencil` method after it, which `CrossWeighted`
 # overrides.
@@ -81,14 +91,13 @@ end
 # a point and its neighbour. `Centered` does not read the middle one; it is passed anyway
 # so that both centered operators can share one traversal.
 #
-# `h` is the averaged spacing, the same view `D̃` divides by, because
+# `h` is the mesh's raw spacings, and the denominator twice the averaged spacing `D̃`
+# divides by, because
 #
 #     x_{i+1} - x_{i-1} = h_i + h_{i+1} = 2 h*_i
-#
-# so the centered denominator is twice it and one lazy view serves both operators.
 @inline @propagate_inbounds _compute_difference(
     ::Centered, ::Val{false}, back, _, fwd, h, i
-) = (fwd - back) / (2 * _get_h_val(h, i))
+) = (fwd - back) / (2 * _star_h(h, i))
 
 # The cross-weighted kernel needs the two spacings separately rather than their sum, so
 # its `h` is the mesh's cached spacings themselves:
@@ -107,7 +116,7 @@ end
     return (hᵢ * (fwd - cur) / hᵢ₊₁ + hᵢ₊₁ * (cur - back) / hᵢ) / (hᵢ + hᵢ₊₁)
 end
 
-# The one boundary method for every direction: Forward, Backward or CenteredStencil alike
+# The one boundary method for every direction: Forward, Backward, Star or CenteredStencil alike
 # have no stencil on a truncated slice, so all read zero there. `zero(cur)` rather than a
 # literal keeps the element type of the grid. No ambiguity against the `::Nothing` methods
 # above (the unscaled boundary case): those are more specific in both the direction and the
@@ -115,9 +124,9 @@ end
 @inline @propagate_inbounds _compute_difference(::GridDirection, ::Val{true}, cur, h, i) = zero(cur)
 
 # The two-sided (centred) engine's boundary call carries the one neighbour still on the
-# grid, in addition to `cur` -- `Centered`/`D̃` (the latter routed through the one-sided
-# engine and the fallback above; only `Centered` reaches this one) still have no stencil at
-# a truncated end and read zero regardless, ignoring it. `CrossWeighted` overrides this
+# grid, in addition to `cur` -- `Centered`/`D̃` (the latter, `Star`, routed through the
+# one-sided engine and the fallback above; only `Centered` reaches this one) still have no
+# stencil at a truncated end and read zero regardless, ignoring it. `CrossWeighted` overrides this
 # below to use it (gpena/Bramble.jl#183).
 @inline @propagate_inbounds _compute_difference(
     ::CenteredStencil, ::Val{true}, cur, neighbour, h, i
@@ -192,6 +201,13 @@ width gives half of it, the boundary cell being a half cell.
     return (@view(hv[1:(end - 1)]) .+ @view(hv[2:end])) ./ 2
 end
 
+# The device kernels divide `D̃` and `Dc` by the materialised averaged spacing, `D̃` as a
+# forward difference (gpena/Bramble.jl#1004), while the host engines take the raw spacings
+# with `Star()` or `Centered()` and average them per point.
+@inline _device_stencil(h, dir::GridDirection) = (_resolve_device_spacing(h), dir)
+@inline _device_stencil(h, ::Star) = (_resolve_device_spacing(StarSpacings(h)), Forward())
+@inline _device_stencil(h, dir::Centered) = (_resolve_device_spacing(StarSpacings(h)), dir)
+
 # A centered stencil reads both neighbours, so it needs a point on each side and is
 # undefined on a mesh with fewer than three points along the direction it differences.
 # Without this the operator returns all zeros (every point being truncated), which is a
@@ -219,9 +235,8 @@ end
     sp = space(uₕ)
     if execution_policy(sp) isa GpuPolicy
         dev = ka_device(backend(sp))
-        _launch_stencil_engine!(
-            vₕ.data, uₕ.data, _resolve_device_spacing(h), _grid_dims(uₕ), dir, dim_val, dev
-        )
+        hd, dird = _device_stencil(h, dir)
+        _launch_stencil_engine!(vₕ.data, uₕ.data, hd, _grid_dims(uₕ), dird, dim_val, dev)
     else
         _difference_engine!(
             execution_policy(sp), vₕ.data, uₕ.data, h, _grid_dims(uₕ), dir, dim_val
@@ -476,24 +491,28 @@ end
 # The offsets along `DIM`, in grid points, at which `out[m]` reads `in_ref`.
 @inline _difference_taps(::Forward) = (0, 1)
 @inline _difference_taps(::Backward) = (0, -1)
+@inline _difference_taps(::Star) = (0, 1)
 @inline _difference_taps(::CenteredStencil) = (-1, 0, 1)
 
 # Whether the point at index `k` of `n` along `DIM` has the neighbour a one-sided stencil
 # reads: the interior of `_stencil_ranges`.
 @inline _has_neighbour(::Forward, k::Int, n::Int) = k < n
 @inline _has_neighbour(::Backward, k::Int, n::Int) = k > 1
+@inline _has_neighbour(::Star, k::Int, n::Int) = k < n
 
-# Whether `out[m]`, at index `k` of `n` along `DIM`, reads the spacing `h(k)`; only `D̽ₕ`'s
-# interior reads `h(k + 1)` as well.
-@inline _reads_spacing(dir::Union{Forward, Backward}, k::Int, n::Int) = _has_neighbour(dir, k, n)
+# Whether `out[m]`, at index `k` of `n` along `DIM`, reads the spacing `h(k)`; the
+# interiors of `D̃`, `Dc` and `D̽ₕ` read `h(k + 1)` as well.
+@inline _reads_spacing(dir::Union{Forward, Backward, Star}, k::Int, n::Int) = _has_neighbour(
+    dir, k, n)
 @inline _reads_spacing(::CenteredStencil, k::Int, n::Int) = 1 < k < n
 @inline _reads_spacing(::CrossWeighted, k::Int, n::Int) = true
 @inline _reads_next_spacing(::GridDirection, k::Int, n::Int) = false
-@inline _reads_next_spacing(::CrossWeighted, k::Int, n::Int) = 1 < k < n
+@inline _reads_next_spacing(dir::Star, k::Int, n::Int) = _has_neighbour(dir, k, n)
+@inline _reads_next_spacing(::CenteredStencil, k::Int, n::Int) = 1 < k < n
 
 # The weight of `in_ref[m + t * step]` in `out[m]`, with `m` at index `k` of `n` along `DIM`.
 @inline @propagate_inbounds function _difference_weight(
-        dir::Union{Forward, Backward}, h, k::Int, n::Int, t::Int, ::Type{T}
+        dir::Union{Forward, Backward, Star}, h, k::Int, n::Int, t::Int, ::Type{T}
 ) where {T}
     o, z = one(T), zero(T)
     if _has_neighbour(dir, k, n)
@@ -555,8 +574,8 @@ end
 
 # `out[m]` at the point `I`, index `k` of `n` along `DIM`, recomputed from `in_ref`, gives
 # its partial derivatives in the spacings it reads, `(∂/∂h(k), ∂/∂h(k + 1))`. Called only
-# where `_reads_spacing` holds. Every stencil but `D̽ₕ`'s interior divides by the single
-# spacing `h(k)`, so its partial is `-out[m] / h(k)`.
+# where `_reads_spacing` holds. A one-sided stencil divides by the single spacing `h(k)`,
+# so its partial is `-out[m] / h(k)`.
 @inline @propagate_inbounds function _difference_spacing_partials(
         dir::Union{Forward, Backward}, in_ref, li, I, step, h, k::Int, n::Int
 )
@@ -565,12 +584,24 @@ end
     return (-v / _get_h_val(h, k), zero(v))
 end
 
+# `D̃` divides by `(h(k) + h(k + 1)) / 2` and `Dc` by twice that, so `out[m]` moves with
+# either spacing as `-out[m] / (h(k) + h(k + 1))`.
 @inline @propagate_inbounds function _difference_spacing_partials(
-        dir::CenteredStencil, in_ref, li, I, step, h, k::Int, n::Int
+        dir::Star, in_ref, li, I, step, h, k::Int, n::Int
+)
+    v = _compute_difference(
+        dir, Val(false), in_ref[li[I]], in_ref[li[_neighbour(dir, I, step)]], h, k)
+    p = -v / (2 * _star_h(h, k))
+    return (p, p)
+end
+
+@inline @propagate_inbounds function _difference_spacing_partials(
+        dir::Centered, in_ref, li, I, step, h, k::Int, n::Int
 )
     v = _compute_difference(dir, Val(false), in_ref[li[I - step]], in_ref[li[I]],
         in_ref[li[I + step]], h, k)
-    return (-v / _get_h_val(h, k), zero(v))
+    p = -v / (2 * _star_h(h, k))
+    return (p, p)
 end
 
 # `D̽ₕ`'s interior is `(hᵢ Δ₊ / hᵢ₊₁ + hᵢ₊₁ Δ₋ / hᵢ) / (hᵢ + hᵢ₊₁)` with `Δ₊ = u_{i+1} - u_i`
@@ -601,8 +632,8 @@ end
 
 The cotangent of the spacing values that [`_difference_band!`](@ref) reads, in gather form.
 For every `q` of the `b`-th of `nbands` bands of `eachindex(d_h)`, adds to `d_h[q]` the sum,
-over the outputs reading `h(q)` (the slice at `q` along `DIM`, and for `D̽ₕ` the interior
-slice at `q - 1`), of `d_out` times the output's partial derivative in `h(q)`. `d_h` is
+over the outputs reading `h(q)` (the slice at `q` along `DIM`, and for `D̃`, `Dc` and `D̽ₕ`
+the interior slice at `q - 1`), of `d_out` times the output's partial derivative in `h(q)`. `d_h` is
 indexed as `h` is. Only the band owning `q` writes `d_h[q]`.
 """
 @inline function _difference_spacing_adjoint!(
@@ -903,8 +934,8 @@ end
 @operator_family(base=forward_star_difference,
     stem=D̃,
     apply_fn=_apply_spaced!,
-    extra_args=(star_spacings, _no_precheck),
-    direction=Forward(),
+    extra_args=(spacings, _no_precheck),
+    direction=Star(),
     docstring="""
           forward_star_difference(uₕ::VectorElement, dim_val::Val)
 
@@ -938,7 +969,7 @@ end
 @operator_family(base=centered_difference,
     stem=Dc,
     apply_fn=_apply_spaced!,
-    extra_args=(star_spacings, _check_centered_points),
+    extra_args=(spacings, _check_centered_points),
     direction=Centered(),
     docstring="""
           centered_difference(uₕ::VectorElement, dim_val::Val)

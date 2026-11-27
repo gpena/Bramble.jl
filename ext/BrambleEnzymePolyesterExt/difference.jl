@@ -2,7 +2,8 @@
 #
 # The engine writes `out = A(h) in_ref`, linear in `in_ref`, one `_difference_band!` per
 # `@batch` band. Every family reaches it: one-sided with or without a spacing, `D̃`, `Dc` and
-# `D̽ₕ`, with `h` as `nothing`, a vector, a view of one or a `StarSpacings`.
+# `D̽ₕ`, with `h` as `nothing`, a vector or a view of one; `D̃` and `Dc` pass the mesh's raw
+# spacings (gpena/Bramble.jl#1062). A `StarSpacings` passed by hand is still taken.
 #
 # Forward: the tangent of `out` is `A(h)` applied to the tangent of `in_ref`, so each band
 # runs the engine's own `_difference_band!` on the tangents, then adds the term through the
