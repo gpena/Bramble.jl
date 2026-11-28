@@ -1430,8 +1430,8 @@ the latter: each entry of the tuple is then itself a composite grid function.
 The `backward` average along the `d` direction, ``\frac{u_{i-1} + u_{i}}{2}``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`Mₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `backward_average(arg, Val(d))`, as
+[`Mₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -1478,8 +1478,8 @@ parameter of the node, so a runtime direction would make the return type a `Unio
 The `centered` average along the `d` direction, ``\frac{u_{i-1} + 2 u_{i} + u_{i+1}}{4}``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`Mcₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `centered_average(arg, Val(d))`, as
+[`Mcₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -1526,8 +1526,8 @@ parameter of the node, so a runtime direction would make the return type a `Unio
 The `forward` average along the `d` direction, ``\frac{u_{i} + u_{i+1}}{2}``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`M₊ₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `forward_average(arg, Val(d))`, as
+[`M₊ₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -1604,8 +1604,8 @@ the latter: each entry of the tuple is then itself a composite grid function.
 The cross-weighted centered difference of `uₕ` along the `d` direction, the backward differences at ``x_{i+1}`` and ``x_i`` weighted by ``h_i`` and ``h_{i+1}``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`D̽ₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `cross_weighted_difference(arg, Val(d))`, as
+[`D̽ₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -1682,8 +1682,8 @@ the latter: each entry of the tuple is then itself a composite grid function.
 The `backward` unscaled difference along the `d` direction, ``u_{i} - u_{i-1}``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`diff₋ₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `backward_difference(arg, Val(d))`, as
+[`diff₋ₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -1704,8 +1704,8 @@ grid function whose components are those results.
 The `forward` unscaled difference along the `d` direction, ``u_{i+1} - u_i``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`diff₊ₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `forward_difference(arg, Val(d))`, as
+[`diff₊ₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -1726,8 +1726,8 @@ grid function whose components are those results.
 The `backward` finite difference along the `d` direction, ``\frac{u_{i} - u_{i-1}}{h_i}``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`D₋ₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `backward_finite_difference(arg, Val(d))`, as
+[`D₋ₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -1760,8 +1760,8 @@ parameter of the node, so a runtime direction would make the return type a `Unio
 The `forward` finite difference along the `d` direction, ``\frac{u_{i+1} - u_i}{h_i}``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`D₊ₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `forward_finite_difference(arg, Val(d))`, as
+[`D₊ₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -1805,8 +1805,8 @@ forward difference are the same quantity. The name records which of the two is m
 The jump across the interfaces along the `d` direction, ``\llbracket u \rrbracket = u_{i+1} - u_i``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`jumpₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `jump(arg, Val(d))`, as
+[`jumpₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -1839,8 +1839,8 @@ parameter of the node, so a runtime direction would make the return type a `Unio
 The forward difference of `uₕ` along the `d` direction over the averaged spacing, ``\frac{u_{i+1} - u_i}{(h_i + h_{i+1})/2}``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`D̃ₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `forward_star_difference(arg, Val(d))`, as
+[`D̃ₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -1873,8 +1873,8 @@ parameter of the node, so a runtime direction would make the return type a `Unio
 The centered difference of `uₕ` along the `d` direction, ``\frac{u_{i+1} - u_{i-1}}{h_i + h_{i+1}}``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`Dcₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `centered_difference(arg, Val(d))`, as
+[`Dcₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -1907,8 +1907,8 @@ parameter of the node, so a runtime direction would make the return type a `Unio
 The forward index shift along the `d` direction, ``(S_+ u)_i = u_{i+1}``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`S₊ₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `forward_shift(arg, Val(d))`, as
+[`S₊ₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -1929,8 +1929,8 @@ grid function whose components are those results.
 The backward index shift along the `d` direction, ``(S_- u)_i = u_{i-1}``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`S₋ₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `backward_shift(arg, Val(d))`, as
+[`S₋ₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,

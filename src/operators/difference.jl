@@ -1411,21 +1411,20 @@ end
 #
 # `form(Wₕ, Vₕ, f)` (bilinear.jl) already hands `f` the space's own `TrialFunction{D,N}`/
 # `TestFunction{D,N}`, and that object is already tuple-like: `u(i)` and `components(u)`
-# (ast/component.jl) address its `N` immediate subspaces, and
-# `TrialFunction`/`TestFunction` already answer `iterate`/`getindex`/`length`. What is
-# missing is passing `u` itself, unindexed, straight to a vectorial operator. `∇ₕ(u)` on a
-# composite `u` would hit the untyped `∇ₕ(arg)` method `@operator_family` generates,
-# differencing the whole composite as if it were one scalar function, rather than each of its
-# `N` components in turn. The two methods below intercept `TrialFunction{D,N}`/
-# `TestFunction{D,N}` ahead of that generic method -- a concrete struct is always more
-# specific than an untyped argument, whatever `N` is -- and, only
-# when `N` is a genuine composite leaf count, forward to `∇ₕ`'s/`∇₊ₕ`'s own `componentwise`
-# tuple method (`@node_family`'s `vectorial_alias`, `node_family.jl`) over `components(u)`,
-# an `N`-tuple of `D`-tuples, the gradient tensor. A scalar space (`N === nothing` or
-# `N == 1`) has to keep exactly what the generic method already gave it -- reproduced in
-# `_∇ₕ_noncomposite`/`_∇₊ₕ_noncomposite` below, rather than falling through to it, since our
-# own method is the more specific one for every `N` and would otherwise shadow the scalar
-# case too.
+# (ast/component.jl) address its `N` immediate subspaces, and `TrialFunction`/`TestFunction`
+# already answer `iterate`/`getindex`/`length`. What is missing is passing `u` itself,
+# unindexed, straight to a vectorial operator. `∇ₕ(u)` on a composite `u` would hit the
+# untyped `∇ₕ(arg)` method `@operator_family` generates, differencing the whole composite as
+# if it were one scalar function, rather than each of its `N` components in turn. The two
+# methods below intercept `TrialFunction{D,N}`/`TestFunction{D,N}` ahead of that generic
+# method (a concrete struct is always more specific than an untyped argument, whatever `N`
+# is) and, only when `N` is a genuine composite leaf count, forward to `∇ₕ`'s/`∇₊ₕ`'s own
+# `componentwise` tuple method (`@node_family`'s `vectorial_alias`, `node_family.jl`) over
+# `components(u)`, an `N`-tuple of `D`-tuples, the gradient tensor. A scalar space
+# (`N === nothing` or `N == 1`) has to keep exactly what the generic method already gave it,
+# reproduced in `_∇ₕ_noncomposite`/`_∇₊ₕ_noncomposite` below rather than falling through to
+# it, since our own method is the more specific one for every `N` and would otherwise shadow
+# the scalar case too.
 #
 # The tensor comes back in a `_GradientRows`. Indexing, `length`, iteration,
 # `map`, broadcasting and `Tuple(g)` act on the tuple it holds; nothing else does. It
@@ -1551,9 +1550,8 @@ end
 # `cross_weighted_difference`), which builds the node itself: going through the dispatch
 # alias (`D₋`, `Mₕ`) would compile one more forwarding method per operand type
 # (gpena/Bramble.jl#1065). Every `d ≥ 3` maps to the third axis, as the subscripted aliases
-# stop there. The
-# branches keep each call's node type known to inference for a literal `d`, which a runtime
-# `Val(min(d, 3))` would not (gpena/Bramble.jl#921).
+# stop there. The branches keep each call's node type known to inference for a literal `d`,
+# which a runtime `Val(min(d, 3))` would not (gpena/Bramble.jl#921).
 @inline function _vc_axis(family::F, op, d::Int) where {F}
     d == 1 && return family(op, Val(1))
     d == 2 && return family(op, Val(2))

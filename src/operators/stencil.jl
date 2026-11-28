@@ -110,7 +110,8 @@ end
 
 The three things a discrete operator accepts: a mesh, a grid space or a
 [`VectorElement`](@ref). `_op_mesh` has a method for each, and a fourth for a
-`GhostVector`, which reaches only the per-coordinate aliases, through their untyped `arg`.
+`GhostVector`, which reaches the per-coordinate and tuple aliases, through their untyped
+`arg`.
 
 Named so that the dimensional entry points can say it. The per-coordinate aliases take an
 untyped `arg`, which is harmless at one argument, but `D₋(arg, d)` with an `Int` or a
@@ -619,8 +620,8 @@ function _dimensional_expr(
     $opening
 
     `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-    `Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-    [`$(alias_stem)ₓ`](@ref) and its siblings forward through; the other two select between
+    `Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `$base_op_name(arg, Val(d))`, as
+    [`$(alias_stem)ₓ`](@ref) and its siblings do; the other two select between
     literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
     stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
     its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
