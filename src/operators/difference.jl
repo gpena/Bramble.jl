@@ -39,6 +39,8 @@ struct CrossWeighted <: CenteredStencil end
     return @inbounds h[i]
 end
 @inline _get_h_val(h::F, i::Int) where {F <: Function} = h(i)
+# A ghost facet's padded spacings, an `NTuple{3, T}` (ghost_vector_operators.jl).
+@inline _get_h_val(h::Tuple, i::Int) = h[i]
 
 # The device kernels in `ext/BrambleKernelAbstractionsExt.jl` need, per grid point, exactly
 # the boundary test `_stencil_ranges` (operators/stencil.jl) already encodes as index

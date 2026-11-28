@@ -28,7 +28,7 @@ struct _GhostLaplacian end
 # The fix-up of one facet normal to axis `d`: its physical index `i` along `d` (1 or the
 # last), the ghost number before its first ghost, whether it is the minimum facet,
 # whether it runs (the operator reads beyond the facet and the facet carries ghosts),
-# and the padded spacings the slab formula divides by.
+# and the padded spacings the slab formula reads.
 struct _FacetFix{T}
     d::Int
     i::Int
@@ -52,16 +52,13 @@ end
 @inline _ghost_spacing(::_GhostAverage, ::GridDirection, sub) = nothing
 
 # The padded spacings at the padded index `p` of the facet node, read from the family's own
-# spacings `h` on the padded axis `Gd`: what the operator on the lift divides by there.
+# spacings `h` on the padded axis `Gd`: what the operator on the lift reads there.
 @inline function _ghost_h(::GridDirection, h::H, Gd, p::Int, ::Bool, ::Type{T}) where {H, T}
     return (convert(T, h[p]), zero(T), zero(T))
 end
-# `D̃` and `Dc` take the raw spacings and divide by their average, as `_star_h` reads it.
-@inline function _ghost_h(::Union{Star, Centered}, h::H, Gd, p::Int, ::Bool,
+# `D̃`, `Dc` and `D̽` take the two raw spacings; `D̃` and `Dc` average them in `_star_h`.
+@inline function _ghost_h(::Union{Star, CenteredStencil}, h::H, Gd, p::Int, ::Bool,
         ::Type{T}) where {H, T}
-    return (convert(T, (h[p] + h[p + 1]) / 2), zero(T), zero(T))
-end
-@inline function _ghost_h(::CrossWeighted, h::H, Gd, p::Int, ::Bool, ::Type{T}) where {H, T}
     return (convert(T, h[p]), convert(T, h[p + 1]), zero(T))
 end
 @inline _ghost_h(::_GhostAverage, h, Gd, p::Int, ::Bool, ::Type{T}) where {T} = (
@@ -82,18 +79,14 @@ end
 end
 
 # The value at a facet node `cur` with ghost `g` beyond it, `nb` its inward neighbour and
-# `o` what the engine wrote there: the operator's interior formula on the padded grid,
-# term for term as `_compute_difference`, `_compute_average` and `_accumulate_laplacian!`
-# write it.
-@inline _ghost_slab(::Backward, min, o, cur, g, nb, h) = (cur - g) / h[1]
-@inline _ghost_slab(::Forward, min, o, cur, g, nb, h) = (g - cur) / h[1]
-@inline _ghost_slab(::Star, min, o, cur, g, nb, h) = _ghost_slab(Forward(), min, o, cur, g, nb, h)
-@inline _ghost_slab(::Centered, min::Bool, o, cur, g, nb, h) = (min ? nb - g : g - nb) /
-                                                               (2 * h[1])
-@inline function _ghost_slab(::CrossWeighted, min::Bool, o, cur, g, nb, h)
+# `o` what the engine wrote there: the operator's interior formula on the padded grid. A
+# difference calls `_compute_difference` on the facet's spacings `h`, at index 1. The
+# averages and the Laplacian write out `_compute_average` and `_accumulate_laplacian!`.
+@inline _ghost_slab(dir::Union{Backward, Forward, Star}, min, o, cur, g, nb, h) = _compute_difference(
+    dir, Val(false), cur, g, h, 1)
+@inline function _ghost_slab(dir::CenteredStencil, min::Bool, o, cur, g, nb, h)
     back, fwd = min ? (g, nb) : (nb, g)
-    hᵢ, hᵢ₊₁ = h[1], h[2]
-    return (hᵢ * (fwd - cur) / hᵢ₊₁ + hᵢ₊₁ * (cur - back) / hᵢ) / (hᵢ + hᵢ₊₁)
+    return _compute_difference(dir, Val(false), back, cur, fwd, h, 1)
 end
 @inline _ghost_slab(::_GhostAverage, min, o, cur, g, nb, h) = (cur + g) / 2
 @inline function _ghost_slab(::_GhostLaplacian, min::Bool, o, cur, g, nb, h)
