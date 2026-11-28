@@ -1119,8 +1119,7 @@ masked method, [`_threaded_dot_masked`](@ref) and [`_batch_dot_masked`](@ref) on
 
 # `_threaded_dot` with its bands on the team. The `SeparableWeights` method is in
 # space/inner_product.jl.
-@noinline function _dot(
-        ::HostLocality, ::CpuThreadTeams, u::AbstractVector, w::AbstractVector, v::AbstractVector)
+@noinline function _dot(::HostLocality, ::CpuThreadTeams, u, w, v)
     (length(u) == length(w) == length(v)) ||
         _throw_dot_dim_error(length(u), length(w), length(v))
     T = promote_type(eltype(u), eltype(w), eltype(v))
@@ -1136,10 +1135,7 @@ end
 @noinline _dot_masked(::HostLocality, ::CpuPolyester, u, w, v, mask) = _late(_batch_dot_masked, u, w, v, mask)
 
 # `_threaded_dot_masked` with its bands on the team, for a vector or `SeparableWeights` weight.
-@noinline function _dot_masked(
-        ::HostLocality, ::CpuThreadTeams, u::AbstractVector, w::AbstractVector,
-        v::AbstractVector, mask::Union{BitVector, MarkedIndicesUnion}
-)
+@noinline function _dot_masked(::HostLocality, ::CpuThreadTeams, u, w, v, mask)
     (length(u) == length(w) == length(v) == _mask_length(mask)) ||
         _throw_dot_dim_error(length(u), length(w), length(v), _mask_length(mask))
     T = promote_type(eltype(u), eltype(w), eltype(v))
