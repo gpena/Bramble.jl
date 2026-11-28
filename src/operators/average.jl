@@ -424,7 +424,7 @@ end
 #
 # An average divides by nothing the direction does not already say, so unlike the
 # differences it needs no spacing function and no precondition: `_apply_averaged!` takes the
-# direction alone, and `extra_args` is left out.
+# direction alone, and the family passes no spacing or precheck.
 #
 # `dispatch_alias` is the one place these two differ from every other family
 # (gpena/Bramble.jl#74). Elsewhere the dimensional entry point takes the family's stem --
@@ -555,29 +555,22 @@ end
 @inline _stencil_taps(::ForwardAverage) = (Val(1), Val(0))
 @inline _stencil_taps(::CenteredAverage) = (Val(1), Val(0), Val(-1))
 
-@inline function _stencil_weights(
-        op::BackwardAverage{D, Dim}, space, I::CartesianIndex{D}
-) where {D, Dim}
-    T = eltype(space)
-    mask = I[Dim] == 1 ? zero(T) : T(1) / 2
-    return (mask, mask)
-end
+# The three nodes are the AST face of the operators `stencil_matrix.jl` assembles, so their
+# weights are those operators' weights, read off the space's mesh as the differences read
+# theirs. The taps above stay the nodes' own (`CenteredAverage` runs them in reverse, which
+# the symmetric weights allow). The op answers in `eltype(mesh)`, while the public
+# `ScalarGridSpace(mesh, weights)` accepts weights of another element type, so the weights
+# are converted to `eltype(space)`: a no-op for every space `gridspace` builds.
+@inline _stencil_op(::BackwardAverage{D, Dim}) where {D, Dim} = BackwardAvgOp{Dim}()
+@inline _stencil_op(::ForwardAverage{D, Dim}) where {D, Dim} = ForwardAvgOp{Dim}()
+@inline _stencil_op(::CenteredAverage{D, Dim}) where {D, Dim} = CenteredAvgOp{Dim}()
 
 @inline function _stencil_weights(
-        op::ForwardAverage{D, Dim}, space, I::CartesianIndex{D}
-) where {D, Dim}
-    T = eltype(space)
-    mask = I[Dim] == npoints(mesh(space), Tuple)[Dim] ? zero(T) : T(1) / 2
-    return (mask, mask)
-end
-
-@inline function _stencil_weights(
-        op::CenteredAverage{D, Dim}, space, I::CartesianIndex{D}
-) where {D, Dim}
-    T = eltype(space)
-    edge = I[Dim] == 1 || I[Dim] == npoints(mesh(space), Tuple)[Dim]
-    q = edge ? zero(T) : T(1) / 4
-    return (q, 2q, q)
+        op::Union{BackwardAverage{D}, ForwardAverage{D}, CenteredAverage{D}},
+        space, I::CartesianIndex{D}
+) where {D}
+    w = _stencil_weights(_stencil_op(op), mesh(space), I)
+    return map(x -> convert(eltype(space), x), w)
 end
 
 # The wrappers whose operand is a trial or test leaf, a component one (`u(i)`) included (see
