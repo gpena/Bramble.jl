@@ -18,8 +18,7 @@
 #
 # `src/operators/difference.jl` and `src/operators/average.jl`: `_batch_difference_engine!`,
 # `_batch_average_engine!` and `_batch_centered_average_engine!`, each the `@batch`
-# counterpart of `_threaded_difference_engine!`/`_threaded_average_engine!`/
-# `_threaded_centered_average_engine!`, running one
+# counterpart of `_run_bands!`'s `CpuThreaded` arm over its band kernel, running one
 # `_difference_band!`/`_average_band!`/`_centered_average_band!` per band.
 #
 # `src/operators/vector_calculus.jl`: `_batch_run_bands!`, the `@batch` counterpart of
@@ -1154,8 +1153,8 @@ end
 # --- _batch_difference_engine!/_batch_average_engine!/_batch_centered_average_engine! ---- #
 # (src/operators/difference.jl, src/operators/average.jl)
 #
-# `CpuPolyester`'s counterpart of `_threaded_difference_engine!`/`_threaded_average_engine!`/
-# `_threaded_centered_average_engine!`: one `_difference_band!`/`_average_band!`/
+# `CpuPolyester`'s counterpart of `_run_bands!(::CpuThreaded, …)` over the three band
+# kernels: one `_difference_band!`/`_average_band!`/
 # `_centered_average_band!` per band under `@batch`, exactly the shape of the sweeps above.
 # `out::AbstractVector` (matching the `CpuThreaded` reference bodies), the same reasoning as
 # the sweep hooks above, so this is a genuine specialisation of the `src/` stub rather than a
