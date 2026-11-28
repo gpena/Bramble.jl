@@ -256,10 +256,10 @@ end
 # differences share `Forward()`/`Backward()` with `D₊`/`D₋` but divide by nothing, so they
 # have an applicator of their own, `_apply_unscaled!`, rather than a direction of their own.
 
-@inline _direction_spacing(::Forward, sub) = forward_spacings_for_derivative(sub)
-@inline _direction_spacing(::Backward, sub) = backward_spacings_for_derivative(sub)
+@inline _derivative_spacings(::Forward, sub) = forward_spacings_for_derivative(sub)
+@inline _derivative_spacings(::Backward, sub) = backward_spacings_for_derivative(sub)
 # `D̃` and `Dc` average the raw spacings per point; `D̽ₕ` weights by them.
-@inline _direction_spacing(::Union{Star, CenteredStencil}, sub) = spacings(sub)
+@inline _derivative_spacings(::Union{Star, CenteredStencil}, sub) = spacings(sub)
 
 # A centered stencil needs a point on each side; shared by Dc and D̽ₕ, the two families that
 # check it.
@@ -285,7 +285,7 @@ end
     _check_stencil_dim(DIM, D)
     sub = _op_mesh(uₕ)(DIM)
     _precheck(dir, sub, DIM)
-    _apply_stencil!(vₕ, uₕ, _direction_spacing(dir, sub), dir, dim_val)
+    _apply_stencil!(vₕ, uₕ, _derivative_spacings(dir, sub), dir, dim_val)
     return vₕ
 end
 

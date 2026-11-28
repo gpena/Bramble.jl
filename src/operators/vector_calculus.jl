@@ -72,11 +72,6 @@ function _launch_fused_strain_offdiag!(out, ui, uj, hi, hj, dims, dim_i, dim_j, 
     )
 end
 
-# The spacing a one-sided fused device kernel divides by; only `Backward()` and `Forward()`
-# reach a device branch, the other families checking locality first.
-@inline _device_spacing(sub, ::Backward) = backward_spacings_for_derivative(sub)
-@inline _device_spacing(sub, ::Forward) = forward_spacings_for_derivative(sub)
-
 @inline _is_device(v::AbstractVector) = locality(typeof(v)) isa DeviceLocality
 
 # --- The accumulating engines ------------------------------------------------------- #
@@ -385,7 +380,7 @@ function _divergence!(vₕ, comps, Wₕ, dir, ::Val{D}) where {D}
     dims = npoints(Ωₕ, Tuple)
     out = parent(vₕ)
     if _is_device(out)
-        hs = ntuple(d -> _device_spacing(Ωₕ(d), dir), Val(D))
+        hs = ntuple(d -> _derivative_spacings(dir, Ωₕ(d)), Val(D))
         dev = ka_device(backend(Ωₕ))
         _launch_fused_divergence!(out, map(parent, comps), hs, dims, dir, dev)
     else
@@ -505,8 +500,8 @@ function _curl!(vₕ::VectorElement, uₕ, dir, op::String)
 
     out = parent(vₕ)
     if _is_device(out)
-        h1 = _resolve_device_spacing(_device_spacing(Ωₕ(1), dir))
-        h2 = _resolve_device_spacing(_device_spacing(Ωₕ(2), dir))
+        h1 = _resolve_device_spacing(_derivative_spacings(dir, Ωₕ(1)))
+        h2 = _resolve_device_spacing(_derivative_spacings(dir, Ωₕ(2)))
         dev = ka_device(backend(Ωₕ))
         _launch_fused_curl2d!(out, parent(comps[1]), parent(comps[2]), h1, h2, dims, dir, dev)
     else
@@ -529,7 +524,7 @@ function _curl!(vₕ::NTuple{3, VectorElement}, uₕ, dir, op::String)
 
     outs = map(parent, vₕ)
     if _is_device(outs[1])
-        hs = ntuple(d -> _resolve_device_spacing(_device_spacing(Ωₕ(d), dir)), Val(3))
+        hs = ntuple(d -> _resolve_device_spacing(_derivative_spacings(dir, Ωₕ(d))), Val(3))
         dev = ka_device(backend(Ωₕ))
         _launch_fused_curl3d!(
             outs[1], outs[2], outs[3], parent(comps[1]), parent(comps[2]), parent(comps[3]),
@@ -902,7 +897,7 @@ end
 
 @inline function _accumulate_one!(pol, out, u, Ωₕ, dims, ::Centered, ::Val{d}, s) where {d}
     sub = Ωₕ(d)
-    _check_centered_points(sub, d)
+    _precheck(Centered(), sub, d)
     return _run_bands!(pol, _accumulate_centered!, out, u, spacings(sub), dims, Val(d), s)
 end
 
@@ -955,7 +950,7 @@ end
 # raw spacings.
 @inline function _centered_gradient!(pol, outs, u, Ωₕ, dims, dir, ::Val{d}) where {d}
     sub = Ωₕ(d)
-    _check_centered_points(sub, d)
+    _precheck(dir, sub, d)
     _difference_engine!(pol, parent(outs[d]), u, spacings(sub), dims, dir, Val(d))
     _centered_gradient!(pol, outs, u, Ωₕ, dims, dir, Val(d - 1))
     return nothing
@@ -1115,7 +1110,7 @@ end
 
 @inline function _centered_strain_rows!(pol, dest, comps, Ωₕ, dims, dir, ::Val{i}, ::Val{D}) where {i, D}
     sub = Ωₕ(i)
-    _check_centered_points(sub, i)
+    _precheck(dir, sub, i)
     _difference_engine!(pol, parent(dest[i][i]), parent(comps[i]), spacings(sub), dims, dir, Val(i))
     _centered_strain_offdiag!(pol, dest, comps, Ωₕ, dims, dir, Val(i), Val(D))
     _centered_strain_rows!(pol, dest, comps, Ωₕ, dims, dir, Val(i - 1), Val(D))
@@ -1459,7 +1454,7 @@ end
 
 @inline function _accumulate_one!(pol, out, u, Ωₕ, dims, ::CrossWeighted, ::Val{d}, s) where {d}
     sub = Ωₕ(d)
-    _check_centered_points(sub, d)
+    _precheck(CrossWeighted(), sub, d)
     return _run_bands!(pol, _accumulate_cross_weighted!, out, u, spacings(sub), dims, Val(d), s)
 end
 
