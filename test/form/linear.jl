@@ -1840,7 +1840,7 @@ end
     b = assemble(lf)
     @test eltype(b) === Float64
     @test b ≈ sum(k -> assemble(form(V, v -> _linear40(fc, v, k, κ))), 1:N)
-    # 128 B, before #1054 too: `_scatter_term!` dispatches at run time inside
+    # Not 0 B, before #1054 too: `_scatter_term!` dispatches at run time inside
     # `_visit_operator_add2`'s 40-entry walk (`_route_terms!`). A 40-term sum of one kind
     # of term assembles with 0 B.
     @test_broken warm_bytes(b, lf) == 0
