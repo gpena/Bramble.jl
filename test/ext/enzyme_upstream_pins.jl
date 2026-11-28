@@ -1,0 +1,314 @@
+module ExtEnzymeUpstreamPinsTests
+
+# Pins on the upstream bugs that shape Bramble's Enzyme workarounds. Each pin is a
+# `@test_broken`: while the bug stands it records Broken, and the day an upstream release
+# fixes it the pin reports an Unexpected Pass and the Weekly `ad` run fails. That failure
+# means "re-probe this workaround", not "remove it": revert the workaround in a scratch
+# worktree, run the test file that pinned it, and only then delete it and its pin
+# (.claude/skills/bramble-code-review/upstream-workarounds.md).
+#
+# Two kinds of pin:
+#
+# - A revert pin runs Bramble in a child process with one workaround undone at load time,
+#   and checks the call that needed it. It flips only when Bramble itself no longer needs
+#   the workaround. A bare reproducer passing is not enough: the bare `Threads.@threads`
+#   loop passed on Enzyme 0.13.219 while Bramble's own entries still aborted.
+# - A bare pin runs an upstream reproducer with no Bramble in it, the one an upstream issue
+#   quotes.
+#
+# A revert pin redefines one method inside `Bramble`, changing only the annotation or the
+# signature the workaround added; each names the line it copies. The child prints
+# `PIN_REPLACED true` once the redefinition replaced the method (a redefinition that adds
+# a method instead would leave the workaround in force and the pin would pass for the
+# wrong reason), and `PIN_OK true` when the derivative matches ForwardDiff. A crash prints
+# neither.
+#
+# Enzyme is not in test/Project.toml: load it first, through a temporary environment
+# (test/ext/enzyme_policy_cases.jl says how). Without it the file runs nothing, and with it
+# the file runs only as its own `ENZYME_FILES` child.
+
+using Test
+using Bramble
+using ..TestUtils: _have, TEST_FILE
+
+const RUN_ENZYME = _have(:Enzyme) && TEST_FILE == "ext/enzyme_upstream_pins.jl"
+RUN_ENZYME && @eval using Enzyme, Polyester
+
+const TOL = 1e-8
+
+# The child's preamble: Enzyme through a temporary environment, as this process loads it.
+const _PREAMBLE = """
+    _e = mktempdir()
+    write(joinpath(_e, "Project.toml"), "[deps]\\nEnzyme = \\"7da242da-08ed-463a-9acd-ee780be4f1d9\\"\\n")
+    push!(LOAD_PATH, _e)
+    using Bramble, Enzyme, ForwardDiff, LinearAlgebra, SparseArrays
+    import DifferentiationInterface as DI
+    _relerr(g, ref) = maximum(abs, g .- ref) / maximum(abs, ref)
+    _replaced(ok) = (println("PIN_REPLACED ", ok); flush(stdout))
+    _report(ok, detail) = (println("PIN_OK ", ok, " ", detail); flush(stdout))
+    function _ghost_mesh(pol, ns)
+        Bramble._seed_mesh1d_rng!(11)
+        be = backend(vector_type = Vector{Float64},
+            matrix_type = SparseMatrixCSC{Float64, Int}, policy = pol)
+        Ω = mesh(domain(interval(0.0, 1.0) × interval(0.0, 2.0)), ns, (false, false);
+            backend = be)
+        Bramble._unseed_mesh1d_rng!()
+        return Ω
+    end
+    """
+
+# Runs `script` after the preamble in a child process of `threads` threads, with this
+# process's flags. Returns whether the child exited cleanly, whether it replaced the
+# method, and whether the derivative matched.
+function _pin(script; threads = 1)
+    cmd = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) --threads=$threads -e $(_PREAMBLE * script)`
+    out = IOBuffer()
+    proc = run(pipeline(ignorestatus(cmd); stdout = out, stderr = out))
+    text = String(take!(out))
+    # A crash leaves `exitcode` at 0 and sets `termsignal`: `success` reads both.
+    replaced = occursin("PIN_REPLACED true", text)
+    ok = success(proc) && occursin("PIN_OK true", text)
+    replaced || @warn "pin child did not replace its method" tail = last(text, 2000)
+    return replaced, ok
+end
+
+# --- Revert pins ------------------------------------------------------------------------ #
+
+# gpena/Bramble.jl#1168: `_mf_run_bands!(::CpuThreaded, ...)` in src/assembly/matrix_free.jl
+# stays `@noinline`. Inlined into its caller, Enzyme's reverse mode drops the derivative the
+# rule writes into the parts' `Ref` for a scalar the AST holds by value: zero for `c` in
+# `c * inner₊(∇ₕ(u), ∇ₕ(v))`. No upstream issue yet: no bare reproducer.
+const _MF_INLINE = raw"""
+    n0 = length(methods(Bramble._mf_run_bands!))
+    @eval Bramble @inline _mf_run_bands!(p::CpuThreaded, s, a, plan, nbands::Int, walk = nothing) = _mf_run_bands!(
+        p, Ref(s), Ref((plan, walk)), Ref((trial_space(a), test_space(a), a.ast)), nbands)
+    _replaced(length(methods(Bramble._mf_run_bands!)) == n0)
+    W = gridspace(_ghost_mesh(Parallel(), (9, 9)))
+    x = [sin(i) for i in 1:ndofs(W)]
+    z = [cos(i) for i in 1:ndofs(W)]
+    function f(c)
+        op = matrix_free_operator(form(W, W, (u, v) -> c[1] * inner₊(∇ₕ(u), ∇ₕ(v))))
+        y = zeros(eltype(c), ndofs(W))
+        mul!(y, op, x)
+        return dot(y, z)
+    end
+    ref = f([1.0])
+    g = only(Enzyme.gradient(set_runtime_activity(Enzyme.Reverse), Enzyme.Const(f), [0.7]))
+    _report(abs(g[1] - ref) <= 1e-8 * abs(ref), "enzyme=$(g[1]) exact=$ref")
+    """
+
+# gpena/Bramble.jl#1159: `form(Vₕ::GhostGridSpace, f::F) where {F}` in
+# src/assembly/ghost_assembly.jl specialises on `f`. Unspecialised, Enzyme's forward mode
+# reaches it through `runtime_generic_fwd`, whose shadow of the captured space has NULL
+# fields, and the process dies (signal 11, in `Rₕ` lowering the source). No upstream issue
+# yet: no bare reproducer.
+const _GHOST_FORM_UNSPECIALISED = raw"""
+    n0 = length(methods(Bramble.form))
+    @eval Bramble function form(Vₕ::GhostGridSpace, f)
+        Vₕ.rows.trial_only && _throw_polygon_trial_as_test()
+        _check_ghost_host(Vₕ)
+        return _ghost_linear_form(Vₕ, form(padded_space(Vₕ), f))
+    end
+    _replaced(length(methods(Bramble.form)) == n0)
+    # A top-level loop, as the user's script of #1159: `f` closes over loop locals. Over
+    # globals instead, the gradient is exact.
+    for pol in (Serial(),)
+        C = constrained(gridspace(_ghost_mesh(pol, (7, 6)); ghosts = (:xmin, :xmax, :ymax)),
+            u -> (:xmin => ∂ₙ(u) => 0.0, :xmax => 2.0 * u + ∂ₙ(u) => 1.0,
+                :ymin => u => 0.0, :ymax => ∂ₙ(u) => 1.0))
+        A = form(C, C, (U, V) -> innerₕ(U, V))
+        f = p -> (l = form(C, v -> innerₕ(x -> p[1] * (1.0 + x[1]) + p[2], v));
+        (_, F) = assemble(A, l);
+        p[3] * sum(F) + sum(abs2, F))
+        p0 = [0.5 + 0.3 * sin(k) for k in 1:3]
+        ref = DI.gradient(f, DI.AutoForwardDiff(), p0)
+        ad = DI.AutoEnzyme(; mode = set_runtime_activity(Enzyme.Forward), function_annotation = Enzyme.Const)
+        g = DI.gradient(f, ad, p0)
+        _report(_relerr(g, ref) <= 1e-8, "relerr=$(_relerr(g, ref))")
+    end
+    """
+
+# gpena/Bramble.jl#1226: `_composite_relations` in src/assembly/ghost_relations.jl is
+# `@inline`. Kept a call, Enzyme's forward mode gives the data of the third and fourth of
+# four tractions a tangent equal to their value, a wrong gradient with no error: 4.5 and 4.3
+# for a derivative of 4.0 on Enzyme 0.13.221. The cells are slots 3 and 4 of `_TractionsX`
+# in test/ext/enzyme_relations_corner.jl, callable structs as there: written as a closure,
+# the same relations give the right tangent. No upstream issue yet: the note
+# docs/notes/internals/ad_reductions/1226_corner_forward.md found no bare reproducer.
+const _COMPOSITE_RELATIONS_CALL = raw"""
+    n0 = length(methods(Bramble._composite_relations))
+    @eval Bramble @noinline function _composite_relations(Gs::Tuple, out)
+        pairs = _relation_pairs(out)
+        isempty(pairs) && _throw_relation_shape(out)
+        keys = map(p -> _pair_key(Val(dim(first(Gs))), p, true), pairs)
+        rels = _parse_in_order(p -> _composite_relation(Gs, p), pairs) do r, i
+            _is_dirichlet(r) && any(j -> keys[j] == keys[i], 1:(i - 1)) &&
+                _throw_facet_twice(r.name, true, r.c)
+            return nothing
+        end
+        key(r) = (r.c, r.d, r.s, _is_dirichlet(r))
+        return _with_components(rels, _attach_relations(collect(map(key, rels)), length(Gs)))
+    end
+    _replaced(length(methods(Bramble._composite_relations)) == n0)
+    _kt(i, j, λ) = [λ * (i == d) * (j == e) + 0.5 * ((i == j) * (d == e) + (i == e) * (j == d))
+                    for d in 1:2, e in 1:2]
+    _t(u, i) = ∂ₙ(u(1); K = _kt(i, 1, 2.0)) + ∂ₙ(u(2); K = _kt(i, 2, 2.0))
+    struct _TractionsX end
+    function (::_TractionsX)(β)
+        u -> (:xmin => β * u(1) + _t(u, 1) => 1.0,
+            :xmin => β * u(2) + _t(u, 2) => 0.2, :ymin => β * u(1) + _t(u, 1) => 0.5,
+            :ymin => β * u(2) + _t(u, 2) => 0.3)
+    end
+    @noinline _scalar_and_datum(r) = ([r.op.ops[1][1].left_op.scalar], [r.data])
+    struct _SlotLoss{K, G, P}
+        Gs::G
+        P::P
+    end
+    _SlotLoss{K}(Gs, P) where {K} = _SlotLoss{K, typeof(Gs), typeof(P)}(Gs, P)
+    function (f::_SlotLoss{K})(p) where {K}
+        r = Bramble._composite_relations(f.Gs, _TractionsX()(p[1])(Bramble.trial_function(f.P)))[K]
+        x, y = _scalar_and_datum(r)
+        return sum(abs2, x) + sum(y)
+    end
+    Wb = gridspace(_ghost_mesh(Serial(), (7, 6)); ghosts = :boundary)
+    Gs = map(((C, _, _),) -> mesh(C), Bramble._padded_leaves(Wb × Wb))
+    P = Bramble.padded_space(Wb × Wb)
+    ad = DI.AutoEnzyme(; mode = set_runtime_activity(Enzyme.Forward), function_annotation = Enzyme.Const)
+    errs = map(3:4) do k
+        f = _SlotLoss{k}(Gs, P)
+        return _relerr(DI.gradient(f, ad, [2.0]), DI.gradient(f, DI.AutoForwardDiff(), [2.0]))
+    end
+    _report(maximum(errs) <= 1e-8, "relerr in slots 3 and 4: $errs")
+    """
+
+# gpena/Bramble.jl#1180: ext/BrambleEnzymeExt/relations.jl's reverse rules on
+# `Bramble._corner_entry` refuse an active entry at a one-sided corner of tractions, where
+# Enzyme's reverse derivative of `constrained` on a composite comes out wrong with `λ` in
+# the operators' `K` (-796.5 against ForwardDiff's 648.4 on Enzyme 0.13.221). `β` alone is
+# exact there since 0.13.221 (gpena/Bramble.jl#1317). No upstream issue yet: no bare
+# reproducer.
+const _CORNER_REVERSE = raw"""
+    n = 0
+    for g in (Enzyme.EnzymeRules.augmented_primal, Enzyme.EnzymeRules.reverse),
+        m in collect(methods(g))
+
+        occursin("_corner_entry", string(m.sig)) && (Base.delete_method(m); global n += 1)
+    end
+    _replaced(n == 2)
+    _kt(i, j, λ) = [λ * (i == d) * (j == e) + 0.5 * ((i == j) * (d == e) + (i == e) * (j == d))
+                    for d in 1:2, e in 1:2]
+    _trac(u, i, λ) = ∂ₙ(u(1); K = _kt(i, 1, λ)) + ∂ₙ(u(2); K = _kt(i, 2, λ))
+    _clamped(F, u) = (F => u(1) => 0.0, F => u(2) => 0.0, F => ∂ₙₙ(u(1)) => 0.0,
+        F => ∂ₙₙ(u(2)) => 0.0)
+    Wb = gridspace(_ghost_mesh(Serial(), (7, 6)); ghosts = :boundary)
+    function f(p)
+        λ, β = p[1], 0.0
+        C = constrained(Wb × Wb,
+            u -> (:xmin => β * u(1) + _trac(u, 1, λ) => 1.0,
+                :xmin => _trac(u, 2, λ) => 0.0, :ymin => _trac(u, 1, λ) => 0.0,
+                :ymin => β * u(2) + _trac(u, 2, λ) => 0.3, _clamped(:xmax, u)...,
+                _clamped(:ymax, u)...))
+        E, d = Bramble.closure(C)
+        return sum(abs2, nonzeros(E)) + sum(abs2, d)
+    end
+    ref = DI.gradient(f, DI.AutoForwardDiff(), [2.0])
+    ad = DI.AutoEnzyme(; mode = set_runtime_activity(Enzyme.Reverse), function_annotation = Enzyme.Const)
+    g = DI.gradient(f, ad, [2.0])
+    _report(_relerr(g, ref) <= 1e-8, "enzyme=$g forwarddiff=$ref")
+    """
+
+# The bare pins' code, at top level: a rule must be defined outside a testset.
+if RUN_ENZYME
+    struct _Mixed{A}
+        a::A
+        k::Float64
+    end
+    @noinline function _mixed_hook(v, b::_Mixed, n)
+        for i in 1:n
+            v[i] = b.a[i] * b.k
+        end
+        return nothing
+    end
+    function Enzyme.EnzymeRules.augmented_primal(::Enzyme.EnzymeRules.RevConfig,
+            func::Enzyme.Const{typeof(_mixed_hook)}, ::Type{<:Enzyme.Const}, args...)
+        func.val(map(a -> a.val, args)...)
+        return Enzyme.EnzymeRules.AugmentedReturn(nothing, nothing, nothing)
+    end
+    function Enzyme.EnzymeRules.reverse(::Enzyme.EnzymeRules.RevConfig,
+            ::Enzyme.Const{typeof(_mixed_hook)}, ::Type{<:Enzyme.Const}, tape, args...)
+        return map(_ -> nothing, args)
+    end
+    function _mixed_loss(p)
+        x = p .* 2
+        y = zeros(length(p))
+        _mixed_hook(y, _Mixed(x, 3.0), length(p))
+        return sum(abs2, y)
+    end
+    # Whether the rule runs at all: it discards the derivative, so only the call is pinned.
+    _mixed_struct_rule_runs() = (Enzyme.gradient(Enzyme.Reverse, Enzyme.Const(_mixed_loss), [1.0, 2.0, 3.0]); true)
+
+    const _LABELS = Dict(:a => 1, :b => 2, :c => 3, :d => 4)
+    function _splat_loss(p)
+        s = Symbol[setdiff(keys(_LABELS), (:a, :b))...]
+        return length(s) * p[1]^2
+    end
+    function _set_splat_ok()
+        rev = only(Enzyme.gradient(Enzyme.Reverse, Enzyme.Const(_splat_loss), [3.0]))
+        fwd = only(Enzyme.gradient(Enzyme.Forward, Enzyme.Const(_splat_loss), [3.0]))
+        return rev ≈ [12.0] && fwd ≈ [12.0]
+    end
+end
+
+@testset verbose=true "Enzyme upstream pins" begin
+    if RUN_ENZYME
+        @testset "revert: $name" for (name, script, threads) in (
+            ("inlined _mf_run_bands!, CpuThreaded reverse (#1168)", _MF_INLINE, 2),
+            ("unspecialised ghost form, forward (#1159)", _GHOST_FORM_UNSPECIALISED, 1),
+            ("_composite_relations kept a call, forward (#1226)", _COMPOSITE_RELATIONS_CALL, 1),
+            ("corner rules deleted, λ reverse (#1180)", _CORNER_REVERSE, 1))
+            replaced, ok = _pin(script; threads)
+            @test replaced
+            @test_broken ok
+        end
+
+        # --- Bare pins --------------------------------------------------------------------- #
+
+        # EnzymeAD/Enzyme.jl#392: reverse mode through a `Polyester.@batch` loop throws
+        # `IllegalTypeAnalysisException` on the `BatchClosure` store. Bramble's
+        # `CpuPolyester` hooks carry their own rules (BrambleEnzymePolyesterExt).
+        @testset "bare: Polyester.@batch reverse (Enzyme.jl#392)" begin
+            function sq!(y, x)
+                Polyester.@batch for i in eachindex(y)
+                    y[i] = x[i]^2
+                end
+                return nothing
+            end
+            function batch_ok()
+                x = collect(1.0:100.0)
+                dx, y, dy = zeros(100), zeros(100), ones(100)
+                Enzyme.autodiff(Enzyme.Reverse, sq!, Enzyme.Const, Enzyme.Duplicated(y, dy),
+                    Enzyme.Duplicated(x, dx))
+                return dx ≈ 2 .* x
+            end
+            @test_broken batch_ok()
+        end
+
+        # EnzymeAD/Enzyme.jl#3875: a custom rule whose argument is a struct holding a
+        # duplicated array beside a constant `Float64` throws `CallingConventionMismatchError`.
+        # So Bramble's threaded and Polyester hooks take their kernels, sinks, plans and
+        # `Broadcasted` trees behind a `Ref` (`_sweep_for!`, `_mf_run_bands!`,
+        # `_threaded_bands!`, `_polyester_broadcast!`, gpena/Bramble.jl#1179).
+        @testset "bare: rule on a mixed struct (Enzyme.jl#3875)" begin
+            @test_broken _mixed_struct_rule_runs()
+        end
+
+        # EnzymeAD/Enzyme.jl#4109: splatting a `Set` whose length inference does not know
+        # throws `map is not defined on sets`. So src/mesh/interface.jl builds the extra labels
+        # with a comprehension (gpena/Bramble.jl#1246).
+        @testset "bare: splat of a Set (Enzyme.jl#4109)" begin
+            @test_broken _set_splat_ok()
+        end
+    end
+end
+
+end
