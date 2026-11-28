@@ -202,7 +202,7 @@ end
 end
 
 @inline _ghost_interior_band!(::GridDirection, out, x, h::H, n, dir, dv, nbands, b) where {H} = _difference_band!(
-    out, x, h, n, dir, dv, nbands, b)
+    out, x, h, n, dir, dv, _Store(), nbands, b)
 @inline _ghost_interior_band!(::_GhostAverage, out, x, h, n, dir, dv, nbands, b) = _average_band!(
     out, x, n, dir, dv, nbands, b)
 

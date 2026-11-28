@@ -13,8 +13,9 @@
 #
 # Two routes, as `BrambleEnzymePolyesterExt` takes them for its `@batch` hooks:
 #
-# - Fixed kernels: `_run_bands!` running `_difference_band!`, `_average_band!` or
-#   `_centered_average_band!`. Each is linear in `in_ref`, so forward runs the same band
+# - Fixed kernels: `_run_bands!` running `_difference_band!` (as a store, with no writer
+#   argument), `_average_band!` or `_centered_average_band!`. Each is linear in `in_ref`,
+#   so forward runs the same band
 #   kernel on the tangents, and reverse runs its gather-form adjoint
 #   (`_difference_band_adjoint!`, `_average_band_adjoint!`,
 #   `_centered_average_band_adjoint!`, src/operators), each `d_in[j]` written by the one
@@ -221,9 +222,18 @@ const _AverageBand = Const{typeof(Bramble._average_band!)}
 const _CenteredBand = Const{typeof(Bramble._centered_average_band!)}
 const _FixedBand = Union{_DifferenceBand, _AverageBand, _CenteredBand}
 
+# Whether `_run_bands!(policy, f, args...)` takes the fixed route. A difference band does
+# only with its six arguments, as a store. With a seventh, a writer, it adds into `out`
+# (`_AddScaled`, the divergences and curls), and the fixed reverse, which clears `d_out`
+# and ignores the sign, would be wrong for it: it takes the closure route, as the
+# accumulating engines it replaced did. The `NTuple{6}` methods below make a seventh
+# argument a `MethodError` rather than a silently dropped one.
+@inline _fixed_route(f, args::Tuple) = f isa _FixedBand
+@inline _fixed_route(::_DifferenceBand, args::Tuple) = length(args) == 6
+
 _vals(args::Tuple) = map(a -> a.val, args)
 
-function _fixed_forward(config, ::_DifferenceBand, n::Int, args)
+function _fixed_forward(config, ::_DifferenceBand, n::Int, args::NTuple{6, Any})
     out, in_ref, h, dims, dir, dim_val = args
     W = Val(EnzymeRules.width(config))
     d_outs = _lanes(out, W)
@@ -248,7 +258,7 @@ end
 # reach the rule as arrays, and Enzyme flags a later write to an array (pinned in
 # test/ext/enzyme_threaded_ext.jl). Data behind a `Ref` or inside a `Broadcasted` slips
 # past it, so the closure entries copy unconditionally.
-function _fixed_tape(config, ::_DifferenceBand, args)
+function _fixed_tape(config, ::_DifferenceBand, args::NTuple{6, Any})
     _, in_ref, h = args
     ow = EnzymeRules.overwritten(config)
     in_tape = ow[5] && !(h isa Const) ? copy(in_ref.val) : nothing
@@ -257,7 +267,7 @@ function _fixed_tape(config, ::_DifferenceBand, args)
 end
 _fixed_tape(config, ::Union{_AverageBand, _CenteredBand}, args) = nothing
 
-function _fixed_reverse(config, ::_DifferenceBand, n::Int, args, tape)
+function _fixed_reverse(config, ::_DifferenceBand, n::Int, args::NTuple{6, Any}, tape)
     out, in_ref, h, dims, dir, dim_val = args
     W = Val(EnzymeRules.width(config))
     d_outs = _lanes(out, W)
@@ -793,7 +803,8 @@ end
 # compiles that function's `try`/`catch` around these arguments (the ghost operators'
 # `Active` `_FacetFix` tuples there fail LLVM's verifier, "PHI nodes not grouped at top of
 # basic block"). One band per thread, `out` the written array: a fixed kernel takes the
-# fixed route, every other `f` the closure route, as `_static_bands!` does.
+# fixed route (`_fixed_route`), every other `f` the closure route, as `_static_bands!`
+# does. An accumulating difference band, `_difference_band!` with a writer, is not fixed.
 const _RunBands = typeof(Bramble._run_bands!)
 const _RUN = Val(:run)
 
@@ -801,7 +812,7 @@ function EnzymeRules.forward(config::FwdConfig, func::Const{_RunBands}, ::Type{R
         policy::Annotation{CpuThreaded}, f::Annotation, args::Vararg{Annotation, N}) where {
         RT, N}
     ins = (policy, f, args...)
-    if f isa _FixedBand
+    if _fixed_route(f, args)
         _entered!(:_run_bands_fixed)
         func.val(_vals(ins)...)
         _fixed_forward(config, f, Threads.nthreads(), args)
@@ -817,7 +828,7 @@ function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_RunBands},
         ::Type{RT}, policy::Annotation{CpuThreaded}, f::Annotation,
         args::Vararg{Annotation, N}) where {RT, N}
     ins = (policy, f, args...)
-    if f isa _FixedBand
+    if _fixed_route(f, args)
         _entered!(:_run_bands_fixed)
         tape = _fixed_tape(config, f, args)
         func.val(_vals(ins)...)
@@ -830,7 +841,7 @@ end
 function EnzymeRules.reverse(config::RevConfig, func::Const{_RunBands}, ::Type{RT}, tape,
         policy::Annotation{CpuThreaded}, f::Annotation, args::Vararg{Annotation, N}) where {
         RT, N}
-    if f isa _FixedBand
+    if _fixed_route(f, args)
         _fixed_reverse(config, f, Threads.nthreads(), args, tape)
         return ntuple(_ -> nothing, Val(N + 2))
     end

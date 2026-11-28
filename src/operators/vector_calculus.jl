@@ -77,64 +77,12 @@ end
 # --- The accumulating engines ------------------------------------------------------- #
 #
 # `_difference_engine!` (operators/difference.jl) *writes* its result, one direction at a
-# time. A divergence, a curl and a Laplacian all sum several directions into one array, so
-# they add instead, and the destination is zeroed once by the caller rather than per
-# direction. The boundary conventions are the engines' own: a backward difference truncates
-# to zero on the first slice of its direction, a forward one on the last.
-#
-# `h` carries a type parameter for the reason it does in `_difference_engine!`: an argument
-# of function or view type that the body only forwards is not specialised on, and the
-# spacing would be boxed at every grid point.
-#
-# Every accumulating engine takes a trailing `nbands, b` and runs only the `b`-th of `nbands`
-# slabs of the grid cut along its last axis (`_band_range`/`_band_slab`, the cut
-# `_difference_band!` makes, operators/difference.jl); `1, 1` is the whole grid.
-@inline function _accumulate_backward!(
-        out, u, h::H, dims::NTuple{D, Int}, ::Val{DIM}, s, nbands::Int, b::Int
-) where {H, D, DIM}
-    li = LinearIndices(dims)
-    step = _stencil_step(Val(DIM), Val(D))
-    interior, _ = _stencil_ranges(axes(li), Val(DIM), Backward())
-    interior = _band_slab(interior, _band_range(axes(li, D), nbands, b))
-
-    @inbounds @simd for I in CartesianIndices(interior)
-        idx, other = li[I], li[I - step]
-        out[idx] += s * (u[idx] - u[other]) / _get_h_val(h, I[DIM])
-    end
-    return nothing
-end
-
-@inline function _accumulate_forward!(
-        out, u, h::H, dims::NTuple{D, Int}, ::Val{DIM}, s, nbands::Int, b::Int
-) where {H, D, DIM}
-    li = LinearIndices(dims)
-    step = _stencil_step(Val(DIM), Val(D))
-    interior, _ = _stencil_ranges(axes(li), Val(DIM), Forward())
-    interior = _band_slab(interior, _band_range(axes(li, D), nbands, b))
-
-    @inbounds @simd for I in CartesianIndices(interior)
-        idx, other = li[I], li[I + step]
-        out[idx] += s * (u[other] - u[idx]) / _get_h_val(h, I[DIM])
-    end
-    return nothing
-end
-
-# `D̃`'s: `_accumulate_forward!` over the raw spacings `h`, divided by their average as `D̃`
-# divides (`_star_h`), so each term is exactly the value `D̃` writes.
-@inline function _accumulate_star!(
-        out, u, h::H, dims::NTuple{D, Int}, ::Val{DIM}, s, nbands::Int, b::Int
-) where {H, D, DIM}
-    li = LinearIndices(dims)
-    step = _stencil_step(Val(DIM), Val(D))
-    interior, _ = _stencil_ranges(axes(li), Val(DIM), Star())
-    interior = _band_slab(interior, _band_range(axes(li, D), nbands, b))
-
-    @inbounds @simd for I in CartesianIndices(interior)
-        idx, other = li[I], li[I + step]
-        out[idx] += s * (u[other] - u[idx]) / _star_h(h, I[DIM])
-    end
-    return nothing
-end
+# time. A divergence and a curl sum several directions into one array, so they add
+# instead, and the destination is zeroed once by the caller rather than per direction. The
+# adding engine is the difference band itself, `_difference_band!` with the writer
+# `_AddScaled(s)`: each term is exactly the value the difference writes, and the boundary
+# slices, where every family but `CrossWeighted` reads zero, receive nothing
+# (`_writes_boundary`). The Laplacian below is fused and keeps an engine of its own.
 
 # One direction of the conservative Laplacian, fused: `D̃(D₋(u))` without the intermediate
 # grid function. Reading the composition off the two engines rather than re-deriving it is
@@ -403,18 +351,13 @@ end
 
 @inline _accumulate_direction!(pol, vₕ, comps, Ωₕ, dims, dir, ::Val{0}, ::Val{D}) where {D} = nothing
 
-@inline function _accumulate_one!(pol, out, u, Ωₕ, dims, ::Backward, ::Val{d}, s) where {d}
-    return _run_bands!(
-        pol, _accumulate_backward!, out, u, backward_spacings_for_derivative(Ωₕ(d)), dims,
-        Val(d), s
-    )
-end
-
-@inline function _accumulate_one!(pol, out, u, Ωₕ, dims, ::Forward, ::Val{d}, s) where {d}
-    return _run_bands!(
-        pol, _accumulate_forward!, out, u, forward_spacings_for_derivative(Ωₕ(d)), dims,
-        Val(d), s
-    )
+# One direction's term `s * D(u)`, added into `out` over the bands of `pol`.
+@inline function _accumulate_one!(
+        pol, out, u, Ωₕ, dims, dir::GridDirection, ::Val{d}, s) where {d}
+    sub = Ωₕ(d)
+    _precheck(dir, sub, d)
+    return _run_bands!(pol, _difference_band!, out, u, _derivative_spacings(dir, sub), dims,
+        dir, Val(d), _AddScaled(s))
 end
 
 # --- Curl ----------------------------------------------------------------------------- #
@@ -863,9 +806,9 @@ end
 # --- Centered vector calculus ------------------------------------- #
 #
 # The centered family reuses the accumulating machinery above with `Centered()` as the
-# direction: `_accumulate_one!` gains a `Centered` method over its own engine, and
-# `divcₕ`/`curlcₕ` then go through `_divergence!`/`_curl!` unchanged. The strain tensor needs
-# no averaging, since every centered difference sits on the grid point itself.
+# direction: `_accumulate_one!` runs the centered difference band, and `divcₕ`/`curlcₕ` go
+# through `_divergence!`/`_curl!` unchanged. The strain tensor needs no averaging, since
+# every centered difference sits on the grid point itself.
 #
 # There is no device kernel for any of them yet. Each entry point checks the locality of its
 # destination (or, for the allocating forms, of its input) before any scalar indexing, and
@@ -875,31 +818,6 @@ end
                                                         _throw_no_device_kernel(:centered, fname) :
                                                         nothing
 @inline _check_centered_host(v::Tuple, fname) = _check_centered_host(first(v), fname)
-
-# `out[I] += s * (u[I + eᵢ] - u[I - eᵢ]) / (2 h*ᵢ)` over the slices with a neighbour on each
-# side; both end slices receive nothing, which is `Dc`'s zero there. `hs` is the raw
-# spacings, averaged as `Dc` averages them (`_star_h`), so each term is exactly the value
-# `Dc` writes.
-@inline function _accumulate_centered!(
-        out, u, hs::H, dims::NTuple{D, Int}, ::Val{DIM}, s, nbands::Int, b::Int
-) where {H, D, DIM}
-    li = LinearIndices(dims)
-    step = _stencil_step(Val(DIM), Val(D))
-    interior, _, _ = _centered_stencil_ranges(axes(li), Val(DIM))
-    interior = _band_slab(interior, _band_range(axes(li, D), nbands, b))
-
-    @inbounds @simd for I in CartesianIndices(interior)
-        idx = li[I]
-        out[idx] += s * (u[li[I + step]] - u[li[I - step]]) / (2 * _star_h(hs, I[DIM]))
-    end
-    return nothing
-end
-
-@inline function _accumulate_one!(pol, out, u, Ωₕ, dims, ::Centered, ::Val{d}, s) where {d}
-    sub = Ωₕ(d)
-    _precheck(Centered(), sub, d)
-    return _run_bands!(pol, _accumulate_centered!, out, u, spacings(sub), dims, Val(d), s)
-end
 
 """
     ∇cₕ(uₕ::VectorElement) -> VectorElement or NTuple{D, VectorElement}
@@ -1122,9 +1040,8 @@ end
 # --- Tilde vector calculus and the forward strain ------------------- #
 #
 # `D̃` is a forward difference over the averaged spacing, not over the forward spacing: the
-# direction `Star()`, whose traversal is `Forward()`'s. `_accumulate_one!` gains a `Star`
-# method over its own accumulating engine, and `diṽₕ`/`curl̃ₕ` then go through
-# `_divergence!`/`_curl!` unchanged.
+# direction `Star()`, whose traversal is `Forward()`'s. `_accumulate_one!` runs its
+# difference band, and `diṽₕ`/`curl̃ₕ` go through `_divergence!`/`_curl!` unchanged.
 #
 # As for the centered family, there is no device kernel yet, and each entry point checks
 # locality before any scalar indexing.
@@ -1133,11 +1050,6 @@ end
                                                     _throw_no_device_kernel(:star, fname) :
                                                     nothing
 @inline _check_star_host(v::Tuple, fname) = _check_star_host(first(v), fname)
-
-# `out[I] += s * (u[I + eᵢ] - u[I]) / h*ᵢ`, zero on the last slice.
-@inline function _accumulate_one!(pol, out, u, Ωₕ, dims, ::Star, ::Val{d}, s) where {d}
-    return _run_bands!(pol, _accumulate_star!, out, u, spacings(Ωₕ(d)), dims, Val(d), s)
-end
 
 """
     ∇̃ₕ(uₕ::VectorElement) -> VectorElement or NTuple{D, VectorElement}
@@ -1386,8 +1298,8 @@ end
 # --- Cross-weighted vector calculus --------------------------------- #
 #
 # The cross-weighted family goes through the centered family's machinery with
-# `CrossWeighted()` as the direction. `_accumulate_one!` gains a method over its own
-# accumulating engine, so `div̽ₕ`/`curl̽ₕ` reach `_divergence!`/`_curl!` unchanged, and
+# `CrossWeighted()` as the direction. `_accumulate_one!` runs its difference band, end
+# slices included, so `div̽ₕ`/`curl̽ₕ` reach `_divergence!`/`_curl!` unchanged, and
 # `∇̽ₕ!`/`ε̽ₕ!` share `∇cₕ!`'s and `εcₕ!`'s traversals. Every cross-weighted difference sits
 # on the grid point itself, so, as for the centered family, nothing is averaged. Unlike it,
 # nothing is truncated either. Each end slice takes the one-sided difference its near side
@@ -1419,44 +1331,6 @@ defines, unlike [`∇cₕ`](@ref).
 See also: [`D̽ₓ`](@ref), [`∇ₕ`](@ref), [`∇₊ₕ`](@ref)
 """
 const ∇̽ₕ = D̽ₕ
-
-# `out[I] += s * D̽(u)[I]` along `DIM`, over the interior and both end slices, each term the
-# value `D̽`'s own engine writes: the same `_compute_difference` calls over the same
-# `spacings`, only accumulated.
-@inline function _accumulate_cross_weighted!(
-        out, u, h::H, dims::NTuple{D, Int}, ::Val{DIM}, s, nbands::Int, b::Int
-) where {H, D, DIM}
-    li = LinearIndices(dims)
-    step = _stencil_step(Val(DIM), Val(D))
-    band = _band_range(axes(li, D), nbands, b)
-    interior, lo, hi = _centered_stencil_ranges(axes(li), Val(DIM))
-    interior, lo, hi = _band_slab(interior, band), _band_slab(lo, band), _band_slab(hi, band)
-    dir = CrossWeighted()
-
-    @inbounds @simd for I in CartesianIndices(interior)
-        idx = li[I]
-        out[idx] += s * _compute_difference(
-            dir, Val(false), u[li[I - step]], u[idx], u[li[I + step]], h, I[DIM]
-        )
-    end
-
-    @inbounds @simd for I in CartesianIndices(lo)
-        idx = li[I]
-        out[idx] += s * _compute_difference(dir, Val(true), u[idx], u[li[I + step]], h, I[DIM])
-    end
-
-    @inbounds @simd for I in CartesianIndices(hi)
-        idx = li[I]
-        out[idx] += s * _compute_difference(dir, Val(true), u[idx], u[li[I - step]], h, I[DIM])
-    end
-    return nothing
-end
-
-@inline function _accumulate_one!(pol, out, u, Ωₕ, dims, ::CrossWeighted, ::Val{d}, s) where {d}
-    sub = Ωₕ(d)
-    _precheck(CrossWeighted(), sub, d)
-    return _run_bands!(pol, _accumulate_cross_weighted!, out, u, spacings(sub), dims, Val(d), s)
-end
 
 """
     ∇̽ₕ!(dest, uₕ::VectorElement) -> dest
