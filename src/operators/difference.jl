@@ -423,7 +423,7 @@ end
 # interior/boundary split is along the differencing axis `DIM`, which is the banded axis
 # only when `DIM == D`: a band's slab then still reads its neighbour across the band edge,
 # which is safe because only the writes need to be disjoint, and each boundary slice falls
-# in exactly one band. `CpuPolyester` reaches `_batch_difference_engine!`, which
+# in exactly one band. `CpuPolyester` reaches `_batch_run_bands!`, which
 # `BramblePolyesterExt` fills by running the same `_difference_band!` per band.
 #------------------------------------------------------------------------------------------#
 
@@ -759,18 +759,6 @@ Adds to `d_out`, on the `b`-th of `nbands` slabs of the grid, the tangent of
     return nothing
 end
 
-"""
-    _batch_difference_engine!(out, in_ref, h, dims::Tuple, dir::GridDirection, dim_val::Val) -> Nothing
-
-[`CpuPolyester`](@ref)'s `_difference_engine!`, filled by `BramblePolyesterExt` (one
-[`_difference_band!`](@ref) per band).
-Its `src/` method only throws, naming Polyester; `BramblePolyesterExt` defines the one that
-runs.
-"""
-@noinline function _batch_difference_engine!(out, in_ref, h, dims, dir, dim_val)
-    return _throw_cpubatch_without_polyester(:_batch_difference_engine!)
-end
-
 # `h::H` for the reason the engines above carry it: a spacing callable that is only
 # forwarded is otherwise not specialised on.
 @inline _difference_engine!(::CpuSerial, out, in_ref, h::H, dims, dir, dim_val) where {H} = _difference_engine!(
@@ -779,8 +767,8 @@ end
     pol::CpuThreaded, out, in_ref, h::H, dims, dir, dim_val) where {H} = _run_bands!(
     pol, _difference_band!, out, in_ref, h, dims, dir, dim_val)
 @noinline _difference_engine!(
-    ::CpuPolyester, out, in_ref, h::H, dims, dir, dim_val) where {H} = _late(_batch_difference_engine!,
-    out, in_ref, h, dims, dir, dim_val)
+    pol::CpuPolyester, out, in_ref, h::H, dims, dir, dim_val) where {H} = _run_bands!(
+    pol, _difference_band!, out, in_ref, h, dims, dir, dim_val)
 
 #------------------------------------------------------------------------------------------#
 # Device kernel launch stubs (gpena/Bramble.jl#94, #174)

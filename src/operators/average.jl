@@ -285,30 +285,6 @@ nothing). Only the band owning `j` writes `d_in[j]`; `d_out` is read, never clea
     return nothing
 end
 
-"""
-    _batch_average_engine!(out, in_ref, dims::Tuple, dir::GridDirection, dim_val::Val) -> Nothing
-
-[`CpuPolyester`](@ref)'s `_average_engine!`, filled by `BramblePolyesterExt` (one
-[`_average_band!`](@ref) per band).
-Its `src/` method only throws, naming Polyester; `BramblePolyesterExt` defines the one that
-runs.
-"""
-@noinline function _batch_average_engine!(out, in_ref, dims, dir, dim_val)
-    return _throw_cpubatch_without_polyester(:_batch_average_engine!)
-end
-
-"""
-    _batch_centered_average_engine!(out, in_ref, dims::Tuple, dim_val::Val) -> Nothing
-
-[`CpuPolyester`](@ref)'s `_centered_average_engine!`, filled by `BramblePolyesterExt` (one
-[`_centered_average_band!`](@ref) per band).
-Its `src/` method only throws, naming Polyester; `BramblePolyesterExt` defines the one that
-runs.
-"""
-@noinline function _batch_centered_average_engine!(out, in_ref, dims, dim_val)
-    return _throw_cpubatch_without_polyester(:_batch_centered_average_engine!)
-end
-
 # The serial forward/backward engine: the band engine above over the single band `1, 1`,
 # the whole grid.
 @inline _average_engine!(out, in_ref, dims, dir, dim_val) = _average_band!(
@@ -318,15 +294,14 @@ end
     out, in_ref, dims, dir, dim_val)
 @inline _average_engine!(pol::CpuThreaded, out, in_ref, dims, dir, dim_val) = _run_bands!(
     pol, _average_band!, out, in_ref, dims, dir, dim_val)
-@noinline _average_engine!(::CpuPolyester, out, in_ref, dims, dir, dim_val) = _late(_batch_average_engine!,
-    out, in_ref, dims, dir, dim_val)
+@noinline _average_engine!(pol::CpuPolyester, out, in_ref, dims, dir, dim_val) = _run_bands!(
+    pol, _average_band!, out, in_ref, dims, dir, dim_val)
 
 @inline _centered_average_engine!(::CpuSerial, out, in_ref, dims, dim_val) = _centered_average_engine!(out, in_ref, dims, dim_val)
 @inline _centered_average_engine!(pol::CpuThreaded, out, in_ref, dims, dim_val) = _run_bands!(
     pol, _centered_average_band!, out, in_ref, dims, dim_val)
-@noinline _centered_average_engine!(::CpuPolyester, out, in_ref, dims, dim_val) = _late(
-    _batch_centered_average_engine!,
-    out, in_ref, dims, dim_val)
+@noinline _centered_average_engine!(pol::CpuPolyester, out, in_ref, dims, dim_val) = _run_bands!(
+    pol, _centered_average_band!, out, in_ref, dims, dim_val)
 
 @inline function _apply_averaged!(
         vₕ::VectorElement{<:ScalarGridSpace},

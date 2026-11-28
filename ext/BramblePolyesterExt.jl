@@ -1,6 +1,6 @@
 # ext/BramblePolyesterExt.jl: the Polyester-batched sweeps behind `CpuPolyester`.
 #
-# Seventeen hooks in `src/` are `@noinline` methods that error naming Polyester. This file
+# Fourteen hooks in `src/` are `@noinline` methods that error naming Polyester. This file
 # defines each of them, as the `Polyester.@batch` counterpart of an existing
 # `Threads.@threads` body, called from the identical call site once `execution_policy`
 # resolves to `CpuPolyester()` instead of `CpuThreaded()`. The colouring, the band splitting
@@ -16,14 +16,11 @@
 #
 # `src/assembly/linear.jl`: `_batch_linear_colour_sweep!` and `_batch_linear_band_sweep!`.
 #
-# `src/operators/difference.jl` and `src/operators/average.jl`: `_batch_difference_engine!`,
-# `_batch_average_engine!` and `_batch_centered_average_engine!`, each the `@batch`
-# counterpart of `_run_bands!`'s `CpuThreaded` arm over its band kernel, running one
-# `_difference_band!`/`_average_band!`/`_centered_average_band!` per band.
-#
-# `src/operators/vector_calculus.jl`: `_batch_run_bands!`, the `@batch` counterpart of
-# `_run_bands!`'s `CpuThreaded` arm, reached by the divergence, curl and strain-average
-# engines. Unlike the three engine hooks, it stays generic over the band function `f`.
+# `src/utils/linear_algebra.jl`: `_batch_run_bands!`, the `@batch` counterpart of
+# `_run_bands!`'s `CpuThreaded` arm, generic over the band function `f`. The difference and
+# average engines (`src/operators/difference.jl`, `src/operators/average.jl`) reach it as
+# the divergence, curl, shift and multigrid engines do, with `_difference_band!`,
+# `_average_band!` or `_centered_average_band!` as `f`.
 #
 # `src/assembly/matrix_free.jl`: `_batch_mf_bands!`, the fused matrix-free product, one band
 # per `@batch` task.
@@ -95,8 +92,8 @@ using Bramble
 using Bramble: MarkedIndicesUnion, SeparableWeights, _throw_dot_dim_error,
                _mask_word, _mask_nwords, _mask_length,
                _write_components!, _band_range, _scatter_linear_point!,
-               CpuPolyester, _ReplayTarget, _ActionTarget, _replay_point!, _difference_band!,
-               _average_band!, _centered_average_band!, _broadcast_band!, _kron_line_init!,
+               CpuPolyester, _ReplayTarget, _ActionTarget, _replay_point!,
+               _broadcast_band!, _kron_line_init!,
                _kron_line_terms!, _kron_host_raw, _kron_host_rebuild, _bc_host_raw,
                _bc_host_rebuild, _MaskedKernel, __prod, _RₕKernel, _AvgKernel,
                ReplaySink, _PairReplaySink, _DiagonalReplayTarget, ActionSink,
@@ -1150,47 +1147,13 @@ function Bramble._batch_linear_band_sweep!(
         offset, α, ax, bidx, nbands, rest)
 end
 
-# --- _batch_difference_engine!/_batch_average_engine!/_batch_centered_average_engine! ---- #
-# (src/operators/difference.jl, src/operators/average.jl)
+# --- _batch_run_bands! (src/utils/linear_algebra.jl) -------------------- #
 #
-# `CpuPolyester`'s counterpart of `_run_bands!(::CpuThreaded, …)` over the three band
-# kernels: one `_difference_band!`/`_average_band!`/
-# `_centered_average_band!` per band under `@batch`, exactly the shape of the sweeps above.
-# `out::AbstractVector` (matching the `CpuThreaded` reference bodies), the same reasoning as
-# the sweep hooks above, so this is a genuine specialisation of the `src/` stub rather than a
-# redefinition of its fully unconstrained signature.
-
-function Bramble._batch_difference_engine!(out::AbstractVector, in_ref, h, dims, dir, dim_val)
-    n = Threads.nthreads()
-    @batch for b in 1:n
-        _difference_band!(out, in_ref, h, dims, dir, dim_val, n, b)
-    end
-    return nothing
-end
-
-function Bramble._batch_average_engine!(out::AbstractVector, in_ref, dims, dir, dim_val)
-    n = Threads.nthreads()
-    @batch for b in 1:n
-        _average_band!(out, in_ref, dims, dir, dim_val, n, b)
-    end
-    return nothing
-end
-
-function Bramble._batch_centered_average_engine!(out::AbstractVector, in_ref, dims, dim_val)
-    n = Threads.nthreads()
-    @batch for b in 1:n
-        _centered_average_band!(out, in_ref, dims, dim_val, n, b)
-    end
-    return nothing
-end
-
-# --- _batch_run_bands! (src/operators/vector_calculus.jl) -------------------- #
-#
-# `CpuPolyester`'s `_run_bands!`: unlike the three engine-specific hooks above, `f` here is
-# whichever band engine (`_difference_band!` with its `_AddScaled` writer for the
-# divergences and curls, `_avg_backward_inplace!`, ...) the caller passed to `_run_bands!`
-# itself, so this stays generic over `f` rather than naming one. The writer is isbits and
-# crosses `@batch` by value. `out::AbstractVector` is always the first of
+# `CpuPolyester`'s `_run_bands!`: `f` is whichever band engine (`_difference_band!`, with its
+# `_AddScaled` writer for the divergences and curls or without one for the difference
+# engine, `_average_band!`, `_avg_backward_inplace!`, ...) the caller passed to
+# `_run_bands!` itself, so this stays generic over `f` rather than naming one. The writer is
+# isbits and crosses `@batch` by value. `out::AbstractVector` is always the first of
 # `args...` at every `_run_bands!` call site (vector_calculus.jl), the same constraint that
 # makes this a genuine specialisation of the `src/` stub rather than a redefinition of its
 # fully unconstrained signature. The jacobian
