@@ -374,9 +374,18 @@ function traced_include(real_include::F, path) where {F}
     return result
 end
 
+# With no keywords, measure `f(args...)` itself. On Julia 1.14.0-beta1 an empty `kwargs...`
+# splat costs 16 B for some argument lists (`evaluate!(b, l, vₕ)` in
+# test/form/zero_allocations.jl), though the call alone allocates nothing.
 @inline function alloc_test(f::F, args...; kwargs...) where {F}
+    isempty(kwargs) && return _alloc_test_positional(f, args...)
     f(args...; kwargs...) # warm up
     return @allocated(f(args...; kwargs...))
+end
+
+@inline function _alloc_test_positional(f::F, args...) where {F}
+    f(args...) # warm up
+    return @allocated(f(args...))
 end
 
 # The allocation and bitwise guarantees are stated at `--optimize=1`. At `-O0` nothing is
