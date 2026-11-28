@@ -38,8 +38,9 @@ does instead of a closure (`Semidiscretization` itself, `TypeCachedOperator`).
 
 The `csr` field holds the compressed-row pattern of `A` that a [`CpuPolyester`](@ref) or
 [`CpuThreadTeams`](@ref) space with `reassemble = false` multiplies by (see
-[`semidiscretize_rhs`](@ref)), and is `nothing` otherwise. The `twins` field caches, per element type of a `u` the state cannot
-hold (a `ForwardDiff.Dual`), the right-hand side of the residual's twin at that type.
+[`semidiscretize_rhs`](@ref)), and is `nothing` otherwise. The `twins` field caches, per
+element type of a `u` the state cannot hold (a `ForwardDiff.Dual`), the right-hand side of
+the residual's twin at that type.
 """
 struct SemidiscretizeRHS{S <: Semidiscretization, V <: AbstractVector, C}
     sd::S
@@ -115,14 +116,14 @@ Under [`CpuThreadTeams`](@ref) (`using ThreadTeams` required) the same rows run 
 in `Threads.nthreads()` slabs, each summed in the same order, so `du` equals
 `CpuPolyester`'s bit for bit. That needs `A`'s pattern in compressed-row order, which is
 built here once. It takes two `Int` arrays of length `nnz(A)` (the column of each entry,
-and its position in `nonzeros(A)`) and one of length `size(A, 1) + 1`, and costs about three products to build. The values
-are not copied. They are read from `A` itself at every call, so editing
-`nonzeros(operator_matrix(sd))` afterwards is seen. A change to `A`'s stored pattern is
-not seen, and if it changes `nnz(A)` the call falls back to the serial product. The row
-sums run in a different order than the serial column product, so the result agrees with
-[`CpuSerial`](@ref)'s to rounding, not bit for bit. With `reassemble = true`, `A` changes
-at every step and a fresh copy would cost more than the threads save. That case, like
-every other policy, keeps the serial product.
+and its position in `nonzeros(A)`) and one of length `size(A, 1) + 1`, and costs about
+three products to build. The values are not copied. They are read from `A` itself at every
+call, so editing `nonzeros(operator_matrix(sd))` afterwards is seen. A change to `A`'s
+stored pattern is not seen, and if it changes `nnz(A)` the call falls back to the serial
+product. The row sums run in a different order than the serial column product, so the
+result agrees with [`CpuSerial`](@ref)'s to rounding, not bit for bit. With `reassemble =
+true`, `A` changes at every step and a fresh copy would cost more than the threads save.
+That case, like every other policy, keeps the serial product.
 
 # Examples
 
