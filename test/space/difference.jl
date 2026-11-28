@@ -306,7 +306,7 @@ using LinearAlgebra: Diagonal
 using Bramble: stencil_matrix, BackwardFiniteDiffOp,
                D₋, D̃ₓ, D̽ᵧ, D̃ᵧ, D̽ₓ, Dcₓ, Dcᵧ, weights, Innerh, trial_function, test_function,
                εₕ, εcₕ, ε̽ₕ, divcₕ, div̽ₕ, ∇₊ₕ, Mₓ, Mᵧ, _macro_string,
-               _relocate!, _subst
+               _relocate!, _subst, IdentityOperator, LazyOp
 
 # The dense fallback of `stencil_matrix` (a host fill through `_HostAxisSpacings`, handed to
 # the backend's matrix type in one `copyto!`) and the dense branch of `_scale_rows!` (which
@@ -368,13 +368,19 @@ end
 # difference under another name (`_apply_unscaled!`), so what it computes can be checked by
 # hand, and every keyword path is taken once: prose given as a `*` concatenation, a note
 # with `{direction}`/`{suffix}` placeholders, a vectorial keyword given and one left to its
-# default.
+# default. A `@node_family` on the same base gives the family a node, which the same alias
+# methods must build from a `LazyOp` (gpena/Bramble.jl#1065).
 module OperatorFamilyProbe
-using Bramble: Bramble, Backward, _apply_unscaled!
+using Bramble: Bramble, Backward, LazyOp, StencilNode, _apply_unscaled!, _check_stencil_dim
+
+struct PqNode{D, Dim, OpType <: LazyOp{D}} <: StencilNode{D, Dim, OpType}
+    inner_op::OpType
+end
 
 const PROBE_LINE = @__LINE__() + 1
 Bramble.@operator_family(base=probe,
     stem=Pq,
+    node=PqNode,
     apply_fn=_apply_unscaled!,
     direction=Backward(),
     dir_string="backward",
@@ -383,6 +389,9 @@ Bramble.@operator_family(base=probe,
     trailing_note="Probed along `{direction}`, "*"subscript {suffix}.",
     vectorial_alias=Pqₕ,
     vectorial_what="probe "*"gradient")
+
+const NODE_PROBE_LINE = @__LINE__() + 1
+Bramble.@node_family(node=PqNode, base=probe, stem=Pq, what="probe node difference")
 end
 
 @testset "@operator_family expansion" begin
@@ -410,12 +419,28 @@ end
     @test P.Pqₕ[:z] === P.Pq₂
     @test collect(P.Pqₕ) == [P.Pqₓ, P.Pqᵧ, P.Pq₂]
 
-    # every generated method is attributed to the macro call, not to the quote in stencil.jl
+    # every generated method is attributed to the macro call, not to the quote in stencil.jl;
+    # the node family adds no method to an alias, so each still has exactly one
     for f in (P.Pqₓ, P.Pqᵧ!, P.Pqₕ)
         m = only(methods(f))
         @test m.line == P.PROBE_LINE
         @test endswith(String(m.file), "difference.jl")
     end
+    node_method = which(P.probe, Tuple{LazyOp{2}, Val{1}})
+    @test node_method.line == P.NODE_PROBE_LINE
+    @test endswith(String(node_method.file), "difference.jl")
+
+    # the same alias methods build the node from a `LazyOp`, and the tuple alias is a bare
+    # node in 1D; an `Int` direction on a `LazyOp` stays a `MethodError` (#74)
+    id = IdentityOperator(Wₕ)
+    id1 = IdentityOperator(gridspace(mesh(domain(interval(0.0, 1.0)), 5, false)))
+    @test P.Pqᵧ(id) isa P.PqNode{2, 2}
+    @test P.Pqₓ(id) === P.Pq(id, Val(1)) === P.probe(id, Val(1))
+    @test P.Pqₕ(id) === (P.Pq(id, Val(1)), P.Pq(id, Val(2)))
+    @test P.Pqₕ(id1) isa P.PqNode{1, 1}
+    @test_throws MethodError P.Pq(id, 2)
+    @test_throws MethodError P.Pq(id, :y)
+    @test_throws ArgumentError P.Pq(id, Val(3))
 
     # the prose templates, substituted per direction and folded from their `*` pieces
     # read off the module's docstring table: `Docs.doc` needs the REPL to render
@@ -428,6 +453,9 @@ end
     @test occursin("Probed along `y`, subscript ᵧ.", doc_y)
     @test occursin("The backward probe gradient of `arg` along every coordinate",
         docs(:Pqₕ))
+    @test occursin("a `LazyOp`, gives the `PqNode` node that applies it", doc_y)
+    @test occursin("a `LazyOp`, each entry is a `PqNode` node.", docs(:Pqₕ))
+    @test occursin("The symbolic probe node difference of `op` along direction `Dim`", docs(:Pq))
 
     # the helpers' remaining arms, which no family in `src/` reaches
     @test _relocate!(:x, LineNumberNode(3, :f)) === :x
@@ -439,6 +467,34 @@ end
     @test _macro_string("a") == "a"
     @test _macro_string(:("a" * "b" * "c")) == "abc"
     @test_throws ErrorException _macro_string(:(uppercase("a")))
+end
+
+# The base function each alias calls builds the node from a `LazyOp`, so the per-axis and
+# tuple aliases need no method of their own for it (gpena/Bramble.jl#1065).
+@testset "Base functions build the nodes" begin
+    B = Bramble
+    id = IdentityOperator(gridspace(mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)),
+        (5, 6), (false, false))))
+    pairs = (B.backward_finite_difference => B.BackwardDifference,
+        B.forward_finite_difference => B.ForwardDifference,
+        B.centered_difference => B.CenteredDifference,
+        B.forward_star_difference => B.StarDifference,
+        B.cross_weighted_difference => B.CrossWeightedDifference,
+        B.backward_average => B.BackwardAverage, B.forward_average => B.ForwardAverage,
+        B.centered_average => B.CenteredAverage, B.jump => B.JumpNode)
+    for (base, node) in pairs
+        @test base(id, Val(2)) isa node{2, 2}
+        @test_throws ArgumentError base(id, Val(3))
+    end
+    for stem in ("D₋", "D₊", "Dc", "D̃", "D̽", "M", "M₊", "Mc", "jump"), sfx in ("ₓ", "ᵧ", "₂")
+
+        @test length(methods(getfield(B, Symbol(stem, sfx)))) == 1
+    end
+    @test length(methods(B.Dcₕ)) == length(methods(B.D̃ₕ)) == length(methods(B.jumpₕ)) == 1
+    @test B.Dcₕ(id) === (Dcₓ(id), Dcᵧ(id))
+    @test B.Mₕ(id) === (Mₓ(id), Mᵧ(id)) === (B.Mₕ(id, Val(1)), B.Mₕ(id, Val(2)))
+    @test D̽ᵧ(id) === B.D̽ₕ(id, Val(2))
+    @test_throws MethodError B.Mₕ(id, 2)
 end
 
 # The form-layer stencils of `D̃` and `D̽`, assembled under the discrete L² product, are the

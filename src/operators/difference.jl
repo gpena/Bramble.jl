@@ -923,6 +923,7 @@ end
 
 @operator_family(base=forward_finite_difference,
     stem=D₊,
+    node=ForwardDifference,
     apply_fn=_apply_spaced!,
     direction=Forward(),
     dir_string="forward",
@@ -943,6 +944,7 @@ end
 
 @operator_family(base=backward_finite_difference,
     stem=D₋,
+    node=BackwardDifference,
     apply_fn=_apply_spaced!,
     direction=Backward(),
     dir_string="backward",
@@ -962,6 +964,7 @@ end
 
 @operator_family(base=forward_star_difference,
     stem=D̃,
+    node=StarDifference,
     apply_fn=_apply_spaced!,
     direction=Star(),
     docstring="""
@@ -996,6 +999,7 @@ end
 
 @operator_family(base=centered_difference,
     stem=Dc,
+    node=CenteredDifference,
     apply_fn=_apply_spaced!,
     direction=Centered(),
     docstring="""
@@ -1032,6 +1036,7 @@ end
 
 @operator_family(base=cross_weighted_difference,
     stem=D̽,
+    node=CrossWeightedDifference,
     apply_fn=_apply_spaced!,
     direction=CrossWeighted(),
     docstring="""
@@ -1183,17 +1188,19 @@ end
 # gradients and their tuple methods -- is the same text for both families but for the node
 # name, so it is now said once (gpena/Bramble.jl#74).
 #
-# `D₋(op, Val(1))` is the entry point the subscripts forward through, and it is a method of
-# the same `D₋` the space layer applies to a grid function: the argument decides whether a
-# difference is computed now or a node is built to compute it during assembly.
+# The node constructor is a method of `backward_finite_difference`, the function `D₋ₓ`,
+# `∇ₕ` and `D₋(arg, Val(1))` all call: the argument decides whether a difference is
+# computed now or a node is built to compute it during assembly (gpena/Bramble.jl#1065).
 
 @node_family(node=BackwardDifference,
+    base=backward_finite_difference,
     stem=D₋,
     what="backward finite difference",
     vectorial_alias=∇ₕ,
     componentwise=true)
 
 @node_family(node=ForwardDifference,
+    base=forward_finite_difference,
     stem=D₊,
     what="forward finite difference",
     vectorial_alias=∇₊ₕ,
@@ -1285,25 +1292,25 @@ end
 # comparisons that `Dcₓ` and `D̽ₓ` carry there describe arithmetic, and the arithmetic of
 # these nodes is the one in `stencil_matrix.jl`, which documents itself.
 #
-# `D̽ₕ` is the one family whose dispatch alias and tuple-valued alias are the same name,
-# so `D̽ₕ(op)` gives the `D`-tuple and `D̽ₕ(op, Val(2))` the `y` node. They coexist by
-# arity.
+# `D̽ₕ` is the one difference family whose dispatch alias and tuple-valued alias are the
+# same name, so `D̽ₕ(op)` gives the `D`-tuple and `D̽ₕ(op, Val(2))` the `y` node. They
+# coexist by arity.
 
 @node_family(node=CenteredDifference,
+    base=centered_difference,
     stem=Dc,
-    what="centered difference",
-    vectorial_alias=Dcₕ)
+    what="centered difference")
 
 @node_family(node=StarDifference,
+    base=forward_star_difference,
     stem=D̃,
-    what="averaged-spacing forward difference",
-    vectorial_alias=D̃ₕ)
+    what="averaged-spacing forward difference")
 
 @node_family(node=CrossWeightedDifference,
+    base=cross_weighted_difference,
     stem=D̽,
     what="cross-weighted centered difference",
-    dispatch_alias=D̽ₕ,
-    vectorial_alias=D̽ₕ)
+    dispatch_alias=D̽ₕ)
 
 # --- Stencils --------------------------------------------------------------------- #
 
@@ -1407,11 +1414,11 @@ end
 # (ast/component.jl) address its `N` immediate subspaces, and
 # `TrialFunction`/`TestFunction` already answer `iterate`/`getindex`/`length`. What is
 # missing is passing `u` itself, unindexed, straight to a vectorial operator. `∇ₕ(u)` on a
-# composite `u` would hit the generic `∇ₕ(op::LazyOp{D})` method above, differencing the
-# whole composite as if it were one scalar function, rather than each of its `N` components
-# in turn. The two methods below intercept `TrialFunction{D,N}`/
+# composite `u` would hit the untyped `∇ₕ(arg)` method `@operator_family` generates,
+# differencing the whole composite as if it were one scalar function, rather than each of its
+# `N` components in turn. The two methods below intercept `TrialFunction{D,N}`/
 # `TestFunction{D,N}` ahead of that generic method -- a concrete struct is always more
-# specific than the abstract `LazyOp{D}` it is a subtype of, whatever `N` is -- and, only
+# specific than an untyped argument, whatever `N` is -- and, only
 # when `N` is a genuine composite leaf count, forward to `∇ₕ`'s/`∇₊ₕ`'s own `componentwise`
 # tuple method (`@node_family`'s `vectorial_alias`, `node_family.jl`) over `components(u)`,
 # an `N`-tuple of `D`-tuples, the gradient tensor. A scalar space (`N === nothing` or
@@ -1471,7 +1478,9 @@ end
 end
 
 @inline _∇ₕ_noncomposite(op::LazyOp{1}) = D₋ₓ(op)
-@inline _∇ₕ_noncomposite(op::LazyOp{D}) where {D} = ntuple(dim -> D₋(op, Val(dim)), Val(D))
+@inline _∇ₕ_noncomposite(op::LazyOp{D}) where {D} = ntuple(
+    dim -> backward_finite_difference(op, Val(dim)), Val(D)
+)
 
 """
     ∇ₕ(u::Union{TrialFunction, TestFunction})
@@ -1496,7 +1505,9 @@ operator.
 end
 
 @inline _∇₊ₕ_noncomposite(op::LazyOp{1}) = D₊ₓ(op)
-@inline _∇₊ₕ_noncomposite(op::LazyOp{D}) where {D} = ntuple(dim -> D₊(op, Val(dim)), Val(D))
+@inline _∇₊ₕ_noncomposite(op::LazyOp{D}) where {D} = ntuple(
+    dim -> forward_finite_difference(op, Val(dim)), Val(D)
+)
 
 """
     ∇₊ₕ(u::Union{TrialFunction, TestFunction})
@@ -1535,8 +1546,12 @@ end
 # divₕ(v))` assembles `inner₊(divₕ(w), divₕ(w), Val(S))` of the runtime operator
 # (gpena/Bramble.jl#694). The staggered divergence has no runtime twin, hence its own name.
 
-# The `d`-th axis node of a node family, `family` being its dispatch alias (`D₋`, `Mₕ`, `Dc`,
-# `D̽ₕ`). Every `d ≥ 3` maps to the third axis, as the subscripted aliases stop there. The
+# The `d`-th axis node of a node family, `family` being its base function
+# (`backward_finite_difference`, `backward_average`, `centered_difference`,
+# `cross_weighted_difference`), which builds the node itself: going through the dispatch
+# alias (`D₋`, `Mₕ`) would compile one more forwarding method per operand type
+# (gpena/Bramble.jl#1065). Every `d ≥ 3` maps to the third axis, as the subscripted aliases
+# stop there. The
 # branches keep each call's node type known to inference for a literal `d`, which a runtime
 # `Val(min(d, 3))` would not (gpena/Bramble.jl#921).
 @inline function _vc_axis(family::F, op, d::Int) where {F}
@@ -1559,10 +1574,10 @@ end
 # Building the four cross terms directly, the way a user would expand `(a+b)*(c+d)` by hand,
 # means no node here ever mixes components in the first place.
 @inline function _strain_pieces(u, i::Int, j::Int)
-    i == j && return (_vc_axis(D₋, u(i), i),)
+    i == j && return (_vc_axis(backward_finite_difference, u(i), i),)
     return (
-        (1 // 2) * _vc_axis(Mₕ, _vc_axis(D₋, u(i), j), i),
-        (1 // 2) * _vc_axis(Mₕ, _vc_axis(D₋, u(j), i), j)
+        (1 // 2) * _vc_axis(backward_average, _vc_axis(backward_finite_difference, u(i), j), i),
+        (1 // 2) * _vc_axis(backward_average, _vc_axis(backward_finite_difference, u(j), i), j)
     )
 end
 
@@ -1573,9 +1588,9 @@ end
 # constant propagation does not reach through it and the elasticity `form` inferred `Any`
 # (gpena/Bramble.jl#921).
 @generated function _div_term(u, ::Val{i}, ::Val{D}) where {i, D}
-    ex = :(_vc_axis(D₋, u($i), $i))
+    ex = :(_vc_axis(backward_finite_difference, u($i), $i))
     for d in 1:D
-        d == i || (ex = :(_vc_axis(Mₕ, $ex, $d)))
+        d == i || (ex = :(_vc_axis(backward_average, $ex, $d)))
     end
     return :(@inline; $ex)
 end
@@ -1670,7 +1685,7 @@ through [`inner₊`](@ref)`(left, right, Val(S))`.
 See also: [`divₘₕ`](@ref), [`εₕ`](@ref).
 """
 function divₕ(u::LazyOp{D}) where {D}
-    terms = ntuple(i -> _vc_axis(D₋, u(i), i), Val(D))
+    terms = ntuple(i -> _vc_axis(backward_finite_difference, u(i), i), Val(D))
     return _DivergenceTerms{D, typeof(terms)}(terms)
 end
 
@@ -1734,7 +1749,7 @@ wherever an operator is, e.g. `innerₕ(p, divcₕ(v))`. Shares its name with th
 See also: [`εcₕ`](@ref), [`divₕ`](@ref).
 """
 function divcₕ(u::LazyOp{D}) where {D}
-    return foldl(+, ntuple(i -> _vc_axis(Dc, u(i), i), Val(D)))
+    return foldl(+, ntuple(i -> _vc_axis(centered_difference, u(i), i), Val(D)))
 end
 
 """
@@ -1748,8 +1763,8 @@ struct _CenteredStrainTensor{D, T}
     entries::T
 end
 
-# `diff(op, d)` is the family's difference along `d`: `_vc_axis(Dc, ...)` for `εcₕ`,
-# `_vc_axis(D̽ₕ, ...)` for `ε̽ₕ`.
+# `diff(op, d)` is the family's difference along `d`: `_vc_axis(centered_difference, ...)`
+# for `εcₕ`, `_vc_axis(cross_weighted_difference, ...)` for `ε̽ₕ`.
 @inline function _centered_strain_pieces(diff::F, u, i::Int, j::Int) where {F}
     i == j && return (diff(u(i), i),)
     return ((1 // 2) * diff(u(i), j), (1 // 2) * diff(u(j), i))
@@ -1774,7 +1789,7 @@ See also: [`divcₕ`](@ref), [`εₕ`](@ref).
 """
 function εcₕ(u::LazyOp{D}) where {D}
     entries = ntuple(Val(D)) do i
-        ntuple(j -> _centered_strain_pieces(Base.Fix1(_vc_axis, Dc), u, i, j), Val(D))
+        ntuple(j -> _centered_strain_pieces(Base.Fix1(_vc_axis, centered_difference), u, i, j), Val(D))
     end
     return _CenteredStrainTensor{D, typeof(entries)}(entries)
 end
@@ -1851,7 +1866,7 @@ See also: [`div̽ₕ`](@ref), [`εcₕ`](@ref).
 """
 function ε̽ₕ(u::LazyOp{D}) where {D}
     entries = ntuple(Val(D)) do i
-        ntuple(j -> _centered_strain_pieces(Base.Fix1(_vc_axis, D̽ₕ), u, i, j), Val(D))
+        ntuple(j -> _centered_strain_pieces(Base.Fix1(_vc_axis, cross_weighted_difference), u, i, j), Val(D))
     end
     return _CenteredStrainTensor{D, typeof(entries)}(entries)
 end

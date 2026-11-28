@@ -409,6 +409,7 @@ end
 # still the tuple, `Mₕ(uₕ, 2)` is the `y` average, and no new name enters the surface.
 @operator_family(base=forward_average,
     stem=M₊,
+    node=ForwardAverage,
     apply_fn=_apply_averaged!,
     direction=Forward(),
     dir_string="forward",
@@ -419,6 +420,7 @@ end
 
 @operator_family(base=backward_average,
     stem=M,
+    node=BackwardAverage,
     apply_fn=_apply_averaged!,
     direction=Backward(),
     dir_string="backward",
@@ -431,6 +433,7 @@ end
 # dimensional entry point (gpena/Bramble.jl#287).
 @operator_family(base=centered_average,
     stem=Mc,
+    node=CenteredAverage,
     apply_fn=_apply_averaged!,
     direction=Centered(),
     dir_string="centered",
@@ -494,30 +497,33 @@ end
 # `dispatch_alias` puts the direction argument on `Mₕ`/`M₊ₕ` rather than minting a bare `M`,
 # for the reason `operators/average.jl` records: `M` is what finite-element code calls
 # its mass matrix, and `using Bramble` would take the name away. `Mₕ(U)` is still the tuple;
-# `Mₕ(U, Val(2))` is the `y` node.
+# `Mₕ(U, Val(2))` is the `y` node. Both, and `Mₓ(U)`, reach the constructor `base=` puts on
+# `backward_average` (gpena/Bramble.jl#1065).
 
 @node_family(node=BackwardAverage,
+    base=backward_average,
     stem=M,
     what="backward spatial average",
-    dispatch_alias=Mₕ,
-    vectorial_alias=Mₕ)
+    dispatch_alias=Mₕ)
 
 @node_family(node=ForwardAverage,
+    base=forward_average,
     stem=M₊,
     what="forward spatial average",
-    dispatch_alias=M₊ₕ,
-    vectorial_alias=M₊ₕ)
+    dispatch_alias=M₊ₕ)
 
 @node_family(node=CenteredAverage,
+    base=centered_average,
     stem=Mc,
     what="centered spatial average",
-    dispatch_alias=Mcₕ,
-    vectorial_alias=Mcₕ)
+    dispatch_alias=Mcₕ)
 
 # The space-layer `Mcₕ(uₕ, d)` takes the direction as an `Int`, and the forms in
 # gpena/Bramble.jl#287 are written the same way, so the node takes one too. The `Val` it
-# builds is decided at runtime; this runs once per form construction, not per entry.
-@inline Mcₕ(op::LazyOp{D}, d::Int) where {D} = Mcₕ(op, Val(d))
+# builds is decided at runtime; this runs once per form construction, not per entry. It
+# calls the base function, which builds the node, rather than the widened `Mcₕ(op, ::Val)`
+# that would only forward there (gpena/Bramble.jl#1065).
+@inline Mcₕ(op::LazyOp{D}, d::Int) where {D} = centered_average(op, Val(d))
 
 # ==============================================================================
 # Zero-Allocation Stencil Evaluators
