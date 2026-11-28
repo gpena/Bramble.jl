@@ -47,7 +47,8 @@ end
 
 # The spacings a one-axis family divides by, read off its direction (an average divides by
 # none).
-@inline _ghost_spacing(::GridDirection, dir::GridDirection, sub) = _direction_spacing(dir, sub)
+@inline _ghost_spacing(::GridDirection, dir::GridDirection, sub) = _derivative_spacings(
+    dir, sub)
 @inline _ghost_spacing(::_GhostAverage, ::GridDirection, sub) = nothing
 
 # The padded spacings at the padded index `p` of the facet node, read from the family's own
