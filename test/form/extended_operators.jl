@@ -180,6 +180,7 @@ end
             A = zeros(eltype(Wₕ), length(idx), length(idx))
             escaped = 0
             for I in idx, (o, w) in local_stencil(node, Wₕ, I, nothing, lin[I])
+
                 J = CartesianIndex(Tuple(I) .+ o)
                 if J in idx
                     A[lin[I], lin[J]] += w
@@ -206,7 +207,6 @@ end
             (name, ops) in (("D₋", (D₋ₓ, D₋ᵧ)), ("D₊", (D₊ₓ, D₊ᵧ)), ("Dc", (Dcₓ, Dcᵧ)),
                 ("D̃", (D̃ₓ, D̃ᵧ)), ("D̽", (D̽ₓ, D̽ᵧ))),
             d in 1:2
-
             Wₕ = gridspace(Ωₕ)
             @testset "$name axis $d, $(eltype(Wₕ))" begin
                 @test eltype_kept(ops[d](u), Wₕ)

@@ -103,7 +103,7 @@ factored(term, sp) = _factored_walk(
     cus = units(form(Cg, Cg, elasticity))
     @test length(cus) == 10
     @test all(((t, sp),) -> factored(t, sp) && Bramble._walk_space(sp, typeof(t)) isa
-                            state_space, cus)
+                                               state_space, cus)
     # The matrix-free walk reads the composite leaf the same way, and applies the matrix.
     ac = form(Cg, Cg, elasticity)
     seed!(11)
