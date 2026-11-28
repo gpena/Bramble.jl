@@ -486,9 +486,10 @@ end
         @test base(id, Val(2)) isa node{2, 2}
         @test_throws ArgumentError base(id, Val(3))
     end
-    for stem in ("D₋", "D₊", "Dc", "D̃", "D̽", "M", "M₊", "Mc", "jump"), sfx in ("ₓ", "ᵧ", "₂")
-
-        @test length(methods(getfield(B, Symbol(stem, sfx)))) == 1
+    for stem in ("D₋", "D₊", "Dc", "D̃", "D̽", "M", "M₊", "Mc", "jump")
+        for sfx in ("ₓ", "ᵧ", "₂")
+            @test length(methods(getfield(B, Symbol(stem, sfx)))) == 1
+        end
     end
     @test length(methods(B.Dcₕ)) == length(methods(B.D̃ₕ)) == length(methods(B.jumpₕ)) == 1
     @test B.Dcₕ(id) === (Dcₓ(id), Dcᵧ(id))
