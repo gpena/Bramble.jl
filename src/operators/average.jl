@@ -561,16 +561,28 @@ end
 # the symmetric weights allow). The op answers in `eltype(mesh)`, while the public
 # `ScalarGridSpace(mesh, weights)` accepts weights of another element type, so the weights
 # are converted to `eltype(space)`: a no-op for every space `gridspace` builds.
-@inline _stencil_op(::BackwardAverage{D, Dim}) where {D, Dim} = BackwardAvgOp{Dim}()
-@inline _stencil_op(::ForwardAverage{D, Dim}) where {D, Dim} = ForwardAvgOp{Dim}()
-@inline _stencil_op(::CenteredAverage{D, Dim}) where {D, Dim} = CenteredAvgOp{Dim}()
+@inline function _stencil_weights(
+        ::BackwardAverage{D, Dim}, space, I::CartesianIndex{D}
+) where {D, Dim}
+    S = eltype(space)
+    a, b = _stencil_weights(BackwardAvgOp{Dim}(), mesh(space), I)
+    return (S(a), S(b))
+end
 
 @inline function _stencil_weights(
-        op::Union{BackwardAverage{D}, ForwardAverage{D}, CenteredAverage{D}},
-        space, I::CartesianIndex{D}
-) where {D}
-    w = _stencil_weights(_stencil_op(op), mesh(space), I)
-    return map(x -> convert(eltype(space), x), w)
+        ::ForwardAverage{D, Dim}, space, I::CartesianIndex{D}
+) where {D, Dim}
+    S = eltype(space)
+    a, b = _stencil_weights(ForwardAvgOp{Dim}(), mesh(space), I)
+    return (S(a), S(b))
+end
+
+@inline function _stencil_weights(
+        ::CenteredAverage{D, Dim}, space, I::CartesianIndex{D}
+) where {D, Dim}
+    S = eltype(space)
+    a, b, c = _stencil_weights(CenteredAvgOp{Dim}(), mesh(space), I)
+    return (S(a), S(b), S(c))
 end
 
 # The wrappers whose operand is a trial or test leaf, a component one (`u(i)`) included (see
