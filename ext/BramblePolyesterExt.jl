@@ -59,8 +59,8 @@
 # arguments go through `_batch_split` (`src/utils/batch_split.jl`): the arrays cross as
 # top-level loop arguments, the rest as an isbits skeleton, and each task calls
 # `_batch_rebuild` on them (`_batch_for!`, the replay, linear and bilinear sweeps,
-# `_batch_mf_bands!`). The engines, `_batch_run_bands!` and `_batch_csr_spmv!` capture
-# only arrays and isbits values: `Dcₓ!`, `D̃ₓ!` and `divcₕ!` hand the engines the mesh's
+# `_batch_mf_bands!`). `_batch_run_bands!` and `_batch_csr_spmv!` capture only
+# arrays and isbits values: `Dcₓ!`, `D̃ₓ!` and `divcₕ!` hand `_batch_run_bands!` the mesh's
 # own spacings array and average it per point (gpena/Bramble.jl#998, #1062), the jacobian
 # refill's space and stencils cross as one `_batch_split` (`_jf_values!`), and
 # `_batch_broadcast!`, `_batch_kron_lines!` and `_batch_dot` rebuild their light structs
@@ -1154,7 +1154,8 @@ end
 # engine, `_average_band!`, `_avg_backward_inplace!`, ...) the caller passed to
 # `_run_bands!` itself, so this stays generic over `f` rather than naming one. The writer is
 # isbits and crosses `@batch` by value. `out::AbstractVector` is always the first of
-# `args...` at every `_run_bands!` call site (vector_calculus.jl), the same constraint that
+# `args...` at every `_run_bands!` call site (difference.jl, average.jl, kronecker.jl,
+# vector_calculus.jl, the ghost operators), the same constraint that
 # makes this a genuine specialisation of the `src/` stub rather than a redefinition of its
 # fully unconstrained signature. The jacobian
 # refill (`_jf_values!`, `_jf_betas!`) splits its space and stencils itself. Its `f` comes

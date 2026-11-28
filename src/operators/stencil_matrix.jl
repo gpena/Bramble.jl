@@ -39,9 +39,10 @@ the value, decides the pattern.
 # method below): the spacing at a point, the spacing to its forward neighbour, the point
 # count along one axis, and the element type. The five difference nodes of `difference.jl`
 # call these same methods with their space's mesh, so these are the one copy of the
-# difference weights. For a device-backed mesh (Metal.jl), reading spacing straight off the
-# mesh scalar-indexes a device array and is refused outright by the scalar-indexing guard --
-# not merely slow, an error before the dense fallback (below,
+# difference weights, and the three average nodes of `average.jl` take their weights from
+# the `AvgOp` methods below. For a device-backed mesh (Metal.jl), reading spacing straight
+# off the mesh scalar-indexes a device array and is refused outright by the scalar-indexing
+# guard: not merely slow, an error before the dense fallback (below,
 # `_stencil_matrix`) ever gets to write anything (gpena/Bramble.jl#94, measured on a Metal
 # device). The dense fallback only ever needs `op`'s own axis, so this mirrors *that axis
 # alone* to the host once per `_stencil_matrix` call, via `host_spacings` (`mesh1d.jl`,
@@ -225,9 +226,9 @@ end
 # --- Single-pass operator matrices: stencil_matrix ----------------------------------- #
 #
 # `stencil_matrix` fills one family's matrix in one sweep (count, then fill), with no
-# intermediate Kronecker products. The five difference nodes of `difference.jl` take their
-# weights from the operators here. The Kronecker oracle in
-# `test/space/kronecker_oracle.jl` checks the matrices entrywise.
+# intermediate Kronecker products. The five difference nodes of `difference.jl` and the
+# three average nodes of `average.jl` take their weights from the operators here. The
+# Kronecker oracle in `test/space/kronecker_oracle.jl` checks the matrices entrywise.
 
 """
     stencil_matrix(Ωₕ::AbstractMeshType, op::StencilOp)

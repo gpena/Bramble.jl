@@ -191,16 +191,18 @@ The nodes pass the mesh, never the host mirror (`_HostAxisSpacings`) the dense f
 builds for a device-backed mesh: the mirror is not a mesh, and the assembly loop reads the
 mesh it already has.
 
-Not every node is covered. `SecondDifference` has no operator and keeps its own weights,
-and the average and jump nodes (`average.jl`, `jump.jl`) still restate theirs. Those are
-held equal to the matrices only by the equality test above, mesh point by mesh point, not
-by a function both sides call.
+Not every node is covered. The three average nodes (`average.jl`) take their weights from
+`AvgOp` (`BackwardAvgOp{Dim}()` and its siblings, converted to the space's element type per
+entry), so they share the matrices' copy. `SecondDifference` has no operator and `JumpNode`
+(`jump.jl`) has none either, so each keeps its own weights. Those two are held equal to the
+matrices only by the equality test above, mesh point by mesh point, not by a function both
+sides call.
 
 This answers part of gpena/Bramble.jl#185's "eliminate logic triplication": the Kronecker
 construction, the third implementation the issue named, is retired from every production
 call site and demoted to a test oracle, and the five difference nodes no longer carry a
-second copy of their weights. The average and jump nodes would need the same map to an
-operator.
+second copy of their weights, and the three average nodes read the `AvgOp` weights. The
+jump node would need the same map to an operator.
 
 ### Adding a new operator family
 

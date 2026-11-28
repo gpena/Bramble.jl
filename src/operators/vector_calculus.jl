@@ -613,11 +613,12 @@ end
 # destination without a scratch array of their own. Not `@simd`: consecutive iterations can be
 # the very two points this loop's own carried dependency links.
 #
-# Banded like the accumulating engines (`nbands, b`, run by `_run_bands!`), but never along
-# `DIM` itself: a band there would read `out[I - eᵢ]` from the band before it while that band
-# overwrites it. `_inplace_band_axis` picks the last axis, or the first when `DIM` is the last
-# (only the strain tensor's off-diagonal entries reach these, so `D >= 2`), and every line
-# along `DIM` then lies whole in one band and keeps its serial order.
+# Banded like `_difference_band!` and its `_AddScaled` writer (`nbands, b`, run by
+# `_run_bands!`), but never along `DIM` itself: a band there would read `out[I - eᵢ]` from
+# the band before it while that band overwrites it. `_inplace_band_axis` picks the last
+# axis, or the first when `DIM` is the last (only the strain tensor's off-diagonal entries
+# reach these, so `D >= 2`), and every line along `DIM` then lies whole in one band and
+# keeps its serial order.
 @inline _inplace_band_axis(::Val{DIM}, ::Val{D}) where {DIM, D} = DIM == D ? 1 : D
 
 @inline _clip_to_band(r, band) = max(first(r), first(band)):min(last(r), last(band))
