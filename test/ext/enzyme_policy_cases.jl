@@ -218,7 +218,7 @@ function _build_average(policy)
     return f, _start()
 end
 
-# The centred average engine (counted under `_batch_centered_average_engine!`), through
+# The centered average engine (counted under `_batch_centered_average_engine!`), through
 # `Mcₓ` and `Mcᵧ`, both axes as above.
 function _build_centered(policy)
     W = gridspace(_mesh(policy))
