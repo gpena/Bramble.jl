@@ -1124,7 +1124,9 @@ masked method, [`_threaded_dot_masked`](@ref) and [`_batch_dot_masked`](@ref) on
         _throw_dot_dim_error(length(u), length(w), length(v))
     T = promote_type(eltype(u), eltype(w), eltype(v))
     nchunks = Threads.nthreads()
-    nchunks == 1 && return _dot(u, w, v)
+    # `_threaded_dot`, not `_dot`: the serial body inlined there contracts its own muladds,
+    # and only that copy matches `CpuThreaded` bitwise (a complex `u` differs otherwise).
+    nchunks == 1 && return _threaded_dot(u, w, v)
     partials = _partials(T)
     _team_partials!(partials, nchunks, _dot_band, u, w, v, 1:length(u), nchunks)
     return sum(partials)
