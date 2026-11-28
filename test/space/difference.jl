@@ -305,7 +305,7 @@ end
 using LinearAlgebra: Diagonal
 using Bramble: stencil_matrix, BackwardFiniteDiffOp,
                D₋, D̃ₓ, D̽ᵧ, D̃ᵧ, D̽ₓ, Dcₓ, Dcᵧ, weights, Innerh, trial_function, test_function,
-               εₕ, εcₕ, ε̽ₕ, divcₕ, div̽ₕ, ∇₊ₕ, Mₓ, Mᵧ, _macro_string, _tuple_args,
+               εₕ, εcₕ, ε̽ₕ, divcₕ, div̽ₕ, ∇₊ₕ, Mₓ, Mᵧ, _macro_string,
                _relocate!, _subst
 
 # The dense fallback of `stencil_matrix` (a host fill through `_HostAxisSpacings`, handed to
@@ -365,18 +365,17 @@ end
 
 # `@operator_family` expanded here, at test time, into a family of its own: in `src/` the
 # macro only ever runs while Bramble precompiles. The family is the unscaled backward
-# difference under another name (`_apply_spaced!` with no spacing), so what it computes can
-# be checked by hand, and every keyword path is taken once: an `extra_args` tuple, prose
-# given as a `*` concatenation, a note with `{direction}`/`{suffix}` placeholders, a
-# vectorial keyword given and one left to its default.
+# difference under another name (`_apply_unscaled!`), so what it computes can be checked by
+# hand, and every keyword path is taken once: prose given as a `*` concatenation, a note
+# with `{direction}`/`{suffix}` placeholders, a vectorial keyword given and one left to its
+# default.
 module OperatorFamilyProbe
-using Bramble: Bramble, Backward, _apply_spaced!, _no_spacing, _no_precheck
+using Bramble: Bramble, Backward, _apply_unscaled!
 
 const PROBE_LINE = @__LINE__() + 1
 Bramble.@operator_family(base=probe,
     stem=Pq,
-    apply_fn=_apply_spaced!,
-    extra_args=(_no_spacing, _no_precheck),
+    apply_fn=_apply_unscaled!,
     direction=Backward(),
     dir_string="backward",
     what="probe difference",
@@ -437,8 +436,6 @@ end
     @test _subst("", "x", "ₓ") == ""
     # one pass: the text substituted for `{direction}` is not itself substituted again
     @test _subst("{direction}|{suffix}", "{suffix}", "s") == "{suffix}|s"
-    @test _tuple_args(:f) == Any[:f]
-    @test _tuple_args(:(f(x))) == Any[:(f(x))]
     @test _macro_string("a") == "a"
     @test _macro_string(:("a" * "b" * "c")) == "abc"
     @test_throws ErrorException _macro_string(:(uppercase("a")))

@@ -635,7 +635,7 @@ function _dimensional_expr(
 end
 
 """
-    _grid_function_forms_expr(base_name, apply_fn, extra_args, dir_instance;
+    _grid_function_forms_expr(base_name, apply_fn, dir_instance;
                               docstring = "", source = nothing)
 
 Returns the expressions defining the three methods every directional operator family
@@ -644,18 +644,17 @@ function, `base_name!` on a composite one, and the allocating `base_name` built 
 them.
 
 The three are byte-identical across the families apart from which applicator they call and
-what it takes before the direction (gpena/Bramble.jl#101):
+which direction they pass it (gpena/Bramble.jl#101):
 
-| Family | `apply_fn` | `extra_args` |
-|:--|:--|:--|
-| unscaled difference | `_apply_spaced!` | `(_no_spacing, _no_precheck)` |
-| finite difference | `_apply_spaced!` | `(spacings_func, _no_precheck)` |
-| `D̃`/`Dc`/`D̽ₕ` | `_apply_spaced!` | `(spacing_func, precheck)` |
-| average | `_apply_averaged!` | `()` |
+| Family | `apply_fn` |
+|:--|:--|
+| unscaled difference | `_apply_unscaled!` |
+| finite difference, `D̃`/`Dc`/`D̽ₕ` | `_apply_spaced!` |
+| average | `_apply_averaged!` |
 
-`extra_args` are spliced as bare identifiers, so each generated method names an ordinary
-top-level function rather than closing over one: that is what keeps every call site
-specialising to its own zero-allocation method, as the hand-written versions did.
+Whatever else the applicator needs, such as a spacing or a precondition, it reads off the
+direction by dispatch (gpena/Bramble.jl#1062), so each call site still specialises to its
+own zero-allocation method, as the hand-written versions did.
 
 The composite method recurses into the scalar one through `apply_fn`'s own composite
 method rather than repeating the walk, so a leaf's own submesh is what each leaf is
@@ -665,23 +664,22 @@ measured against (gpena/Bramble.jl#79).
 whose prose lives here rather than on a separately hand-written matrix form use it.
 """
 function _grid_function_forms_expr(
-        base_name, apply_fn, extra_args, dir_instance;
+        base_name, apply_fn, dir_instance;
         docstring::String = "", source = nothing
 )
     bang_name = Symbol(base_name, :!)
-    extra = Any[extra_args...]
 
     scalar = :(@inline $(bang_name)(
         vₕ::$(VectorElement){<:$(ScalarGridSpace)},
         uₕ::$(VectorElement){<:$(ScalarGridSpace)},
         dim_val::Val
-    ) = $(apply_fn)(vₕ, uₕ, $(extra...), $(dir_instance), dim_val))
+    ) = $(apply_fn)(vₕ, uₕ, $(dir_instance), dim_val))
 
     composite = :(@inline $(bang_name)(
         vₕ::$(VectorElement){<:$(CompositeGridSpace)},
         uₕ::$(VectorElement){<:$(CompositeGridSpace)},
         dim_val::Val
-    ) = $(apply_fn)(vₕ, uₕ, $(extra...), $(dir_instance), dim_val))
+    ) = $(apply_fn)(vₕ, uₕ, $(dir_instance), dim_val))
 
     allocating = :(@inline $(base_name)(uₕ::$(VectorElement), dim_val::Val) = $(bang_name)(similar(uₕ), uₕ, dim_val))
 
@@ -829,7 +827,7 @@ Keywords, all optional except `base` and `stem`:
 |:--|:--|
 | `base` | the base operator name the aliases forward to, e.g. `backward_finite_difference` |
 | `stem` | the alias stem, e.g. `D₋`, giving `D₋ₓ`, `D₋ᵧ`, `D₋₂` and their `!` forms |
-| `apply_fn`, `extra_args`, `direction` | passed to [`_grid_function_forms_expr`](@ref); omitting `apply_fn` skips the grid-function forms, for a family that writes them itself |
+| `apply_fn`, `direction` | passed to [`_grid_function_forms_expr`](@ref); omitting `apply_fn` skips the grid-function forms, for a family that writes them itself |
 | `docstring` | attached to the scalar `base!` method |
 | `dir_string`, `what`, `formula` | fill the generic docstring template |
 | `dispatch_alias` | the name carrying the dimensional entry point `f(arg, d)`; defaults to `stem` (gpena/Bramble.jl#74) |
@@ -857,7 +855,6 @@ macro operator_family(kwargs...)
             _grid_function_forms_expr(
                 opts[:base],
                 opts[:apply_fn],
-                Tuple(_tuple_args(get(opts, :extra_args, Expr(:tuple)))),
                 opts[:direction];
                 docstring = get_str(:docstring),
                 source = __source__
@@ -889,11 +886,6 @@ macro operator_family(kwargs...)
 
     return esc(Expr(:block, exprs...))
 end
-
-# `extra_args = (spacings_func, _no_precheck)` reaches the macro as a tuple expression; a
-# family that needs none writes nothing and gets the empty tuple.
-_tuple_args(ex::Expr) = ex.head === :tuple ? ex.args : Any[ex]
-_tuple_args(s::Symbol) = Any[s]
 
 # A keyword that defaults to another keyword's value rather than to the empty string.
 _get_str_or(opts, key, fallback) = haskey(opts, key) ? _macro_string(opts[key]) : fallback
