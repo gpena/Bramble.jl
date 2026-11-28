@@ -232,17 +232,10 @@ struct CpuPolyester <: CpuPolicy end
 
 ThreadTeams-backed execution policy.
 
-Named for the provider, matching [`CpuSerial`](@ref), [`CpuThreaded`](@ref) and
-[`CpuPolyester`](@ref), so the name makes the `using ThreadTeams` requirement self-evident.
-
-Directs grid operations and form assembly onto a worker team from `ThreadTeams.jl`. The
-sweeps this policy selects are implemented in the `BrambleThreadTeamsExt` package extension,
-not here: `using ThreadTeams` must be loaded before this policy reaches one of them, or the
-call errors naming the package, matching [`metal_backend`](@ref)'s precedent.
-
-It threads every operation [`CpuThreaded`](@ref) threads, and returns [`CpuThreaded`](@ref)'s
-results bitwise: at top level, nested in a user's `Threads.@threads` loop, and from
-concurrent tasks.
+Runs the operations [`CpuThreaded`](@ref) threads on a worker team from `ThreadTeams.jl`,
+and returns [`CpuThreaded`](@ref)'s results bitwise. The sweeps live in the `BrambleThreadTeamsExt` package extension, so
+`using ThreadTeams` must be loaded before this policy reaches one of them. Without it the
+call errors naming the package.
 
 See also: [`CpuThreaded`](@ref), [`CpuPolyester`](@ref), [`CpuSerial`](@ref),
 [`ExecutionPolicy`](@ref).

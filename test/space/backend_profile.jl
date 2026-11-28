@@ -7,6 +7,7 @@ using Bramble: BackendProfile, profile_backends, _crossover
 @testset "profile_backends shape" begin
     p = profile_backends()
     has_polyester = Base.get_extension(Bramble, :BramblePolyesterExt) !== nothing
+    has_teams = Base.get_extension(Bramble, :BrambleThreadTeamsExt) !== nothing
 
     @test p.eltype === Float64
     @test p.sizes == [2^10, 2^12, 2^14, 2^16, 2^18, 2^20, 2^22]
@@ -16,7 +17,8 @@ using Bramble: BackendProfile, profile_backends, _crossover
     @test p.labels[1] == "Serial()"
     @test "Parallel()" in p.labels
     @test ("CpuPolyester()" in p.labels) == has_polyester
-    @test length(p.labels) == (has_polyester ? 3 : 2)
+    @test ("CpuThreadTeams()" in p.labels) == has_teams
+    @test length(p.labels) == 2 + has_polyester + has_teams
 
     txt = sprint(show, MIME"text/plain"(), p)
     @test occursin("csr_backend()", txt)
