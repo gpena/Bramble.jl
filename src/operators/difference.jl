@@ -693,25 +693,6 @@ Adds to `d_out`, on the `b`-th of `nbands` slabs of the grid, the tangent of
 end
 
 """
-    _star_spacings_adjoint!(d_h, d_s, nbands::Int, b::Int) -> Nothing
-
-Adds the cotangent `d_s` of a [`StarSpacings`](@ref) view's entries to the cotangent `d_h` of
-the spacings it averages, for every `q` of the `b`-th of `nbands` bands of `eachindex(d_h)`.
-Entry `i` of the view is ``(h_i + h_{i+1})/2``, so `d_h[q]` gathers half of `d_s[q - 1]` and
-of `d_s[q]`, each where it exists.
-"""
-@inline function _star_spacings_adjoint!(d_h, d_s, nbands::Int, b::Int)
-    m = length(d_s)
-    @inbounds for q in _band_range(Base.OneTo(length(d_h)), nbands, b)
-        acc = zero(eltype(d_h))
-        q <= m && (acc += d_s[q] / 2)
-        1 < q <= m + 1 && (acc += d_s[q - 1] / 2)
-        d_h[q] += acc
-    end
-    return nothing
-end
-
-"""
     _threaded_difference_engine!(out, in_ref, h, dims::Tuple, dir::GridDirection, dim_val::Val) -> Nothing
 
 [`CpuThreaded`](@ref)'s `_difference_engine!`: one [`_difference_band!`](@ref) per thread

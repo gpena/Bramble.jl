@@ -134,11 +134,9 @@ function _zero_outs!(d_outs::Tuple, n::Int)
     return nothing
 end
 
-# Where a spacing cotangent gathers: `d_h` itself, or a scratch vector for a `StarSpacings`,
-# whose entries are not stored.
+# Where a spacing cotangent gathers: `d_h` itself.
 @inline _spacing_target(::Nothing) = nothing
 @inline _spacing_target(d_h::AbstractVector) = d_h
-@inline _spacing_target(d_h::StarSpacings) = zeros(eltype(d_h.h), length(d_h))
 @noinline function _spacing_target(d_h)
     throw(ArgumentError("the Enzyme rule for `_static_bands!` differentiates a vector \
         spacing, not a $(typeof(d_h)); pass the spacing as a vector"))
@@ -146,7 +144,6 @@ end
 
 @inline _copy_spacing(h) = h
 @inline _copy_spacing(h::AbstractVector) = copy(h)
-@inline _copy_spacing(h::StarSpacings) = StarSpacings(copy(h.h))
 
 # One lane's difference tangent on band `b`: `A(h)` applied to the tangent of `in_ref` (zero
 # where `in_ref` is inactive), plus the term through the spacing tangent.
@@ -170,10 +167,6 @@ end
     return nothing
 end
 
-@inline _fold_spacing!(d_h, d_hv, n, b) = nothing
-@inline _fold_spacing!(d_h::StarSpacings, d_hv, n, b) = _star_spacings_adjoint!(
-    d_h.h, d_hv, n, b)
-
 function _difference_forward!(d_outs, d_ins, d_hs, in_ref, h, dims, dir, dim_val, n::Int)
     _each_task(n) do b
         foreach((o, i, s) -> _difference_tangent!(o, i, s, in_ref, h, dims, dir, dim_val, n, b),
@@ -182,17 +175,12 @@ function _difference_forward!(d_outs, d_ins, d_hs, in_ref, h, dims, dir, dim_val
     return nothing
 end
 
-# The gathers, the `StarSpacings` fold, then `d_out` cleared: three loops, every lane in each.
+# The gathers, then `d_out` cleared: two loops, every lane in each.
 function _difference_reverse!(d_outs, d_ins, d_hs, in_ref, h, dims, dir, dim_val, n::Int)
     d_hvs = map(_spacing_target, d_hs)
     _each_task(n) do b
         foreach((o, i, s) -> _difference_adjoint!(o, i, s, in_ref, h, dims, dir, dim_val, n, b),
             d_outs, d_ins, d_hvs)
-    end
-    if any(d -> d isa StarSpacings, d_hs)
-        _each_task(n) do b
-            foreach((s, v) -> _fold_spacing!(s, v, n, b), d_hs, d_hvs)
-        end
     end
     _zero_outs!(d_outs, n)
     return nothing
