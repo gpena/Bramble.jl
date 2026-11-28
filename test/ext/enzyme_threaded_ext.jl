@@ -77,8 +77,8 @@ end
 
 # `D̃` and `Dc` as functions of the mesh points `x` of axis `D` (gpena/Bramble.jl#1062): the
 # engines take the raw spacings, `h₁ = x₂ - x₁` as the mesh caches it, and average them
-# per point. Both routes: the difference engine (`_static_bands!`) and the accumulating
-# engine the vector operators run (`_run_bands!`).
+# per point. Both routes of `_run_bands!`'s rule: the difference engine (the fixed route)
+# and the accumulating engine the vector operators run (the closure route).
 const STAR_FAMILIES = ((Star(), Bramble._accumulate_star!),
     (Centered(), Bramble._accumulate_centered!))
 
@@ -224,10 +224,11 @@ end
             for D in 1:2
                 data = _engine_data(D)
                 for (dir, kind) in STENCILS
-                    n = _entries(:_static_bands!)
+                    n, m = _entries(:_run_bands_fixed), _entries(:_run_bands!)
                     case = (q, pol) -> _engine_case(q, pol, dir, kind, Val(D), data)
                     @test all(<=(TOL), _gradients(case, p))
-                    @test _entries(:_static_bands!) > n
+                    @test _entries(:_run_bands_fixed) > n
+                    @test _entries(:_run_bands!) == m
                 end
             end
         end
@@ -240,9 +241,9 @@ end
                 f = (y, pol) -> _points_case(y, pol, dir, acc!, Val(D), data)
                 grad(pol) = Enzyme.gradient(set_runtime_activity(Enzyme.Reverse),
                     Const(y -> f(y, pol)), x)[1]
-                n, m = _entries(:_static_bands!), _entries(:_run_bands!)
+                n, m = _entries(:_run_bands_fixed), _entries(:_run_bands!)
                 got = grad(CpuThreaded())
-                @test _entries(:_static_bands!) > n
+                @test _entries(:_run_bands_fixed) > n
                 @test _entries(:_run_bands!) > m
                 ref = grad(CpuSerial())
                 @test _relerr(got, ref) <= TOL
@@ -252,10 +253,10 @@ end
 
         @testset "Band: input overwritten after the call" begin
             data = _engine_data(1)
-            n = _entries(:_static_bands!)
+            n = _entries(:_run_bands_fixed)
             case = (q, pol) -> _overwritten_case(q, pol, data)
             @test all(<=(TOL), _gradients(case, [0.3, -0.6]))
-            @test _entries(:_static_bands!) > n
+            @test _entries(:_run_bands_fixed) > n
         end
 
         @testset "Closure sweep reading its output" begin
@@ -322,7 +323,7 @@ end
                 # Reverse and forward for every entry, the batch modes on two of them. The
                 # diffusion entries peak at 7 GB with every mode in one child, so each of their
                 # modes runs in a child of its own.
-                modes = c.hook in ("_static_bands!", "_static_for!") ?
+                modes = c.hook in ("_run_bands!", "_static_for!") ?
                         (:reverse, :forward, EnzymePolicyCases.BATCH_MODES...) :
                         (:reverse, :forward)
                 @testset "$(c.hook)" begin

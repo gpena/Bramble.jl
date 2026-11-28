@@ -717,21 +717,6 @@ Adds to `d_out`, on the `b`-th of `nbands` slabs of the grid, the tangent of
 end
 
 """
-    _threaded_difference_engine!(out, in_ref, h, dims::Tuple, dir::GridDirection, dim_val::Val) -> Nothing
-
-[`CpuThreaded`](@ref)'s `_difference_engine!`: one [`_difference_band!`](@ref) per thread
-under `Threads.@threads :static`, or every band in turn where a `:static` loop cannot start
-([`_static_or_serial`](@ref)). Kept in an isolated function, as [`_threaded_for!`](@ref)
-is, so the `Threads.@threads` closure is never built on a serial path.
-"""
-@noinline function _threaded_difference_engine!(
-        out, in_ref, h::H, dims::NTuple{D, Int}, dir::GridDirection, dim_val::Val
-) where {H, D}
-    return _static_or_serial(_static_bands!, _serial_bands!, _difference_band!,
-        Threads.nthreads(), out, in_ref, h, dims, dir, dim_val)
-end
-
-"""
     _batch_difference_engine!(out, in_ref, h, dims::Tuple, dir::GridDirection, dim_val::Val) -> Nothing
 
 [`CpuPolyester`](@ref)'s `_difference_engine!`, filled by `BramblePolyesterExt` (one
@@ -748,8 +733,8 @@ end
 @inline _difference_engine!(::CpuSerial, out, in_ref, h::H, dims, dir, dim_val) where {H} = _difference_engine!(
     out, in_ref, h, dims, dir, dim_val)
 @inline _difference_engine!(
-    ::CpuThreaded, out, in_ref, h::H, dims, dir, dim_val) where {H} = _threaded_difference_engine!(
-    out, in_ref, h, dims, dir, dim_val)
+    pol::CpuThreaded, out, in_ref, h::H, dims, dir, dim_val) where {H} = _run_bands!(
+    pol, _difference_band!, out, in_ref, h, dims, dir, dim_val)
 @noinline _difference_engine!(
     ::CpuPolyester, out, in_ref, h::H, dims, dir, dim_val) where {H} = _late(_batch_difference_engine!,
     out, in_ref, h, dims, dir, dim_val)
