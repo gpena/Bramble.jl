@@ -392,9 +392,9 @@ end
 # inlined, so a wrapper that is free at `-O1` boxes a few hundred bytes (a Kronecker `mul!`
 # measured 528 B), and two kernels that round alike from `-O1` up can differ in the last bit
 # (`normₕ(u)` against `sqrt(innerₕ(u, u))`: no fused multiply-add, no SIMD reduction).
-# `@test alloc_ok(bytes)` and `@test bits_eq(a, b)` hold at `-O0` up to that and demand 0 B
-# and bitwise equality from `-O1` up, so the suite can run at `-O0`, about twice as fast as
-# at `-O1` (the run is compile-bound).
+# `@test alloc_ok(bytes)` and `@test bits_eq(a, b)` demand 0 B and bitwise equality from
+# `-O1` up, where every group runs, and tolerate that much at `-O0`, so a run there still
+# passes.
 const OPTIMIZED = Base.JLOptions().opt_level >= 1
 alloc_ok(bytes::Integer) = !OPTIMIZED || bytes == 0
 bits_eq(a::T, b::T) where {T <: AbstractFloat} = OPTIMIZED ? a === b : isapprox(a, b; rtol = 4eps(T))
