@@ -47,27 +47,11 @@ function _trial_side_eltype(ts, space::CompositeGridSpace, partner)
 end
 
 # `T` threaded through `_folded_eltype` over every summand, left to right, as
-# `_leaf_eltype` threads it through an `OperatorAdd`. Unrolled with literal indices: a
-# tuple past 32 elements has no type-stable `map` or `foldl`.
-@generated function _folded_summands_eltype(ts::Tuple, sp, ::Type{T}) where {T}
-    body = Expr(:block, :(acc = T))
-    for i in 1:fieldcount(ts)
-        push!(body.args, :(acc = _folded_eltype(ts[$i], sp, acc)))
-    end
-    push!(body.args, :(return acc))
-    return body
-end
-
-# The promotion of `route(t, leaves, diagonal, T)` over every summand `t`, as the
-# `OperatorAdd` methods of `_routed_eltype`/`_trial_routed_eltype` promote their two sides.
-@generated function _routed_summands_eltype(
-        route::F, ts::Tuple, leaves, diagonal, ::Type{T}) where {F, T}
-    body = Expr(:block, :(acc = Union{}))
-    for i in 1:fieldcount(ts)
-        push!(body.args, :(acc = promote_type(acc, route(ts[$i], leaves, diagonal, T))))
-    end
-    push!(body.args, :(return acc))
-    return body
+# `_leaf_eltype` threads it through an `OperatorAdd`; the accumulator is taken as
+# `::Type{A}` so the fold over types infers a constant.
+@inline function _folded_summands_eltype(ts::Tuple, sp, ::Type{T}) where {T}
+    step(t, ::Type{A}) where {A} = _folded_eltype(t, sp, A)
+    return _foldl_summands(step, ts, T)
 end
 
 """

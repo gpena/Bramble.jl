@@ -1277,6 +1277,21 @@ _is_source_only(::LazyOp) = false
     _summands(op.left_op), _summands(op.right_op))
 @inline _summands(op) = (op,)
 
+# `acc = f(t, acc)` for each summand `t` in `ts`, left to right, from one generated body
+# with a literal index per summand: no method instance per suffix, as a `Base.tail`
+# recursion compiles, and no generic splat past `_INLINED_ENTRIES`, where `foldl` over a
+# tuple stops being type-stable. Not `@inline`: inlined, the unrolled body repeats at
+# every caller (`_each_entry`, ast/common.jl). The eltype, unit and mesh-check walks of a
+# sum all fold through it (gpena/Bramble.jl#1054).
+@generated function _foldl_summands(f::F, ts::Tuple, acc) where {F}
+    body = Expr(:block)
+    for i in 1:fieldcount(ts)
+        push!(body.args, :(acc = f(ts[$i], acc)))
+    end
+    push!(body.args, :(return acc))
+    return body
+end
+
 # The three walks below visit `_summands(op)` with `_map_entries`, not by recursing
 # left and right. Recursing, every `OperatorAdd` node is its own method instance whose
 # type carries its whole subtree, so a left-deep `a + b + c + ...` (what `foldl(+, terms)`

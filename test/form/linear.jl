@@ -1793,4 +1793,67 @@ end
     @test Bramble.JumpNode <: Bramble._AverageJumpNode
 end
 
+# Sums of 40 terms on a composite space, routed block by block: the eltype, unit and
+# mesh-check walks fold over the summand tuple (`_foldl_summands`) past `_INLINED_ENTRIES`
+# (gpena/Bramble.jl#1054); the 32- and 40-term tests elsewhere are scalar. Term `k` lands
+# in block `_block40(k)`, all four in turn, every eighth names no component, the 37th
+# reads the coefficient `κ` (so the mesh check reads it), and the `Float64` coefficients
+# keep the terms apart.
+_block40(k) = (mod1(k, 2), mod1(k ÷ 2 + 1, 2))
+function _bilinear40(u, v, k, κ)
+    i, j = _block40(k)
+    k == 37 && return (k + 0.5) * innerₕ(κ * u(i), v(j))
+    k % 8 == 0 && return (k + 0.5) * innerₕ(u, v)
+    isodd(k) && return (k + 0.5) * innerₕ(u(i), v(j))
+    return (k + 0.5) * inner₊(∇ₕ(u(i)), ∇ₕ(v(j)))
+end
+function _linear40(fc, v, k, κ)
+    i, j = _block40(k)
+    k == 37 && return (k + 0.5) * innerₕ(fc[i], κ * v(j))
+    k % 8 == 0 && return (k + 0.5) * innerₕ(fc[i], v)
+    isodd(k) && return (k + 0.5) * innerₕ(fc[i], v(j))
+    return (k + 0.5) * innerₕ(fc[i], D₋ₓ(v(j)))
+end
+
+@testset "Composite 40-term sum, 0 B (#1054)" begin
+    W = gridspace(_graded_mesh((9, 11)))
+    V = W × W
+    fc = components(Rₕ(V, (_x1, _sin_x1)))
+    κ = Rₕ(W, _exp_x1)
+    w = Rₕ(V, (_exp_x1, _x1_plus_x2))
+    N = 40
+    bilinear(κ) = form(
+        V, V, (u, v) -> foldl(+, ntuple(k -> _bilinear40(u, v, k, κ), Val(N))))
+    linear(κ) = form(V, v -> foldl(+, ntuple(k -> _linear40(fc, v, k, κ), Val(N))))
+    warm_bytes(X, a) = (assemble!(X, a); assemble!(X, a); @allocated assemble!(X, a))
+
+    a = bilinear(κ)
+    @test length(Bramble._summands(a.ast)) == N
+    A = assemble(a)
+    @test eltype(A) === Float64
+    @test Matrix(A) ≈
+          sum(k -> Matrix(assemble(form(V, V, (u, v) -> _bilinear40(u, v, k, κ)))), 1:N)
+    @test warm_bytes(A, a) == 0
+
+    lf = linear(κ)
+    @test length(Bramble._summands(lf.ast)) == N
+    b = assemble(lf)
+    @test eltype(b) === Float64
+    @test b ≈ sum(k -> assemble(form(V, v -> _linear40(fc, v, k, κ))), 1:N)
+    # 128 B, before #1054 too: `_scatter_term!` dispatches at run time inside
+    # `_visit_operator_add2`'s 40-entry walk (`_route_terms!`). A 40-term sum of one kind
+    # of term assembles with 0 B.
+    @test_broken warm_bytes(b, lf) == 0
+    @test lf(w) ≈ dot(b, parent(w))
+
+    # The 37th term, past `_INLINED_ENTRIES`, is mesh-checked: a coefficient on another
+    # mesh is refused there, as in "Coefficient on another mesh" above.
+    κo = Rₕ(gridspace(_graded_mesh((10, 11))), _exp_x1)
+    elsewhere = "lives on another mesh than the space it is read on"
+    for build in (bilinear, linear)
+        err = @test_throws ArgumentError build(κo)
+        @test occursin(elsewhere, sprint(showerror, err.value))
+    end
+end
+
 end # module FormLinearTests
