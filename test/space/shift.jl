@@ -47,9 +47,11 @@ _in_place_bytes(f!, v, u) = (f!(v, u); @allocated f!(v, u))
 # The same stored pattern, entry for entry: column starts, row indices and values, so
 # `nnz` and every explicit entry agree and not just the matrix the entries add up to.
 # The index vectors compare as `Int`, whichever index type either side stores.
-_same_pattern(A, B) = size(A) == size(B) && nnz(A) == nnz(B) &&
-                      Int.(SparseArrays.getcolptr(A)) == Int.(SparseArrays.getcolptr(B)) &&
-                      Int.(rowvals(A)) == Int.(rowvals(B)) && nonzeros(A) == nonzeros(B)
+function _same_pattern(A, B)
+    size(A) == size(B) && nnz(A) == nnz(B) &&
+        Int.(SparseArrays.getcolptr(A)) == Int.(SparseArrays.getcolptr(B)) &&
+        Int.(rowvals(A)) == Int.(rowvals(B)) && nonzeros(A) == nonzeros(B)
+end
 
 @testset "shift: grid function and matrix" begin
     @test Base.isexported(Bramble, :S₊ₕ) && Base.isexported(Bramble, :S₋ₕ)

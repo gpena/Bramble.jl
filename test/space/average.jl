@@ -226,6 +226,7 @@ end
     # and a shift of one reads the scalar leaf's stencil at every point, the last included
     lin = LinearIndices(Bramble.indices(Ωₕ))
     for s in (Bramble.forward_shift, Bramble.backward_shift), I in (first(lin), last(lin))
+
         J = CartesianIndices(lin)[I]
         st(w) = Bramble.local_stencil(s(w, Val(1)), Wₕ, J, nothing, I)
         @test st(u1) === st(u)
