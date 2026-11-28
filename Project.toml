@@ -36,6 +36,7 @@ SciMLBase = "0bca4576-84f4-4d90-8ffe-ffa030f20462"
 SparseMatricesCSR = "a0a7dd2c-ebf4-11e9-1f05-cf50bc540ca1"
 Sparspak = "e56a9233-b9d6-4f03-8d0f-1825330902ac"
 SuiteSparse = "4607b0f0-06f3-5cda-b6b1-a6196a1729e9"
+ThreadTeams = "100744f9-5cbb-42a9-938e-f15a20f71997"
 WriteVTK = "64499a7a-5c06-52f2-abe2-ccb03c286192"
 
 [extensions]
@@ -58,6 +59,7 @@ BrambleSparseADExt = "ADTypes"
 BrambleSparseMatricesCSRExt = "SparseMatricesCSR"
 BrambleSparspakExt = "Sparspak"
 BrambleSuiteSparseExt = "SuiteSparse"
+BrambleThreadTeamsExt = "ThreadTeams"
 BrambleVTKExt = "WriteVTK"
 BrambleVTKSciMLExt = ["WriteVTK", "SciMLBase"]
 
@@ -94,6 +96,7 @@ SparseMatricesCSR = "0.6"
 Sparspak = "0.3"
 SuiteSparse = "1"
 Supposition = "0.3"
+ThreadTeams = "2"
 Test = "1"
 WriteVTK = "1"
 julia = "1.13"
