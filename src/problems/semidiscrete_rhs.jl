@@ -37,8 +37,8 @@ over somehow, and a callable struct is what every other stateful callable in thi
 does instead of a closure (`Semidiscretization` itself, `TypeCachedOperator`).
 
 The `csr` field holds the compressed-row pattern of `A` that a [`CpuPolyester`](@ref) or
-[`CpuThreadTeams`](@ref) space with `reassemble = false` multiplies by (see [`semidiscretize_rhs`](@ref)), and is
-`nothing` otherwise. The `twins` field caches, per element type of a `u` the state cannot
+[`CpuThreadTeams`](@ref) space with `reassemble = false` multiplies by (see
+[`semidiscretize_rhs`](@ref)), and is `nothing` otherwise. The `twins` field caches, per element type of a `u` the state cannot
 hold (a `ForwardDiff.Dual`), the right-hand side of the residual's twin at that type.
 """
 struct SemidiscretizeRHS{S <: Semidiscretization, V <: AbstractVector, C}
@@ -113,10 +113,9 @@ When the space's execution policy is [`CpuPolyester`](@ref) (`using Polyester` r
 runs one row per `Polyester.@batch` iteration, each row writing its own entry of `du`.
 Under [`CpuThreadTeams`](@ref) (`using ThreadTeams` required) the same rows run on the team
 in `Threads.nthreads()` slabs, each summed in the same order, so `du` equals
-`CpuPolyester`'s bit for bit. That
-needs `A`'s pattern in compressed-row order, which is built here once. It takes two `Int`
-arrays of length `nnz(A)` (the column of each entry, and its position in `nonzeros(A)`)
-and one of length `size(A, 1) + 1`, and costs about three products to build. The values
+`CpuPolyester`'s bit for bit. That needs `A`'s pattern in compressed-row order, which is
+built here once. It takes two `Int` arrays of length `nnz(A)` (the column of each entry,
+and its position in `nonzeros(A)`) and one of length `size(A, 1) + 1`, and costs about three products to build. The values
 are not copied. They are read from `A` itself at every call, so editing
 `nonzeros(operator_matrix(sd))` afterwards is seen. A change to `A`'s stored pattern is
 not seen, and if it changes `nnz(A)` the call falls back to the serial product. The row
