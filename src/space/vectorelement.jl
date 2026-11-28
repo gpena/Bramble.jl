@@ -428,8 +428,7 @@ _find_vec_in_broadcast(::Any, rest) = _find_vec_in_broadcast(rest)
 # GPU backend's own array type provides otherwise (gpena/Bramble.jl#181). Under
 # `CpuThreaded` a host destination instead runs that same loop in static bands, one per
 # thread, under `CpuThreadTeams` in those bands on the team, and under `CpuPolyester` in
-# bands run under `Polyester.@batch`
-# (gpena/Bramble.jl#357).
+# bands run under `Polyester.@batch` (gpena/Bramble.jl#357).
 @inline function Base.copyto!(
         dest::VectorElement, bc::Broadcast.Broadcasted{Broadcast.ArrayStyle{VectorElement}}
 )
@@ -515,8 +514,10 @@ end
 
 # Unwraps the `Ref` before the region, as `_team_for!` does, so it never reaches the
 # closure `_team_bands!` hands the hook (where it would escape and allocate).
-@inline _team_bands!(f::typeof(_broadcast_band!), nbands::Int, v, r::Base.RefValue, ax) = _team_bands!(
-    f, nbands, v, r[], ax)
+@inline function _team_bands!(
+        f::typeof(_broadcast_band!), nbands::Int, v, r::Base.RefValue, ax)
+    return _team_bands!(f, nbands, v, r[], ax)
+end
 
 # `CpuPolyester`'s counterpart of `_threaded_broadcast!`: the same `_broadcast_band!` per
 # band, run under `Polyester.@batch` by `_batch_broadcast!` instead of `_static_or_serial`.
