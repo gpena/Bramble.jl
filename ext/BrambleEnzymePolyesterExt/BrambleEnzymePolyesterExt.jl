@@ -9,14 +9,18 @@
 #
 # One file per hook group:
 #
-# - `difference.jl`: `_batch_difference_engine!`, a fixed kernel. Forward runs the engine
-#   on the tangents; reverse runs the gather-form `_difference_band_adjoint!`
+# - `difference.jl`: the difference engine, `_run_bands!` over `_difference_band!`, a fixed
+#   kernel: a method of the `_batch_run_bands!` rule, counted under the key
+#   `_batch_difference_engine!` of the hook it replaced. Forward runs the engine on the
+#   tangents; reverse runs the gather-form `_difference_band_adjoint!`
 #   (src/operators/difference.jl).
 # - `sweeps.jl`: `_batch_for!`, a closure kernel. Each `@batch` task runs an Enzyme
 #   derivative of its slab, through a thunk built on the host.
-# - `engines.jl`: the average engines (`_batch_average_engine!`,
-#   `_batch_centered_average_engine!`), fixed kernels with gather-form adjoints, and
-#   `_batch_run_bands!`, a closure kernel on the route of `sweeps.jl`.
+# - `engines.jl`: the average engines (`_run_bands!` over `_average_band!` and
+#   `_centered_average_band!`), fixed kernels with gather-form adjoints, methods of the
+#   `_batch_run_bands!` rule counted under the keys `_batch_average_engine!` and
+#   `_batch_centered_average_engine!`; and `_batch_run_bands!` itself, a closure kernel on
+#   the route of `sweeps.jl`.
 # - `reductions.jl`: the inner products `_batch_dot` and `_batch_dot_masked`.
 # - `assembly.jl`: the bilinear replays and linear sweeps of assembly
 #   (`_batch_bilinear_band_replay!`, `_batch_bilinear_colour_replay!`,

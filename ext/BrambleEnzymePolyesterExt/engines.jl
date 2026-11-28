@@ -6,7 +6,8 @@
 # `_batch_run_bands!`'s rule more specific in the kernel, which arrives behind a `Ref`
 # (src/utils/linear_algebra.jl), and its arguments. They count their entries under the key
 # of the engine each replaced. Each writes `out = A in_ref` with `A` constant, one
-# `_average_band!`/`_centered_average_band!` per `@batch` band. Forward runs the same band kernel on the tangents, every lane in each band.
+# `_average_band!`/`_centered_average_band!` per `@batch` band. Forward runs the same band
+# kernel on the tangents, every lane in each band.
 # Reverse runs the gather-form `_average_band_adjoint!`/`_centered_average_band_adjoint!`
 # (src/operators/average.jl), each `d_in[j]` written by the band owning `j`, then clears
 # `d_out` in a second `@batch`, since a band reads its neighbour's `d_out` across the band

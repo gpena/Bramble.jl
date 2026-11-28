@@ -196,7 +196,8 @@ function _build_linear_colour(policy)
     return f, _start()
 end
 
-# `_batch_difference_engine!`, through `D₋ₓ`.
+# The difference engine (a fixed-kernel method of the `_batch_run_bands!` rule, counted
+# under `_batch_difference_engine!`), through `D₋ₓ`.
 function _build_difference(policy)
     W = gridspace(_mesh(policy))
     B = _basis(W)
@@ -204,8 +205,9 @@ function _build_difference(policy)
     return f, _start()
 end
 
-# `_batch_average_engine!`, through `Mₓ` and `Mᵧ`: the averaged axis across the bands and
-# along them (the last axis, which the bands cut), whose adjoints differ.
+# The average engine (counted under `_batch_average_engine!`), through `Mₓ` and `Mᵧ`: the
+# averaged axis across the bands and along them (the last axis, which the bands cut), whose
+# adjoints differ.
 function _build_average(policy)
     W = gridspace(_mesh(policy))
     B = _basis(W)
@@ -216,7 +218,8 @@ function _build_average(policy)
     return f, _start()
 end
 
-# `_batch_centered_average_engine!`, through `Mcₓ` and `Mcᵧ`, both axes as above.
+# The centred average engine (counted under `_batch_centered_average_engine!`), through
+# `Mcₓ` and `Mcᵧ`, both axes as above.
 function _build_centered(policy)
     W = gridspace(_mesh(policy))
     B = _basis(W)

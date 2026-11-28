@@ -949,8 +949,8 @@ end
 # Under `CpuPolyester` every CPU stencil engine (the one-sided and centered difference
 # engines and both average engines) runs banded along the grid's last axis, one band per
 # `@batch` task (mirroring `test/space/threaded_stencils.jl`'s own
-# `CpuThreaded` check, `Bramble._batch_difference_engine!`/`_batch_average_engine!`/
-# `_batch_centered_average_engine!` in `ext/BramblePolyesterExt.jl`). Every point is still
+# `CpuThreaded` check; the engines reach `Bramble._batch_run_bands!` in
+# `ext/BramblePolyesterExt.jl`). Every point is still
 # computed by the very loop body the serial engine runs, so the answer must equal `Serial()`
 # exactly, not merely to a tolerance -- the meshes are non-uniform for the same reason: on a
 # uniform mesh a band that picked up the wrong spacing index would still give the right
