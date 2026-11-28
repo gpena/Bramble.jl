@@ -225,9 +225,9 @@ const _FixedBand = Union{_DifferenceBand, _AverageBand, _CenteredBand}
 # Whether `_run_bands!(policy, f, args...)` takes the fixed route. A difference band does
 # only with its six arguments, as a store. With a seventh, a writer, it adds into `out`
 # (`_AddScaled`, the divergences and curls), and the fixed reverse, which clears `d_out`
-# and ignores the sign, would be wrong for it: it takes the closure route, as the
-# accumulating engines it replaced did. The `NTuple{6}` methods below make a seventh
-# argument a `MethodError` rather than a silently dropped one.
+# and ignores the sign, would be wrong for it, so it takes the closure route. The
+# `NTuple{6}` methods below make a seventh argument a `MethodError` rather than a silently
+# dropped one.
 @inline _fixed_route(f, args::Tuple) = f isa _FixedBand
 @inline _fixed_route(::_DifferenceBand, args::Tuple) = length(args) == 6
 

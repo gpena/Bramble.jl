@@ -18,7 +18,8 @@ using SparseArrays
 using SparseArrays: getcolptr
 using LinearAlgebra: issymmetric, mul!, ldiv!
 using Random
-using ..TestUtils: alloc_test, _BROADCAST_SIZES, _broadcast_space, _check_broadcast_equal, _check_stencils,
+using ..TestUtils: alloc_test, _BROADCAST_SIZES, _check_untouched_ends, _broadcast_space, _check_broadcast_equal,
+                   _check_stencils,
                    _fillnz!, _grid, _grid_sample, _mg_jitter_mesh, _mg_spd, _mg_transfer_meshes, _reset_seen!,
                    _sine_source,
                    _spy, _STENCIL_F, _STENCIL_G, _stencil_mesh_pair, _stencil_op!, _threads_seen,
@@ -858,6 +859,12 @@ _pa_close(b, s) = isapprox(b, s; rtol = 1e-12, atol = 1e-12 * max(1.0, maximum(a
             @test case.result() == ref.result()
             @test !iszero(case.result())
         end
+    end
+
+    # The CI shard that loads Polyester never runs test/space/threaded_vector_calculus.jl,
+    # so its `CpuPolyester` leg lives here.
+    @testset "Accumulation keeps the ends" begin
+        foreach(n -> _check_untouched_ends(n, CpuPolyester()), ((7,), (9, 7)))
     end
 
     @testset "Determinism across repeated runs" begin

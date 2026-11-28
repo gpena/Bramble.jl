@@ -449,9 +449,11 @@ end
 end
 
 # Whether a band runs its boundary pass. A store must, to write the truncated slices. An
-# accumulation skips them, since every family but `CrossWeighted` reads zero there: adding
-# that zero would turn a stored `-0.0` into `0.0`. `CrossWeighted` takes a real one-sided
-# difference at each end (gpena/Bramble.jl#183), so it accumulates there too.
+# accumulation skips them: it always carries a spacing, and with one every family but
+# `CrossWeighted` reads zero there (the unscaled `h === nothing` difference does not, but
+# nothing accumulates it). Adding that zero would turn a stored `-0.0` into `0.0`.
+# `CrossWeighted` takes a real one-sided difference at each end (gpena/Bramble.jl#183), so
+# it accumulates there too.
 @inline _writes_boundary(::_Store, ::GridDirection) = true
 @inline _writes_boundary(::_AddScaled, ::GridDirection) = false
 @inline _writes_boundary(::_AddScaled, ::CrossWeighted) = true
