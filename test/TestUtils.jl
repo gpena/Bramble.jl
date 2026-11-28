@@ -460,7 +460,8 @@ const ENZYME_FILES = (
     "space/autodiff_policies.jl",
     "space/autodiff_heavy.jl",
     "space/ad_coverage.jl",
-    "examples/inverse_diffusion.jl"
+    "examples/inverse_diffusion.jl",
+    "ext/enzyme_upstream_pins.jl"
 )
 const TEST_FILE = get(ENV, "BRAMBLE_TEST_FILE", "")
 isempty(TEST_FILE) || TEST_FILE in ENZYME_FILES ||
@@ -478,7 +479,8 @@ isempty(TEST_FILE) || TEST_FILE in ENZYME_FILES ||
 #
 # The two corner files of enzyme_relations_composite.jl's cells (#1226) run about 9 minutes
 # each locally. They go on `ad-1`, the shard with one file, rather than `ad-3`, which holds
-# six.
+# six. The upstream pins go on `ad-4`, the shortest shard on the 2026-11-27 Weekly run
+# (68 minutes).
 const AD_SHARDS = ("ad-1", "ad-2", "ad-3", "ad-4", "ad-5", "ad-6")
 const ENZYME_FILE_SHARDS = Dict(
     "ext/enzyme_polyester_hooks.jl" => "ad-1",
@@ -495,7 +497,8 @@ const ENZYME_FILE_SHARDS = Dict(
     "ext/chainrules_enzyme_ext.jl" => "ad-4",
     "space/autodiff_policies.jl" => "ad-4",
     "space/autodiff_heavy.jl" => "ad-4",
-    "examples/inverse_diffusion.jl" => "ad-4"
+    "examples/inverse_diffusion.jl" => "ad-4",
+    "ext/enzyme_upstream_pins.jl" => "ad-4"
 )
 issetequal(keys(ENZYME_FILE_SHARDS), ENZYME_FILES) ||
     error("ENZYME_FILE_SHARDS must give every one of the ENZYME_FILES a shard")
