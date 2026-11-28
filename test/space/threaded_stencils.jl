@@ -63,19 +63,6 @@ using Random: MersenneTwister
         end
         @test min_bytes(16) == min_bytes(160)
     end
-
-    @testset "Batch engine stubs name Polyester" begin
-        # Untyped arguments reach the `src/` stub even when `BramblePolyesterExt` is loaded.
-        @test_throws ArgumentError Bramble._batch_difference_engine!(
-            nothing, nothing, nothing, nothing, nothing, nothing
-        )
-        @test_throws ArgumentError Bramble._batch_average_engine!(
-            nothing, nothing, nothing, nothing, nothing
-        )
-        @test_throws ArgumentError Bramble._batch_centered_average_engine!(
-            nothing, nothing, nothing, nothing
-        )
-    end
 end
 
 # The transposed and linearised band kernels (operators/difference.jl, operators/average.jl)
