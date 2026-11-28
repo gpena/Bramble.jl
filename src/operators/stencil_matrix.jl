@@ -38,17 +38,16 @@ the value, decides the pattern.
 # `_stencil_weights` reads its mesh through four queries alone (checked against every
 # method below): the spacing at a point, the spacing to its forward neighbour, the point
 # count along one axis, and the element type. The five difference nodes of `difference.jl`
-# call these same methods with their space's mesh, so these are the one copy of the
-# difference weights, and the three average nodes of `average.jl` take their weights from
-# the `AvgOp` methods below. For a device-backed mesh (Metal.jl), reading spacing straight
-# off the mesh scalar-indexes a device array and is refused outright by the scalar-indexing
-# guard: not merely slow, an error before the dense fallback (below,
-# `_stencil_matrix`) ever gets to write anything (gpena/Bramble.jl#94, measured on a Metal
-# device). The dense fallback only ever needs `op`'s own axis, so this mirrors *that axis
-# alone* to the host once per `_stencil_matrix` call, via `host_spacings` (`mesh1d.jl`,
-# gpena/Bramble.jl#94) -- one bulk transfer, not one scalar read per point, and free on a
-# host-backed mesh since `host_spacings` returns the existing array there instead of copying
-# it.
+# call these methods with their space's mesh, and the three average nodes of `average.jl`
+# call the `AvgOp` ones, so this file holds the one copy of both sets of weights.
+#
+# A device mesh is the catch. On Metal, reading a spacing off the mesh scalar-indexes a
+# device array, and the scalar-indexing guard refuses it with an error before the dense
+# fallback (`_stencil_matrix`, below) writes anything (gpena/Bramble.jl#94, measured on a
+# Metal device). That fallback needs only `op`'s own axis. So once per `_stencil_matrix`
+# call this mirrors *that axis alone* to the host through `host_spacings` (`mesh1d.jl`):
+# one bulk transfer. On a host mesh it costs nothing, since `host_spacings` returns the
+# existing array.
 #
 # Neither an `AbstractMeshType` nor a `spacing`/`npoints` overload: either one made JET's
 # `report_package` widen unrelated mesh calls to include it (gpena/Bramble.jl#94).
