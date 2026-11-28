@@ -972,8 +972,9 @@ end
     @test _poly_min_bytes(16) == _poly_min_bytes(160)
 end
 
-# A `StarSpacings` spacing crosses `@batch` as its array (gpena/Bramble.jl#998): before,
-# the struct boxed the loop's arguments, 80 B per engine call, 160 B per vector operator.
+# `Dc` and `D̃` hand the engines the mesh's plain spacings array, which crosses `@batch`
+# boxing nothing (gpena/Bramble.jl#998, #1062): a `StarSpacings` struct there once boxed the
+# loop's arguments, 80 B per engine call, 160 B per vector operator.
 if Threads.nthreads() >= 2
     @testset "StarSpacings stencils: 0 B (#998)" begin
         _, Ωb = _stencil_mesh_pair((40, 37), CpuPolyester())
