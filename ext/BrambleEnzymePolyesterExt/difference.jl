@@ -3,7 +3,7 @@
 # The engine writes `out = A(h) in_ref`, linear in `in_ref`, one `_difference_band!` per
 # `@batch` band. Every family reaches it: one-sided with or without a spacing, `D̃`, `Dc` and
 # `D̽ₕ`, with `h` as `nothing`, a vector or a view of one; `D̃` and `Dc` pass the mesh's raw
-# spacings (gpena/Bramble.jl#1062). A `StarSpacings` passed by hand is still taken.
+# spacings (gpena/Bramble.jl#1062).
 #
 # Forward: the tangent of `out` is `A(h)` applied to the tangent of `in_ref`, so each band
 # runs the engine's own `_difference_band!` on the tangents, then adds the term through the
@@ -20,18 +20,13 @@
 # write one entry whichever axis is differenced. `out` was overwritten, so `d_out` is cleared
 # after, in a second `@batch`: when the differenced axis is the banded one, a band reads its
 # neighbour's `d_out` across the band edge, and clearing inside the first loop would race.
-#
-# A `StarSpacings` spacing's shadow is a `StarSpacings` of the shadow spacings. Its tangent
-# reads through it unchanged; its cotangent gathers into a scratch vector, folded into the
-# spacings' own shadow by `_star_spacings_adjoint!` under a third `@batch`.
 
 const _DifferenceEngine = typeof(Bramble._batch_difference_engine!)
 
-# Where the spacing cotangent gathers: `d_h` itself, or a scratch vector for a
-# `StarSpacings`, whose entries are not stored. A callable spacing has no shadow to write.
+# Where the spacing cotangent gathers: `d_h` itself. A callable spacing has no shadow to
+# write.
 @inline _spacing_target(::Nothing) = nothing
 @inline _spacing_target(d_h::AbstractVector) = d_h
-@inline _spacing_target(d_h::StarSpacings) = zeros(eltype(d_h.h), length(d_h))
 @noinline function _spacing_target(d_h)
     throw(ArgumentError("the Enzyme rule for `_batch_difference_engine!` differentiates a \
         vector spacing, not a $(typeof(d_h)); pass the spacing as a vector"))
@@ -40,7 +35,6 @@ end
 # A copy of the spacing values, for a tape that must outlive a later overwrite.
 @inline _copy_spacing(h) = h
 @inline _copy_spacing(h::AbstractVector) = copy(h)
-@inline _copy_spacing(h::StarSpacings) = StarSpacings(copy(h.h))
 
 # The linear indices of band `b`'s slab, the block `_difference_band!` writes: a cut of the
 # last axis of a column-major grid is one contiguous block.
@@ -95,14 +89,6 @@ end
     return nothing
 end
 
-@inline _fold_lane!(d_h, d_hv, n, b) = nothing
-@inline _fold_lane!(d_h::StarSpacings, d_hv, n, b) = _star_spacings_adjoint!(
-    d_h.h, d_hv, n, b)
-@inline function _fold_band!(d_hs, d_hvs, n, b)
-    map((s, v) -> _fold_lane!(s, v, n, b), d_hs, d_hvs)
-    return nothing
-end
-
 @inline function _zero_lane!(d_out, n, b)
     d_out === nothing && return nothing
     for i in _band_range(Base.OneTo(length(d_out)), n, b)
@@ -115,18 +101,13 @@ end
     return nothing
 end
 
-# Every lane's adjoint, in three `@batch` launches that each run every lane: the gathers,
-# the `StarSpacings` fold, and clearing `d_out`.
+# Every lane's adjoint, in two `@batch` launches that each run every lane: the gathers and
+# clearing `d_out`.
 function _difference_reverse!(d_outs, d_ins, d_hs, in_ref, h, dims, dir, dim_val)
     n = Threads.nthreads()
     d_hvs = map(_spacing_target, d_hs)
     @batch for b in 1:n
         _reverse_band!(d_outs, d_ins, d_hvs, in_ref, h, dims, dir, dim_val, n, b)
-    end
-    if any(d -> d isa StarSpacings, d_hs)
-        @batch for b in 1:n
-            _fold_band!(d_hs, d_hvs, n, b)
-        end
     end
     @batch for b in 1:n
         _zero_band!(d_outs, n, b)
