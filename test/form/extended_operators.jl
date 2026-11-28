@@ -21,6 +21,8 @@ using Bramble:
                StarDifference,
                CrossWeightedDifference,
                local_stencil,
+               ScalarGridSpace,
+               space_weights,
                resolve_ast,
                is_symbolic,
                trial_component_or_nothing,
@@ -224,6 +226,21 @@ end
                 @test escaped == 0
                 @test A == Matrix(kronecker_operator_matrix(Ω32, ops[d]))
                 @test A == Matrix(ops[d](Ω32))
+            end
+        end
+
+        # The public constructor takes weights of another element type than the mesh's, so
+        # this space is Float32 over a Float64 mesh: the `AvgOp` weights, read off the mesh,
+        # must still arrive in the space's element type, with the Float32 rows.
+        Wmix = ScalarGridSpace(Ω64, space_weights(Ω32))
+        for (name, ops) in (("M", (Mₓ, Mᵧ)), ("M₊", (M₊ₓ, M₊ᵧ)), ("Mc", (Mcₓ, Mcᵧ))),
+            d in 1:2
+
+            @testset "$name axis $d, mixed eltype" begin
+                @test eltype_kept(ops[d](u), Wmix)
+                A, escaped = stencil_rows(ops[d](u), Wmix)
+                @test escaped == 0
+                @test A == Matrix(kronecker_operator_matrix(Ω32, ops[d]))
             end
         end
     end
