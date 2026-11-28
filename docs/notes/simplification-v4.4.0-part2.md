@@ -17,7 +17,7 @@ does.
 | Julia | 1.13.4, default `-O`, `--startup-file=no`, `--threads=4`, `CpuPolyester` |
 | Tip | `97c8f65f`, the three `_batch_*_engine!` hooks |
 | Scratch | the same commit with the three hooks and their `src/` stubs removed, the `CpuPolyester` engine methods calling `_run_bands!(pol, band, ...)` |
-| Load | `check_power_load.sh` read 2.67 twice before the runs; the driver waited for the 1-min load to fall under 2 before every launch, and the loads it logged were 1.55 to 1.95 |
+| Load | `check_power_load.sh` read 2.67 twice before the runs; the driver waited for the 1-min load to fall under 2 before each launch; the load lines it kept (see Method) read 1.51 to 1.95 |
 | Mesh | the unit square, 401 x 401 points, both axes non-uniform (seed 356), `Rₕ` of `sin(3x + 2y) + xy` |
 | Rows | `D₋ₓ!`, `D₊ₓ!`, `Dcₓ!`, `Mₓ!`, `Mcₓ!` |
 
@@ -28,6 +28,11 @@ minimums; the spread is the minimum and maximum of those six. The ratio is scrat
 Neutral means every row's scratch median lies inside the tip's own spread (#949). `@allocated`
 per call is the minimum of 20 calls before each row's timing, and was 0 B for every row on
 both sides in every launch.
+
+The driver logged the load before each launch, but for rounds 1 and 2 only the first line of
+each round survived: the script appended to a relative `log.txt` after changing directory, so
+the rest went to the worktrees. The wait for a load under 2 is therefore evidenced for round 3
+and for the critic's run below (1.92 to 1.98), not launch by launch for rounds 1 and 2.
 
 ## Result
 
@@ -45,6 +50,10 @@ Four rows are inside the tip's spread. `Dcₓ!` is not: its scratch median (16.1
 under the tip's lowest launch (16.17), on the fast side. All five rows take about 16 µs, well
 under the 50 µs below which timings move with code placement, so the row outside was
 re-measured before anything was attributed.
+
+The tip's `Mcₓ!` spread (11.00..17.46) is wide because of one launch with a low outlier; the
+other five tip launches lie between 15.8 and 17.5. That wide spread makes `Mcₓ!` the row that
+is easiest to land inside, so the later rounds are the better evidence for it.
 
 Round 2, six more launches in the opposite order (scratch first). Same statistic.
 
@@ -69,6 +78,13 @@ row order (so `D₋ₓ!` runs last) and takes 6000 timings per row, six launches
 
 All five rows are inside the tip's spread in round 3. Pooling rounds 1 and 2 (twelve launches
 each) gives ratios 0.985, 0.978, 0.991, 0.981 and 1.006, all inside.
+
+The critic of this subplan repeated the measurement with a third row order (`Dcₓ!`, `Mₓ!`,
+`D₋ₓ!`, `D₊ₓ!`, `Mcₓ!`, so `D₋ₓ!` runs mid-process), six launches each, load 1.92 to 1.98.
+On the minimum statistic `D₋ₓ!` is 0.989 and every row's ratio lies in [0.989, 1.039]. On the
+per-launch median `D₋ₓ!` is 0.986, and only `Mcₓ!` (1.017) sits just outside the tip's spread.
+This agrees with the reading below, that the `D₋ₓ!` median in rounds 1 and 2 was a
+first-position effect.
 
 With the per-launch median of the 2000 timings instead of the minimum, `D₋ₓ!` was slower on
 scratch in rounds 1 and 2 (ratio 1.022 and 1.075, scratch above the tip's top launch). It was
