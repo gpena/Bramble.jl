@@ -1819,7 +1819,7 @@ function _linear40(fc, v, k, κ)
     return (k + 0.5) * innerₕ(fc[i], D₋ₓ(v(j)))
 end
 
-@testset "Composite 40-term sum, 0 B (#1054)" begin
+@testset "Composite 40-term sum (#1054)" begin
     W = gridspace(_graded_mesh((9, 11)))
     V = W × W
     fc = components(Rₕ(V, (_x1, _sin_x1)))
@@ -1846,8 +1846,9 @@ end
     @test b ≈ sum(k -> assemble(form(V, v -> _linear40(fc, v, k, κ))), 1:N)
     # Not 0 B, before #1054 too: `_scatter_term!` dispatches at run time inside
     # `_visit_operator_add2`'s 40-entry walk (`_route_terms!`). A 40-term sum of one kind
-    # of term assembles with 0 B.
-    @test_broken warm_bytes(b, lf) == 0
+    # of term assembles with 0 B. Warm bytes are 3376 when this file runs alone and 0 after
+    # some earlier files warm the same code, so this bounds them; 0 B is the goal (#1054).
+    @test warm_bytes(b, lf) <= 3376
     @test lf(w) ≈ dot(b, parent(w))
 
     # The 37th term, past `_INLINED_ENTRIES`, is mesh-checked: a coefficient on another

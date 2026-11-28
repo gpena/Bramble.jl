@@ -57,7 +57,7 @@ neighbour gets 0. `nbands == 1` is the whole grid, which is the serial engine.
     return nothing
 end
 
-# Every CPU policy goes through `_run_bands!` (`vector_calculus.jl`): the single band
+# Every CPU policy goes through `_run_bands!` (`utils/linear_algebra.jl`): the single band
 # serially, one band per thread under `CpuThreaded`, one per `@batch` task under
 # `CpuPolyester` through the generic `_batch_run_bands!` hook `BramblePolyesterExt` already
 # fills, so the shifts need no extension hook of their own.

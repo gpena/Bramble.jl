@@ -49,11 +49,11 @@
 # and every other argument, `Const` ones too since the reverse reads them, are copied whole
 # before the primal, in one walk so that arrays they share stay shared, whenever `out`
 # carries a shadow. Their `overwritten` entries do not say whether later code writes the
-# data they hold: the kernel arrives behind a fresh `Ref`, and a closure or a `StarSpacings`
-# passed as an argument reaches its arrays by reference.
+# data they hold: the kernel arrives behind a fresh `Ref`, and a closure or a tuple of
+# spacing arrays passed as an argument reaches its arrays by reference.
 #
 # `_run_bands!` hands the kernel behind a `Ref`, and every argument that may mix arrays with
-# plain numbers behind a `Ref` of a `_BandArg` (src/operators/vector_calculus.jl), for the
+# plain numbers behind a `Ref` of a `_BandArg` (src/utils/linear_algebra.jl), for the
 # calling-convention reason `_sweep_for!` does; the task unwraps them (`_kernel`,
 # `_band_unbox`). Reverse hands the band thunks, by value as a `MixedDuplicated` whose
 # shadow is that `Ref`, the kernel and each `_BandArg` whose value mixes arrays with active
