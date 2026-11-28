@@ -420,6 +420,9 @@ end
 @inline _jf_slice(u, ::Nothing, sp) = u
 @inline _jf_slice(u, offset::Int, sp) = view(u, (offset + 1):(offset + ndofs(sp)))
 
+# Under `CpuThreadTeams` the two methods taking any `policy` serve: `_run_bands!` runs the
+# bands on the team, and the team keeps the band closure in a slot typed on it, so the
+# space and stencils cross whole, without `CpuPolyester`'s split below.
 _jf_values!(::Tuple{}, policy, u) = nothing
 function _jf_values!(refills::Tuple, policy, u)
     _jf_values!(first(refills), policy, u)
