@@ -129,8 +129,7 @@ using SparseMatricesCSR: SparseMatricesCSR
                 #: the per-band loop bodies
                 # `_batch_difference_engine!`/`_batch_average_engine!`/
                 # `_batch_centered_average_engine!` below run under `@batch`, the same bodies
-                # `_threaded_difference_engine!`/`_threaded_average_engine!`/
-                # `_threaded_centered_average_engine!` already run under `Threads.@threads`.
+                # `_run_bands!` already runs under `Threads.@threads`.
                 # Neither exported nor public.
                 :_difference_band!,
                 :_average_band!,
