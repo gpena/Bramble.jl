@@ -627,20 +627,21 @@ _sd_coefficient_values!(::Tuple{}, policy, W, dims, u) = nothing
 function _sd_coefficient_values!(refills::Tuple, policy, W, dims, u)
     r = first(refills)
     r.writes_values &&
-        _run_bands!(policy, _sd_coefficient_band!, r.values, r.L, r.markers_L, r.f, W,
+        _run_bands!(policy, _sd_coefficient_band!, r.values, r.L, r.markers_L, (r.f,), W,
             dims, u)
     return _sd_coefficient_values!(Base.tail(refills), policy, W, dims, u)
 end
 
-# `f::F`: passed on uncalled, `f` would not be specialised on.
+# `f::Tuple{F}`: bare among `_run_bands!`'s varargs, `f` would not be specialised on,
+# and the call would box every argument (as in `_jf_value_band!`).
 @inline function _sd_coefficient_band!(
-        values, L, mk, f::F, W, dims::NTuple{D, Int}, u, nbands::Int, b::Int
+        values, L, mk, f::Tuple{F}, W, dims::NTuple{D, Int}, u, nbands::Int, b::Int
 ) where {F, D}
     li = LinearIndices(dims)
     slab = _band_slab(axes(li), _band_range(axes(li, D), nbands, b))
     @inbounds for I in CartesianIndices(slab)
         i = li[I]
-        values[i] = f(_jf_dot(local_stencil(L, W, I, mk, i), I, li, u))
+        values[i] = f[1](_jf_dot(local_stencil(L, W, I, mk, i), I, li, u))
     end
     return nothing
 end
