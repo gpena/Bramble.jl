@@ -1,59 +1,59 @@
 # #1159: forward-mode segfault through an unspecialised ghost `form`
 
-Reduction of gpena/Bramble.jl#1159. The reproducer is `1159_ghost_form_segfault.jl`, next
-to this note. It still needs Bramble: no Bramble-free case reproduces yet.
+Reduction of gpena/Bramble.jl#1159. The Bramble-free reproducer is
+`1159_ghost_form_segfault.jl`, next to this note. It is pinned in
+`test/ext/enzyme_upstream_pins.jl`, beside the revert pin that runs Bramble.
 
 Reproduces: exit 139 (signal 11) on Julia 1.13.4, Enzyme 0.13.221, macOS arm64, 1 thread,
-`--optimize=1`, `--check-bounds=yes`, at 3fee7d1b (`main`), measured 2026-11-28. It is pinned
-in `test/ext/enzyme_upstream_pins.jl`.
+`--optimize=1`, `--check-bounds=yes`, measured 2026-11-28.
 
-## The crash
+## Cause
 
-Enzyme's forward mode, with runtime activity, reaches the linear `form` on a ghost space
-through `runtime_generic_fwd` once `form` no longer specialises on `f`. The stack then goes
-`form` (src/assembly/linear.jl), `_lower_sources`, `Rₕ` (a second `runtime_generic_fwd`, for
-its keyword body), `project!`, `_rule_kernel`, `points`, and dies in `_padded`
-(src/mesh/ghost_mesh.jl), which reads `G.physical` from a `GhostMesh`, a mutable struct
-inside the immutable space. A shadow of the captured space with NULL fields would give
-exactly that read.
+Enzyme's type analysis reads no further than `maxtypeoffset` into a value, 512 bytes by
+default. In the Bramble case the loss closure `f` is 904 bytes: it captures the bilinear form
+`A` (672 bytes) at offset 0 and the constrained space `C` at offset 672. `C`'s fields get no
+type information, so the shadow that `runtime_generic_fwd` builds for the dynamic `form` call
+holds NULL where the space's `GhostMesh` should be, and `_padded` dies reading
+`G.physical` from it.
+
+With `Enzyme.API.maxtypeoffset!(4096)` the same Bramble case gives the exact gradient. The
+same holds in the bare script, which also passes when its padding shrinks to 32 bytes.
+
+Specialising `form` on `f` (the workaround) avoids the dynamic call, so no shadow is built
+through `runtime_generic_fwd`.
+
+## The Bramble case
+
+The smallest Bramble case, with `form(Vₕ::GhostGridSpace, f)` redefined without `::F`:
+
+```julia
+let
+    be = backend(vector_type = Vector{Float64}, matrix_type = SparseMatrixCSC{Float64, Int},
+        policy = Serial())
+    C = constrained(gridspace(mesh(domain(interval(0.0, 1.0)), 4, true; backend = be);
+            ghosts = (:xmax,)), u -> (:xmax => ∂ₙ(u) => 1.0,))
+    A = form(C, C, (U, V) -> innerₕ(U, V))
+    f = p -> (l = form(C, v -> innerₕ(x -> p[1], v));
+    (_, F) = assemble(A, l);
+    sum(abs2, F))
+    Enzyme.gradient(set_runtime_activity(Enzyme.Forward), Enzyme.Const(f), [0.7])
+end
+```
 
 ## What the cuts kept
 
-Each cut ran in its own process, one change at a time from the issue's script.
+Each cut ran in its own process, one change at a time.
 
 | Cut | Result |
 |---|---|
-| `CpuSerial` only, 1 thread | crashes |
-| one ghost facet (`:xmax`), the other facets Dirichlet | crashes |
-| one parameter | crashes |
-| Neumann `∂ₙ(u) => 1.0` in place of Robin | crashes |
-| a constant source `x -> p[1]` | crashes |
-| 4×4, then 3×3 uniform mesh | crashes |
-| a `let` block in place of the top-level loop | crashes |
-| `Enzyme.gradient` directly, no DifferentiationInterface | crashes |
-| `:xmax` relation only, the other facets unconstrained | crashes |
-| `p[1] * innerₕ(x -> 1.0, v)`: the source captures nothing | crashes (2D) |
-| 1D mesh of 4 points | crashes |
+| `CpuSerial` only, 1 thread; one ghost facet; one parameter; Neumann for Robin | crashes |
+| a constant source; a 1D mesh of 4 points; `Enzyme.gradient` without DI | crashes |
+| `A` only captured (`Base.donotdelete(A)`), the load assembled alone | crashes |
 | locals made globals (no loop or `let`) | **exact** |
-| the load unused in the loss | **exact** |
-| zero data, `assemble(l)` with no bilinear form | **exact** |
-| a plain ghost space, no `constrained` | **exact** |
+| `A` not captured: zero data, `assemble(l)` alone | **exact** |
+| `form` specialised on `f` (the workaround) | **exact** |
+| `maxtypeoffset!(4096)` | **exact** |
 
-So the crash needs: a closure over local variables, a `constrained` ghost space whose
-closure has an affine part (`d ≠ 0`), and the load assembled with the bilinear form
-(`assemble(A, l)`), so that the derivative flows through `form`.
-
-## Bramble-free attempts
-
-Three stand-ins gave the right gradient, so none reproduces:
-
-- A: a struct of arrays and a closure passed through a method that does not specialise on
-  it.
-- B: the same with the space holding a mutable mesh behind an immutable wrapper, and
-  `@nospecialize` on the pass-through.
-- C: an immutable space holding a mutable mesh holding a mutable physical mesh, a
-  keyword-argument inner call, an affine part added to the load, all inside a `let`, with
-  and without `Base.inferencebarrier`.
-
-The next cut to try is replacing `assemble(A, l)` by the closure's own arithmetic
-(`Eᵀ(F − A d)`), to find which part of the affine path makes Enzyme build the shadow it does.
+Earlier bare attempts copied the space's structure (a mutable mesh behind an immutable
+wrapper, keyword calls, an affine part) and all gave the right gradient. None of them put a
+large capture ahead of the space.
