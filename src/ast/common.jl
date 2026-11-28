@@ -736,10 +736,28 @@ source_function(f, ::Val{D}) where {D} = SourceFunction{D, typeof(f)}(f)
     return SourceVector{D, typeof(vec)}(vec)
 end
 
+# The body that rebuilds a sum of type `T`, read at `path`, from one call `f(term, arg)`
+# per summand: a pass over a sum compiles one method per sum type, not one per partial sum
+# (gpena/Bramble.jl#1098, #975). `_lower_scalars` (simplifier.jl) uses it too. Generators
+# run in the world they were defined in, so it comes before both.
+function _lowered_sum_expr(f::Symbol, arg::Symbol, @nospecialize(T), path)
+    T <: OperatorAdd || return :($f($path, $arg))
+    return :(OperatorAdd(
+        $(_lowered_sum_expr(f, arg, fieldtype(T, :left_op), :($path.left_op))),
+        $(_lowered_sum_expr(f, arg, fieldtype(T, :right_op), :($path.right_op)))))
+end
+
+# A sum whose type is not concrete cannot run the generator and takes the recursion, which
+# hands back `op` itself when no summand changed. The generated body needs no such check: a
+# sum rebuilt from unchanged summands is `===` to `op`.
 function _lower_sources(op::OperatorAdd, space)
-    left = _lower_sources(op.left_op, space)
-    right = _lower_sources(op.right_op, space)
-    return left === op.left_op && right === op.right_op ? op : OperatorAdd(left, right)
+    if @generated
+        return _lowered_sum_expr(:_lower_sources, :space, op, :op)
+    else
+        left = _lower_sources(op.left_op, space)
+        right = _lower_sources(op.right_op, space)
+        return left === op.left_op && right === op.right_op ? op : OperatorAdd(left, right)
+    end
 end
 
 # `ShiftNode` (operators/shift.jl) and `LinearProduct` (operators/inner.jl) are
