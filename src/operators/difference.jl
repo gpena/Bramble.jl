@@ -77,8 +77,9 @@ end
 ) = (cur - other) / _get_h_val(h, i)
 
 # The averaged spacing `(h_i + h_{i+1}) / 2` that `D̃` divides by and `Dc` twice, read off
-# the mesh's raw spacings `h`, written as `StarSpacings` computes it so both agree bit for
-# bit. `i + 1` is in range on the interiors both read it on.
+# raw spacings `h` (the mesh's, or a ghost facet's tuple), written as `StarSpacings`
+# computes it so both agree bit for bit. `i + 1` is in range on the interiors both read it
+# on.
 @inline @propagate_inbounds _star_h(h, i) = (_get_h_val(h, i) + _get_h_val(h, i + 1)) / 2
 
 # `D̃`: the forward difference over the averaged spacing.
@@ -102,7 +103,7 @@ end
 ) = (fwd - back) / (2 * _star_h(h, i))
 
 # The cross-weighted kernel needs the two spacings separately rather than their sum, so
-# its `h` is the mesh's cached spacings themselves:
+# its `h` is the raw spacings themselves, the mesh's cached ones or a ghost facet's tuple:
 #
 #     D̽ₕ(u)(i) = [h_i (u_{i+1} - u_i) / h_{i+1} + h_{i+1} (u_i - u_{i-1}) / h_i]
 #                / (h_i + h_{i+1})
