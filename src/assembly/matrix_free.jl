@@ -621,7 +621,7 @@ end
 @inline _mf_target(::CpuPolicy, s) = s
 @inline _mf_target(::CpuPolyester, s::_ActionTarget) = _BatchedAction(s)
 
-for P in (CpuThreaded, CpuPolyester)
+for P in (CpuThreaded, CpuPolyester, CpuThreadTeams)
     @eval begin
         @inline _sweep_band_colour!(
             ::$P, t::_BatchedAction, sp, term, ax, bidx, nbands::Int, rest, lin_indices,
