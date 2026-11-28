@@ -689,14 +689,28 @@ end
 # it over, routed as described above. A sum's terms are visited from one generated body
 # (`_foldl_summands`), not one method per partial sum, and a term whose type holds no node
 # either check reads (`_reads_meshes`) is routed but not checked, so neither the leaf loop
-# nor the checks compile for it (gpena/Bramble.jl#763). The routing queries stay: `assemble` compiles the
-# same ones per term (`block_of`), so skipping them here only moves them there.
+# nor the checks compile for it (gpena/Bramble.jl#763). The routing queries stay:
+# `assemble` compiles the same ones per term (`block_of`), so skipping them here only moves
+# them there.
 function _check_walked_meshes(check::C, ast, Wₕ, Vₕ) where {C}
-    return _foldl_summands(_summands(ast), nothing) do term, _
+    return _foldl_summands(_summands_by_path(ast), nothing) do term, _
         _check_summand_meshes(check, term, Wₕ, Vₕ)
         return nothing
     end
 end
+
+# The field paths from a sum of type `T`, reached as `path`, to each of its summands.
+function _summand_paths(@nospecialize(T), path)
+    T <: OperatorAdd || return Any[path]
+    return vcat(_summand_paths(fieldtype(T, :left_op), :($path.left_op)),
+        _summand_paths(fieldtype(T, :right_op), :($path.right_op)))
+end
+
+# The summands of `op`, as `_summands` gives them, gathered by one generated tuple of field
+# reads (`op.left_op.right_op`, ...). `form` runs the mesh checks before any assembly, and
+# `_summands` there compiled one instance of itself and of `concatenate_stencils` per
+# partial sum: 91 more method instances at the first `form` of 3D elasticity.
+@generated _summands_by_path(op) = Expr(:tuple, _summand_paths(op, :op)...)
 
 # Whether a node of type `T` may hold one the checks above read: a centered or
 # cross-weighted difference (`_check_centered_mesh`), or a field holding a `VectorElement`
