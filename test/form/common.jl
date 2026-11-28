@@ -403,7 +403,9 @@ _mul_seconds(y, b, x) = @elapsed mul!(y, matrix_free_operator(b), x)
         # the scalar pass skips, by type, a tree that holds no sign
         @test !Bramble._holds_sign(typeof(plain))
         @test Bramble._holds_sign(typeof(plain - D₋ₓ(u1)))
-        @test !Bramble._keeps_scalars(plain, Val(true))
+        @test Bramble._lower_scalars(plain, Val(false)) === plain
+        @test Bramble._lower_scalars(plain - D₋ₓ(u1), Val(false)) ===
+              plain + OperatorScale(-1, D₋ₓ(u1))
     end
 
     @testset "Combining nodes" begin

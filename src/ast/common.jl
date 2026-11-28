@@ -738,13 +738,16 @@ end
 
 # The body that rebuilds a sum of type `T`, read at `path`, from one call `f(term, arg)`
 # per summand: a pass over a sum compiles one method per sum type, not one per partial sum
-# (gpena/Bramble.jl#1098, #975). `_lower_scalars` (simplifier.jl) uses it too. Generators
-# run in the world they were defined in, so it comes before both.
-function _lowered_sum_expr(f::Symbol, arg::Symbol, @nospecialize(T), path)
+# (gpena/Bramble.jl#1098, #975). A summand, or the sum, whose type `kept` answers `true`
+# for is left as it is, with no call compiled for it. `_lower_scalars` (simplifier.jl)
+# uses it too. Generators run in the world they were defined in, so it comes before both.
+function _lowered_sum_expr(f::Symbol, arg::Symbol, @nospecialize(T), path,
+        kept = Returns(false))
+    kept(T) && return path
     T <: OperatorAdd || return :($f($path, $arg))
     return :(OperatorAdd(
-        $(_lowered_sum_expr(f, arg, fieldtype(T, :left_op), :($path.left_op))),
-        $(_lowered_sum_expr(f, arg, fieldtype(T, :right_op), :($path.right_op)))))
+        $(_lowered_sum_expr(f, arg, fieldtype(T, :left_op), :($path.left_op), kept)),
+        $(_lowered_sum_expr(f, arg, fieldtype(T, :right_op), :($path.right_op), kept))))
 end
 
 # A sum whose type is not concrete cannot run the generator and takes the recursion, which
