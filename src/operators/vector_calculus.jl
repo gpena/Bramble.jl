@@ -18,10 +18,11 @@
 
 # --- Device dispatch for the fused vector-calculus kernels ---------------------------------------------------- #
 #
-# Each accumulating engine below is a host loop that scalar-indexes its destination. On a
-# device destination every entry point launches one fused `KernelAbstractions` kernel instead
-# (`ext/BrambleKernelAbstractionsExt.jl`); without the extension the launcher throws a named
-# error.
+# On the host the operators below add each direction into their destination with
+# `_difference_band!` and the writer `_AddScaled` (operators/difference.jl), which
+# scalar-indexes it. On a device destination every entry point launches one fused
+# `KernelAbstractions` kernel instead (`ext/BrambleKernelAbstractionsExt.jl`); without the
+# extension the launcher throws a named error.
 """
     _launch_fused_divergence!(out, comps::Tuple, hs::Tuple, dims::Tuple, dir::GridDirection, dev) -> Nothing
 
