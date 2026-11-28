@@ -79,18 +79,36 @@ end
 # engines take the raw spacings, `h₁ = x₂ - x₁` as the mesh caches it, and average them
 # per point. Both routes of `_run_bands!`'s rule: the difference engine (the fixed route)
 # and the accumulating engine the vector operators run (the closure route).
-const STAR_FAMILIES = ((Star(), Bramble._accumulate_star!),
-    (Centered(), Bramble._accumulate_centered!))
+const STAR_FAMILIES = (Star(), Centered())
 
-function _points_case(x, policy, dir, acc!, ::Val{D}, data) where {D}
+function _points_case(x, policy, dir, ::Val{D}, data) where {D}
     u, c = data
     h = [x[2] - x[1]; diff(x)]
     out = zeros(eltype(x), length(u))
     _difference_engine!(policy, out, u, h, DIMS, dir, Val(D))
     first_sum = sum(out .* c)
     fill!(out, 0)
-    Bramble._run_bands!(policy, acc!, out, u, h, DIMS, Val(D), -1)
+    Bramble._run_bands!(policy, Bramble._difference_band!, out, u, h, DIMS, dir, Val(D),
+        Bramble._AddScaled(-1))
     return first_sum + sum(abs2, out)
+end
+
+# `divₕ!` and `divcₕ!` on a non-uniform 2D mesh, the two components `B₁ p` and `B₂ p`. Both
+# directions add into one output, so a reverse that cleared the output's cotangent after
+# the first direction's adjoint, or lost the sign, would give a wrong gradient; 1D, with
+# one direction, would not tell.
+function _divergence_space(policy)
+    return gridspace(EnzymePolicyCases._seeded_mesh((11, 9), policy))
+end
+const _DIV_B = (randn(MersenneTwister(8), 99, 4), randn(MersenneTwister(9), 99, 4))
+const _DIV_C = randn(MersenneTwister(10), 99)
+function _divergence_case(p, W, op)
+    T = eltype(p)
+    u₁, u₂, v = element(W, T), element(W, T), element(W, T)
+    parent(u₁) .= _DIV_B[1] * p
+    parent(u₂) .= _DIV_B[2] * p .^ 2
+    op(v, (u₁, u₂))
+    return sum(abs2, parent(v)) + sum(parent(v) .* _DIV_C)
 end
 
 # `v[i] = f(i)` into one reused vector, over a stepped range, an index vector and the whole
@@ -234,11 +252,12 @@ end
         end
 
         @testset "D̃ and Dc in the mesh points, reverse" begin
-            for D in 1:2, (dir, acc!) in STAR_FAMILIES
+            for D in 1:2, dir in STAR_FAMILIES
+
                 rng = MersenneTwister(3)
                 x = cumsum(0.1 .+ rand(rng, DIMS[D]))
                 data = (randn(rng, prod(DIMS)), randn(rng, prod(DIMS)))
-                f = (y, pol) -> _points_case(y, pol, dir, acc!, Val(D), data)
+                f = (y, pol) -> _points_case(y, pol, dir, Val(D), data)
                 grad(pol) = Enzyme.gradient(set_runtime_activity(Enzyme.Reverse),
                     Const(y -> f(y, pol)), x)[1]
                 n, m = _entries(:_run_bands_fixed), _entries(:_run_bands!)
@@ -248,6 +267,23 @@ end
                 ref = grad(CpuSerial())
                 @test _relerr(got, ref) <= TOL
                 @test _relerr(ref, ForwardDiff.gradient(y -> f(y, CpuSerial()), x)) <= TOL
+            end
+        end
+
+        @testset "Divergences, reverse" begin
+            p = [0.3, -0.2, 0.5, 0.7]
+            for op in (Bramble.divₕ!, Bramble.divcₕ!)
+                grad(W) = Enzyme.gradient(set_runtime_activity(Enzyme.Reverse),
+                    Const(q -> _divergence_case(q, W, op)), p)[1]
+                Ws = _divergence_space(CpuSerial())
+                n, m = _entries(:_run_bands_fixed), _entries(:_run_bands!)
+                got = grad(_divergence_space(CpuThreaded()))
+                @test _entries(:_run_bands_fixed) == n
+                @test _entries(:_run_bands!) > m
+                ref = grad(Ws)
+                @test _relerr(got, ref) <= TOL
+                fd = ForwardDiff.gradient(q -> _divergence_case(q, Ws, op), p)
+                @test _relerr(ref, fd) <= TOL
             end
         end
 

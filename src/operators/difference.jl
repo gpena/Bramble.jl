@@ -433,18 +433,52 @@ end
     return (Base.front(ranges)..., max(first(r), first(band)):min(last(r), last(band)))
 end
 
+# How a band writes its value `v` at `idx`. `_Store()` writes it, as every difference
+# engine does. `_AddScaled(s)` adds `s * v`, as the divergences and curls sum their
+# directions into one array (operators/vector_calculus.jl); `s` is the `Int` sign `±1`, so
+# `s * v` is `v` or `-v` exactly and an accumulated term is the very value a store writes.
+struct _Store end
+struct _AddScaled{S}
+    s::S
+end
+
+@inline @propagate_inbounds _write!(::_Store, out, idx, v) = (out[idx] = v; nothing)
+@inline @propagate_inbounds function _write!(w::_AddScaled, out, idx, v)
+    out[idx] += w.s * v
+    return nothing
+end
+
+# Whether a band runs its boundary pass. A store must, to write the truncated slices. An
+# accumulation skips them, since every family but `CrossWeighted` reads zero there: adding
+# that zero would turn a stored `-0.0` into `0.0`. `CrossWeighted` takes a real one-sided
+# difference at each end (gpena/Bramble.jl#183), so it accumulates there too.
+@inline _writes_boundary(::_Store, ::GridDirection) = true
+@inline _writes_boundary(::_AddScaled, ::GridDirection) = false
+@inline _writes_boundary(::_AddScaled, ::CrossWeighted) = true
+
 """
-    _difference_band!(out, in_ref, h, dims::NTuple{D, Int}, dir::GridDirection, dim_val::Val, nbands::Int, b::Int) -> Nothing
+    _difference_band!(out, in_ref, h, dims::NTuple{D, Int}, dir::GridDirection, dim_val::Val, [w,] nbands::Int, b::Int) -> Nothing
 
 Runs `_difference_engine!`'s loops for `dir` on the `b`-th of `nbands` slabs of the grid
 cut along its last axis ([`_band_range`](@ref)). The slabs partition the grid, so running
 every band, in any order or concurrently, writes every point of `out` exactly once with the
 value the serial engine gives it.
+
+The writer `w` (`_Store()` when omitted) says how each value lands in `out`: `_Store()`
+writes it, `_AddScaled(s)` adds `s` times it, and then only where
+`_writes_boundary` says the boundary slices take a value.
 """
 @inline function _difference_band!(
-        out, in_ref, h::H, dims::NTuple{D, Int}, dir::GridDirection, ::Val{DIM},
+        out, in_ref, h::H, dims::NTuple{D, Int}, dir::GridDirection, dim_val::Val,
         nbands::Int, b::Int
-) where {H, D, DIM}
+) where {H, D}
+    return _difference_band!(out, in_ref, h, dims, dir, dim_val, _Store(), nbands, b)
+end
+
+@inline function _difference_band!(
+        out, in_ref, h::H, dims::NTuple{D, Int}, dir::GridDirection, ::Val{DIM}, w::W,
+        nbands::Int, b::Int
+) where {H, D, DIM, W}
     li = LinearIndices(dims)
     step = _stencil_step(Val(DIM), Val(D))
     band = _band_range(axes(li, D), nbands, b)
@@ -453,23 +487,24 @@ value the serial engine gives it.
 
     @inbounds @simd for I in CartesianIndices(interior)
         idx, other = li[I], li[_neighbour(dir, I, step)]
-        out[idx] = _compute_difference(
+        _write!(w, out, idx, _compute_difference(
             dir, Val(false), in_ref[idx], in_ref[other], h, I[DIM]
-        )
+        ))
     end
 
+    _writes_boundary(w, dir) || return nothing
     @inbounds @simd for I in CartesianIndices(boundary)
         idx = li[I]
-        out[idx] = _compute_difference(dir, Val(true), in_ref[idx], h, I[DIM])
+        _write!(w, out, idx, _compute_difference(dir, Val(true), in_ref[idx], h, I[DIM]))
     end
 
     return nothing
 end
 
 @inline function _difference_band!(
-        out, in_ref, h::H, dims::NTuple{D, Int}, dir::CenteredStencil, ::Val{DIM},
+        out, in_ref, h::H, dims::NTuple{D, Int}, dir::CenteredStencil, ::Val{DIM}, w::W,
         nbands::Int, b::Int
-) where {H, D, DIM}
+) where {H, D, DIM, W}
     li = LinearIndices(dims)
     step = _stencil_step(Val(DIM), Val(D))
     band = _band_range(axes(li, D), nbands, b)
@@ -479,19 +514,22 @@ end
     @inbounds @simd for I in CartesianIndices(interior)
         idx = li[I]
         back, fwd = li[I - step], li[I + step]
-        out[idx] = _compute_difference(
+        _write!(w, out, idx, _compute_difference(
             dir, Val(false), in_ref[back], in_ref[idx], in_ref[fwd], h, I[DIM]
-        )
+        ))
     end
 
+    _writes_boundary(w, dir) || return nothing
     @inbounds @simd for I in CartesianIndices(lo)
         idx, fwd = li[I], li[I + step]
-        out[idx] = _compute_difference(dir, Val(true), in_ref[idx], in_ref[fwd], h, I[DIM])
+        _write!(w, out, idx,
+            _compute_difference(dir, Val(true), in_ref[idx], in_ref[fwd], h, I[DIM]))
     end
 
     @inbounds @simd for I in CartesianIndices(hi)
         idx, back = li[I], li[I - step]
-        out[idx] = _compute_difference(dir, Val(true), in_ref[idx], in_ref[back], h, I[DIM])
+        _write!(w, out, idx,
+            _compute_difference(dir, Val(true), in_ref[idx], in_ref[back], h, I[DIM]))
     end
 
     return nothing

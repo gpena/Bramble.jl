@@ -1187,9 +1187,10 @@ end
 # --- _batch_run_bands! (src/operators/vector_calculus.jl) -------------------- #
 #
 # `CpuPolyester`'s `_run_bands!`: unlike the three engine-specific hooks above, `f` here is
-# whichever accumulating engine (`_accumulate_backward!`, `_accumulate_centered!`,
-# `_avg_backward_inplace!`, ...) the caller passed to `_run_bands!` itself, so this stays
-# generic over `f` rather than naming one. `out::AbstractVector` is always the first of
+# whichever band engine (`_difference_band!` with its `_AddScaled` writer for the
+# divergences and curls, `_avg_backward_inplace!`, ...) the caller passed to `_run_bands!`
+# itself, so this stays generic over `f` rather than naming one. The writer is isbits and
+# crosses `@batch` by value. `out::AbstractVector` is always the first of
 # `args...` at every `_run_bands!` call site (vector_calculus.jl), the same constraint that
 # makes this a genuine specialisation of the `src/` stub rather than a redefinition of its
 # fully unconstrained signature. The jacobian
