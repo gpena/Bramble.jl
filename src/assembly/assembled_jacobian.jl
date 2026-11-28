@@ -422,7 +422,9 @@ end
 
 # Under `CpuThreadTeams` the two methods taking any `policy` serve: `_run_bands!` runs the
 # bands on the team, and the team keeps the band closure in a slot typed on it, so the
-# space and stencils cross whole, without `CpuPolyester`'s split below.
+# space and stencils cross whole, without `CpuPolyester`'s split below. `f` crosses in a
+# 1-tuple: bare among `_run_bands!`'s varargs it is not specialised on, and the call boxes
+# every argument.
 _jf_values!(::Tuple{}, policy, u) = nothing
 function _jf_values!(refills::Tuple, policy, u)
     _jf_values!(first(refills), policy, u)
@@ -430,7 +432,7 @@ function _jf_values!(refills::Tuple, policy, u)
 end
 function _jf_values!(r::_JFRefill, policy, u)
     W = r.space_L
-    _run_bands!(policy, _jf_value_band!, r.beta, r.values, r.L, r.markers_L, r.f,
+    _run_bands!(policy, _jf_value_band!, r.beta, r.values, r.L, r.markers_L, (r.f,),
         r.writes_values, W, size(indices(mesh(W))), _jf_slice(u, r.offset_L, W))
     return nothing
 end
@@ -491,7 +493,7 @@ end
 @inline function _jf_value_band_split!(beta, values, f::Tuple{F}, writes::Bool, dims, u,
         skel, arrays, nbands::Int, b::Int) where {F}
     L, mk, W = _jf_rejoin(skel, arrays)
-    return _jf_value_band!(beta, values, L, mk, f[1], writes, W, dims, u, nbands, b)
+    return _jf_value_band!(beta, values, L, mk, f, writes, W, dims, u, nbands, b)
 end
 
 @inline function _jf_beta_band_split!(beta, dims, u, skel, arrays, nbands::Int, b::Int)
@@ -508,19 +510,19 @@ end
     return v + _jf_dot(Base.tail(st), I, li, u)
 end
 
-# `f::F`: passed on uncalled, `f` would not be specialised on, and every point would box
-# the derivative. The first pass stores `f′(L u)` in `beta`; the second multiplies it by
-# `T(u)`.
+# `f::Tuple{F}`: passed on uncalled, a bare `f` would not be specialised on, and every
+# point would box the derivative. The first pass stores `f′(L u)` in `beta`; the second
+# multiplies it by `T(u)`.
 @inline function _jf_value_band!(
-        beta, values, L, mk, f::F, writes::Bool, W, dims::NTuple{D, Int}, u, nbands::Int,
-        b::Int
+        beta, values, L, mk, f::Tuple{F}, writes::Bool, W, dims::NTuple{D, Int}, u,
+        nbands::Int, b::Int
 ) where {F, D}
     li = LinearIndices(dims)
     slab = _band_slab(axes(li), _band_range(axes(li, D), nbands, b))
     @inbounds for I in CartesianIndices(slab)
         i = li[I]
         x = _jf_dot(local_stencil(L, W, I, mk, i), I, li, u)
-        v, dv = _value_and_derivative(f, x)
+        v, dv = _value_and_derivative(f[1], x)
         writes && (values[i] = v)
         beta[i] = dv
     end
