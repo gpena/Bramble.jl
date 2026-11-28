@@ -286,17 +286,7 @@ composes: `normₕ(divₕ!(vₕ, uₕ))`.
 `vₕ` is a grid function of the *scalar* space the components live on, and must not be one of
 them: every stencil reads a neighbour, and aliasing would read values already overwritten.
 """
-function divₕ!(vₕ::VectorElement, uₕ)
-    comps = _field_components(uₕ)
-    Wₕ = _field_space(uₕ)
-    D = dim(mesh(Wₕ))
-    _check_field_arity(comps, Val(D), "divₕ!")
-    _check_field_grid(comps)
-    _check_dest_grid(vₕ, first(comps))
-    _check_dest_alias(vₕ, comps)
-    _divergence!(vₕ, comps, Wₕ, Backward(), Val(D))
-    return vₕ
-end
+divₕ!(vₕ::VectorElement, uₕ) = _divergence_entry!(vₕ, uₕ, Backward(), "divₕ!")
 
 """
     div₊ₕ(uₕ) -> VectorElement
@@ -312,15 +302,19 @@ and truncated to zero on the *last* slice of each direction rather than the firs
 @inline div₊ₕ(uₕ) = div₊ₕ!(_field_similar(_field_components(uₕ)), uₕ)
 
 @doc (@doc div₊ₕ)
-function div₊ₕ!(vₕ::VectorElement, uₕ)
+div₊ₕ!(vₕ::VectorElement, uₕ) = _divergence_entry!(vₕ, uₕ, Forward(), "div₊ₕ!")
+
+# The checks every `div*!` runs before it writes, then the divergence itself. `op` is the
+# public bang name, so an arity error names the function the caller reached.
+function _divergence_entry!(vₕ, uₕ, dir, op::String)
     comps = _field_components(uₕ)
     Wₕ = _field_space(uₕ)
     D = dim(mesh(Wₕ))
-    _check_field_arity(comps, Val(D), "div₊ₕ!")
+    _check_field_arity(comps, Val(D), op)
     _check_field_grid(comps)
     _check_dest_grid(vₕ, first(comps))
     _check_dest_alias(vₕ, comps)
-    _divergence!(vₕ, comps, Wₕ, Forward(), Val(D))
+    _divergence!(vₕ, comps, Wₕ, dir, Val(D))
     return vₕ
 end
 
@@ -657,11 +651,17 @@ end
     return nothing
 end
 
+# The strain tensor is computed one row at a time by `_strain_rows!` below, whatever the
+# family; `dir` picks the diagonal and the off-diagonal pair. Only the backward family has
+# device kernels and averages onto edge centres, so its `_strain_diag!` and `_strain_pair!`
+# are methods of their own. The forward pair sits with the tilde family, and the co-located
+# one with the centered family.
+#
 # `ε_ii = D₋ᵢ(uᵢ)`, written straight into its destination's own storage: no averaging, so no
 # in-place hazard to work around. On device this is exactly the same one-sided finite
 # difference `D₋ₓ!`/`D₋ᵧ!`/`D₋₂!` already apply, so it reuses that launcher rather than a
 # new kernel of its own.
-@inline function _strain_diag!(pol, dest, comps, Ωₕ, dims, ::Val{i}) where {i}
+@inline function _strain_diag!(pol, dest, comps, Ωₕ, dims, ::Backward, ::Val{i}) where {i}
     out = parent(dest[i][i])
     h = backward_spacings_for_derivative(Ωₕ(i))
     if _is_device(out)
@@ -673,13 +673,23 @@ end
     return nothing
 end
 
+# `ε_ii = D_i(u_i)` for the host-only families, after the direction's own point check.
+@inline function _strain_diag!(pol, dest, comps, Ωₕ, dims, dir, ::Val{i}) where {i}
+    sub = Ωₕ(i)
+    _precheck(dir, sub, i)
+    _difference_engine!(
+        pol, parent(dest[i][i]), parent(comps[i]), _derivative_spacings(dir, sub), dims, dir, Val(i)
+    )
+    return nothing
+end
+
 # `ε_ij = (M₋ᵢ(D₋ⱼ(uᵢ)) + M₋ⱼ(D₋ᵢ(uⱼ))) / 2`, `i != j`, computed once and copied into both
 # `dest[i][j]` and `dest[j][i]` -- symmetric by construction, rather than by two equal but
 # independent computations that would only agree to floating-point rounding. Each half of the
 # sum is written into its own destination slot (`dest[i][j]` and `dest[j][i]` in turn), then
 # averaged into itself in place, so the pair needs no scratch array beyond the two
 # destinations the caller already owns.
-@inline function _strain_pair!(pol, dest, comps, Ωₕ, dims, ::Val{i}, ::Val{j}) where {i, j}
+@inline function _strain_pair!(pol, dest, comps, Ωₕ, dims, ::Backward, ::Val{i}, ::Val{j}) where {i, j}
     dij, dji = dest[i][j], dest[j][i]
     out_ij = parent(dij)
     hj = backward_spacings_for_derivative(Ωₕ(j))
@@ -708,23 +718,24 @@ end
 # One row (fixed `i`) of the tensor: the diagonal entry, then every off-diagonal pair
 # `(i, j)` with `j > i` (the mirror `(j, i)` is filled by the same call, `_strain_pair!`
 # writing both). Recursion on `Val(d)` rather than a loop over `1:D`, for the same boxing
-# reason `_accumulate_direction!` above is written this way.
-@inline function _strain_offdiag!(pol, dest, comps, Ωₕ, dims, ::Val{i}, ::Val{j}, ::Val{D}) where {i, j, D}
-    j > i && _strain_pair!(pol, dest, comps, Ωₕ, dims, Val(i), Val(j))
-    _strain_offdiag!(pol, dest, comps, Ωₕ, dims, Val(i), Val(j - 1), Val(D))
+# reason `_accumulate_direction!` above is written this way. Rows run from `D` down, so
+# every direction a pair reads has passed its point check in an earlier diagonal.
+@inline function _strain_offdiag!(pol, dest, comps, Ωₕ, dims, dir, ::Val{i}, ::Val{j}) where {i, j}
+    j > i && _strain_pair!(pol, dest, comps, Ωₕ, dims, dir, Val(i), Val(j))
+    _strain_offdiag!(pol, dest, comps, Ωₕ, dims, dir, Val(i), Val(j - 1))
     return nothing
 end
 
-@inline _strain_offdiag!(pol, dest, comps, Ωₕ, dims, ::Val{i}, ::Val{0}, ::Val{D}) where {i, D} = nothing
+@inline _strain_offdiag!(pol, dest, comps, Ωₕ, dims, dir, ::Val{i}, ::Val{0}) where {i} = nothing
 
-@inline function _strain_rows!(pol, dest, comps, Ωₕ, dims, ::Val{i}, ::Val{D}) where {i, D}
-    _strain_diag!(pol, dest, comps, Ωₕ, dims, Val(i))
-    _strain_offdiag!(pol, dest, comps, Ωₕ, dims, Val(i), Val(D), Val(D))
-    _strain_rows!(pol, dest, comps, Ωₕ, dims, Val(i - 1), Val(D))
+@inline function _strain_rows!(pol, dest, comps, Ωₕ, dims, dir, ::Val{i}, ::Val{D}) where {i, D}
+    _strain_diag!(pol, dest, comps, Ωₕ, dims, dir, Val(i))
+    _strain_offdiag!(pol, dest, comps, Ωₕ, dims, dir, Val(i), Val(D))
+    _strain_rows!(pol, dest, comps, Ωₕ, dims, dir, Val(i - 1), Val(D))
     return nothing
 end
 
-@inline _strain_rows!(pol, dest, comps, Ωₕ, dims, ::Val{0}, ::Val{D}) where {D} = nothing
+@inline _strain_rows!(pol, dest, comps, Ωₕ, dims, dir, ::Val{0}, ::Val{D}) where {D} = nothing
 
 @inline _strain_alloc(comps, ::Val{D}) where {D} = ntuple(
     _ -> ntuple(_ -> _field_similar(comps), Val(D)), Val(D)
@@ -785,22 +796,21 @@ so it composes.
 by construction); both are written, so either may be read. No destination may alias a
 component of `uₕ` or another destination.
 """
-function εₕ!(dest::NTuple{D, NTuple{D, VectorElement}}, uₕ) where {D}
+εₕ!(dest::NTuple{D, NTuple{D, VectorElement}}, uₕ) where {D} = _strain_entry!(dest, uₕ, Backward(), "εₕ!")
+
+# The checks every `ε*!` runs before it writes, then the tensor itself. `op` is the public
+# bang name the errors carry.
+function _strain_entry!(dest::NTuple{D, NTuple{D, VectorElement}}, uₕ, dir, op::String) where {D}
     comps = _field_components(uₕ)
     Wₕ = _field_space(uₕ)
-    dim(mesh(Wₕ)) == D || throw(
-        DimensionMismatch(
-        "εₕ! destination is $(D)x$D but the mesh is $(dim(mesh(Wₕ)))D"
-    ),
-    )
-    _check_field_arity(comps, Val(D), "εₕ!")
+    Ωₕ = mesh(Wₕ)
+    dim(Ωₕ) == D || throw(DimensionMismatch("$op destination is $(D)x$D but the mesh is $(dim(Ωₕ))D"))
+    _check_field_arity(comps, Val(D), op)
     _check_field_grid(comps)
     _check_dest_grid(dest, first(comps))
     _check_dest_alias(dest, comps)
-    _check_dest_distinct(dest, "εₕ!")
-    Ωₕ = mesh(Wₕ)
-    dims = npoints(Ωₕ, Tuple)
-    _strain_rows!(execution_policy(Wₕ), dest, comps, Ωₕ, dims, Val(D), Val(D))
+    _check_dest_distinct(dest, op)
+    _strain_rows!(execution_policy(Wₕ), dest, comps, Ωₕ, npoints(Ωₕ, Tuple), dir, Val(D), Val(D))
     return dest
 end
 
@@ -815,10 +825,12 @@ end
 # destination (or, for the allocating forms, of its input) before any scalar indexing, and
 # throws a named error rather than `ScalarIndexingDisallowed` partway through.
 
-@inline _check_centered_host(v::VectorElement, fname) = _is_device(parent(v)) ?
-                                                        _throw_no_device_kernel(:centered, fname) :
-                                                        nothing
-@inline _check_centered_host(v::Tuple, fname) = _check_centered_host(first(v), fname)
+# `family` is the tag `_throw_no_device_kernel` names: `:centered` for the centered and
+# cross-weighted operators, `:star` for the tilde ones and the forward strain.
+@inline _check_host_only(v::VectorElement, family::Symbol, fname) = _is_device(parent(v)) ?
+                                                                    _throw_no_device_kernel(family, fname) :
+                                                                    nothing
+@inline _check_host_only(v::Tuple, family::Symbol, fname) = _check_host_only(first(v), family, fname)
 
 """
     ∇cₕ(uₕ::VectorElement) -> VectorElement or NTuple{D, VectorElement}
@@ -851,7 +863,7 @@ a grid function in 1D, a `D`-tuple of them above, the shape `∇cₕ` returns.
 Allocates nothing. No destination may alias `uₕ` or another destination.
 """
 function ∇cₕ!(dest, uₕ::VectorElement)
-    _check_centered_host(dest, "∇cₕ!")
+    _check_host_only(dest, :centered, "∇cₕ!")
     Ωₕ = mesh(space(uₕ))
     D = dim(Ωₕ)
     outs = dest isa VectorElement ? (dest,) : dest
@@ -865,8 +877,8 @@ function ∇cₕ!(dest, uₕ::VectorElement)
     return dest
 end
 
-# Shared by `∇cₕ!` and `∇̽ₕ!`: `dir` is `Centered()` or `CrossWeighted()`, both over the
-# raw spacings.
+# Shared by `∇cₕ!`, `∇̽ₕ!` and `∇̃ₕ!`: `dir` is `Centered()`, `CrossWeighted()` or `Star()`,
+# all over the raw spacings. `Star` has no point check.
 @inline function _centered_gradient!(pol, outs, u, Ωₕ, dims, dir, ::Val{d}) where {d}
     sub = Ωₕ(d)
     _precheck(dir, sub, d)
@@ -903,22 +915,14 @@ For fields vanishing on the boundary it is minus the adjoint of [`∇cₕ`](@ref
 See also: [`divₕ`](@ref), [`curlcₕ`](@ref), [`εcₕ`](@ref)
 """
 function divcₕ(uₕ)
-    _check_centered_host(first(_field_components(uₕ)), "divcₕ")
+    _check_host_only(first(_field_components(uₕ)), :centered, "divcₕ")
     return divcₕ!(_field_similar(_field_components(uₕ)), uₕ)
 end
 
 @doc (@doc divcₕ)
 function divcₕ!(vₕ::VectorElement, uₕ)
-    _check_centered_host(vₕ, "divcₕ!")
-    comps = _field_components(uₕ)
-    Wₕ = _field_space(uₕ)
-    D = dim(mesh(Wₕ))
-    _check_field_arity(comps, Val(D), "divcₕ!")
-    _check_field_grid(comps)
-    _check_dest_grid(vₕ, first(comps))
-    _check_dest_alias(vₕ, comps)
-    _divergence!(vₕ, comps, Wₕ, Centered(), Val(D))
-    return vₕ
+    _check_host_only(vₕ, :centered, "divcₕ!")
+    return _divergence_entry!(vₕ, uₕ, Centered(), "divcₕ!")
 end
 
 """
@@ -945,13 +949,13 @@ allocates nothing. No destination may alias a component of `uₕ` or another des
 See also: [`curlₕ`](@ref), [`divcₕ`](@ref), [`∇cₕ`](@ref)
 """
 function curlcₕ(uₕ)
-    _check_centered_host(first(_field_components(uₕ)), "curlcₕ")
+    _check_host_only(first(_field_components(uₕ)), :centered, "curlcₕ")
     return _curl(uₕ, Centered(), "curlcₕ")
 end
 
 @doc (@doc curlcₕ)
 function curlcₕ!(vₕ, uₕ)
-    _check_centered_host(vₕ, "curlcₕ!")
+    _check_host_only(vₕ, :centered, "curlcₕ!")
     _check_dest_grid(vₕ, first(_field_components(uₕ)))
     _check_dest_alias(vₕ, _field_components(uₕ))
     return _curl!(vₕ, uₕ, Centered(), "curlcₕ!")
@@ -981,7 +985,7 @@ See also: [`εₕ`](@ref), [`∇cₕ`](@ref), [`divcₕ`](@ref)
 """
 function εcₕ(uₕ)
     comps = _field_components(uₕ)
-    _check_centered_host(first(comps), "εcₕ")
+    _check_host_only(first(comps), :centered, "εcₕ")
     D = dim(mesh(_field_space(uₕ)))
     _check_field_arity(comps, Val(D), "εcₕ")
     _check_field_grid(comps)
@@ -990,27 +994,17 @@ end
 
 @doc (@doc εcₕ)
 function εcₕ!(dest::NTuple{D, NTuple{D, VectorElement}}, uₕ) where {D}
-    _check_centered_host(dest[1], "εcₕ!")
-    comps = _field_components(uₕ)
-    Ωₕ = mesh(_field_space(uₕ))
-    dim(Ωₕ) == D || throw(DimensionMismatch("εcₕ! destination is $(D)x$D but the mesh is $(dim(Ωₕ))D"))
-    _check_field_arity(comps, Val(D), "εcₕ!")
-    _check_field_grid(comps)
-    _check_dest_grid(dest, first(comps))
-    _check_dest_alias(dest, comps)
-    _check_dest_distinct(dest, "εcₕ!")
-    _centered_strain_rows!(
-        execution_policy(_field_space(uₕ)), dest, comps, Ωₕ, npoints(Ωₕ, Tuple), Centered(),
-        Val(D), Val(D)
-    )
-    return dest
+    _check_host_only(dest[1], :centered, "εcₕ!")
+    return _strain_entry!(dest, uₕ, Centered(), "εcₕ!")
 end
 
-# Shared by `εcₕ!` and `ε̽ₕ!`, with `dir` `Centered()` or `CrossWeighted()`: both
-# differences are co-located, so the strain is the symmetric part of the gradient as is.
-# `ε_ij`, `i != j`: `D_j(u_i)` into `dest[i][j]`, `D_i(u_j)` into `dest[j][i]`, then their
-# mean into both, so the two entries are equal bit for bit.
-@inline function _centered_strain_pair!(pol, dest, comps, Ωₕ, dims, dir, ::Val{i}, ::Val{j}) where {i, j}
+# The pair `_strain_rows!` runs for `εcₕ!` and `ε̽ₕ!`, with `dir` `Centered()` or
+# `CrossWeighted()`: both differences are co-located, so the strain is the symmetric part of
+# the gradient as is. `ε_ij`, `i != j`: `D_j(u_i)` into `dest[i][j]`, `D_i(u_j)` into
+# `dest[j][i]`, then their mean into both, so the two entries are equal bit for bit.
+@inline function _strain_pair!(
+        pol, dest, comps, Ωₕ, dims, dir::Union{Centered, CrossWeighted}, ::Val{i}, ::Val{j}
+) where {i, j}
     dij, dji = dest[i][j], dest[j][i]
     _difference_engine!(pol, parent(dij), parent(comps[i]), spacings(Ωₕ(j)), dims, dir, Val(j))
     _difference_engine!(pol, parent(dji), parent(comps[j]), spacings(Ωₕ(i)), dims, dir, Val(i))
@@ -1018,25 +1012,6 @@ end
     dji .= dij
     return nothing
 end
-
-@inline function _centered_strain_offdiag!(pol, dest, comps, Ωₕ, dims, dir, ::Val{i}, ::Val{j}) where {i, j}
-    j > i && _centered_strain_pair!(pol, dest, comps, Ωₕ, dims, dir, Val(i), Val(j))
-    _centered_strain_offdiag!(pol, dest, comps, Ωₕ, dims, dir, Val(i), Val(j - 1))
-    return nothing
-end
-
-@inline _centered_strain_offdiag!(pol, dest, comps, Ωₕ, dims, dir, ::Val{i}, ::Val{0}) where {i} = nothing
-
-@inline function _centered_strain_rows!(pol, dest, comps, Ωₕ, dims, dir, ::Val{i}, ::Val{D}) where {i, D}
-    sub = Ωₕ(i)
-    _precheck(dir, sub, i)
-    _difference_engine!(pol, parent(dest[i][i]), parent(comps[i]), spacings(sub), dims, dir, Val(i))
-    _centered_strain_offdiag!(pol, dest, comps, Ωₕ, dims, dir, Val(i), Val(D))
-    _centered_strain_rows!(pol, dest, comps, Ωₕ, dims, dir, Val(i - 1), Val(D))
-    return nothing
-end
-
-@inline _centered_strain_rows!(pol, dest, comps, Ωₕ, dims, dir, ::Val{0}, ::Val{D}) where {D} = nothing
 
 # --- Tilde vector calculus and the forward strain ------------------- #
 #
@@ -1046,11 +1021,6 @@ end
 #
 # As for the centered family, there is no device kernel yet, and each entry point checks
 # locality before any scalar indexing.
-
-@inline _check_star_host(v::VectorElement, fname) = _is_device(parent(v)) ?
-                                                    _throw_no_device_kernel(:star, fname) :
-                                                    nothing
-@inline _check_star_host(v::Tuple, fname) = _check_star_host(first(v), fname)
 
 """
     ∇̃ₕ(uₕ::VectorElement) -> VectorElement or NTuple{D, VectorElement}
@@ -1083,7 +1053,7 @@ grid function in 1D, a `D`-tuple of them above, the shape `∇̃ₕ` returns.
 Allocates nothing. No destination may alias `uₕ` or another destination.
 """
 function ∇̃ₕ!(dest, uₕ::VectorElement)
-    _check_star_host(dest, "∇̃ₕ!")
+    _check_host_only(dest, :star, "∇̃ₕ!")
     Ωₕ = mesh(space(uₕ))
     D = dim(Ωₕ)
     outs = dest isa VectorElement ? (dest,) : dest
@@ -1091,17 +1061,9 @@ function ∇̃ₕ!(dest, uₕ::VectorElement)
     _check_dest_distinct(outs, "∇̃ₕ!")
     _check_dest_grid(dest, uₕ)
     _check_dest_alias(dest, (uₕ,))
-    _star_gradient!(execution_policy(space(uₕ)), outs, parent(uₕ), Ωₕ, npoints(Ωₕ, Tuple), Val(D))
+    _centered_gradient!(execution_policy(space(uₕ)), outs, parent(uₕ), Ωₕ, npoints(Ωₕ, Tuple), Star(), Val(D))
     return dest
 end
-
-@inline function _star_gradient!(pol, outs, u, Ωₕ, dims, ::Val{d}) where {d}
-    _difference_engine!(pol, parent(outs[d]), u, spacings(Ωₕ(d)), dims, Star(), Val(d))
-    _star_gradient!(pol, outs, u, Ωₕ, dims, Val(d - 1))
-    return nothing
-end
-
-@inline _star_gradient!(pol, outs, u, Ωₕ, dims, ::Val{0}) = nothing
 
 """
     diṽₕ(uₕ) -> VectorElement
@@ -1130,22 +1092,14 @@ parts, ``(\\tilde{\\textrm{div}}_h \\textrm{F}, \\textrm{v})_h =
 See also: [`divₕ`](@ref), [`curl̃ₕ`](@ref), [`∇̃ₕ`](@ref)
 """
 function diṽₕ(uₕ)
-    _check_star_host(first(_field_components(uₕ)), "diṽₕ")
+    _check_host_only(first(_field_components(uₕ)), :star, "diṽₕ")
     return diṽₕ!(_field_similar(_field_components(uₕ)), uₕ)
 end
 
 @doc (@doc diṽₕ)
 function diṽₕ!(vₕ::VectorElement, uₕ)
-    _check_star_host(vₕ, "diṽₕ!")
-    comps = _field_components(uₕ)
-    Wₕ = _field_space(uₕ)
-    D = dim(mesh(Wₕ))
-    _check_field_arity(comps, Val(D), "diṽₕ!")
-    _check_field_grid(comps)
-    _check_dest_grid(vₕ, first(comps))
-    _check_dest_alias(vₕ, comps)
-    _divergence!(vₕ, comps, Wₕ, Star(), Val(D))
-    return vₕ
+    _check_host_only(vₕ, :star, "diṽₕ!")
+    return _divergence_entry!(vₕ, uₕ, Star(), "diṽₕ!")
 end
 
 """
@@ -1173,13 +1127,13 @@ allocates nothing. No destination may alias a component of `uₕ` or another des
 See also: [`curlₕ`](@ref), [`diṽₕ`](@ref), [`∇̃ₕ`](@ref)
 """
 function curl̃ₕ(uₕ)
-    _check_star_host(first(_field_components(uₕ)), "curl̃ₕ")
+    _check_host_only(first(_field_components(uₕ)), :star, "curl̃ₕ")
     return _curl(uₕ, Star(), "curl̃ₕ")
 end
 
 @doc (@doc curl̃ₕ)
 function curl̃ₕ!(vₕ, uₕ)
-    _check_star_host(vₕ, "curl̃ₕ!")
+    _check_host_only(vₕ, :star, "curl̃ₕ!")
     _check_dest_grid(vₕ, first(_field_components(uₕ)))
     _check_dest_alias(vₕ, _field_components(uₕ))
     return _curl!(vₕ, uₕ, Star(), "curl̃ₕ!")
@@ -1213,7 +1167,7 @@ end
 
 # `ε_ij = (M₊ᵢ(D₊ⱼ(uᵢ)) + M₊ⱼ(D₊ᵢ(uⱼ))) / 2`, `i != j`: each half written into its own slot
 # and averaged in place, then their mean copied into both, so the entries are equal bit for bit.
-@inline function _forward_strain_pair!(pol, dest, comps, Ωₕ, dims, ::Val{i}, ::Val{j}) where {i, j}
+@inline function _strain_pair!(pol, dest, comps, Ωₕ, dims, ::Forward, ::Val{i}, ::Val{j}) where {i, j}
     dij, dji = dest[i][j], dest[j][i]
     _difference_engine!(
         pol, parent(dij), parent(comps[i]), forward_spacings_for_derivative(Ωₕ(j)), dims, Forward(), Val(j)
@@ -1227,25 +1181,6 @@ end
     dji .= dij
     return nothing
 end
-
-@inline function _forward_strain_offdiag!(pol, dest, comps, Ωₕ, dims, ::Val{i}, ::Val{j}) where {i, j}
-    j > i && _forward_strain_pair!(pol, dest, comps, Ωₕ, dims, Val(i), Val(j))
-    _forward_strain_offdiag!(pol, dest, comps, Ωₕ, dims, Val(i), Val(j - 1))
-    return nothing
-end
-
-@inline _forward_strain_offdiag!(pol, dest, comps, Ωₕ, dims, ::Val{i}, ::Val{0}) where {i} = nothing
-
-@inline function _forward_strain_rows!(pol, dest, comps, Ωₕ, dims, ::Val{i}, ::Val{D}) where {i, D}
-    _difference_engine!(
-        pol, parent(dest[i][i]), parent(comps[i]), forward_spacings_for_derivative(Ωₕ(i)), dims, Forward(), Val(i)
-    )
-    _forward_strain_offdiag!(pol, dest, comps, Ωₕ, dims, Val(i), Val(D))
-    _forward_strain_rows!(pol, dest, comps, Ωₕ, dims, Val(i - 1), Val(D))
-    return nothing
-end
-
-@inline _forward_strain_rows!(pol, dest, comps, Ωₕ, dims, ::Val{0}, ::Val{D}) where {D} = nothing
 
 """
     ε₊ₕ(uₕ) -> NTuple{D, NTuple{D, VectorElement}}
@@ -1272,7 +1207,7 @@ See also: [`εₕ`](@ref), [`∇₊ₕ`](@ref), [`div₊ₕ`](@ref)
 """
 function ε₊ₕ(uₕ)
     comps = _field_components(uₕ)
-    _check_star_host(first(comps), "ε₊ₕ")
+    _check_host_only(first(comps), :star, "ε₊ₕ")
     D = dim(mesh(_field_space(uₕ)))
     _check_field_arity(comps, Val(D), "ε₊ₕ")
     _check_field_grid(comps)
@@ -1281,19 +1216,8 @@ end
 
 @doc (@doc ε₊ₕ)
 function ε₊ₕ!(dest::NTuple{D, NTuple{D, VectorElement}}, uₕ) where {D}
-    _check_star_host(dest[1], "ε₊ₕ!")
-    comps = _field_components(uₕ)
-    Ωₕ = mesh(_field_space(uₕ))
-    dim(Ωₕ) == D || throw(DimensionMismatch("ε₊ₕ! destination is $(D)x$D but the mesh is $(dim(Ωₕ))D"))
-    _check_field_arity(comps, Val(D), "ε₊ₕ!")
-    _check_field_grid(comps)
-    _check_dest_grid(dest, first(comps))
-    _check_dest_alias(dest, comps)
-    _check_dest_distinct(dest, "ε₊ₕ!")
-    _forward_strain_rows!(
-        execution_policy(_field_space(uₕ)), dest, comps, Ωₕ, npoints(Ωₕ, Tuple), Val(D), Val(D)
-    )
-    return dest
+    _check_host_only(dest[1], :star, "ε₊ₕ!")
+    return _strain_entry!(dest, uₕ, Forward(), "ε₊ₕ!")
 end
 
 # --- Cross-weighted vector calculus --------------------------------- #
@@ -1342,7 +1266,7 @@ The in-place form of [`∇̽ₕ`](@ref): the cross-weighted gradient of `uₕ`, 
 Allocates nothing. No destination may alias `uₕ` or another destination.
 """
 function ∇̽ₕ!(dest, uₕ::VectorElement)
-    _check_centered_host(dest, "∇̽ₕ!")
+    _check_host_only(dest, :centered, "∇̽ₕ!")
     Ωₕ = mesh(space(uₕ))
     D = dim(Ωₕ)
     outs = dest isa VectorElement ? (dest,) : dest
@@ -1380,22 +1304,14 @@ the one-sided difference the near side still defines, as for [`D̽ₓ`](@ref).
 See also: [`divcₕ`](@ref), [`curl̽ₕ`](@ref), [`ε̽ₕ`](@ref), [`∇̽ₕ`](@ref)
 """
 function div̽ₕ(uₕ)
-    _check_centered_host(first(_field_components(uₕ)), "div̽ₕ")
+    _check_host_only(first(_field_components(uₕ)), :centered, "div̽ₕ")
     return div̽ₕ!(_field_similar(_field_components(uₕ)), uₕ)
 end
 
 @doc (@doc div̽ₕ)
 function div̽ₕ!(vₕ::VectorElement, uₕ)
-    _check_centered_host(vₕ, "div̽ₕ!")
-    comps = _field_components(uₕ)
-    Wₕ = _field_space(uₕ)
-    D = dim(mesh(Wₕ))
-    _check_field_arity(comps, Val(D), "div̽ₕ!")
-    _check_field_grid(comps)
-    _check_dest_grid(vₕ, first(comps))
-    _check_dest_alias(vₕ, comps)
-    _divergence!(vₕ, comps, Wₕ, CrossWeighted(), Val(D))
-    return vₕ
+    _check_host_only(vₕ, :centered, "div̽ₕ!")
+    return _divergence_entry!(vₕ, uₕ, CrossWeighted(), "div̽ₕ!")
 end
 
 """
@@ -1423,13 +1339,13 @@ allocates nothing. No destination may alias a component of `uₕ` or another des
 See also: [`curlcₕ`](@ref), [`div̽ₕ`](@ref), [`∇̽ₕ`](@ref)
 """
 function curl̽ₕ(uₕ)
-    _check_centered_host(first(_field_components(uₕ)), "curl̽ₕ")
+    _check_host_only(first(_field_components(uₕ)), :centered, "curl̽ₕ")
     return _curl(uₕ, CrossWeighted(), "curl̽ₕ")
 end
 
 @doc (@doc curl̽ₕ)
 function curl̽ₕ!(vₕ, uₕ)
-    _check_centered_host(vₕ, "curl̽ₕ!")
+    _check_host_only(vₕ, :centered, "curl̽ₕ!")
     _check_dest_grid(vₕ, first(_field_components(uₕ)))
     _check_dest_alias(vₕ, _field_components(uₕ))
     return _curl!(vₕ, uₕ, CrossWeighted(), "curl̽ₕ!")
@@ -1460,7 +1376,7 @@ See also: [`εcₕ`](@ref), [`∇̽ₕ`](@ref), [`div̽ₕ`](@ref)
 """
 function ε̽ₕ(uₕ)
     comps = _field_components(uₕ)
-    _check_centered_host(first(comps), "ε̽ₕ")
+    _check_host_only(first(comps), :centered, "ε̽ₕ")
     D = dim(mesh(_field_space(uₕ)))
     _check_field_arity(comps, Val(D), "ε̽ₕ")
     _check_field_grid(comps)
@@ -1469,20 +1385,8 @@ end
 
 @doc (@doc ε̽ₕ)
 function ε̽ₕ!(dest::NTuple{D, NTuple{D, VectorElement}}, uₕ) where {D}
-    _check_centered_host(dest[1], "ε̽ₕ!")
-    comps = _field_components(uₕ)
-    Ωₕ = mesh(_field_space(uₕ))
-    dim(Ωₕ) == D || throw(DimensionMismatch("ε̽ₕ! destination is $(D)x$D but the mesh is $(dim(Ωₕ))D"))
-    _check_field_arity(comps, Val(D), "ε̽ₕ!")
-    _check_field_grid(comps)
-    _check_dest_grid(dest, first(comps))
-    _check_dest_alias(dest, comps)
-    _check_dest_distinct(dest, "ε̽ₕ!")
-    _centered_strain_rows!(
-        execution_policy(_field_space(uₕ)), dest, comps, Ωₕ, npoints(Ωₕ, Tuple), CrossWeighted(),
-        Val(D), Val(D)
-    )
-    return dest
+    _check_host_only(dest[1], :centered, "ε̽ₕ!")
+    return _strain_entry!(dest, uₕ, CrossWeighted(), "ε̽ₕ!")
 end
 
 # --- ⋅ and × contract a gradient alias to its divergence/curl ------- #
