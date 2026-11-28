@@ -1084,6 +1084,54 @@ end
 @inline _static_colour_ref!(point::P, idxs) where {P} = _static_colour!(Ref(point), idxs)
 @inline _static_colour!(r::Base.RefValue, idxs) = _static_colour!(r[], idxs)
 
+# The same three runners under `CpuThreadTeams`, each loop a team region (`_team_bands!`).
+# The point crosses behind a `Ref`, unwrapped inline, as under `CpuThreaded`, with no `try`:
+# a held team, or a call nested in a threaded loop, runs the region in order on the caller.
+# Each runner hands its region to a `CpuThreadTeams` method of its `_launch_*`, which the
+# launch's `EnzymeRules.inactive` already covers (#1157). `_team_bands_colour!` picks the
+# band or the cut runner, as `_threaded_bands!` does.
+@inline _team_bands_colour!(point::P, ax, bidx, nbands::Int, rest) where {P} = _team_band_colour!(
+    Ref(point), ax, bidx, nbands, rest)
+@inline _team_bands_colour!(point::_BilinearPoint{T, <:_RowRestricted}, ax::_CutAxis, bidx,
+    nbands::Int, _) where {T} = _team_cut_band_colour!(Ref(point), ax.span, bidx, nbands)
+
+@inline _team_band_colour!(r::Base.RefValue, ax, bidx, nbands, rest) = _team_band_colour!(
+    r[], ax, bidx, nbands, rest)
+@noinline _team_band_colour!(point::P, ax, bidx, nbands, rest) where {P} = _launch_band_colour!(
+    CpuThreadTeams(), point, ax, bidx, nbands, rest)
+@noinline function _launch_band_colour!(::CpuThreadTeams, point::P, ax, bidx, nbands,
+        rest) where {P}
+    _team_bands!(length(bidx)) do _, k
+        for I in CartesianIndices((rest..., _band_range(ax, nbands, @inbounds bidx[k])))
+            point(I)
+        end
+    end
+    return nothing
+end
+
+@inline _team_cut_band_colour!(r::Base.RefValue, span, bidx, nbands) = _team_cut_band_colour!(
+    r[], span, bidx, nbands)
+@noinline _team_cut_band_colour!(point::P, span, bidx, nbands) where {P} = _launch_cut_band_colour!(
+    CpuThreadTeams(), point, span, bidx, nbands)
+@noinline function _launch_cut_band_colour!(::CpuThreadTeams, point::P, span, bidx,
+        nbands) where {P}
+    _team_bands!((_, k) -> _cut_band!(point, nbands, span, @inbounds bidx[k]), length(bidx))
+    return nothing
+end
+
+# A point colour in `nthreads()` slabs of its points, as `Threads.@threads :static` cuts it.
+@inline _team_colour!(r::Base.RefValue, idxs) = _team_colour!(r[], idxs)
+@noinline _team_colour!(point::P, idxs) where {P} = _launch_colour!(CpuThreadTeams(), point,
+    idxs)
+@noinline function _launch_colour!(::CpuThreadTeams, point::P, idxs) where {P}
+    _team_bands!(Threads.nthreads()) do n, b
+        for j in _band_range(Base.OneTo(length(idxs)), n, b)
+            point(@inbounds idxs[j])
+        end
+    end
+    return nothing
+end
+
 """
     _sweep_coloured!(policy, point, grid_inds::CartesianIndices, strides) -> Nothing
 
@@ -1132,10 +1180,10 @@ end
 
 # One colour, threaded, writing through `A` (a `_ReplayTarget` or an action target, see
 # `_sweep_point!`). Dispatches on the *effective* execution policy (`_sweep_bilinear!`
-# computes it): `CpuThreaded` runs the shared `Threads.@threads` loop; `CpuPolyester`
-# reaches its own hook instead, so it never silently threads with the wrong mechanism.
-# `CpuSerial` never reaches this function -- `_effective_parallel_policy` only ever hands
-# it `CpuThreaded` or `CpuPolyester`.
+# computes it): `CpuThreaded` runs the shared `Threads.@threads` loop, `CpuThreadTeams` the
+# same loop on its team; `CpuPolyester` reaches its own hook instead, so it never silently
+# threads with the wrong mechanism. `CpuSerial` never reaches this function --
+# `_effective_parallel_policy` hands it any policy but `CpuSerial`.
 @noinline function _sweep_bilinear_colour!(
         ::CpuThreaded,
         A,
@@ -1150,6 +1198,14 @@ end
 ) where {TERM}
     point = _BilinearPoint(A, sp, term, lin_indices, mesh_markers, row_offset, col_offset, α)
     return _threaded_colour!(point, idxs)
+end
+
+@noinline function _sweep_bilinear_colour!(
+        ::CpuThreadTeams, A, sp, term::TERM, idxs, lin_indices, mesh_markers,
+        row_offset::Int, col_offset::Int, α
+) where {TERM}
+    point = _BilinearPoint(A, sp, term, lin_indices, mesh_markers, row_offset, col_offset, α)
+    return _team_colour!(Ref(point), idxs)
 end
 
 @noinline function _sweep_bilinear_colour!(
@@ -1245,6 +1301,14 @@ once.
 ) where {TERM}
     point = _BilinearPoint(A, sp, term, lin_indices, mesh_markers, row_offset, col_offset, α)
     return _threaded_bands!(point, ax, bidx, nbands, rest)
+end
+
+@noinline function _sweep_band_colour!(
+        ::CpuThreadTeams, A, sp, term::TERM, ax, bidx, nbands::Int, rest, lin_indices,
+        mesh_markers, row_offset::Int, col_offset::Int, α
+) where {TERM}
+    point = _BilinearPoint(A, sp, term, lin_indices, mesh_markers, row_offset, col_offset, α)
+    return _team_bands_colour!(point, ax, bidx, nbands, rest)
 end
 
 @noinline function _sweep_band_colour!(
@@ -1353,8 +1417,9 @@ end
 # (`_effective_parallel_policy(sp)`, computed once here): `CpuSerial` is coerced to
 # `CpuThreaded` since every call into this function is already on the forced-threaded path
 # (`_assemble_bilinear_parallel_cached!`, always entered from a non-`CpuSerial` branch, or
-# from `assemble_parallel!`'s own "regardless of policy" contract); `CpuPolyester` passes through
-# unchanged so the colour/band sweeps reach their own hook instead of `Threads.@threads`.
+# from `assemble_parallel!`'s own "regardless of policy" contract); `CpuPolyester` and
+# `CpuThreadTeams` pass through unchanged so the colour/band sweeps reach their own runners
+# instead of `Threads.@threads`.
 function _sweep_bilinear!(
         A, sp, term::TERM, strides, row_offset::Int, col_offset::Int, α = true
 ) where {TERM}
