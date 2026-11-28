@@ -72,7 +72,7 @@ export Mₕ, Mcₕ
 export S₊ₕ, S₋ₕ
 
 # Dimensional entry points (the direction as an argument; `∇ₕ[d]` is the exported route)
-public D₋, D̃, Dc, jump
+public D₋, D̃, Dc, D̽, jump
 public S₊, S₋, forward_shift, backward_shift
 
 # The `D*ₕ` spellings of the exported gradients (`D̃ₕ === ∇̃ₕ`, `Dcₕ === ∇cₕ`, `D̽ₕ === ∇̽ₕ`)

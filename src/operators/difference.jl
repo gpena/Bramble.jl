@@ -1081,13 +1081,17 @@ end
                           "the `{direction}` direction, the backward differences "*
                           "at ``x_{i+1}`` and ``x_i`` weighted by ``h_i`` and "*
                           "``h_{i+1}``, written into `vₕ`.",
-    dispatch_alias=D̽ₕ,
     vectorial_alias=D̽ₕ,
     vectorial_dir_string="cross-weighted centered",
     vectorial_what="difference",
     vectorial_note="The second-order, non-uniform-grid counterpart of [`∇ₕ`](@ref) and "*
                    "[`∇₊ₕ`](@ref), built from [`D̽ₓ`](@ref) rather than from the one-sided "*
-                   "differences.")
+                   "differences. `D̽ₕ(arg, d)` is [`D̽`](@ref)`(arg, d)`.")
+
+# `D̽ₕ(arg, d)` carried the direction before `D̽` was the dispatch name, and callers use it.
+# One untyped method forwards to `D̽`, so what `D̽` accepts, `Val`, `Int` or `Symbol`, is what
+# `D̽ₕ` accepts, and the arity-one tuple method above is untouched.
+@inline D̽ₕ(arg, d) = D̽(arg, d)
 
 # ==============================================================================
 # Matrix forms for the three centred families
@@ -1291,10 +1295,6 @@ end
 # prose is thinner than the space layer's: the boundary conventions and the order-of-accuracy
 # comparisons that `Dcₓ` and `D̽ₓ` carry there describe arithmetic, and the arithmetic of
 # these nodes is the one in `stencil_matrix.jl`, which documents itself.
-#
-# `D̽ₕ` is the one difference family whose dispatch alias and tuple-valued alias are the
-# same name, so `D̽ₕ(op)` gives the `D`-tuple and `D̽ₕ(op, Val(2))` the `y` node. They
-# coexist by arity.
 
 @node_family(node=CenteredDifference,
     base=centered_difference,
@@ -1309,8 +1309,7 @@ end
 @node_family(node=CrossWeightedDifference,
     base=cross_weighted_difference,
     stem=D̽,
-    what="cross-weighted centered difference",
-    dispatch_alias=D̽ₕ)
+    what="cross-weighted centered difference")
 
 # --- Stencils --------------------------------------------------------------------- #
 
