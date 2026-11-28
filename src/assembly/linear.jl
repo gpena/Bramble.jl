@@ -686,13 +686,17 @@ function _each_mesh_node(
 end
 
 # Calls `check(term, Ωₕ)` for each term of `ast` on the mesh of every leaf the sweep walks
-# it over, routed as described above. A sum's terms are visited from one generated body,
-# not one method per partial sum, and a term whose type holds no node either check reads
-# (`_reads_meshes`) is routed but not checked, so neither the leaf loop nor the checks
-# compile for it (gpena/Bramble.jl#763). The routing queries stay: `assemble` compiles the
+# it over, routed as described above. A sum's terms are visited from one generated body
+# (`_foldl_summands`), not one method per partial sum, and a term whose type holds no node
+# either check reads (`_reads_meshes`) is routed but not checked, so neither the leaf loop
+# nor the checks compile for it (gpena/Bramble.jl#763). The routing queries stay: `assemble` compiles the
 # same ones per term (`block_of`), so skipping them here only moves them there.
-_check_walked_meshes(check::C, ast, Wₕ, Vₕ) where {C} = _check_summand_meshes(
-    check, ast, Wₕ, Vₕ)
+function _check_walked_meshes(check::C, ast, Wₕ, Vₕ) where {C}
+    return _foldl_summands(_summands(ast), nothing) do term, _
+        _check_summand_meshes(check, term, Wₕ, Vₕ)
+        return nothing
+    end
+end
 
 # Whether a node of type `T` may hold one the checks above read: a centered or
 # cross-weighted difference (`_check_centered_mesh`), or a field holding a `VectorElement`
@@ -709,18 +713,6 @@ function _reads_mesh_node(@nospecialize(T))
         fieldtype(T, i) <: VectorElement && return true
     end
     return false
-end
-
-# The field paths from a sum of type `T`, reached as `path`, to each of its summands.
-function _summand_paths(@nospecialize(T), path)
-    T <: OperatorAdd || return Any[path]
-    return vcat(_summand_paths(fieldtype(T, :left_op), :($path.left_op)),
-        _summand_paths(fieldtype(T, :right_op), :($path.right_op)))
-end
-
-@generated function _check_summand_meshes(check::C, op::OperatorAdd, Wₕ, Vₕ) where {C}
-    calls = [:(_check_summand_meshes(check, $p, Wₕ, Vₕ)) for p in _summand_paths(op, :op)]
-    return :($(calls...); nothing)
 end
 
 function _check_summand_meshes(check::C, term, Wₕ, Vₕ) where {C}
@@ -893,7 +885,8 @@ end
 # and a term naming none on every leaf.
 function _assembled_eltype(ast, space::CompositeGridSpace)
     leaves = leaf_spaces_offsets(space)
-    return _routed_eltype(ast, leaves, leaves, eltype(space))
+    return _routed_summands_eltype(
+        _routed_eltype, _summands(ast), leaves, leaves, eltype(space))
 end
 
 # A space's leaves as a tuple, a scalar space being its own one leaf.
@@ -1062,13 +1055,17 @@ end
 @inline _value_eltype(T, f::Function) = _value_eltype(T, f())
 @inline _value_eltype(T, x) = promote_type(T, typeof(x))
 
+# The promotion of `route(t, leaves, diagonal, T)` over every summand `t` in `ts`, `route`
+# being `_routed_eltype` or `_trial_routed_eltype`. A fold over types: the accumulator is
+# taken as `::Type{A}` so each step specializes on it and the whole fold infers a constant.
 # `diagonal` holds the leaves an unnamed term is assembled on: every leaf for a linear form,
 # those with a trial partner for a bilinear one.
-function _routed_eltype(op::OperatorAdd, leaves, diagonal, T)
-    return promote_type(
-        _routed_eltype(op.left_op, leaves, diagonal, T),
-        _routed_eltype(op.right_op, leaves, diagonal, T)
-    )
+@inline function _routed_summands_eltype(
+        route::F, ts::Tuple, leaves, diagonal, ::Type{T}) where {F, T}
+    step = function (t, ::Type{A}) where {A}
+        return promote_type(A, route(t, leaves, diagonal, T))
+    end
+    return _foldl_summands(step, ts, Union{})
 end
 
 function _routed_eltype(term, leaves, diagonal, T)
@@ -1086,13 +1083,6 @@ end
     term, first(first(leaves)), T)
 @inline _every_leaf_eltype(term, leaves::Tuple, T) = _every_leaf_eltype(
     term, Base.tail(leaves), _folded_eltype(term, first(first(leaves)), T))
-
-function _trial_routed_eltype(op::OperatorAdd, leaves, diagonal, T)
-    return promote_type(
-        _trial_routed_eltype(op.left_op, leaves, diagonal, T),
-        _trial_routed_eltype(op.right_op, leaves, diagonal, T)
-    )
-end
 
 function _trial_routed_eltype(term, leaves, diagonal, T)
     target = trial_component_or_nothing(term)
@@ -1130,7 +1120,7 @@ end
 # differ in type and the loop over them boxed at every point (27216 B on a 7x9 grid). Both
 # are read off the types (`_type_value`), so a form of one weight type walks as before.
 #
-# The units are visited by `_fold_summands`, not `map`, and gathered by
+# The units are visited by `_foldl_summands`, not `map`, and gathered by
 # `concatenate_stencils` and `_each_entry`, not a splat and `map`: past `_INLINED_ENTRIES`
 # summands those run generically, and a warm `assemble!` of 40 restricted products
 # allocated 22288 B on 9x11 (#853).
@@ -1139,9 +1129,9 @@ end
     return nothing
 end
 @inline function _fold_walk_units(f::F, ast, acc, ::Type{E}) where {F, E}
-    _unit_bits(ast) > 2 && return _fold_summands(f, _walk_summands(ast), acc)
+    _unit_bits(ast) > 2 && return _foldl_summands(f, _walk_summands(ast), acc)
     _values_differ(_walk_summands(ast), E) &&
-        return _fold_summands(f, _value_groups(_walk_summands(ast), E), acc)
+        return _foldl_summands(f, _value_groups(_walk_summands(ast), E), acc)
     return f(ast, acc)
 end
 
@@ -1178,15 +1168,6 @@ end
     return ts isa Tuple{Any} ? (op,) : _each_entry(t -> _rewrap_inner(op, t), ts)
 end
 @inline _walk_summands(op) = (op,)
-@inline _fold_summands(f::F, ::Tuple{}, acc) where {F} = acc
-@inline _fold_summands(f::F, ts::Tuple, acc) where {F} = _fold_summands(
-    f, Base.tail(ts), f(first(ts), acc))
-# `Base.tail` splats generically past `_INLINED_ENTRIES`: split there, as
-# `_concat_summand_stencils` does.
-@inline function _fold_summands(f::F, ts::_LongStencil, acc) where {F}
-    head, rest = _split_long_summands(ts)
-    return _fold_summands(f, rest, _fold_summands(f, head, acc))
-end
 
 # The restricted summands of a linear form, as `_shape_bits` (bilinear.jl) counts an
 # operand's, over both sides of each product and every restriction wrapping a product.
@@ -1503,7 +1484,7 @@ here, and the three consumers differ only in what they do per leaf.
 
 Recursing the tree rather than flattening it into a vector of terms first avoids allocation
 (see `_summands` and `_visit_operator_add2` in assembly/stencil_eval.jl, and
-`_fold_summands` above).
+`_foldl_summands` there).
 =#
 
 # Which leaves a term goes to. Resolved once per term, not once per (term, leaf).
@@ -1587,7 +1568,7 @@ function _contract_term(
 end
 
 function _route_terms_contract(op::OperatorAdd, acc, leaves, v)
-    return _fold_summands(_summands(op), acc) do term, a
+    return _foldl_summands(_summands(op), acc) do term, a
         return _route_terms_contract(term, a, leaves, v)
     end
 end
