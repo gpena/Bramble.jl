@@ -24,6 +24,7 @@ include("api.jl")
 include("utils/backend.jl")
 include("utils/device_kernels.jl")
 include("utils/linear_algebra.jl")
+include("utils/team.jl")
 include("utils/backend_profile.jl")
 include("utils/pretty_print.jl")
 
