@@ -117,7 +117,7 @@ end
 # (#995). Each term of a composite form, assembled alone, against the same term unindexed
 # on the scalar space: its block bit for bit, every boundary row included. A term at a time,
 # since a block's terms summed in one scalar form accumulate in another order.
-@testset "Component leaves relabel inline, blocks vs the scalar space (#995)" begin
+@testset "Component blocks bit for bit (#995)" begin
     W = gridspace(rmesh((9, 7)))
     n = ndofs(W)
     V = W^Val(2)

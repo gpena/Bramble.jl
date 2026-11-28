@@ -1,3 +1,8 @@
+# `test_operator_matrix_equivalence` comes from difference.jl, which the space group includes
+# first; the guards let this file run alone too (as `verify_subplan.sh` lists it).
+isdefined(Main, :SpaceVectorElementsTests) || include("vector_elements.jl")
+isdefined(Main, :SpaceDifferenceTests) || include("difference.jl")
+
 module SpaceAverageTests
 
 using Test
