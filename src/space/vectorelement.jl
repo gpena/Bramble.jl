@@ -427,7 +427,8 @@ _find_vec_in_broadcast(::Any, rest) = _find_vec_in_broadcast(rest)
 # instead -- the plain `Vector` broadcast loop for the default backend, whatever loop a
 # GPU backend's own array type provides otherwise (gpena/Bramble.jl#181). Under
 # `CpuThreaded` a host destination instead runs that same loop in static bands, one per
-# thread, and under `CpuPolyester` in bands run under `Polyester.@batch`
+# thread, under `CpuThreadTeams` in those bands on the team, and under `CpuPolyester` in
+# bands run under `Polyester.@batch`
 # (gpena/Bramble.jl#357).
 @inline function Base.copyto!(
         dest::VectorElement, bc::Broadcast.Broadcasted{Broadcast.ArrayStyle{VectorElement}}
@@ -456,11 +457,19 @@ Copies the coefficients of `src` into `dest` in place, and returns `dest`.
     return copyto!(dest, Broadcast.broadcasted(identity, src))
 end
 
-# A host destination is banded under `CpuThreaded` and `CpuPolyester`; every other pairing
-# (`CpuSerial`, a device array) keeps the backend's own `copyto!`.
+# A host destination is banded under `CpuThreaded`, `CpuPolyester` and `CpuThreadTeams`;
+# every other pairing (`CpuSerial`, a device array) keeps the backend's own `copyto!`.
 @inline _broadcast_copyto!(::HostLocality, ::CpuThreaded, v, bc) = _threaded_broadcast!(v, bc)
 @inline function _broadcast_copyto!(::HostLocality, ::CpuPolyester, v, bc)
     return _polyester_broadcast!(v, _lift_refs(bc))
+end
+# `CpuThreadTeams` runs `CpuThreaded`'s `_broadcast_band!` on the team. The `Broadcasted`
+# crosses `_team_bands!` behind a `Ref`, for the reason `_static_broadcast_ref!` gives, and
+# its `literal_pow` `Ref`s are lifted as `CpuPolyester`'s are.
+@inline function _broadcast_copyto!(::HostLocality, ::CpuThreadTeams, v, bc)
+    bc′ = _prepared_broadcast(v, _lift_refs(bc))
+    _team_bands!(_broadcast_band!, Threads.nthreads(), v, Ref(bc′), axes(v, 1))
+    return nothing
 end
 @inline function _broadcast_copyto!(::Locality, ::ExecutionPolicy, v, bc)
     copyto!(v, bc)
@@ -470,7 +479,7 @@ end
 # What Base does before its own `copyto!(dest, bc)` loop: an operand that might alias `dest`
 # without being `dest` itself is copied first, while `dest` on the right-hand side
 # (`uₕ .= uₕ .+ vₕ`) is read in place, each point written only after it is read. Shared by
-# both the `CpuThreaded` and `CpuPolyester` arms below so neither repeats it.
+# the `CpuThreaded`, `CpuPolyester` and `CpuThreadTeams` arms so none repeats it.
 @inline function _prepared_broadcast(v, bc)
     bc′ = Broadcast.preprocess(v, Broadcast.instantiate(bc))
     axes(v) == axes(bc′) || Broadcast.throwdm(axes(v), axes(bc′))
@@ -503,6 +512,11 @@ end
     end
     return nothing
 end
+
+# Unwraps the `Ref` before the region, as `_team_for!` does, so it never reaches the
+# closure `_team_bands!` hands the hook (where it would escape and allocate).
+@inline _team_bands!(f::typeof(_broadcast_band!), nbands::Int, v, r::Base.RefValue, ax) = _team_bands!(
+    f, nbands, v, r[], ax)
 
 # `CpuPolyester`'s counterpart of `_threaded_broadcast!`: the same `_broadcast_band!` per
 # band, run under `Polyester.@batch` by `_batch_broadcast!` instead of `_static_or_serial`.
