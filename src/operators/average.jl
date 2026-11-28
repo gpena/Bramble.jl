@@ -286,33 +286,6 @@ nothing). Only the band owning `j` writes `d_in[j]`; `d_out` is read, never clea
 end
 
 """
-    _threaded_average_engine!(out, in_ref, dims::Tuple, dir::GridDirection, dim_val::Val) -> Nothing
-
-[`CpuThreaded`](@ref)'s `_average_engine!`: one [`_average_band!`](@ref) per thread under
-`Threads.@threads :static` (every band in turn where a `:static` loop cannot start, see
-[`_static_or_serial`](@ref)), isolated so the closure is never built on a serial path.
-"""
-@noinline function _threaded_average_engine!(
-        out, in_ref, dims::NTuple{D, Int}, dir::GridDirection, dim_val::Val
-) where {D}
-    return _static_or_serial(_static_bands!, _serial_bands!, _average_band!,
-        Threads.nthreads(), out, in_ref, dims, dir, dim_val)
-end
-
-"""
-    _threaded_centered_average_engine!(out, in_ref, dims::Tuple, dim_val::Val) -> Nothing
-
-[`CpuThreaded`](@ref)'s `_centered_average_engine!`: one [`_centered_average_band!`](@ref)
-per thread under `Threads.@threads :static`, serially where a `:static` loop cannot start.
-"""
-@noinline function _threaded_centered_average_engine!(
-        out, in_ref, dims::NTuple{D, Int}, dim_val::Val
-) where {D}
-    return _static_or_serial(_static_bands!, _serial_bands!, _centered_average_band!,
-        Threads.nthreads(), out, in_ref, dims, dim_val)
-end
-
-"""
     _batch_average_engine!(out, in_ref, dims::Tuple, dir::GridDirection, dim_val::Val) -> Nothing
 
 [`CpuPolyester`](@ref)'s `_average_engine!`, filled by `BramblePolyesterExt` (one
@@ -343,14 +316,14 @@ end
 
 @inline _average_engine!(::CpuSerial, out, in_ref, dims, dir, dim_val) = _average_engine!(
     out, in_ref, dims, dir, dim_val)
-@inline _average_engine!(::CpuThreaded, out, in_ref, dims, dir, dim_val) = _threaded_average_engine!(
-    out, in_ref, dims, dir, dim_val)
+@inline _average_engine!(pol::CpuThreaded, out, in_ref, dims, dir, dim_val) = _run_bands!(
+    pol, _average_band!, out, in_ref, dims, dir, dim_val)
 @noinline _average_engine!(::CpuPolyester, out, in_ref, dims, dir, dim_val) = _late(_batch_average_engine!,
     out, in_ref, dims, dir, dim_val)
 
 @inline _centered_average_engine!(::CpuSerial, out, in_ref, dims, dim_val) = _centered_average_engine!(out, in_ref, dims, dim_val)
-@inline _centered_average_engine!(::CpuThreaded, out, in_ref, dims, dim_val) = _threaded_centered_average_engine!(
-    out, in_ref, dims, dim_val)
+@inline _centered_average_engine!(pol::CpuThreaded, out, in_ref, dims, dim_val) = _run_bands!(
+    pol, _centered_average_band!, out, in_ref, dims, dim_val)
 @noinline _centered_average_engine!(::CpuPolyester, out, in_ref, dims, dim_val) = _late(
     _batch_centered_average_engine!,
     out, in_ref, dims, dim_val)

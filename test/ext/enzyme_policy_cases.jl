@@ -316,7 +316,8 @@ const CASES = (
 # The `CpuThreaded` engine entries S2.2 checks, each run under `CpuThreaded` with the builder
 # whose call reaches it.
 const THREADED = (
-    (hook = "_static_bands!", kind = "fixed", build = _build_difference),
+    (hook = "_run_bands!", kind = "fixed", build = _build_difference,
+        rule = "_run_bands_fixed"),
     (hook = "_static_for!", kind = "closure", build = _build_for),
     (hook = "_static_scatter_for!", kind = "closure", build = _build_scatter_for),
     (hook = "_static_partials!", kind = "fixed", build = _build_dot),

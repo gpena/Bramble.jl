@@ -13,7 +13,7 @@
 #
 # Two routes, as `BrambleEnzymePolyesterExt` takes them for its `@batch` hooks:
 #
-# - Fixed kernels: `_static_bands!` running `_difference_band!`, `_average_band!` or
+# - Fixed kernels: `_run_bands!` running `_difference_band!`, `_average_band!` or
 #   `_centered_average_band!`. Each is linear in `in_ref`, so forward runs the same band
 #   kernel on the tangents, and reverse runs its gather-form adjoint
 #   (`_difference_band_adjoint!`, `_average_band_adjoint!`,
@@ -36,9 +36,10 @@
 # reads what the primal read even when later code overwrites data an argument holds by
 # reference.
 #
-# The ghost, shift and multigrid band engines get their rule on `_run_bands!` itself, above
-# `_static_or_serial`, as `_kron_fused!` does; inside a user's threaded region those rules'
-# derivative takes the primal's own branch, the tasks in order (`_each_task`).
+# The difference, average, ghost, shift and multigrid band engines get their rule on
+# `_run_bands!` itself, above `_static_or_serial`, as `_kron_fused!` does; inside a user's
+# threaded region those rules' derivative takes the primal's own branch, the tasks in order
+# (`_each_task`).
 #
 # Every rule takes `Duplicated` or `BatchDuplicated` arguments, the width from
 # `EnzymeRules.width(config)`: DI's sparse Jacobians seed several colours per pass. A
@@ -77,7 +78,8 @@ EnzymeRules.inactive(::typeof(Bramble._launch_colour!), args...) = nothing
 EnzymeRules.inactive(::typeof(Bramble._launch_cut_band_colour!), args...) = nothing
 
 # How many times each entry's rule has been entered (forward, or the augmented primal of
-# reverse). test/ext/enzyme_policy_cases.jl reads it to tell that the rule ran.
+# reverse). test/ext/enzyme_policy_cases.jl reads it to tell that the rule ran. The fixed
+# kernels count under `:_run_bands_fixed`, apart from `_run_bands!`'s closure route.
 const _ENTRIES = Dict{Symbol, Int}()
 const _ENTRIES_LOCK = ReentrantLock()
 function _entered!(hook::Symbol)
@@ -138,7 +140,7 @@ end
 @inline _spacing_target(::Nothing) = nothing
 @inline _spacing_target(d_h::AbstractVector) = d_h
 @noinline function _spacing_target(d_h)
-    throw(ArgumentError("the Enzyme rule for `_static_bands!` differentiates a vector \
+    throw(ArgumentError("the Enzyme rule for `_run_bands!` differentiates a vector \
         spacing, not a $(typeof(d_h)); pass the spacing as a vector"))
 end
 
@@ -241,9 +243,9 @@ function _fixed_forward(config, f::Union{_AverageBand, _CenteredBand}, n::Int, a
 end
 
 # The difference tape: `in_ref`'s values when the spacing cotangent will read them, and the
-# spacing's, when later code overwrites them. `overwritten` counts `func` first, then `f`
-# and `nbands`, so `in_ref` is entry 5 and `h` entry 6. The flag is enough here. Both reach
-# the rule as arrays, and Enzyme flags a later write to an array (pinned in
+# spacing's, when later code overwrites them. `overwritten` counts `func` first, then
+# `policy` and `f`, so `in_ref` is entry 5 and `h` entry 6. The flag is enough here. Both
+# reach the rule as arrays, and Enzyme flags a later write to an array (pinned in
 # test/ext/enzyme_threaded_ext.jl). Data behind a `Ref` or inside a `Broadcasted` slips
 # past it, so the closure entries copy unconditionally.
 function _fixed_tape(config, ::_DifferenceBand, args)
@@ -768,13 +770,8 @@ const _BANDS = Val(:bands)
 function EnzymeRules.forward(config::FwdConfig, func::Const{_StaticBands}, ::Type{RT},
         f::Annotation, nbands::Annotation, args::Vararg{Annotation, N}) where {RT, N}
     _entered!(:_static_bands!)
-    if f isa _FixedBand
-        func.val(f.val, nbands.val, _vals(args)...)
-        _fixed_forward(config, f, nbands.val, args)
-    else
-        _closure_forward(config, () -> func.val(f.val, nbands.val, _vals(args)...),
-            _bands_task, nbands.val, _BANDS, (f, nbands, args...))
-    end
+    _closure_forward(config, () -> func.val(f.val, nbands.val, _vals(args)...),
+        _bands_task, nbands.val, _BANDS, (f, nbands, args...))
     return nothing
 end
 
@@ -783,37 +780,34 @@ function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_StaticBand
         RT, N}
     _entered!(:_static_bands!)
     prim() = func.val(f.val, nbands.val, _vals(args)...)
-    if f isa _FixedBand
-        tape = _fixed_tape(config, f, args)
-        prim()
-        return AugmentedReturn(nothing, nothing, tape)
-    end
     return _closure_augmented(config, prim, _BANDS, (f, nbands, args...))
 end
 
 function EnzymeRules.reverse(config::RevConfig, func::Const{_StaticBands}, ::Type{RT}, tape,
         f::Annotation, nbands::Annotation, args::Vararg{Annotation, N}) where {RT, N}
-    if f isa _FixedBand
-        _fixed_reverse(config, f, nbands.val, args, tape)
-        return ntuple(_ -> nothing, Val(N + 2))
-    end
     return _closure_reverse(config, _bands_task, nbands.val, _BANDS, (f, nbands, args...), tape)
 end
 
-# `_run_bands!(::CpuThreaded, f, out, args...)`, the accumulating, shift, ghost and
-# multigrid band engines: a rule above `_static_or_serial`, so Enzyme never compiles that
-# function's `try`/`catch` around these arguments (the ghost operators' `Active`
-# `_FacetFix` tuples there fail LLVM's verifier, "PHI nodes not grouped at top of basic
-# block"). One band per thread, `out` the written array, as `_static_bands!`'s closure
-# route.
+# `_run_bands!(::CpuThreaded, f, out, args...)`, the difference, average, accumulating,
+# shift, ghost and multigrid band engines: a rule above `_static_or_serial`, so Enzyme never
+# compiles that function's `try`/`catch` around these arguments (the ghost operators'
+# `Active` `_FacetFix` tuples there fail LLVM's verifier, "PHI nodes not grouped at top of
+# basic block"). One band per thread, `out` the written array: a fixed kernel takes the
+# fixed route, every other `f` the closure route, as `_static_bands!` does.
 const _RunBands = typeof(Bramble._run_bands!)
 const _RUN = Val(:run)
 
 function EnzymeRules.forward(config::FwdConfig, func::Const{_RunBands}, ::Type{RT},
         policy::Annotation{CpuThreaded}, f::Annotation, args::Vararg{Annotation, N}) where {
         RT, N}
-    _entered!(:_run_bands!)
     ins = (policy, f, args...)
+    if f isa _FixedBand
+        _entered!(:_run_bands_fixed)
+        func.val(_vals(ins)...)
+        _fixed_forward(config, f, Threads.nthreads(), args)
+        return nothing
+    end
+    _entered!(:_run_bands!)
     _closure_forward(config, () -> func.val(_vals(ins)...), _run_bands_task,
         Threads.nthreads(), _RUN, ins)
     return nothing
@@ -822,14 +816,24 @@ end
 function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_RunBands},
         ::Type{RT}, policy::Annotation{CpuThreaded}, f::Annotation,
         args::Vararg{Annotation, N}) where {RT, N}
-    _entered!(:_run_bands!)
     ins = (policy, f, args...)
+    if f isa _FixedBand
+        _entered!(:_run_bands_fixed)
+        tape = _fixed_tape(config, f, args)
+        func.val(_vals(ins)...)
+        return AugmentedReturn(nothing, nothing, tape)
+    end
+    _entered!(:_run_bands!)
     return _closure_augmented(config, () -> func.val(_vals(ins)...), _RUN, ins)
 end
 
 function EnzymeRules.reverse(config::RevConfig, func::Const{_RunBands}, ::Type{RT}, tape,
         policy::Annotation{CpuThreaded}, f::Annotation, args::Vararg{Annotation, N}) where {
         RT, N}
+    if f isa _FixedBand
+        _fixed_reverse(config, f, Threads.nthreads(), args, tape)
+        return ntuple(_ -> nothing, Val(N + 2))
+    end
     return _closure_reverse(config, _run_bands_task, Threads.nthreads(), _RUN,
         (policy, f, args...), tape)
 end
