@@ -215,6 +215,14 @@ end
     @test Bramble._wraps_leaf(Mₓ(u1))
     @test !Bramble._wraps_leaf(M₊ₓ(D₋ᵧ(u1)))
     @test Bramble._wraps_leaf(Bramble.D₋ₓ(u1))
+    # a scaled component leaf too, by a scalar or a grid function
+    c = Rₕ(Wₕ, x -> 1.0 + x[1])
+    @test 2.0 * u1 isa Bramble.OperatorScale
+    @test c * v2 isa Bramble.GridFunctionScale
+    @test Bramble._wraps_leaf(2.0 * u1)
+    @test Bramble._wraps_leaf(2.0 * v2)
+    @test Bramble._wraps_leaf(c * u1)
+    @test Bramble._wraps_leaf(c * v2)
     # and a shift of one reads the scalar leaf's stencil at every point, the last included
     lin = LinearIndices(Bramble.indices(Ωₕ))
     for s in (Bramble.forward_shift, Bramble.backward_shift), I in (first(lin), last(lin))
