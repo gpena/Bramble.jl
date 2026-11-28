@@ -1599,27 +1599,6 @@ the latter: each entry of the tuple is then itself a composite grid function.
 
 ### end Dcₕ
 ### D̽ₕ
-    D̽ₕ(arg, d)
-
-The cross-weighted centered difference of `uₕ` along the `d` direction, the backward differences at ``x_{i+1}`` and ``x_i`` weighted by ``h_i`` and ``h_{i+1}``.
-
-`d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `cross_weighted_difference(arg, Val(d))`, as
-[`D̽ₓ`](@ref) and its siblings do; the other two select between
-literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
-stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
-its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
-throws an `ArgumentError`.
-
-Alias for `cross_weighted_difference(arg, Val(d))`. `arg` is a mesh, a grid space or a
-[`VectorElement`](@ref): the first two give the operator as a sparse matrix, the third
-applies it and returns a `VectorElement`.
-
-Accepts a grid function of a scalar or of a composite grid space. On a composite one
-the operator is applied to each component in turn, and the result is the composite
-grid function whose components are those results.
-
----
     D̽ₕ(arg)
 
 The cross-weighted centered difference of `arg` along every coordinate, as a tuple with one entry per
@@ -1628,22 +1607,10 @@ a one-tuple.
 
 For a 2D space, `D̽ₕ(uₕ)` is
 `(cross_weighted_difference(uₕ, Val(1)), cross_weighted_difference(uₕ, Val(2)))`. `arg` is a mesh, a grid
-space or a [`VectorElement`](@ref), as for `cross_weighted_difference`. On a symbolic operand of a form, a `LazyOp`, each entry is a `CrossWeightedDifference` node. The second-order, non-uniform-grid counterpart of [`∇ₕ`](@ref) and [`∇₊ₕ`](@ref), built from [`D̽ₓ`](@ref) rather than from the one-sided differences.
+space or a [`VectorElement`](@ref), as for `cross_weighted_difference`. On a symbolic operand of a form, a `LazyOp`, each entry is a `CrossWeightedDifference` node. The second-order, non-uniform-grid counterpart of [`∇ₕ`](@ref) and [`∇₊ₕ`](@ref), built from [`D̽ₓ`](@ref) rather than from the one-sided differences. `D̽ₕ(arg, d)` is [`D̽`](@ref)`(arg, d)`.
 
 Accepts a grid function of a scalar or of a composite grid space, componentwise on
 the latter: each entry of the tuple is then itself a composite grid function.
-
----
-    D̽ₕ(op::LazyOp{D}, ::Val{Dim})
-
-The symbolic cross-weighted centered difference of `op` along direction `Dim`, as a `CrossWeightedDifference` node.
-
-The same function the space layer applies to a grid function: `D̽ₕ(uₕ, Val(1))`
-computes values, `D̽ₕ(U, Val(1))` builds the node that will compute them during
-assembly. Both reach `cross_weighted_difference`, as [`D̽ₓ`](@ref) and its siblings do.
-
-Takes a `Val` and not an `Int`, unlike its space-layer namesake: `Dim` is a type
-parameter of the node, so a runtime direction would make the return type a `Union`.
 
 ### end D̽ₕ
 ### S₊ₕ
@@ -1901,6 +1868,40 @@ Takes a `Val` and not an `Int`, unlike its space-layer namesake: `Dim` is a type
 parameter of the node, so a runtime direction would make the return type a `Union`.
 
 ### end Dc
+### D̽
+    D̽(arg, d)
+
+The cross-weighted centered difference of `uₕ` along the `d` direction, the backward differences at ``x_{i+1}`` and ``x_i`` weighted by ``h_i`` and ``h_{i+1}``.
+
+`d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `cross_weighted_difference(arg, Val(d))`, as
+[`D̽ₓ`](@ref) and its siblings do; the other two select between
+literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
+stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
+its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
+throws an `ArgumentError`.
+
+Alias for `cross_weighted_difference(arg, Val(d))`. `arg` is a mesh, a grid space or a
+[`VectorElement`](@ref): the first two give the operator as a sparse matrix, the third
+applies it and returns a `VectorElement`.
+
+Accepts a grid function of a scalar or of a composite grid space. On a composite one
+the operator is applied to each component in turn, and the result is the composite
+grid function whose components are those results.
+
+---
+    D̽(op::LazyOp{D}, ::Val{Dim})
+
+The symbolic cross-weighted centered difference of `op` along direction `Dim`, as a `CrossWeightedDifference` node.
+
+The same function the space layer applies to a grid function: `D̽(uₕ, Val(1))`
+computes values, `D̽(U, Val(1))` builds the node that will compute them during
+assembly. Both reach `cross_weighted_difference`, as [`D̽ₓ`](@ref) and its siblings do.
+
+Takes a `Val` and not an `Int`, unlike its space-layer namesake: `Dim` is a type
+parameter of the node, so a runtime direction would make the return type a `Union`.
+
+### end D̽
 ### S₊
     S₊(arg, d)
 

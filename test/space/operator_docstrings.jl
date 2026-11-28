@@ -25,10 +25,10 @@ const VECTORIAL = (
     "D̽ₕ", "S₊ₕ", "S₋ₕ"
 )
 
-# The dimensional entry points (gpena/Bramble.jl#74). `D̽ₕ`, `Mₕ` and `M₊ₕ` are absent here
-# and present above: those three carry both the tuple-valued docstring and the entry
+# The dimensional entry points (gpena/Bramble.jl#74). `Mₕ` and `M₊ₕ` are absent here
+# and present above: those two carry both the tuple-valued docstring and the entry
 # point's, and `docstring_of` already renders every docstring a name has.
-const DISPATCH = ("diff₋", "diff₊", "D₋", "D₊", "jump", "D̃", "Dc", "S₊", "S₋")
+const DISPATCH = ("diff₋", "diff₊", "D₋", "D₊", "jump", "D̃", "Dc", "D̽", "S₊", "S₋")
 
 # The scalar `!` method each family applies a grid function through. The three centred
 # families, `jump!` and `backward_finite_difference!` (its `GhostVector` methods) carry a
