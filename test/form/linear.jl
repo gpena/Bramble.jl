@@ -47,9 +47,13 @@ using Bramble:
 using ..TestUtils: alloc_test, @test_allocs, _graded_mesh, _Const, _x1, _x2, _exp_x1,
                    _sin_x1, _x1_plus_x2
 
-# The concrete types below `T`, found through the abstract hierarchy.
+# The concrete types below `T`, found through the abstract hierarchy. Only Bramble's own:
+# `test/space/difference.jl` declares a probe node to expand `@node_family`, and the unit
+# group runs both files in one session, so a census of every subtype would count it.
 function _concrete_nodes(T)
-    return isabstracttype(T) ? reduce(vcat, _concrete_nodes.(subtypes(T)); init = Type[]) : [T]
+    isabstracttype(T) &&
+        return reduce(vcat, _concrete_nodes.(subtypes(T)); init = Type[])
+    return parentmodule(T) === Bramble ? Type[T] : Type[]
 end
 
 # Assembling the right-hand side of a system.
