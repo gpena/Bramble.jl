@@ -45,35 +45,38 @@ end
 @inline _reads_ghost(::Star, min::Bool) = _reads_ghost(Forward(), min)
 @inline _reads_ghost(::CenteredStencil, ::Bool) = true
 
+# The spacings a one-axis family divides by, read off its direction (an average divides by
+# none).
+@inline _ghost_spacing(::GridDirection, dir::GridDirection, sub) = _direction_spacing(dir, sub)
+@inline _ghost_spacing(::_GhostAverage, ::GridDirection, sub) = nothing
+
 # The padded spacings at the padded index `p` of the facet node, read from the family's own
-# spacing function on the padded axis `Gd`: what the operator on the lift divides by there.
-@inline function _ghost_h(::GridDirection, sf::S, Gd, p::Int, ::Bool, ::Type{T}) where {S, T}
-    return (convert(T, sf(Gd)[p]), zero(T), zero(T))
+# spacings `h` on the padded axis `Gd`: what the operator on the lift divides by there.
+@inline function _ghost_h(::GridDirection, h::H, Gd, p::Int, ::Bool, ::Type{T}) where {H, T}
+    return (convert(T, h[p]), zero(T), zero(T))
 end
 # `D̃` and `Dc` take the raw spacings and divide by their average, as `_star_h` reads it.
-@inline function _ghost_h(::Union{Star, Centered}, sf::S, Gd, p::Int, ::Bool,
-        ::Type{T}) where {S, T}
-    h = sf(Gd)
+@inline function _ghost_h(::Union{Star, Centered}, h::H, Gd, p::Int, ::Bool,
+        ::Type{T}) where {H, T}
     return (convert(T, (h[p] + h[p + 1]) / 2), zero(T), zero(T))
 end
-@inline function _ghost_h(::CrossWeighted, sf::S, Gd, p::Int, ::Bool, ::Type{T}) where {S, T}
-    h = sf(Gd)
+@inline function _ghost_h(::CrossWeighted, h::H, Gd, p::Int, ::Bool, ::Type{T}) where {H, T}
     return (convert(T, h[p]), convert(T, h[p + 1]), zero(T))
 end
-@inline _ghost_h(::_GhostAverage, sf, Gd, p::Int, ::Bool, ::Type{T}) where {T} = (
+@inline _ghost_h(::_GhostAverage, h, Gd, p::Int, ::Bool, ::Type{T}) where {T} = (
     zero(T), zero(T), zero(T))
-@inline function _ghost_h(::_GhostLaplacian, sf, Gd, p::Int, min::Bool, ::Type{T}) where {T}
+@inline function _ghost_h(::_GhostLaplacian, h, Gd, p::Int, min::Bool, ::Type{T}) where {T}
     hb, hs = backward_spacings_for_derivative(Gd), star_spacings(Gd)
     min && return (convert(T, hb[p]), convert(T, hs[p]), zero(T))
     return (convert(T, hb[p + 1]), convert(T, hb[p]), convert(T, hs[p]))
 end
 
-@inline function _facet_fix(G::GhostMesh, Gd, d::Int, min::Bool, reads::Bool, kind, sf,
+@inline function _facet_fix(G::GhostMesh, Gd, d::Int, min::Bool, reads::Bool, kind, hG,
         ::Type{T}) where {T}
     s = min ? 1 : 2
     on = reads && G.active[d][s]
     i = min ? 1 : G.n[d]
-    h = on ? _ghost_h(kind, sf, Gd, i + G.lo[d], min, T) : (zero(T), zero(T), zero(T))
+    h = on ? _ghost_h(kind, hG, Gd, i + G.lo[d], min, T) : (zero(T), zero(T), zero(T))
     return _FacetFix{T}(d, i, G.offset[d][s], min, on, h)
 end
 
@@ -203,20 +206,20 @@ end
     out, x, n, dir, dv, nbands, b)
 
 function _ghost_stencil!(out::AbstractVector, v::GhostVector{<:Any, <:Any, <:Any, <:GhostMesh{D}},
-        sf::S, precheck::P, dir::GridDirection, kind::K,
-        ::Val{DIM}) where {D, S, P, K, DIM}
+        dir::GridDirection, kind::K, ::Val{DIM}) where {D, K, DIM}
     _check_stencil_dim(DIM, D)
     G = v.mesh
     Gd = _padded(G)(DIM)
     dest = _ghost_dest(out, v)
     _check_ghost_operand(dest, v)
-    precheck(Gd, DIM)
+    _precheck(dir, Gd, DIM)
     Ω = G.physical
     T = eltype(G)
-    fixes = (_facet_fix(G, Gd, DIM, true, _reads_ghost(dir, true), kind, sf, T),
-        _facet_fix(G, Gd, DIM, false, _reads_ghost(dir, false), kind, sf, T))
+    hG = _ghost_spacing(kind, dir, Gd)
+    fixes = (_facet_fix(G, Gd, DIM, true, _reads_ghost(dir, true), kind, hG, T),
+        _facet_fix(G, Gd, DIM, false, _reads_ghost(dir, false), kind, hG, T))
     _run_bands!(execution_policy(Ω), _ghost_stencil_band!, dest, v.physical, v.ghosts,
-        sf(Ω(DIM)), G.n, dir, kind, Val(DIM), fixes)
+        _ghost_spacing(kind, dir, Ω(DIM)), G.n, dir, kind, Val(DIM), fixes)
     return out
 end
 
@@ -247,19 +250,19 @@ See also: [`Δₕ`](@ref), [`update_ghosts!`](@ref)
 
 @doc _GHOST_ONE_AXIS_DOC
 @inline backward_finite_difference!(out::AbstractVector, v::GhostVector, dv::Val) = _ghost_stencil!(
-    out, v, backward_spacings_for_derivative, _no_precheck, Backward(), Backward(), dv)
+    out, v, Backward(), Backward(), dv)
 @inline forward_finite_difference!(out::AbstractVector, v::GhostVector, dv::Val) = _ghost_stencil!(
-    out, v, forward_spacings_for_derivative, _no_precheck, Forward(), Forward(), dv)
+    out, v, Forward(), Forward(), dv)
 @inline backward_average!(out::AbstractVector, v::GhostVector, dv::Val) = _ghost_stencil!(
-    out, v, _no_spacing, _no_precheck, Backward(), _GhostAverage(), dv)
+    out, v, Backward(), _GhostAverage(), dv)
 @inline forward_average!(out::AbstractVector, v::GhostVector, dv::Val) = _ghost_stencil!(
-    out, v, _no_spacing, _no_precheck, Forward(), _GhostAverage(), dv)
+    out, v, Forward(), _GhostAverage(), dv)
 @inline centered_difference!(out::AbstractVector, v::GhostVector, dv::Val) = _ghost_stencil!(
-    out, v, spacings, _check_centered_points, Centered(), Centered(), dv)
+    out, v, Centered(), Centered(), dv)
 @inline forward_star_difference!(out::AbstractVector, v::GhostVector, dv::Val) = _ghost_stencil!(
-    out, v, spacings, _no_precheck, Star(), Star(), dv)
+    out, v, Star(), Star(), dv)
 @inline cross_weighted_difference!(out::AbstractVector, v::GhostVector, dv::Val) = _ghost_stencil!(
-    out, v, spacings, _check_centered_points, CrossWeighted(), CrossWeighted(), dv)
+    out, v, CrossWeighted(), CrossWeighted(), dv)
 
 @doc _GHOST_ONE_AXIS_DOC
 @inline backward_finite_difference(v::GhostVector, dv::Val) = backward_finite_difference!(

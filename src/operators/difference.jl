@@ -247,15 +247,19 @@ end
 
 # --- Deriving h and checking preconditions from a leaf's own submesh -------------- #
 #
-# Every family below (unscaled and finite differences, D̃, Dc, D̽ₕ) shares one shape:
-# derive `h` (or nothing) from the direction's submesh, optionally check a precondition on
-# it, then apply the stencil. Only what `h` is and whether there is a precondition differ.
-# `spacing_func`/`precheck` are ordinary named functions, never closures over local state,
-# so each of the family's call sites still specializes to its own zero-allocation method --
-# the same guarantee the duplicated versions this replaces already had.
+# Every scaled family below (finite differences, D̃, Dc, D̽ₕ) shares one shape: derive `h`
+# from the direction's submesh, check the direction's precondition on it, then apply the
+# stencil. The direction alone says what `h` is and whether there is a precondition, so
+# both are methods on it rather than functions threaded through as arguments: each call
+# site still specializes to its own zero-allocation method, and `h` reaches the engine as
+# the spacings array itself, never a callable (gpena/Bramble.jl#1062). The unscaled
+# differences share `Forward()`/`Backward()` with `D₊`/`D₋` but divide by nothing, so they
+# have an applicator of their own, `_apply_unscaled!`, rather than a direction of their own.
 
-@inline _no_spacing(sub) = nothing
-@inline _no_precheck(sub, dim::Int) = nothing
+@inline _direction_spacing(::Forward, sub) = forward_spacings_for_derivative(sub)
+@inline _direction_spacing(::Backward, sub) = backward_spacings_for_derivative(sub)
+# `D̃` and `Dc` average the raw spacings per point; `D̽ₕ` weights by them.
+@inline _direction_spacing(::Union{Star, CenteredStencil}, sub) = spacings(sub)
 
 # A centered stencil needs a point on each side; shared by Dc and D̽ₕ, the two families that
 # check it.
@@ -264,22 +268,36 @@ end
     return nothing
 end
 
+@inline _precheck(::GridDirection, sub, dim::Int) = nothing
+@inline _precheck(::Union{Centered, CrossWeighted}, sub, dim::Int) = _check_centered_points(
+    sub, dim)
+
 @inline function _apply_spaced!(
         vₕ::VectorElement{<:ScalarGridSpace},
         uₕ::VectorElement{<:ScalarGridSpace},
-        spacing_func::F,
-        precheck::P,
         dir::GridDirection,
         dim_val::Val{DIM}
-) where {F, P, DIM}
+) where {DIM}
     # The direction check matters because a `Val` past the mesh dimension would otherwise
     # reach the stencil and fault or return all zeros. It comes before `_op_mesh(uₕ)(DIM)`:
     # on a 1D mesh `Ωₕ(2) === Ωₕ` passes, and the index `I[DIM]` faults only later.
     D = length(_grid_dims(uₕ))
     _check_stencil_dim(DIM, D)
     sub = _op_mesh(uₕ)(DIM)
-    precheck(sub, DIM)
-    _apply_stencil!(vₕ, uₕ, spacing_func(sub), dir, dim_val)
+    _precheck(dir, sub, DIM)
+    _apply_stencil!(vₕ, uₕ, _direction_spacing(dir, sub), dir, dim_val)
+    return vₕ
+end
+
+# The unscaled differences: the same stencil with `h = nothing`, so no submesh to read.
+@inline function _apply_unscaled!(
+        vₕ::VectorElement{<:ScalarGridSpace},
+        uₕ::VectorElement{<:ScalarGridSpace},
+        dir::GridDirection,
+        dim_val::Val{DIM}
+) where {DIM}
+    _check_stencil_dim(DIM, length(_grid_dims(uₕ)))
+    _apply_stencil!(vₕ, uₕ, nothing, dir, dim_val)
     return vₕ
 end
 
@@ -287,19 +305,25 @@ end
 # necessarily the whole composite's, so `sub` (and whatever it derives) has to be
 # re-evaluated per leaf rather than once from `uₕ` -- checking or fetching it once only
 # validated leaf 1, and reused its value on every other leaf (gpena/Bramble.jl#79).
-# Recursing into the scalar method above does that for free, since each leaf is itself a
+# Recursing into the scalar methods above does that for free, since each leaf is itself a
 # scalar space.
 @inline function _apply_spaced!(
         vₕ::VectorElement{<:CompositeGridSpace},
         uₕ::VectorElement{<:CompositeGridSpace},
-        spacing_func,
-        precheck,
         dir::GridDirection,
         dim_val::Val
 )
-    _apply_componentwise!(
-        (v, u) -> _apply_spaced!(v, u, spacing_func, precheck, dir, dim_val), vₕ, uₕ
-    )
+    _apply_componentwise!((v, u) -> _apply_spaced!(v, u, dir, dim_val), vₕ, uₕ)
+    return vₕ
+end
+
+@inline function _apply_unscaled!(
+        vₕ::VectorElement{<:CompositeGridSpace},
+        uₕ::VectorElement{<:CompositeGridSpace},
+        dir::GridDirection,
+        dim_val::Val
+)
+    _apply_componentwise!((v, u) -> _apply_unscaled!(v, u, dir, dim_val), vₕ, uₕ)
     return vₕ
 end
 
@@ -856,13 +880,12 @@ end
 # where it is written: the family's configuration has to be literal at that point, not a
 # `config.field` read at load time (gpena/Bramble.jl#258).
 #
-# The unscaled difference divides by nothing, so it passes `_no_spacing`. The finite one
-# hands the engine the mesh's *cached* spacings vector rather than a callable: indexing it
-# is 3.6x faster than one call per grid point, and it allocates nothing.
+# The unscaled difference divides by nothing, so it applies through `_apply_unscaled!`. The
+# finite one hands the engine the mesh's *cached* spacings vector rather than a callable:
+# indexing it is 3.6x faster than one call per grid point, and it allocates nothing.
 @operator_family(base=forward_difference,
     stem=diff₊,
-    apply_fn=_apply_spaced!,
-    extra_args=(_no_spacing, _no_precheck),
+    apply_fn=_apply_unscaled!,
     direction=Forward(),
     dir_string="forward",
     what="unscaled difference",
@@ -873,7 +896,6 @@ end
 @operator_family(base=forward_finite_difference,
     stem=D₊,
     apply_fn=_apply_spaced!,
-    extra_args=(forward_spacings_for_derivative, _no_precheck),
     direction=Forward(),
     dir_string="forward",
     what="finite difference",
@@ -883,8 +905,7 @@ end
 
 @operator_family(base=backward_difference,
     stem=diff₋,
-    apply_fn=_apply_spaced!,
-    extra_args=(_no_spacing, _no_precheck),
+    apply_fn=_apply_unscaled!,
     direction=Backward(),
     dir_string="backward",
     what="unscaled difference",
@@ -895,7 +916,6 @@ end
 @operator_family(base=backward_finite_difference,
     stem=D₋,
     apply_fn=_apply_spaced!,
-    extra_args=(backward_spacings_for_derivative, _no_precheck),
     direction=Backward(),
     dir_string="backward",
     what="finite difference",
@@ -915,7 +935,6 @@ end
 @operator_family(base=forward_star_difference,
     stem=D̃,
     apply_fn=_apply_spaced!,
-    extra_args=(spacings, _no_precheck),
     direction=Star(),
     docstring="""
           forward_star_difference(uₕ::VectorElement, dim_val::Val)
@@ -950,7 +969,6 @@ end
 @operator_family(base=centered_difference,
     stem=Dc,
     apply_fn=_apply_spaced!,
-    extra_args=(spacings, _check_centered_points),
     direction=Centered(),
     docstring="""
           centered_difference(uₕ::VectorElement, dim_val::Val)
@@ -987,7 +1005,6 @@ end
 @operator_family(base=cross_weighted_difference,
     stem=D̽,
     apply_fn=_apply_spaced!,
-    extra_args=(spacings, _check_centered_points),
     direction=CrossWeighted(),
     docstring="""
           cross_weighted_difference(uₕ::VectorElement, dim_val::Val)
@@ -1074,7 +1091,7 @@ points along the direction.
 """
 function centered_difference(Ωₕ::AbstractMeshType, dim_val::Val{DIM}) where {DIM}
     _check_stencil_dim(DIM, dim(Ωₕ))
-    _check_centered_points(Ωₕ(DIM), DIM)
+    _precheck(Centered(), Ωₕ(DIM), DIM)
 
     return stencil_matrix(Ωₕ, CenteredDiffOp{DIM}())
 end
@@ -1091,7 +1108,7 @@ cross-weighting. The mesh still needs at least three points along the direction.
 """
 function cross_weighted_difference(Ωₕ::AbstractMeshType, dim_val::Val{DIM}) where {DIM}
     _check_stencil_dim(DIM, dim(Ωₕ))
-    _check_centered_points(Ωₕ(DIM), DIM)
+    _precheck(CrossWeighted(), Ωₕ(DIM), DIM)
 
     return stencil_matrix(Ωₕ, CrossWeightedDiffOp{DIM}())
 end
