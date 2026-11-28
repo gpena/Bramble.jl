@@ -139,18 +139,19 @@ coefficient updated in place (`Rₕ!`, a `Ref`) is seen by the next product. Bui
 policy, except on a form with a region restriction (`restrict_to`), whose stencil
 evaluation allocates as it does in `assemble!`.
 
-On a [`CpuThreaded`](@ref) or [`CpuPolyester`](@ref) policy the grid is cut into one band
-per thread along its last axis, and each thread walks every term over its band and adds only
-into the rows of its band's points, so no two threads add into the same entry of `y` and the
-result does not depend on scheduling. A product is one parallel region however many terms
-the form has; the terms' reach, which widens each band by the points writing into it, is
-computed when the operator is built. Each row receives its entries in the serial order, so
-the threaded product is bitwise the serial one (up to rounding when a term runs serially,
-see below). The threads are those of the leaves' own mechanism: `Polyester.@batch` on a
-`CpuPolyester` leaf, one `Threads.@spawn`ed task per band otherwise. A
-term with a test-side interpolation runs serially. A form whose leaves walk grids of
-different sizes, or carry different policies, is swept one term at a time instead, each in
-the colour bands the threaded [`assemble!`](@ref) uses. A threaded product allocates its task
+On a [`CpuThreaded`](@ref), [`CpuPolyester`](@ref) or [`CpuThreadTeams`](@ref) policy the
+grid is cut into one band per thread along its last axis, and each thread walks every term
+over its band and adds only into the rows of its band's points, so no two threads add into
+the same entry of `y` and the result does not depend on scheduling. A product is one
+parallel region however many terms the form has; the terms' reach, which widens each band
+by the points writing into it, is computed when the operator is built. Each row receives its
+entries in the serial order, so the threaded product is bitwise the serial one (up to
+rounding when a term runs serially, see below). The threads are those of the leaves' own
+mechanism: `Polyester.@batch` on a `CpuPolyester` leaf, one team chunk per band on a
+`CpuThreadTeams` one, one `Threads.@spawn`ed task per band otherwise. A term with a
+test-side interpolation runs serially. A form whose leaves walk grids of different sizes, or
+carry different policies, is swept one term at a time instead, each in the colour bands the
+threaded [`assemble!`](@ref) uses. A `CpuThreaded` product allocates its task
 launches, a fixed cost that does not grow with the grid.
 
 Dirichlet rows follow [`dirichlet_bc!`](@ref): a row in Γ_D is the identity row, so
@@ -1757,9 +1758,10 @@ end
 # A band task's sink with the plan's geometry, which the sink did not carry across.
 @inline _mf_with_geom(s::ActionSink, geom) = ActionSink(s.y, s.x, s.α, s.mask, geom)
 
-# The region's mechanism. `CpuPolyester` takes `_batch_mf_bands!`, any other CPU policy
-# `_run_bands!`, as the engines do. `CpuThreaded` spawns one task per band and walks the
-# first band on the calling task, rather than `_run_bands!`'s `Threads.@threads :static`. On this host a
+# The region's mechanism. `CpuPolyester` takes `_batch_mf_bands!`, `CpuThreadTeams`
+# `_team_bands!`, any other CPU policy `_run_bands!`, as the engines do. `CpuThreaded`
+# spawns one task per band and walks the first band on the calling task, rather than
+# `_run_bands!`'s `Threads.@threads :static`. On this host a
 # `:static` region costs 25-30 us when it follows another closely (a product repeated in a
 # solver), `:dynamic` about 20 us with the walk, a spawn about 5 us, and at 4096 unknowns the
 # whole serial product is 30 us (2D 64²: 32 us `:static`, 20 us `:dynamic`, 11 us spawned).
@@ -1813,13 +1815,24 @@ end
 # wrote into the parts' `Ref` for a scalar the AST holds by value (zero for `c` in
 # `c * inner₊(∇ₕ(u), ∇ₕ(v))`, gpena/Bramble.jl#1168). The method below inlines into it, so
 # the primal walks the plan's form in `_mf_spawn_bands!`, as before.
-@noinline _mf_run_bands!(p::CpuThreaded, s, a, plan, nbands::Int, walk = nothing) = _mf_run_bands!(
+# `CpuThreadTeams` takes the same `Ref`s and runs the bands on the team.
+@noinline _mf_run_bands!(p::Union{CpuThreaded, CpuThreadTeams}, s, a, plan, nbands::Int,
+    walk = nothing) = _mf_run_bands!(
     p, Ref(s), Ref((plan, walk)), Ref((trial_space(a), test_space(a), a.ast)), nbands)
 
 @inline function _mf_run_bands!(::CpuThreaded, sink::Base.RefValue, parts::Base.RefValue,
         ::Base.RefValue, nbands::Int)
     plan, walk = parts[]
     return _mf_spawn_bands!(sink[], plan, walk, nbands)
+end
+
+# One team chunk per band. The `Ref`s are unwrapped before the region, so none reaches the
+# closure the team runs.
+@inline function _mf_run_bands!(::CpuThreadTeams, sink::Base.RefValue,
+        parts::Base.RefValue, ::Base.RefValue, nbands::Int)
+    plan, walk = parts[]
+    s = sink[]
+    return _team_bands!(_mf_band_task!, nbands, s.y, s, walk, plan, nbands)
 end
 
 # The spawned tasks share one `Ref` to the sink and the plan.
