@@ -95,14 +95,19 @@ end
 # `_run_bands!` picks how the bands run from the execution policy:
 # `CpuThreaded` runs one band per thread under `Threads.@threads :static` (every band in turn
 # where a `:static` loop cannot start, `_static_or_serial`), `CpuPolyester` one band per
-# `Polyester.@batch` task (`_batch_run_bands!`, filled by `BramblePolyesterExt`), every other
-# CPU policy the single band serially. Each engine writes `out[idx]` only at its own point and
-# reads `out` nowhere else, so the bands' writes are disjoint whatever the differencing axis,
+# `Polyester.@batch` task (`_batch_run_bands!`, filled by `BramblePolyesterExt`),
+# `CpuThreadTeams` one band per team chunk (`_team_bands!`), every other CPU policy the
+# single band serially. Each engine writes `out[idx]` only at its own point and reads `out`
+# nowhere else, so the bands' writes are disjoint whatever the differencing axis,
 # and each point receives the very same sum, in the same order of directions, as serially.
 @inline _run_bands!(::CpuPolicy, f::F, args::Vararg{Any, N}) where {F, N} = f(args..., 1, 1)
 
 @noinline function _run_bands!(::CpuThreaded, f::F, args::Vararg{Any, N}) where {F, N}
     return _static_or_serial(_static_bands!, _serial_bands!, f, Threads.nthreads(), args...)
+end
+
+@noinline function _run_bands!(::CpuThreadTeams, f::F, args::Vararg{Any, N}) where {F, N}
+    return _team_bands!(f, Threads.nthreads(), args...)
 end
 
 """
