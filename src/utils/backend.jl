@@ -228,6 +228,28 @@ See also: [`CpuThreaded`](@ref), [`CpuSerial`](@ref), [`ExecutionPolicy`](@ref).
 struct CpuPolyester <: CpuPolicy end
 
 """
+    CpuThreadTeams() <: CpuPolicy
+
+ThreadTeams-backed execution policy.
+
+Named for the provider, matching [`CpuSerial`](@ref), [`CpuThreaded`](@ref) and
+[`CpuPolyester`](@ref), so the name makes the `using ThreadTeams` requirement self-evident.
+
+Directs grid operations and form assembly onto a worker team from `ThreadTeams.jl`. The
+sweeps this policy selects are implemented in the `BrambleThreadTeamsExt` package extension,
+not here: `using ThreadTeams` must be loaded before this policy reaches one of them, or the
+call errors naming the package, matching [`metal_backend`](@ref)'s precedent.
+
+It threads every operation [`CpuThreaded`](@ref) threads, and returns [`CpuThreaded`](@ref)'s
+results bitwise: at top level, nested in a user's `Threads.@threads` loop, and from
+concurrent tasks.
+
+See also: [`CpuThreaded`](@ref), [`CpuPolyester`](@ref), [`CpuSerial`](@ref),
+[`ExecutionPolicy`](@ref).
+"""
+struct CpuThreadTeams <: CpuPolicy end
+
+"""
     GpuPolicy <: ExecutionPolicy
 
 Abstract supertype for the policies a device executes, currently [`GpuKernel`](@ref).
@@ -337,7 +359,7 @@ Compile-time descriptor specifying vector type `VT`, matrix type `MT`, and execu
 - `VT<:DenseVector`: Concrete dense vector type (for CPU or GPU).
 - `MT<:AbstractMatrix`: Concrete matrix type (e.g. `SparseMatrixCSC{Float64, Int}` or `Matrix{Float64}`).
 - `EP<:ExecutionPolicy`: An [`ExecutionPolicy`](@ref), for example [`Serial`](@ref), [`Parallel`](@ref),
-  [`CpuPolyester`](@ref) or [`GpuKernel`](@ref).
+  [`CpuPolyester`](@ref), [`CpuThreadTeams`](@ref) or [`GpuKernel`](@ref).
 
 All three parameters must agree on [`locality`](@ref): a backend is meant to be wholly host --
 a `Vector` alongside a CPU sparse or dense matrix, run under a [`CpuPolicy`](@ref) -- or wholly

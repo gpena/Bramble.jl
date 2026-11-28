@@ -91,6 +91,7 @@ end
 _profile_label(::CpuSerial) = "Serial()"
 _profile_label(::CpuThreaded) = "Parallel()"
 _profile_label(::CpuPolyester) = "CpuPolyester()"
+_profile_label(::CpuThreadTeams) = "CpuThreadTeams()"
 
 _profile_spelling(policy) = "backend(policy = $(_profile_label(policy)))"
 
