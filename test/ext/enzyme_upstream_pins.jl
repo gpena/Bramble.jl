@@ -100,8 +100,9 @@ const _MF_INLINE = raw"""
 # gpena/Bramble.jl#1159: `form(Vₕ::GhostGridSpace, f::F) where {F}` in
 # src/assembly/ghost_assembly.jl specialises on `f`. Unspecialised, Enzyme's forward mode
 # reaches it through `runtime_generic_fwd`, whose shadow of the captured space has NULL
-# fields, and the process dies (signal 11, in `Rₕ` lowering the source). No upstream issue
-# yet: no bare reproducer.
+# fields, and the process dies (signal 11, in `Rₕ` lowering the source). The captured space
+# sits past Enzyme's 512-byte type-analysis offset in the closure; the bare pin
+# `_BARE_TYPE_OFFSET` below reproduces that without Bramble.
 const _GHOST_FORM_UNSPECIALISED = raw"""
     n0 = length(methods(Bramble.form))
     @eval Bramble function form(Vₕ::GhostGridSpace, f)
@@ -217,6 +218,40 @@ const _CORNER_REVERSE = raw"""
     _report(_relerr(g, ref) <= 1e-8, "enzyme=$g forwarddiff=$ref")
     """
 
+# Bare reproducer of #1159, in a child because it segfaults: a closure captures a struct
+# placed past byte 512, where Enzyme's type analysis stops (`maxtypeoffset`), and a dynamic
+# call reads a mutable object through it. Copied from
+# docs/notes/internals/ad_reductions/1159_ghost_form_segfault.jl, which says more. Nothing is
+# redefined, so the child reports the replacement as done.
+const _BARE_TYPE_OFFSET = raw"""
+    _replaced(true)
+    mutable struct _Points
+        x::Vector{Float64}
+        version::Int
+    end
+    struct _Space
+        m::_Points
+    end
+    struct _Form{S, F}
+        s::S
+        f::F
+    end
+    struct _Padded{F}
+        pad::NTuple{84, Float64}
+        form::F
+    end
+    _mk(S::_Space, @nospecialize(f)) = _Form(S, f)
+    _asm(A::_Padded, l::_Form) = sum(A.form.f, A.form.s.m.x) + sum(l.f, l.s.m.x)
+    let S = _Space(_Points(collect(0.0:0.25:1.0), 0))
+        A = _Padded(ntuple(_ -> 0.0, 84), _Form(_Space(_Points(collect(0.0:0.25:1.0), 0)), x -> 1.0))
+        f = p -> (l = Base.inferencebarrier(_mk)(S, x -> p[1] * x);
+        Base.inferencebarrier(_asm)(A, l)^2)
+        g = only(Enzyme.gradient(set_runtime_activity(Enzyme.Forward), Enzyme.Const(f), [0.7]))
+        exact = 2 * (5 + 0.7 * 2.5) * 2.5
+        _report(abs(g[1] - exact) <= 1e-8 * exact, "enzyme=$(g[1]) exact=$exact")
+    end
+    """
+
 # The bare pins' code, at top level: a rule must be defined outside a testset.
 if RUN_ENZYME
     struct _Mixed{A}
@@ -307,6 +342,13 @@ end
         # with a comprehension (gpena/Bramble.jl#1246).
         @testset "bare: splat of a Set (Enzyme.jl#4109)" begin
             @test_broken _set_splat_ok()
+        end
+
+        # No upstream issue yet. Bramble's ghost `form` specialises on `f`, so its call is
+        # static (gpena/Bramble.jl#1159).
+        @testset "bare: capture past the type-analysis offset, forward (#1159)" begin
+            _, ok = _pin(_BARE_TYPE_OFFSET)
+            @test_broken ok
         end
     end
 end
