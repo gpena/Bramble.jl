@@ -1246,9 +1246,8 @@ centered difference per direction:
     \\frac{h_{i+1}}{h_i + h_{i+1}}\\, \\textrm{D}_{-}\\textrm{u}_h(x_i).
 ```
 
-The same function as [`D̽ₕ`](@ref): the dispatch alias and the tuple-valued alias coincide
-for this family, so `∇̽ₕ` is simply another name for it, under the
-`∇` notation the other vectorial gradients share. In 1D it returns the bare grid function,
+The same function as [`D̽ₕ`](@ref), under the `∇` notation the other vectorial gradients
+share. The stem that takes the direction is [`D̽`](@ref). In 1D it returns the bare grid function,
 above a `D`-tuple. The first and last point along each direction have no truncated-boundary
 convention of their own and fall back to the one-sided difference the near side still
 defines, unlike [`∇cₕ`](@ref).

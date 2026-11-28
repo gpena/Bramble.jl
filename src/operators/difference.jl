@@ -1089,9 +1089,9 @@ end
                    "differences. `D̽ₕ(arg, d)` is [`D̽`](@ref)`(arg, d)`.")
 
 # `D̽ₕ(arg, d)` carried the direction before `D̽` was the dispatch name, and callers use it.
-# One untyped method forwards to `D̽`, so what `D̽` accepts, `Val`, `Int` or `Symbol`, is what
-# `D̽ₕ` accepts, and the arity-one tuple method above is untouched.
-@inline D̽ₕ(arg, d) = D̽(arg, d)
+# One method forwards a `Val`, `Int` or `Symbol` to `D̽`, and any other direction is a
+# `MethodError` on `D̽ₕ`. The arity-one tuple method above is untouched.
+@inline D̽ₕ(arg, d::Union{Val, Int, Symbol}) = D̽(arg, d)
 
 # ==============================================================================
 # Matrix forms for the three centred families
@@ -1839,7 +1839,7 @@ wherever an operator is, e.g. `innerₕ(p, div̽ₕ(v))`. Shares its name with t
 See also: [`ε̽ₕ`](@ref), [`divcₕ`](@ref).
 """
 function div̽ₕ(u::LazyOp{D}) where {D}
-    return foldl(+, ntuple(i -> D̽ₕ(u(i), Val(i)), Val(D)))
+    return foldl(+, ntuple(i -> cross_weighted_difference(u(i), Val(i)), Val(D)))
 end
 
 """
