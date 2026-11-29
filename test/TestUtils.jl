@@ -374,18 +374,27 @@ function traced_include(real_include::F, path) where {F}
     return result
 end
 
+# With no keywords, measure `f(args...)` itself. On Julia 1.14.0-beta1 an empty `kwargs...`
+# splat costs 16 B for some argument lists (`evaluate!(b, l, vₕ)` in
+# test/form/zero_allocations.jl), though the call alone allocates nothing.
 @inline function alloc_test(f::F, args...; kwargs...) where {F}
+    isempty(kwargs) && return _alloc_test_positional(f, args...)
     f(args...; kwargs...) # warm up
     return @allocated(f(args...; kwargs...))
+end
+
+@inline function _alloc_test_positional(f::F, args...) where {F}
+    f(args...) # warm up
+    return @allocated(f(args...))
 end
 
 # The allocation and bitwise guarantees are stated at `--optimize=1`. At `-O0` nothing is
 # inlined, so a wrapper that is free at `-O1` boxes a few hundred bytes (a Kronecker `mul!`
 # measured 528 B), and two kernels that round alike from `-O1` up can differ in the last bit
 # (`normₕ(u)` against `sqrt(innerₕ(u, u))`: no fused multiply-add, no SIMD reduction).
-# `@test alloc_ok(bytes)` and `@test bits_eq(a, b)` hold at `-O0` up to that and demand 0 B
-# and bitwise equality from `-O1` up, so the suite can run at `-O0`, about twice as fast as
-# at `-O1` (the run is compile-bound).
+# `@test alloc_ok(bytes)` and `@test bits_eq(a, b)` demand 0 B and bitwise equality from
+# `-O1` up, where every group runs, and tolerate that much at `-O0`, so a run there still
+# passes.
 const OPTIMIZED = Base.JLOptions().opt_level >= 1
 alloc_ok(bytes::Integer) = !OPTIMIZED || bytes == 0
 bits_eq(a::T, b::T) where {T <: AbstractFloat} = OPTIMIZED ? a === b : isapprox(a, b; rtol = 4eps(T))

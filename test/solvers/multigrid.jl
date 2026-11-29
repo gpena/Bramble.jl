@@ -13,7 +13,7 @@ using DifferentiationInterface: AutoForwardDiff
 import DifferentiationInterface as DI
 using Random
 using ..TestUtils: MG_SEED, TEST_DIMS, WITH_3D_TESTS, ZeroBasedVector, _mg_jitter_mesh, _mg_spd,
-                   _mg_transfer_meshes, alloc_ok
+                   _mg_transfer_meshes, alloc_ok, OPTIMIZED
 
 # Geometric multigrid. Meshes are non-uniform throughout: on a uniform
 # mesh rebuilding each level from the domain would nest too, and hide a hierarchy that does
@@ -907,12 +907,13 @@ struct _MGTag end
     end
 
     # The Float64 loop allocates per solve, not per cycle: a tighter tol runs more cycles
-    # for the same bytes.
+    # for the same bytes. Both comparisons here hold from `-O1` up; at `-O0` a cycle can box
+    # a few hundred bytes (288 B once, 2026-11-27), as `alloc_ok` allows.
     Ω = _mg_jitter_mesh(2, 17)
     P = gmg_preconditioner(_mg_spd, Ω)
     b = ones(npoints(Ω))
     loop(t) = (Bramble._gmg_solve_loop(P, b, :V, t, 100); @allocated Bramble._gmg_solve_loop(P, b, :V, t, 100))
-    @test loop(1e-3) == loop(1e-11)
+    @test !OPTIMIZED || loop(1e-3) == loop(1e-11)
     # A Dual load on a hierarchy of its own Dual type runs one cycle loop, not the split's
     # value solve first: the solve allocates what that one loop does.
     Ωu = mesh(domain(_mg_box(2)), (17, 17), (true, true))
@@ -921,7 +922,7 @@ struct _MGTag end
     whole() = @allocated Bramble._gmg_solve_loop(PD, bD, :V, 1e-10, 100)
     once() = @allocated Bramble._gmg_cycles_to_tol(PD, bD, :V, 1e-10, 100)
     whole(), once()
-    @test whole() == once()
+    @test !OPTIMIZED || whole() == once()
 end
 
 @testset "gmg_solve: complex load (#1217)" begin
