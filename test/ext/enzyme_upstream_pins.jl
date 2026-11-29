@@ -77,7 +77,11 @@ end
 # gpena/Bramble.jl#1168: `_mf_run_bands!(::CpuThreaded, ...)` in src/assembly/matrix_free.jl
 # stays `@noinline`. Inlined into its caller, Enzyme's reverse mode drops the derivative the
 # rule writes into the parts' `Ref` for a scalar the AST holds by value: zero for `c` in
-# `c * inner₊(∇ₕ(u), ∇ₕ(v))`. No upstream issue yet: no bare reproducer.
+# `c * inner₊(∇ₕ(u), ∇ₕ(v))`. The cause is Bramble's, not Enzyme's: `_mf_plan` is marked
+# inactive yet its plan holds the form by value, and after `_mf_product!`'s `plan.form === a`
+# the compiler may read the form's fields from the plan
+# (docs/notes/internals/ad_reductions/1168_inactive_plan_alias.md). An Enzyme release will
+# not flip this pin; a fix in Bramble will (gpena/Bramble.jl#1338).
 const _MF_INLINE = raw"""
     n0 = length(methods(Bramble._mf_run_bands!))
     @eval Bramble @inline _mf_run_bands!(p::CpuThreaded, s, a, plan, nbands::Int, walk = nothing) = _mf_run_bands!(
