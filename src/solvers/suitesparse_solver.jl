@@ -212,6 +212,6 @@ function suitesparse_qr_solve(
     A, F = _assembled_csc(
         a, l; dirichlet = dirichlet, dirichlet_components = dirichlet_components
     )
-    u = qr(A; kwargs...) \ F
+    u = suitesparse_qr_solve(A, F; kwargs...)
     return element(trial_space(a), u)
 end
