@@ -879,9 +879,16 @@ function run_isolated(hook::AbstractString, modes; policy::Symbol, separate = ()
     codes = Int[]
     results = Dict{Symbol, @NamedTuple{status::Symbol, relerr::Float64, entered::Bool}}()
     for g in groups
+        # One line per child on stderr, so a long run's log shows how far it has got.
+        println(stderr, "enzyme child: $policy $hook $(join(g, ',')) started")
+        flush(stderr)
+        t = time()
         code, got = run_child(hook, g; policy, rule, check_bounds)
         push!(codes, code)
         merge!(results, got)
+        status = join(("$m=$(haskey(got, m) ? got[m].status : :missing)" for m in g), ' ')
+        println(stderr, "enzyme child: $policy $hook $status exit=$code $(round(Int, time() - t)) s")
+        flush(stderr)
     end
     return codes, results
 end
