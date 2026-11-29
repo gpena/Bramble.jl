@@ -519,6 +519,11 @@ function _change_points!(Ωₕ::Mesh{D}, pts) where {D}
     return nothing
 end
 
+# The axes with axis `d` replaced by `ax`.
+@inline function _with_axis(axes::NTuple{D, _Axis}, ax::_Axis, d::Integer) where {D}
+    return ntuple(i -> i == d ? ax : axes[i], Val(D))
+end
+
 # Moves the points of axis `d` to `pts`, and bumps the version. The same point count keeps
 # every marker, as `set_points!` does on a `Mesh1D`, and a predicate label is refused as a
 # whole-mesh `change_points!` refuses it. A new count rebuilds `:boundary` and `:interior`,
@@ -532,7 +537,7 @@ function set_points!(Ωₕ::Mesh{D}, d::Integer, pts) where {D}
         _check_no_predicate_labels(Ωₕ,
             "set_points!(Ωₕ, d, pts) was asked to move",
             "change_points!(Ωₕ, markers(Ω), pts)")
-        axes = Base.setindex(s.axes, _store_axis!(ax, pts), d)
+        axes = _with_axis(s.axes, _store_axis!(ax, pts), d)
         _set_state!(Ωₕ, _updated(s; axes, version = s.version + 1))
         return nothing
     end
@@ -542,7 +547,7 @@ function set_points!(Ωₕ::Mesh{D}, d::Integer, pts) where {D}
         "Build mesh(Ω, npts) and call change_points!(Ωₕ, markers(Ω), pts) instead.")
     x = similar(ax.pts, length(pts))
     x .= pts
-    axes = Base.setindex(s.axes, _build_axis(x, ax.collapsed), d)
+    axes = _with_axis(s.axes, _build_axis(x, ax.collapsed), d)
     _set_state!(Ωₕ, _updated(s; axes, version = s.version + 1))
     fresh_markers = MeshMarkers()
     _ensure_geometric_markers!(fresh_markers, Ωₕ)
