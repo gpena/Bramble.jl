@@ -5,8 +5,9 @@ module GhostVectorOperatorsTests
 #
 # The reference is the operator on `lift(Wₕ, dofs)`, the padded `VectorElement`, read at
 # the physical nodes through `physical_indices`: the plain engines over the padded grid,
-# which share no slab code with the path under test. `CpuPolyester` is in
-# test/ext/ghost_vector_polyester.jl, where Polyester is loaded.
+# which share no facet traversal or padding with the path under test (both end in
+# `_compute_difference`). `CpuPolyester` is in test/ext/ghost_vector_polyester.jl, where
+# Polyester is loaded.
 
 using Test
 using Bramble
