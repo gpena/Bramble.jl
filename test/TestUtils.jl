@@ -259,12 +259,22 @@ end
 # Broken out so the `include` override below (installed once, outside this module) is a
 # one-line forward into it.
 #
-# Format: `▸ path` before the file, then `✓ path  time  peak (+growth)` after it, with the
-# columns aligned and nested includes indented two spaces per level. The growth is how far
-# the process peak rose during this file, which is what tells files apart. The compile time
-# is the JIT time spent inside the file, nested files included, summed over threads.
-# `test/timing.jl` parses these lines.
+# Format: `▸ path` before the file, then `✓ path  time  peak (+growth)  jit` after it, with the
+# columns aligned and nested includes indented two spaces per level, with the directory left
+# off a file that sits in its parent's (`test/timing.jl` restores it). The growth is how far
+# the process peak rose during this file, which is what tells files apart. `jit` is the
+# compile time spent inside the file, nested files included, summed over threads.
+# `test/timing.jl` parses these lines (from a pipe, so it sees both lines, at this precision).
+#
+# On a terminal the line is shorter (66 columns): the `k/N` progress leads the `✓` line, times
+# have one decimal, and a name over 26 characters is cut in the middle. A leaf file's `▸` line
+# is overwritten by its `✓` line.
 const TRACE_DEPTH = Ref(0)
+
+# On a terminal a leaf file's `▸` line stays unfinished until its `✓` line overwrites it, so a
+# file takes one line. Anything else (a pipe, CI) gets both lines, so a crash still names the
+# running file. True while such a `▸` line is the last thing printed.
+const TRACE_PENDING = Ref(false)
 
 # The files being included, innermost last, each with the testset that was current when it
 # began: a testset recorded into that testset is a top-level testset of the file, whatever
@@ -333,22 +343,48 @@ function _trace_leaves()
     return TRACE_LEAVES[]
 end
 
+# `s` cut to `width` characters by replacing its middle with `…`, so the extension survives.
+function _trace_cut(s, width)
+    length(s) <= width && return s
+    head = (width - 1) ÷ 2 - 1
+    tail = width - 1 - head
+    return first(s, head) * "…" * last(s, tail)
+end
+
 function traced_include(real_include::F, path) where {F}
     TRACE_TESTS || return real_include(Main, path)
     indent = "  "^TRACE_DEPTH[]
-    rel = trace_path(path)
+    full_rel = trace_path(path)
+    parent_dir = isempty(INCLUDE_STACK) ? "" : dirname(INCLUDE_STACK[end][1])
+    prefix = parent_dir * Base.Filesystem.path_separator
+    rel = !isempty(parent_dir) && startswith(full_rel, prefix) ? full_rel[(length(prefix) + 1):end] :
+          full_rel
     leaves = _trace_leaves()
     full = normpath(isabspath(path) ? path : joinpath(Base.source_dir(), path))
-    progress = full in leaves ? "  [$(TRACE_DONE[] += 1)/$(length(leaves))]" : ""
-    println("▸ ", indent, rel, progress)
+    k = full in leaves ? (TRACE_DONE[] += 1) : 0
+    progress = k == 0 ? "" : "  [$k/$(length(leaves))]"
+    tty = stdout isa Base.TTY
+    TRACE_PENDING[] && println()
+    TRACE_PENDING[] = false
+    if tty && k > 0
+        # Left open for the `✓` line to overwrite; it carries the progress then.
+        print("▸ ", indent, rel, progress)
+        TRACE_PENDING[] = true
+    else
+        println("▸ ", indent, rel, tty ? "" : progress)
+    end
     flush(stdout)
     rss0_gb = Sys.maxrss() / 1024^3
     compile0 = Base.cumulative_compile_time_ns()[1]
     t0 = time()
     TRACE_DEPTH[] += 1
-    push!(INCLUDE_STACK, (rel, Test.get_testset()))
+    push!(INCLUDE_STACK, (full_rel, Test.get_testset()))
     result = try
         real_include(Main, path)
+    catch
+        TRACE_PENDING[] && println()
+        TRACE_PENDING[] = false
+        rethrow()
     finally
         pop!(INCLUDE_STACK)
         TRACE_DEPTH[] -= 1
@@ -356,11 +392,25 @@ function traced_include(real_include::F, path) where {F}
     elapsed = time() - t0
     compile_s = (Base.cumulative_compile_time_ns()[1] - compile0) / 1e9
     maxrss_gb = Sys.maxrss() / 1024^3
-    println(
-        "✓ ", rpad(indent * rel, 52),
-        @sprintf("%8.2f s %6.2f GB (+%.2f) %7.2f s compile",
-            elapsed, maxrss_gb, maxrss_gb - rss0_gb, compile_s)
-    )
+    if TRACE_PENDING[]
+        print("\r\e[2K")
+        TRACE_PENDING[] = false
+    end
+    if tty
+        w = 2 * ndigits(length(leaves)) + 1
+        println(
+            "✓ ", lpad(k == 0 ? "" : "$k/$(length(leaves))", w), " ",
+            rpad(indent * _trace_cut(rel, 26 - length(indent)), 26),
+            @sprintf("%5.1fs %5.2fG +%.2f %4.1fs jit",
+                elapsed, maxrss_gb, maxrss_gb - rss0_gb, compile_s)
+        )
+    else
+        println(
+            "✓ ", rpad(indent * rel, 36),
+            @sprintf("%7.2fs %5.2fG +%.2f %6.2fs jit",
+                elapsed, maxrss_gb, maxrss_gb - rss0_gb, compile_s)
+        )
+    end
     flush(stdout)
     # A named, failing `@test` beats a SIGKILL with no indication which file was running --
     # the whole reason the trace above exists (see its comment). A `@testset` whose

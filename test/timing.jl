@@ -184,17 +184,24 @@ close(wr)
 wait(reader)
 
 # Nested `▸`/`✓` trace pairs give inclusive times; self time subtracts the children.
+# The trace drops a child's directory when it is its parent's, so the full path is the
+# parent's directory plus the shown one, unless no such file exists (a file from above).
+function full_path(shown, stack)
+    isempty(stack) && return shown
+    candidate = joinpath(dirname(stack[end][3]), shown)
+    return isfile(joinpath(TEST_DIR, candidate)) ? candidate : shown
+end
 rows = Tuple{String, Int, Float64, Float64, Float64}[]
 stack = Vector{Any}[]
 for line in LINES
     if (m = match(r"^▸ \s*(\S+)", line)) !== nothing
-        push!(stack, Any[m[1], 0.0])
-    elseif (m = match(r"^✓ \s*(\S+)\s+([\d.]+) s", line)) !== nothing
+        push!(stack, Any[m[1], 0.0, full_path(m[1], stack)])
+    elseif (m = match(r"^✓ \s*(\S+)\s+([\d.]+)s", line)) !== nothing
         wall = parse(Float64, m[2])
-        compile = parse(Float64, match(r"([\d.]+) s compile", line)[1])
-        child = pop!(stack)[2]
+        compile = parse(Float64, match(r"([\d.]+)s jit", line)[1])
+        top = pop!(stack)
         isempty(stack) || (stack[end][2] += wall)
-        push!(rows, (m[1], length(stack), wall, wall - child, compile))
+        push!(rows, (top[3], length(stack), wall, wall - top[2], compile))
     end
 end
 sort!(rows; by = r -> r[4], rev = true)
