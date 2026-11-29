@@ -36,6 +36,12 @@ Case: relsh4 | fwd | width 1 | wrong | 0.07499999999999996
 
 Verdict: construct: src/assembly/ghost_relations.jl:329, `_composite_relations` returns the parsed relations as a tuple from a call, and Enzyme's forward mode gives the datum of the third and fourth of four tractions a tangent equal to its value, whatever their facet, once that relation is passed on to another call (`_assemble_relation`, line 846)
 
+## Cause (2026-11-29, Enzyme 0.13.221)
+
+Enzyme's type analysis reads no further than `maxtypeoffset` into a value, 512 bytes by default. Each relation `_composite_relations` returns is 200 bytes, so the four sit at bytes 0, 200, 400 and 600 of the tuple, and the data of slots 3 and 4 lie past byte 512. With `Enzyme.API.maxtypeoffset!(4096)` the `_COMPOSITE_RELATIONS_CALL` pin in `test/ext/enzyme_upstream_pins.jl` gives slots 3 and 4 a relative error of 0.0, against 0.125 and 0.075 at the default. This also fits the slot shifts below: a smaller Dirichlet relation first moves the wrong slots to 4 and 5.
+
+`1226_bare.jl`, next to this note, reproduces it with no Bramble: four 216-byte structs copied from Pairs by a `@noinline` `map`. Slots 3 and 4 give 4.5 and 4.3 for a derivative of 4.0, the numbers of the Bramble case. Raising the limit, or shrinking the structs so every datum stays below byte 512, makes every slot exact, and so does building the structs in place without the Pairs and `map`. Inlining `_composite_relations` (the workaround) removes the copy through the returned tuple.
+
 ## What the runs say
 
 - `beta` reads the issue's number to the last digit: Enzyme gives 2.0431802469135802, ForwardDiff 1.9535802469135803. The difference, 0.0896, is `2 Σ dₖ ḋₖ` over seven entries of `d` whose tangent Enzyme sets to their own value.
@@ -54,7 +60,7 @@ Verdict: construct: src/assembly/ghost_relations.jl:329, `_composite_relations` 
 - Without `set_runtime_activity`, the whole case fails earlier (`nora`). The small case is wrong by the same amount (`relsnora`). Ruled out runtime activity, and a shadow that is the primal, as the cause.
 - The forward rules of `_dense_block_solve` and `_corner_entry` (ext/BrambleEnzymeExt/relations.jl) were not swapped. The wrong tangent is already in `_assemble_relation`'s load, which calls neither, and in `rels`, which reaches none of the relation rules. Ruled out.
 - `_one_sided_weights` reading mesh points built inside `f`, and the stores of `_one_sided_corners!`, feed `E`, which is right entry by entry, and the case stays wrong with the space built outside. Ruled out.
-- No Bramble-free reproducer was found. Pure-Julia stand-ins gave the right tangent: a `@noinline` builder of a tuple of four or twelve immutable structs `{Int, Int, Symbol, op, Float64, Int}`, with nested operator structs, a singleton scalar and a `Pair` parse as in `_composite_relations`, under the same `DifferentiationInterface` call. Without one the verdict stays `construct`. The wrong tangent is still Enzyme's, since the primal code has no path that turns a datum into its own derivative.
+- The first pure-Julia stand-ins gave the right tangent: a `@noinline` builder of a tuple of four or twelve immutable structs `{Int, Int, Symbol, op, Float64, Int}`, with nested operator structs, a singleton scalar and a `Pair` parse as in `_composite_relations`, under the same `DifferentiationInterface` call. Their structs were small, so every datum stayed below byte 512 (see Cause).
 
 ## For the fix
 
