@@ -1277,8 +1277,7 @@ end
 #
 # The fused sweep needs one band cut every unit agrees on: every unit it takes walks a grid of
 # the same size, under the same effective policy (the mechanism, `_run_bands!`, is chosen
-# once). A form that fails this (a composite on leaves of different sizes, or leaves whose
-# backends differ in policy or storage; element types cannot differ, a composite refuses them)
+# once). A form that fails this (a composite on leaves of different sizes, or mixed backends)
 # keeps the per-unit sweep above. Units with a test-side interpolation name their rows through
 # `locate_cell`, which no offset bounds; they are walked serially after the bands, as in the
 # per-unit sweep.
