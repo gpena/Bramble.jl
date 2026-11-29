@@ -2,7 +2,7 @@ module SpaceElementTypeTests
 
 using Test
 using Bramble
-using Bramble: Dcₕ, D̃ₕ, D̽ₕ, vector_type, matrix_type, norm₊
+using Bramble: CompositeGridSpace, Dcₕ, D̃ₕ, D̽ₕ, vector_type, matrix_type, norm₊
 using Bramble: Dcᵧ, Dcₓ, D̃ₓ, D̽ᵧ, D̽ₓ, D₋ᵧ, D₋ₓ, Mᵧ, Mₓ, inner₊ᵧ, inner₊ₓ, jumpₓ
 using Bramble: norminf, spacings
 # Internal since v3.0 (gpena/Bramble.jl#211): defined and documented, not exported.
@@ -155,6 +155,53 @@ const F32_BACKEND = backend(;
         @test norminf(gₕ) isa Float32
         @test inner₊ₓ(uₕ, uₕ) isa Float32
         @test inner₊ᵧ(uₕ, uₕ) isa Float32
+    end
+
+    # A composite's `eltype` is its first leaf's and `backend(V)` is the first leaf's, so a
+    # composite whose leaves differ in element type is refused when it is built, whichever
+    # way it is built (gpena/Bramble.jl#1304).
+    @testset "Composite refuses mixed element types" begin
+        W32 = gridspace(mesh(domain(interval(0.0f0, 1.0f0)), 11, false; backend = F32_BACKEND))
+        W64 = gridspace(mesh(domain(interval(0.0, 1.0)), 11, false))
+        @test eltype(W32) === Float32
+        @test eltype(W64) === Float64
+
+        @test_throws ArgumentError W32 × W64
+        @test_throws ArgumentError W64 × W32
+        @test_throws ArgumentError CompositeGridSpace((W32, W64))
+        @test_throws ArgumentError CompositeGridSpace(W32, W64)
+        @test_throws ArgumentError (W64 × W64) × W32
+        @test_throws ArgumentError W32 × (W64 × W64)
+        @test_throws ArgumentError (W32 × W32) × (W64 × W64)
+        @test_throws ArgumentError CompositeGridSpace(W64 × W64, W32)
+        @test_throws ArgumentError CompositeGridSpace{2, typeof((W32, W64))}((W32, W64))
+
+        # The message names each element type, in the order of the leaves.
+        refusal(f) = try
+            f()
+        catch e
+            sprint(showerror, e)
+        end
+        @test occursin("Float32 and Float64", refusal(() -> W32 × W64))
+        @test occursin("Float64 and Float32", refusal(() -> W64 × W32))
+
+        # A ghost product goes through the same constructor.
+        ghosted(W, T) = constrained(
+            gridspace(mesh(W); ghosts = (:xmin, :xmax)),
+            u -> (:xmin => ∂ₙ(u) => one(T), :xmax => ∂ₙ(u) => one(T)))
+        C32 = ghosted(W32, Float32)
+        C64 = ghosted(W64, Float64)
+        @test eltype(C32 × C32) === Float32
+        @test_throws ArgumentError C32 × C64
+        @test_throws ArgumentError C64 × C32
+
+        # One precision still builds, flat or nested, and keeps it.
+        for (W, T) in ((W32, Float32), (W64, Float64))
+            @test eltype(W × W) === T
+            @test eltype(W^Val(3)) === T
+            @test eltype(CompositeGridSpace(W × W, W)) === T
+            @test eltype(gridspace(mesh(W), Val(2))) === T
+        end
     end
 
     # A `Dual` domain under a policy-only backend (gpena/Bramble.jl#1131): the mesh rebuilds
