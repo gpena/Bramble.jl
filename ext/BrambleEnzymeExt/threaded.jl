@@ -8,6 +8,11 @@
 # own derivative loops run under `Threads.@threads :static`. No derivative loop calls a
 # `_serial_*` engine or `_static_or_serial`; a rule's primal is the entry's own call.
 #
+# `CpuThreadTeams` (gpena/Bramble.jl#1293) shares these rules. Each `_team_*` runner takes its
+# `_static_*` namesake's arguments, and the `Annotation{CpuThreaded}` rules take either
+# policy, so a team method is `CpuThreaded`'s task under one rule. The derivative loops run
+# on the team (`_each_task`, through Bramble's `_team_chunks!` hook) when the primal did.
+#
 # `_threaded_bands_ref!`, the band runner's caller around `_static_or_serial`, gets the
 # runner's rules too, so Enzyme never compiles that `try` around the sweep's point (#1179).
 #
@@ -53,16 +58,24 @@
 # `Enzyme.set_runtime_activity`, and a closure that reaches `out` only through a global gets
 # no gradient through that path.
 
-const _StaticBands = typeof(Bramble._static_bands!)
-const _StaticFor = typeof(Bramble._static_for!)
-const _StaticScatter = typeof(Bramble._static_scatter_for!)
-const _StaticPartials = typeof(Bramble._static_partials!)
-const _StaticBandColour = typeof(Bramble._static_band_colour!)
-const _StaticColour = typeof(Bramble._static_colour!)
-const _StaticCutBandColour = typeof(Bramble._static_cut_band_colour!)
+# Each runner's type, with its `_team_*` namesake where `CpuThreadTeams` has one (S1.2 kept
+# the arguments equal), so one rule serves both policies. `_threaded_bands_ref!` has none:
+# the team has no `try` to avoid.
+const _StaticBands = Union{typeof(Bramble._static_bands!), typeof(Bramble._team_bands!)}
+const _StaticFor = Union{typeof(Bramble._static_for!), typeof(Bramble._team_for!)}
+const _StaticScatter = Union{typeof(Bramble._static_scatter_for!),
+    typeof(Bramble._team_scatter_for!)}
+const _StaticPartials = Union{typeof(Bramble._static_partials!),
+    typeof(Bramble._team_partials!)}
+const _StaticBandColour = Union{typeof(Bramble._static_band_colour!),
+    typeof(Bramble._team_band_colour!)}
+const _StaticColour = Union{typeof(Bramble._static_colour!), typeof(Bramble._team_colour!)}
+const _StaticCutBandColour = Union{typeof(Bramble._static_cut_band_colour!),
+    typeof(Bramble._team_cut_band_colour!)}
 const _ThreadedBandsRef = typeof(Bramble._threaded_bands_ref!)
 const _KronFused = typeof(Bramble._kron_fused!)
-const _ThreadedKron = Annotation{<:KroneckerLinearOperator{<:Any, <:Any, <:Tuple, CpuThreaded}}
+const _Threaded = Union{CpuThreaded, CpuThreadTeams}
+const _ThreadedKron = Annotation{<:KroneckerLinearOperator{<:Any, <:Any, <:Tuple, <:_Threaded}}
 
 # Where a sweep is inactive (a ghost form's constant `A_pad` replay), Enzyme clones the
 # caller without frees, callees included, and stops at a runtime call it cannot clone
@@ -677,13 +690,28 @@ end
     return (_active_sum(lanes, first(ins), k, V), _active_sums(lanes, Base.tail(ins), k + 1, V)...)
 end
 
-# Runs `body(b)` for every task `b in 1:n`, one per thread under `Threads.@threads :static`.
+# Whether the primal under rule ran on the ThreadTeams team: set by a rule over a team
+# runner, read by `_each_task`, so a gradient is as parallel as its primal.
+const _ON_TEAM = ScopedValue(false)
+_on_team(::Any) = false
+_on_team(::CpuThreadTeams) = true
+_on_team(::KroneckerLinearOperator{<:Any, <:Any, <:Tuple, CpuThreadTeams}) = true
+_on_team(::Union{typeof(Bramble._team_bands!), typeof(Bramble._team_partials!),
+    typeof(Bramble._team_for!), typeof(Bramble._team_scatter_for!),
+    typeof(Bramble._team_band_colour!), typeof(Bramble._team_cut_band_colour!),
+    typeof(Bramble._team_colour!)}) = true
+
+# Runs `body(b)` for every task `b in 1:n`: on the team when the primal ran there (in order
+# on the caller when the team is held or the call is nested, as the primal's), else one per
+# thread under `Threads.@threads :static`.
 # Inside a threaded region a `:static` loop cannot start, and the entry's primal ran its
 # bands in order on the calling task (`_static_or_serial`); the derivative follows that
 # same branch. Every derivative loop of this file goes through it: the rules above
 # `_static_or_serial` (`_run_bands!`, `_kron_fused!`) are entered inside a user's region.
 @inline function _each_task(body::B, n::Int) where {B}
-    if Bramble._in_threaded_region()
+    if _ON_TEAM[]
+        Bramble._team_chunks!(body, n)
+    elseif Bramble._in_threaded_region()
         for b in 1:n
             body(b)
         end
@@ -777,23 +805,25 @@ end
 
 const _BANDS = Val(:bands)
 
-function EnzymeRules.forward(config::FwdConfig, func::Const{_StaticBands}, ::Type{RT},
+function EnzymeRules.forward(config::FwdConfig, func::Const{<:_StaticBands}, ::Type{RT},
         f::Annotation, nbands::Annotation, args::Vararg{Annotation, N}) where {RT, N}
-    _entered!(:_static_bands!)
-    if f isa _FixedBand
-        func.val(f.val, nbands.val, _vals(args)...)
-        _fixed_forward(config, f, nbands.val, args)
-    else
-        _closure_forward(config, () -> func.val(f.val, nbands.val, _vals(args)...),
-            _bands_task, nbands.val, _BANDS, (f, nbands, args...))
+    @with _ON_TEAM => _on_team(func.val) begin
+        _entered!(nameof(func.val))
+        if f isa _FixedBand
+            func.val(f.val, nbands.val, _vals(args)...)
+            _fixed_forward(config, f, nbands.val, args)
+        else
+            _closure_forward(config, () -> func.val(f.val, nbands.val, _vals(args)...),
+                _bands_task, nbands.val, _BANDS, (f, nbands, args...))
+        end
+        return nothing
     end
-    return nothing
 end
 
-function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_StaticBands},
+function EnzymeRules.augmented_primal(config::RevConfig, func::Const{<:_StaticBands},
         ::Type{RT}, f::Annotation, nbands::Annotation, args::Vararg{Annotation, N}) where {
         RT, N}
-    _entered!(:_static_bands!)
+    _entered!(nameof(func.val))
     prim() = func.val(f.val, nbands.val, _vals(args)...)
     if f isa _FixedBand
         tape = _fixed_tape(config, f, args)
@@ -803,13 +833,15 @@ function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_StaticBand
     return _closure_augmented(config, prim, _BANDS, (f, nbands, args...))
 end
 
-function EnzymeRules.reverse(config::RevConfig, func::Const{_StaticBands}, ::Type{RT}, tape,
+function EnzymeRules.reverse(config::RevConfig, func::Const{<:_StaticBands}, ::Type{RT}, tape,
         f::Annotation, nbands::Annotation, args::Vararg{Annotation, N}) where {RT, N}
-    if f isa _FixedBand
-        _fixed_reverse(config, f, nbands.val, args, tape)
-        return ntuple(_ -> nothing, Val(N + 2))
+    @with _ON_TEAM => _on_team(func.val) begin
+        if f isa _FixedBand
+            _fixed_reverse(config, f, nbands.val, args, tape)
+            return ntuple(_ -> nothing, Val(N + 2))
+        end
+        return _closure_reverse(config, _bands_task, nbands.val, _BANDS, (f, nbands, args...), tape)
     end
-    return _closure_reverse(config, _bands_task, nbands.val, _BANDS, (f, nbands, args...), tape)
 end
 
 # `_run_bands!(::CpuThreaded, f, out, args...)`, the accumulating, shift, ghost and
@@ -822,17 +854,19 @@ const _RunBands = typeof(Bramble._run_bands!)
 const _RUN = Val(:run)
 
 function EnzymeRules.forward(config::FwdConfig, func::Const{_RunBands}, ::Type{RT},
-        policy::Annotation{CpuThreaded}, f::Annotation, args::Vararg{Annotation, N}) where {
+        policy::Annotation{<:_Threaded}, f::Annotation, args::Vararg{Annotation, N}) where {
         RT, N}
-    _entered!(:_run_bands!)
-    ins = (policy, f, args...)
-    _closure_forward(config, () -> func.val(_vals(ins)...), _run_bands_task,
-        Threads.nthreads(), _RUN, ins)
-    return nothing
+    @with _ON_TEAM => _on_team(policy.val) begin
+        _entered!(:_run_bands!)
+        ins = (policy, f, args...)
+        _closure_forward(config, () -> func.val(_vals(ins)...), _run_bands_task,
+            Threads.nthreads(), _RUN, ins)
+        return nothing
+    end
 end
 
 function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_RunBands},
-        ::Type{RT}, policy::Annotation{CpuThreaded}, f::Annotation,
+        ::Type{RT}, policy::Annotation{<:_Threaded}, f::Annotation,
         args::Vararg{Annotation, N}) where {RT, N}
     _entered!(:_run_bands!)
     ins = (policy, f, args...)
@@ -840,67 +874,89 @@ function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_RunBands},
 end
 
 function EnzymeRules.reverse(config::RevConfig, func::Const{_RunBands}, ::Type{RT}, tape,
-        policy::Annotation{CpuThreaded}, f::Annotation, args::Vararg{Annotation, N}) where {
+        policy::Annotation{<:_Threaded}, f::Annotation, args::Vararg{Annotation, N}) where {
         RT, N}
-    return _closure_reverse(config, _run_bands_task, Threads.nthreads(), _RUN,
-        (policy, f, args...), tape)
+    @with _ON_TEAM => _on_team(policy.val) begin
+        return _closure_reverse(config, _run_bands_task, Threads.nthreads(), _RUN,
+            (policy, f, args...), tape)
+    end
 end
 
 # `_static_for!(v, idxs, f)` and `_static_scatter_for!(mats, idxs, g)`: one slab of `idxs`
 # per thread.
-for (F, hook, task, shape) in ((_StaticFor, :_static_for!, _for_task, Val(:for)),
-    (_StaticScatter, :_static_scatter_for!, _scatter_task, Val(:scatter)))
+for (F, task, shape) in ((_StaticFor, _for_task, Val(:for)),
+    (_StaticScatter, _scatter_task, Val(:scatter)))
     @eval begin
-        function EnzymeRules.forward(config::FwdConfig, func::Const{$F}, ::Type{RT},
+        function EnzymeRules.forward(config::FwdConfig, func::Const{<:$F}, ::Type{RT},
                 v::Annotation, idxs::Annotation, f::Annotation) where {RT}
-            _entered!($(QuoteNode(hook)))
-            _closure_forward(config, () -> func.val(v.val, idxs.val, f.val), $task,
-                Threads.nthreads(), $shape, (v, idxs, f))
-            return nothing
+            @with _ON_TEAM => _on_team(func.val) begin
+                _entered!(nameof(func.val))
+                _closure_forward(config, () -> func.val(v.val, idxs.val, f.val), $task,
+                    Threads.nthreads(), $shape, (v, idxs, f))
+                return nothing
+            end
         end
 
-        function EnzymeRules.augmented_primal(config::RevConfig, func::Const{$F},
+        function EnzymeRules.augmented_primal(config::RevConfig, func::Const{<:$F},
                 ::Type{RT}, v::Annotation, idxs::Annotation, f::Annotation) where {RT}
-            _entered!($(QuoteNode(hook)))
+            _entered!(nameof(func.val))
             return _closure_augmented(config, () -> func.val(v.val, idxs.val, f.val),
                 $shape, (v, idxs, f))
         end
 
-        function EnzymeRules.reverse(config::RevConfig, func::Const{$F}, ::Type{RT}, tape,
+        function EnzymeRules.reverse(config::RevConfig, func::Const{<:$F}, ::Type{RT}, tape,
                 v::Annotation, idxs::Annotation, f::Annotation) where {RT}
-            return _closure_reverse(config, $task, Threads.nthreads(), $shape,
-                (v, idxs, f), tape)
+            @with _ON_TEAM => _on_team(func.val) begin
+                return _closure_reverse(config, $task, Threads.nthreads(), $shape,
+                    (v, idxs, f), tape)
+            end
         end
     end
+end
+
+# `_partials(T)`, the buffer a team reduction sums into, looks it up in task-local storage, an
+# `IdDict` read Enzyme cannot differentiate in forward mode (`jl_eqtable_get`). Forward gets
+# the primal's buffer with a zeroed shadow for each lane, which the `_team_partials!` rule
+# then fills. Reverse differentiates the lookup itself.
+function EnzymeRules.forward(config::FwdConfig, func::Const{typeof(Bramble._partials)},
+        ::Type{RT}, T::Const) where {RT}
+    p = func.val(T.val)
+    W = EnzymeRules.width(config)
+    shadows = ntuple(_ -> zero(p), Val(W))
+    return _kron_return(config, (; val = p, dval = W == 1 ? only(shadows) : shadows))
 end
 
 # `_static_partials!(partials, n, band, args...)`: `partials[k] = band(args..., k)`, one `k`
 # per task.
 const _PARTIALS = Val(:partials)
 
-function EnzymeRules.forward(config::FwdConfig, func::Const{_StaticPartials}, ::Type{RT},
+function EnzymeRules.forward(config::FwdConfig, func::Const{<:_StaticPartials}, ::Type{RT},
         partials::Annotation, n::Annotation, band::Annotation,
         args::Vararg{Annotation, N}) where {RT, N}
-    _entered!(:_static_partials!)
-    _closure_forward(config, () -> func.val(partials.val, n.val, band.val, _vals(args)...),
-        _partials_task, n.val, _PARTIALS, (partials, n, band, args...))
-    return nothing
+    @with _ON_TEAM => _on_team(func.val) begin
+        _entered!(nameof(func.val))
+        _closure_forward(config, () -> func.val(partials.val, n.val, band.val, _vals(args)...),
+            _partials_task, n.val, _PARTIALS, (partials, n, band, args...))
+        return nothing
+    end
 end
 
-function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_StaticPartials},
+function EnzymeRules.augmented_primal(config::RevConfig, func::Const{<:_StaticPartials},
         ::Type{RT}, partials::Annotation, n::Annotation, band::Annotation,
         args::Vararg{Annotation, N}) where {RT, N}
-    _entered!(:_static_partials!)
+    _entered!(nameof(func.val))
     return _closure_augmented(config,
         () -> func.val(partials.val, n.val, band.val, _vals(args)...), _PARTIALS,
         (partials, n, band, args...))
 end
 
-function EnzymeRules.reverse(config::RevConfig, func::Const{_StaticPartials}, ::Type{RT},
+function EnzymeRules.reverse(config::RevConfig, func::Const{<:_StaticPartials}, ::Type{RT},
         tape, partials::Annotation, n::Annotation, band::Annotation,
         args::Vararg{Annotation, N}) where {RT, N}
-    return _closure_reverse(config, _partials_task, n.val, _PARTIALS,
-        (partials, n, band, args...), tape)
+    @with _ON_TEAM => _on_team(func.val) begin
+        return _closure_reverse(config, _partials_task, n.val, _PARTIALS,
+            (partials, n, band, args...), tape)
+    end
 end
 
 # The bilinear and linear sweeps' runners: `point` holds the written storage and the term,
@@ -910,32 +966,36 @@ end
 # mask spilled there with its padding stopped it with `EnzymeNoTypeError` (#1179).
 const _POINT = Val(:point)
 
-for (F, hook, task, ntasks) in (
-    (_StaticBandColour, :_static_band_colour!, _band_colour_task, :(length(ins[3].val))),
-    (_ThreadedBandsRef, :_threaded_bands_ref!, _band_colour_task, :(length(ins[3].val))),
-    (_StaticColour, :_static_colour!, _colour_task, :(Threads.nthreads())),
-    (_StaticCutBandColour, :_static_cut_band_colour!, _cut_task, :(length(ins[3].val))))
+for (F, task, ntasks) in (
+    (_StaticBandColour, _band_colour_task, :(length(ins[3].val))),
+    (_ThreadedBandsRef, _band_colour_task, :(length(ins[3].val))),
+    (_StaticColour, _colour_task, :(Threads.nthreads())),
+    (_StaticCutBandColour, _cut_task, :(length(ins[3].val))))
     @eval begin
-        function EnzymeRules.forward(config::FwdConfig, func::Const{$F}, ::Type{RT},
+        function EnzymeRules.forward(config::FwdConfig, func::Const{<:$F}, ::Type{RT},
                 point::Annotation, args::Vararg{Annotation, N}) where {RT, N}
-            _entered!($(QuoteNode(hook)))
-            ins = (point, args...)
-            _closure_forward(config, () -> func.val(_vals(ins)...), $task, $ntasks, _POINT,
-                ins)
-            return nothing
+            @with _ON_TEAM => _on_team(func.val) begin
+                _entered!(nameof(func.val))
+                ins = (point, args...)
+                _closure_forward(config, () -> func.val(_vals(ins)...), $task, $ntasks, _POINT,
+                    ins)
+                return nothing
+            end
         end
 
-        function EnzymeRules.augmented_primal(config::RevConfig, func::Const{$F},
+        function EnzymeRules.augmented_primal(config::RevConfig, func::Const{<:$F},
                 ::Type{RT}, point::Annotation, args::Vararg{Annotation, N}) where {RT, N}
-            _entered!($(QuoteNode(hook)))
+            _entered!(nameof(func.val))
             ins = (point, args...)
             return _closure_augmented(config, () -> func.val(_vals(ins)...), _POINT, ins)
         end
 
-        function EnzymeRules.reverse(config::RevConfig, func::Const{$F}, ::Type{RT}, tape,
+        function EnzymeRules.reverse(config::RevConfig, func::Const{<:$F}, ::Type{RT}, tape,
                 point::Annotation, args::Vararg{Annotation, N}) where {RT, N}
-            ins = (point, args...)
-            return _closure_reverse(config, $task, $ntasks, _POINT, ins, tape)
+            @with _ON_TEAM => _on_team(func.val) begin
+                ins = (point, args...)
+                return _closure_reverse(config, $task, $ntasks, _POINT, ins, tape)
+            end
         end
     end
 end
@@ -944,7 +1004,8 @@ end
 # into one band per thread, each band `_kron_line_band!`.
 const _KRON = Val(:kron)
 
-# The return as `RT` asks for it: `y`'s value and shadow, either, or neither.
+# The return as `RT` asks for it: `y`'s value and shadow (`y.val`, `y.dval`), either, or
+# neither. `_partials`' forward rule uses it too.
 function _kron_return(config, y)
     p, s = EnzymeRules.needs_primal(config), EnzymeRules.needs_shadow(config)
     W = EnzymeRules.width(config)
@@ -957,11 +1018,13 @@ end
 function EnzymeRules.forward(config::FwdConfig, func::Const{_KronFused}, ::Type{RT},
         loc::Annotation, y::Annotation, K::_ThreadedKron, x::Annotation, cs::Annotation,
         β::Annotation) where {RT}
-    _entered!(:_kron_fused!)
-    ins = (loc, y, K, x, cs, β)
-    _closure_forward(config, () -> func.val(_vals(ins)...), _kron_task, Threads.nthreads(),
-        _KRON, ins)
-    return _kron_return(config, y)
+    @with _ON_TEAM => _on_team(K.val) begin
+        _entered!(:_kron_fused!)
+        ins = (loc, y, K, x, cs, β)
+        _closure_forward(config, () -> func.val(_vals(ins)...), _kron_task, Threads.nthreads(),
+            _KRON, ins)
+        return _kron_return(config, y)
+    end
 end
 
 function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_KronFused},
@@ -978,8 +1041,10 @@ end
 function EnzymeRules.reverse(config::RevConfig, func::Const{_KronFused}, ::Type{RT}, tape,
         loc::Annotation, y::Annotation, K::_ThreadedKron, x::Annotation, cs::Annotation,
         β::Annotation) where {RT}
-    return _closure_reverse(config, _kron_task, Threads.nthreads(), _KRON,
-        (loc, y, K, x, cs, β), tape)
+    @with _ON_TEAM => _on_team(K.val) begin
+        return _closure_reverse(config, _kron_task, Threads.nthreads(), _KRON,
+            (loc, y, K, x, cs, β), tape)
+    end
 end
 
 const _MFRunBands = typeof(Bramble._mf_run_bands!)
@@ -990,22 +1055,24 @@ const _MFRunBands = typeof(Bramble._mf_run_bands!)
 # form through `form`, whose shadow carries every coefficient's. The plan's build walks the
 # form with untyped collectors that Enzyme cannot compile (a scalar in the AST crashed it,
 # a segfault in its dead-code pass), so the build is inactive, as under `CpuPolyester`.
-EnzymeRules.inactive(::typeof(Bramble._mf_plan), ::CpuThreaded, args...) = nothing
+EnzymeRules.inactive(::typeof(Bramble._mf_plan), ::_Threaded, args...) = nothing
 const _MFPARTS = Val(:mfparts)
 const _MFSinkRef = Annotation{<:Base.RefValue{<:Bramble.ActionSink}}
 
 function EnzymeRules.forward(config::FwdConfig, func::Const{_MFRunBands}, ::Type{RT},
-        policy::Annotation{CpuThreaded}, s::_MFSinkRef, parts::Annotation{<:Base.RefValue},
+        policy::Annotation{<:_Threaded}, s::_MFSinkRef, parts::Annotation{<:Base.RefValue},
         form::Annotation{<:Base.RefValue}, nbands::Annotation{Int}) where {RT}
-    _entered!(:_mf_run_bands!)
-    ins = (policy, s, Const(_mf_info(parts.val)), form, nbands)
-    _closure_forward(config, () -> func.val(policy.val, s.val, parts.val, form.val, nbands.val),
-        _mf_parts_task, nbands.val, _MFPARTS, ins)
-    return nothing
+    @with _ON_TEAM => _on_team(policy.val) begin
+        _entered!(:_mf_run_bands!)
+        ins = (policy, s, Const(_mf_info(parts.val)), form, nbands)
+        _closure_forward(config, () -> func.val(policy.val, s.val, parts.val, form.val, nbands.val),
+            _mf_parts_task, nbands.val, _MFPARTS, ins)
+        return nothing
+    end
 end
 
 function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_MFRunBands},
-        ::Type{RT}, policy::Annotation{CpuThreaded}, s::_MFSinkRef,
+        ::Type{RT}, policy::Annotation{<:_Threaded}, s::_MFSinkRef,
         parts::Annotation{<:Base.RefValue}, form::Annotation{<:Base.RefValue},
         nbands::Annotation{Int}) where {RT}
     _entered!(:_mf_run_bands!)
@@ -1015,8 +1082,10 @@ function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_MFRunBands
 end
 
 function EnzymeRules.reverse(config::RevConfig, func::Const{_MFRunBands}, ::Type{RT}, tape,
-        policy::Annotation{CpuThreaded}, s::_MFSinkRef, parts::Annotation{<:Base.RefValue},
+        policy::Annotation{<:_Threaded}, s::_MFSinkRef, parts::Annotation{<:Base.RefValue},
         form::Annotation{<:Base.RefValue}, nbands::Annotation{Int}) where {RT}
-    ins = (policy, s, Const(_mf_info(parts.val)), form, nbands)
-    return _closure_reverse(config, _mf_parts_task, nbands.val, _MFPARTS, ins, tape)
+    @with _ON_TEAM => _on_team(policy.val) begin
+        ins = (policy, s, Const(_mf_info(parts.val)), form, nbands)
+        return _closure_reverse(config, _mf_parts_task, nbands.val, _MFPARTS, ins, tape)
+    end
 end
