@@ -59,11 +59,13 @@
 #     [[arm]]      name, tree, commit, dirty, unified, precompile_workload
 #     [[row]]      arm, dim, phase, first_s, compile_s, instances, warm_s, warm_bytes, ...
 #     [[package]]  arm, precompile_s, load_s, invalidations (unique invalidated instances)
-#     [[ad]]       arm, kind, mode, policy, dim, status, first_s, warm_s, grad_norm
+#     [[ad]]       arm, kind, mode, policy, dim, status, first_s, warm_s, warm_bytes, grad_norm
 #
 # An `[[ad]]` row whose status is not `ok` is a finding: a gradient that errors, aborts or
 # is not finite is data, not a failure of the script. `grad_norm` is the one-norm of the
-# gradient, so a reverse and a forward row of one case can be compared.
+# gradient, so a reverse and a forward row of one case can be compared. `warm_bytes` is the
+# memory of the minimum sample of the warm gradient call, as in `[[row]]`, and -1 on a row
+# whose status is not `ok`.
 #
 # Its children run one at a time, so the caller's slot covers them: do not wrap the script
 # in a deeper `julia_slot.sh`.
@@ -343,7 +345,8 @@ function warm(op, args...)
     thunk = () -> op(args...)
     bench = @benchmarkable $thunk() samples = SAMPLES seconds = SECS
     tune!(bench)
-    return time(minimum(run(bench))) / 1.0e9
+    best = minimum(run(bench))
+    return time(best) / 1.0e9, memory(best)
 end
 
 function run_ad()
@@ -351,13 +354,14 @@ function run_ad()
     f, x = KIND == "assemble" ? objective_assemble(Ω) : objective_points(Ω)
     op = MODE == "reverse" ? reverse_gradient : forward_gradient
     r = first_call(op, f, x)
-    status, warm_s, norm1 = r.status, 0.0, 0.0
+    status, warm_s, bytes, norm1 = r.status, 0.0, -1, 0.0
     if r.ok
         norm1 = sum(abs, r.val)
         isfinite(norm1) || (status = "not finite")
-        warm_s = Base.invokelatest(warm, op, f, x)
+        warm_s, bytes = Base.invokelatest(warm, op, f, x)
+        status == "ok" || (bytes = -1)
     end
-    println("AD\t", status, "\t", r.first_s, "\t", warm_s, "\t", norm1)
+    println("AD\t", status, "\t", r.first_s, "\t", warm_s, "\t", norm1, "\t", bytes)
     return nothing
 end
 
@@ -614,7 +618,7 @@ function measure_ad(arm::Arm, env::Env, case, opts, dir)
         arm.unified ? "unified" : "old", opts["smoke"] ? "smoke" : "full"]
     r = run_child(env, args, opts["threads"])
     row = Dict{String, Any}("arm" => arm.name, "kind" => kind, "mode" => mode,
-        "policy" => policy, "dim" => dim)
+        "policy" => policy, "dim" => dim, "warm_bytes" => -1)
     fields = r.code == 0 && r.signal == 0 ? tagged(r.out, "AD") : []
     if isempty(fields)
         last_line = last(split(strip(r.err), '\n'))
@@ -628,6 +632,7 @@ function measure_ad(arm::Arm, env::Env, case, opts, dir)
         row["first_s"] = parse(Float64, f[2])
         row["warm_s"] = parse(Float64, f[3])
         row["grad_norm"] = parse(Float64, f[4])
+        row["warm_bytes"] = parse(Int, f[5])
     end
     return row
 end
@@ -668,6 +673,9 @@ function aggregate_ad(launches::Vector{Dict{String, Any}})
             for f in ("first_s", "warm_s", "grad_norm")
                 row[f] = median([r[f] for r in rs])
             end
+            row["warm_bytes"] = round(Int, median([r["warm_bytes"] for r in rs]))
+        else
+            row["warm_bytes"] = -1
         end
         push!(out, row)
     end
