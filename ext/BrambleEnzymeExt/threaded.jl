@@ -449,6 +449,12 @@ end
 @inline _written(::Val{:scatter}, h::Tuple) = h
 @inline _written(::Val{:point}, h) = _point_out(h)
 @inline _written(::Val{:mfparts}, h::Bramble.ActionSink) = (h.y,)
+# The ghost matrix-free product's bands (`_ghost_mf_walk_band!`) take `(y, op, α, β, s)` behind a
+# `Ref`: they write `y` and the padded rows `s.y`, which the same band reads back.
+@inline function _written(::Val{:bands}, h::Tuple{Any, Bramble.GhostMatrixFreeOperator,
+        Any, Any, Bramble.ActionSink})
+    return (h[1], h[5].y)
+end
 @inline _written(::Val, h) = (h,)
 
 # The mutable storage under an array: a view's or a reshape's parent, down to the buffer a
