@@ -144,5 +144,9 @@ include("exporters/common.jl")
 include("exporters/vtk_export.jl")
 include("exporters/pgfplots_export.jl")
 
+include("mesh/mesh_unified_consumers.jl")
+include("mesh/mesh_unified_ghost.jl")
+include("mesh/mesh_unified_fitted.jl")
+
 include("precompile.jl")
 end
