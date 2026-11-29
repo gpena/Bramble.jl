@@ -45,9 +45,10 @@ end
 # workload also caches its entry method. Assembly and the matrix-free and Kronecker
 # products are cached for this form's terms only. Left out: a region whose closure
 # carries a user function or expression (`Rₕ!`, `avgₕ!`, a broadcast, the semidiscrete
-# coefficient refill, the ghost time-datum band `_TimeDatumBand{typeof(gdata)}`), which
-# no workload can name; `jacobian!`, which needs ForwardDiff; and the other directions
-# and dimensions (one call per method, never per type or dimension).
+# coefficient refill, the ghost time-datum band (`_TimeDatumBand`), which carries the
+# user's boundary data function), which no workload can name; `jacobian!`, which needs
+# ForwardDiff; and the other directions and dimensions (one call per method, never per
+# type or dimension).
 if Bramble.PRECOMPILE_WORKLOAD
     @setup_workload begin
         @compile_workload begin
