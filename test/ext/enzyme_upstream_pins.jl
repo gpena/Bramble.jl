@@ -364,7 +364,7 @@ end
         # EnzymeAD/Enzyme.jl#392: reverse mode through a `Polyester.@batch` loop throws
         # `IllegalTypeAnalysisException` on the `BatchClosure` store. Bramble's
         # `CpuPolyester` hooks carry their own rules (BrambleEnzymePolyesterExt).
-        @testset "bare: Polyester.@batch reverse (Enzyme.jl#392)" begin
+        @testset "bare: @batch reverse (Enzyme.jl#392)" begin
             function sq!(y, x)
                 Polyester.@batch for i in eachindex(y)
                     y[i] = x[i]^2
@@ -386,7 +386,7 @@ end
         # So Bramble's threaded and Polyester hooks take their kernels, sinks, plans and
         # `Broadcasted` trees behind a `Ref` (`_sweep_for!`, `_mf_run_bands!`,
         # `_threaded_bands!`, `_polyester_broadcast!`, gpena/Bramble.jl#1179).
-        @testset "bare: rule on a mixed struct (Enzyme.jl#3875)" begin
+        @testset "bare: mixed-struct rule (Enzyme.jl#3875)" begin
             @test_broken _mixed_struct_rule_runs()
         end
 
@@ -399,7 +399,7 @@ end
 
         # EnzymeAD/Enzyme.jl#4142. Bramble's ghost `form` specialises on `f`, so its call is
         # static (gpena/Bramble.jl#1159).
-        @testset "bare: capture past the type-analysis offset, forward (Enzyme.jl#4142)" begin
+        @testset "bare: capture offset (Enzyme.jl#4142)" begin
             _, ok = _pin(_BARE_TYPE_OFFSET)
             @test_broken ok
         end
@@ -408,7 +408,7 @@ end
         # tuple and get a tangent equal to it (4.5 and 4.3). Slots 1 and 2 are right today.
         # Bramble's `_composite_relations` is `@inline`, so the tuple is not passed through
         # a call (gpena/Bramble.jl#1226).
-        @testset "bare: tuple slots past the type-analysis offset, forward (Enzyme.jl#4142)" begin
+        @testset "bare: tuple offset (Enzyme.jl#4142)" begin
             @test _rel_slot(1) ≈ 4.0 && _rel_slot(2) ≈ 4.0
             @test_broken _rel_slot(3) ≈ 4.0 && _rel_slot(4) ≈ 4.0
         end
@@ -416,7 +416,7 @@ end
         # EnzymeAD/Enzyme.jl#4143 (#3908 is a reallocation bug of the same kind). Bramble's
         # reverse rules on `_corner_entry` refuse an active corner entry
         # (gpena/Bramble.jl#1180).
-        @testset "bare: push! that grows the vector, reverse (Enzyme.jl#4143)" begin
+        @testset "bare: growing push! (Enzyme.jl#4143)" begin
             @test_broken _four_pushes_ok()
         end
     end
