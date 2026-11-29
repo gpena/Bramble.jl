@@ -357,7 +357,7 @@ function traced_include(real_include::F, path) where {F}
     full_rel = trace_path(path)
     parent_dir = isempty(INCLUDE_STACK) ? "" : dirname(INCLUDE_STACK[end][1])
     prefix = parent_dir * Base.Filesystem.path_separator
-    rel = !isempty(parent_dir) && startswith(full_rel, prefix) ? full_rel[length(prefix) + 1:end] :
+    rel = !isempty(parent_dir) && startswith(full_rel, prefix) ? full_rel[(length(prefix) + 1):end] :
           full_rel
     leaves = _trace_leaves()
     full = normpath(isabspath(path) ? path : joinpath(Base.source_dir(), path))
