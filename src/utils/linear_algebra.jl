@@ -368,6 +368,60 @@ end
     return nothing
 end
 
+# `_run_bands!` picks how the bands run from the execution policy:
+# `CpuThreaded` runs one band per thread under `Threads.@threads :static` (every band in turn
+# where a `:static` loop cannot start, `_static_or_serial`), `CpuPolyester` one band per
+# `Polyester.@batch` task (`_batch_run_bands!`, filled by `BramblePolyesterExt`), every other
+# CPU policy the single band serially. Each engine writes `out[idx]` only at its own point and
+# reads `out` nowhere else, so the bands' writes are disjoint whatever the differencing axis,
+# and each point receives the very same sum, in the same order of directions, as serially.
+@inline _run_bands!(::CpuPolicy, f::F, args::Vararg{Any, N}) where {F, N} = f(args..., 1, 1)
+
+@noinline function _run_bands!(::CpuThreaded, f::F, args::Vararg{Any, N}) where {F, N}
+    return _static_or_serial(_static_bands!, _serial_bands!, f, Threads.nthreads(), args...)
+end
+
+"""
+    _batch_run_bands!(f, nbands::Int, args...) -> Nothing
+
+[`CpuPolyester`](@ref)'s `_run_bands!`, filled by `BramblePolyesterExt` (one `f(args...,
+nbands, b)` per band under `Polyester.@batch`).
+Its `src/` method only throws, naming Polyester; `BramblePolyesterExt` defines the one that
+runs.
+"""
+@noinline function _batch_run_bands!(f, nbands::Int, args::Vararg{Any, N}) where {N}
+    return _throw_cpubatch_without_polyester(:_batch_run_bands!)
+end
+
+# `_run_bands!` hands `_batch_run_bands!` its kernel behind a `Ref`, as `_sweep_for!` does
+# `_batch_for!`'s (above): an Enzyme rule cannot take a by-value kernel
+# that mixes arrays with plain numbers (BrambleEnzymePolyesterExt). Every argument after
+# `out` that may mix them, an immutable value that is not isbits and not an array (a
+# closure, a struct, a tuple of arrays), crosses as `Ref(_BandArg(a))` (`_band_box`): the
+# `_BandArg` marks the box as this method's, so a caller's own `Ref` passes untouched. The
+# method below unwraps them all for `BramblePolyesterExt`'s sweep; the two inline, so a
+# plain call allocates no `Ref`.
+@inline function _run_bands!(::CpuPolyester, f::F, args::Vararg{Any, N}) where {F, N}
+    return _late(_batch_run_bands!, Ref(f), Threads.nthreads(), map(_band_box, args)...)
+end
+
+struct _BandArg{T}
+    x::T
+end
+
+@inline function _band_boxed(::Type{T}) where {T}
+    return !(isbitstype(T) || ismutabletype(T) || T <: AbstractArray)
+end
+@inline _band_box(a::T) where {T} = _band_boxed(T) ? Ref(_BandArg(a)) : a
+@inline _band_unbox(a) = a
+@inline _band_unbox(a::_BandArg) = a.x
+@inline _band_unbox(r::Base.RefValue{<:_BandArg}) = r[].x
+
+@inline function _batch_run_bands!(
+        r::Base.RefValue, nbands::Int, out::AbstractVector, rest::Vararg{Any, N}) where {N}
+    return _late(_batch_run_bands!, r[], nbands, out, map(_band_unbox, rest)...)
+end
+
 """
     _threaded_for!(v::AbstractArray, idxs, f::Function) -> Nothing
 

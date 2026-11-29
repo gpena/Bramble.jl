@@ -855,8 +855,7 @@ end
 # loop is compiled into, so that they are constants there. Weights are live. When the
 # operator's cached geometry `geom` answers the term (`_mf_evaluator`), they come from it
 # instead, over every point with a stencil (`_mf_whole_box`), and no shell is left to scatter.
-# The stencils read a ghost space as the walk does (`_walk_space`): through its walk state,
-# or the space itself for a term reading a component.
+# The stencils read a ghost space as the walk does (`_walk_space`): through its walk state.
 @noinline function _mf_gather!(
         y, x, α, mask, geom, term::TERM, sp0, rs::Int, cs::Int, tr::Val,
         cut::UnitRange{Int}, live = nothing

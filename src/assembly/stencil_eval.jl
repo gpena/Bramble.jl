@@ -121,26 +121,6 @@ _all_interpolated(side::_InterpSide, op::UnaryWrapper) = _all_interpolated(side,
 _has_interp(side::_InterpSide, op::UnaryWrapper) = _has_interp(side, op.inner_op)
 _is_dirac(op::UnaryWrapper) = _is_dirac(op.inner_op)
 
-"""
-    TappedNode{D, Dim}
-
-The nodes whose stencil is ordered taps from {+1, 0, -1} along `Dim` with per-node weights:
-the one-sided, extended and second differences, the three averages, and the jump. `ShiftNode` is not
-one of them -- it relabels its child's whole stencil rather than combining taps.
-"""
-const TappedNode{D, Dim} = Union{
-    BackwardDifference{D, Dim},
-    ForwardDifference{D, Dim},
-    CenteredDifference{D, Dim},
-    StarDifference{D, Dim},
-    CrossWeightedDifference{D, Dim},
-    SecondDifference{D, Dim},
-    BackwardAverage{D, Dim},
-    ForwardAverage{D, Dim},
-    CenteredAverage{D, Dim},
-    JumpNode{D, Dim}
-}
-
 @inline function local_stencil(
         op::TappedNode{D, Dim}, space, I::CartesianIndex{D}, markers, lin_idx::Int
 ) where {D, Dim}
@@ -1296,6 +1276,21 @@ _is_source_only(::LazyOp) = false
 @inline _summands(op::OperatorAdd) = concatenate_stencils(
     _summands(op.left_op), _summands(op.right_op))
 @inline _summands(op) = (op,)
+
+# `acc = f(t, acc)` for each summand `t` in `ts`, left to right, from one generated body
+# with a literal index per summand: no method instance per suffix, as a `Base.tail`
+# recursion compiles, and no generic splat past `_INLINED_ENTRIES`, where `foldl` over a
+# tuple stops being type-stable. Not `@inline`: inlined, the unrolled body repeats at
+# every caller (`_each_entry`, ast/common.jl). The eltype, unit and mesh-check walks of a
+# sum all fold through it (gpena/Bramble.jl#1054).
+@generated function _foldl_summands(f::F, ts::Tuple, acc) where {F}
+    body = Expr(:block)
+    for i in 1:fieldcount(ts)
+        push!(body.args, :(acc = f(ts[$i], acc)))
+    end
+    push!(body.args, :(return acc))
+    return body
+end
 
 # The three walks below visit `_summands(op)` with `_map_entries`, not by recursing
 # left and right. Recursing, every `OperatorAdd` node is its own method instance whose

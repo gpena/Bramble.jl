@@ -4,10 +4,10 @@ using Test
 using Bramble
 using ..TestUtils: alloc_test, TEST_DIMS, WITH_SLOW_TESTS, _check_stencils, _reset_seen!, _spy, _STENCIL_F,
                    _stencil_mesh_pair, _stencil_op, _stencil_op!, _threads_seen
-using Bramble: StarSpacings, Forward, Backward, Centered, CrossWeighted, _average_band!,
+using Bramble: Star, Forward, Backward, Centered, CrossWeighted, _average_band!,
                _average_band_adjoint!, _centered_average_band!, _centered_average_band_adjoint!,
                _difference_band!, _difference_band_adjoint!, _difference_spacing_adjoint!,
-               _difference_band_spacing_tangent!, _star_spacings_adjoint!
+               _difference_band_spacing_tangent!
 using ForwardDiff
 using LinearAlgebra: dot
 using Random: MersenneTwister
@@ -63,19 +63,6 @@ using Random: MersenneTwister
         end
         @test min_bytes(16) == min_bytes(160)
     end
-
-    @testset "Batch engine stubs name Polyester" begin
-        # Untyped arguments reach the `src/` stub even when `BramblePolyesterExt` is loaded.
-        @test_throws ArgumentError Bramble._batch_difference_engine!(
-            nothing, nothing, nothing, nothing, nothing, nothing
-        )
-        @test_throws ArgumentError Bramble._batch_average_engine!(
-            nothing, nothing, nothing, nothing, nothing
-        )
-        @test_throws ArgumentError Bramble._batch_centered_average_engine!(
-            nothing, nothing, nothing, nothing
-        )
-    end
 end
 
 # The transposed and linearised band kernels (operators/difference.jl, operators/average.jl)
@@ -83,23 +70,17 @@ end
 # Julia: checked here against the band kernels they transpose, and against ForwardDiff in
 # the spacings, so the unit suite covers them without Enzyme.
 const STENCILS = ((Backward(), Val(:none)), (Backward(), Val(:vector)),
-    (Forward(), Val(:none)), (Forward(), Val(:view)), (Forward(), Val(:star)),
-    (Centered(), Val(:star)), (CrossWeighted(), Val(:vector)))
+    (Forward(), Val(:none)), (Forward(), Val(:view)), (Star(), Val(:vector)),
+    (Centered(), Val(:vector)), (CrossWeighted(), Val(:vector)))
 
 # The spacing a family passes the engine, built from the spacings `s` of one axis.
 _spacing(::Val{:none}, s) = nothing
 _spacing(::Val{:vector}, s) = s
 _spacing(::Val{:view}, s) = view(s, 2:length(s))
-_spacing(::Val{:star}, s) = StarSpacings(s)
 
 # The cotangent of `s` from that of the spacing values `d_hv` (indexed as the spacing is).
 _fold(::Val{:vector}, d_hv, s) = copy(d_hv)
 _fold(::Val{:view}, d_hv, s) = [0.0; d_hv]
-function _fold(::Val{:star}, d_hv, s)
-    d_s = zeros(length(s))
-    _star_spacings_adjoint!(d_s, d_hv, 1, 1)
-    return d_s
-end
 
 function _apply(x, h, dims, dir, dim_val, nbands)
     out = zeros(promote_type(eltype(x), eltype(something(h, Float64[]))), prod(dims))

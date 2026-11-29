@@ -8,7 +8,7 @@ among them. A semidiscretisation whose operator reads its own state needs this t
 values can put `Dual`s into it.
 
 The walk descends every node with children, as `simplify_ast` (simplifier.jl) and
-`_lower_signs` do, and rebuilds a node only where a child changed, so a form that never
+`_lower_scalars` do, and rebuilds a node only where a child changed, so a form that never
 reads `old` comes back as itself. Included after the assembly files, as its form methods
 name the plain and ghost form types.
 =#

@@ -617,25 +617,20 @@ end
 # which `_factored_point!` walks: decided from the type alone, one compiled instance.
 Base.@nospecializeinfer Base.@assume_effects :foldable function _factored_type(
         @nospecialize(T))
-    T isa DataType || return false
-    T <: BilinearProduct && return true
-    T <: _Scale &&
-        return _factored_type(fieldtype(T, :inner_op))
-    T <: OperatorAdd &&
-        return _factored_type(fieldtype(T, :left_op)) && _factored_type(fieldtype(T, :right_op))
-    return false
+    return !_type_any(_unfactored_node, T, true)
+end
+# A product ends the walk, a scale or a sum looks in its operands, anything else is not one.
+function _unfactored_node(@nospecialize(T))
+    T <: BilinearProduct && return nothing
+    return !(T <: Union{_Scale, OperatorAdd})
 end
 
 # Whether `T` holds no interpolation, which would name rows or columns absolutely.
 Base.@nospecializeinfer Base.@assume_effects :foldable function _interp_free_type(
         @nospecialize(T))
-    T isa DataType || return false
-    T <: InterpolationNode && return false
-    for F in fieldtypes(T)
-        F <: LazyOp && !_interp_free_type(F) && return false
-    end
-    return true
+    return !_type_any(_is_interpolation, T, true)
 end
+_is_interpolation(@nospecialize(T)) = T <: InterpolationNode
 
 # Whether a walk with a sink of type `S` over a term of type `T` skips the absent-read check
 # (#876). The check at a point reads the term's scales and the space's weights; the
@@ -1046,32 +1041,12 @@ See also: [`allocate_system_matrix`](@ref), [`_scatter_position`](@ref).
     return ScalarGridSpace{D, T, VT, typeof(s)}(s, sp.weights)
 end
 
-# The space a walk of a term of type `T` reads: `sp` itself for a term reading a component
-# of a composite space (`u(i)`, `v(i)`), whose every tap re-evaluates its operand out of
-# line (`_wraps_leaf`, `ast/common.jl`) and so passes the space to a call per tap. A
-# `GhostMesh` passes as a pointer, but its walk state is an immutable of nested states,
-# copied at each such call: 2D padded vector Laplacian, 200x200 random, warm `assemble!`,
-# 2.62 ms through the state and 1.23 ms through `sp`, the plain composite 0.97 ms (#876).
-# A scalar term's taps on a bare leaf are inlined and keep the state. Any other space is
-# its own walk space whatever `T`, so that method infers once, not once per term type
-# (21 instances of the 3D elasticity's first `assemble`, #855).
-Base.@nospecializeinfer @inline _walk_space(sp, @nospecialize(T::Type)) = sp
-@inline function _walk_space(
-        sp::ScalarGridSpace{D, E, VT, <:GhostMesh}, ::Type{T}) where {D, E, VT, T}
-    _reads_component(T) ? sp : _walk_space(sp)
-end
-
-# Whether a term of type `T` holds a component leaf, walking its fields and tuples of them.
-# A type it cannot see through answers `true`, so the walk reads `sp`.
-Base.@nospecializeinfer Base.@assume_effects :foldable function _reads_component(
-        @nospecialize(T))
-    (T isa DataType && isconcretetype(T)) || return true
-    T <: Union{IndexedTrialFunction, IndexedTestFunction} && return true
-    for F in fieldtypes(T)
-        (F <: LazyOp || F <: Tuple) && _reads_component(F) && return true
-    end
-    return false
-end
+# The space a walk of a term of type `T` reads: its walk space, whatever `T`. A component
+# leaf (`u(i)`) once read `sp` instead, its taps called out of line with the space passed to
+# each (#876); they relabel inline now, as a scalar leaf's do (#995). `T` is not
+# specialized on, so the method infers once per space, not once per term type (21
+# instances of the 3D elasticity's first `assemble`, #855).
+Base.@nospecializeinfer @inline _walk_space(sp, @nospecialize(T::Type)) = _walk_space(sp)
 
 # The walk itself, which the replay calls directly, with one sink for the interior core and
 # one for the boundary shell: one method instance per (sink, term) where

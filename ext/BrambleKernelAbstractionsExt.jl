@@ -636,7 +636,7 @@ end
 end
 
 # `Centered` (`Dc`) divides by `2 * h[i]`, `h` here already the averaged *star* spacing
-# (`star_spacings`, resolved before this launch): one multiply by `invh[i] / 2` replaces it.
+# (`_device_stencil`, resolved before this launch): one multiply by `invh[i] / 2` replaces it.
 @inline _centered_interior(dir::Bramble.Centered, back, cur, fwd, h, invh::AbstractVector, i) = (fwd - back) *
                                                                                                 (@inbounds invh[i]) / 2
 # `CrossWeighted` (`D̽`) reads two distinct raw spacings and combines them in a weighted

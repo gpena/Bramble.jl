@@ -3,7 +3,7 @@ module SpaceDimensionalDispatchTests
 using Test
 using Bramble
 using Bramble: D̽ₕ
-using Bramble: D₋, D̃, Dc, jump
+using Bramble: D₋, D̃, Dc, D̽, jump
 using Bramble: Dcᵧ, Dc₂, Dcₓ, D̃ᵧ, D̃₂, D̃ₓ, D̽ᵧ, D̽₂, D̽ₓ, D₋ᵧ, D₋₂, D₋ₓ, Mᵧ, M₂, Mₓ
 using Bramble: VectorElement, jumpᵧ, jump₂, jumpₓ
 using Bramble: Mcᵧ, Mc₂, Mᵧ!
@@ -34,6 +34,7 @@ const FAMILIES = (
     (D₊, (D₊ₓ, D₊ᵧ, D₊₂)),
     (D̃, (D̃ₓ, D̃ᵧ, D̃₂)),
     (Dc, (Dcₓ, Dcᵧ, Dc₂)),
+    (D̽, (D̽ₓ, D̽ᵧ, D̽₂)),
     (D̽ₕ, (D̽ₓ, D̽ᵧ, D̽₂)),
     (jump, (jumpₓ, jumpᵧ, jump₂)),
     (Mₕ, (Mₓ, Mᵧ, M₂)),
