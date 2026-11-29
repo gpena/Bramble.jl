@@ -104,10 +104,7 @@ function _pc_rhs_session(::Val{1})
     S = interval(0.0, 1.0)
     Ω = domain(S, :boundary => boundary_symbols(S))
     Ωₕ = mesh(Ω, 4, false)
-    return _pc_rhs_session(gridspace(Ωₕ))
-end
-
-function _pc_rhs_session(Wₕ::ScalarGridSpace)
+    Wₕ = gridspace(Ωₕ)
     a, l = _pc_poisson(Wₕ)
 
     n = ndofs(Wₕ)
