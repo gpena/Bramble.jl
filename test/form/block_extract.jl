@@ -276,7 +276,9 @@ end
         T = typeof(a.ast)
         for p in preds
             g = Base.eval(@__MODULE__, :(() -> $p($T)))
-            code = only(code_typed(g, ()))[1].code
+            # A coverage run (CI) adds `code_coverage_effect`s and a bare `nothing`
+            code = filter(s -> !(Meta.isexpr(s, :code_coverage_effect) || s === nothing),
+                only(code_typed(g, ()))[1].code)
             @test length(code) == 1 && code[1] isa Core.ReturnNode &&
                   code[1].val isa Bool
         end
