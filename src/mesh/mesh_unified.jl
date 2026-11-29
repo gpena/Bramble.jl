@@ -556,6 +556,150 @@ function set_points!(Ωₕ::Mesh{D}, d::Integer, pts) where {D}
 end
 
 #------------------------------------------------------------------------------------------#
+# Axis view
+#------------------------------------------------------------------------------------------#
+
+"""
+    _AxisView{M <: Mesh} <: AbstractMeshType{1}
+
+What `Ωₕ(d)` returns on a [`Mesh`](@ref): a read-only view of the axis `d` of `Ωₕ`, as a 1D
+mesh answers its accessors.
+
+The view holds the parent and the axis number and reads the parent's current state at every
+call, so a view taken before [`set_points!`](@ref)`(Ωₕ, d, pts)` sees the new points: a
+snapshot would bring back the staleness a unified mesh removes. A mutator called on it throws
+an `ArgumentError` that names the parent call. `_walk_mesh(Ωₕ)(d)` gives the immutable
+`_Axis` instead, which is what a loop reads.
+
+Its `markers` are `:boundary` and `:interior` of the axis, derived from the point count on
+every call, so what it returns is a copy that no edit reaches the parent through.
+
+# Fields
+
+  - `parent`: the `Mesh` the axis belongs to.
+  - `axis`: the coordinate number, in `1:D`.
+"""
+struct _AxisView{M <: Mesh} <: AbstractMeshType{1}
+    parent::M
+    axis::Int
+end
+
+# `Ωₕ(d)` is checked, so on a `Mesh{1}` only `d = 1` is an axis. A `Mesh1D` answers itself for
+# any integer, which `difference.jl` guards with `_check_stencil_dim`; here the call fails.
+@inline function (Ωₕ::Mesh{D})(d::Integer) where {D}
+    @boundscheck 1 <= d <= D || throw(BoundsError(_st(Ωₕ).axes, d))
+    return _AxisView(Ωₕ, Int(d))
+end
+
+# The axis of a view is itself, as `Ωₕ(1)` of a 1D mesh is.
+@inline function (v::_AxisView)(d::Integer)
+    @boundscheck d == 1 || throw(BoundsError(_axes(v), d))
+    return v
+end
+
+# The axis as the parent holds it now.
+@inline _ax(v::_AxisView) = @inbounds _axes(v.parent)[v.axis]
+@inline _axes(v::_AxisView) = (_ax(v),)
+
+@inline set(v::_AxisView) = projection(set(v.parent), v.axis)
+@inline backend(v::_AxisView) = backend(v.parent)
+@inline indices(v::_AxisView) = CartesianIndices(npoints(v, Tuple))
+@inline _mesh_version(v::_AxisView) = _mesh_version(v.parent)
+
+@inline eltype(v::_AxisView) = eltype(v.parent)
+@inline eltype(::Type{<:_AxisView{M}}) where {M} = eltype(M)
+
+# The two geometric markers of the axis, which is all a view carries.
+function markers(v::_AxisView)
+    mm = MeshMarkers()
+    _ensure_geometric_markers!(mm, v)
+    return mm
+end
+
+# The 1D shapes: a bare vector per quantity.
+@inline points(v::_AxisView) = _ax(v).pts
+@inline half_points(v::_AxisView) = _ax(v).half_pts
+@inline half_spacings(v::_AxisView) = _ax(v).half_spacings
+@inline spacings(v::_AxisView) = _ax(v).spacings
+@inline host_points(v::_AxisView) = _host_array(_ax(v).pts)
+@inline host_spacings(v::_AxisView) = _host_array(_ax(v).spacings)
+@inline host_half_spacings(v::_AxisView) = _host_array(_ax(v).half_spacings)
+@inline cell_measures(v::_AxisView) = _axis_cell_measures(_ax(v))
+
+@inline npoints(v::_AxisView) = length(_ax(v).pts)
+@inline npoints(v::_AxisView, ::Type{Tuple}) = (npoints(v),)
+@inline is_collapsed(v::_AxisView) = _ax(v).collapsed
+@inline topo_dim(v::_AxisView) = Int(npoints(v) > 1)
+@inline hₘₐₓ(v::_AxisView) = maximum(_ax(v).spacings)
+@inline hₘᵢₙ(v::_AxisView) = minimum(_ax(v).spacings)
+is_uniform(v::_AxisView; tol = nothing) = _axis_is_uniform(_ax(v), tol)
+
+@inline point(v::_AxisView, idx) = _peraxis_at(point, _axes(v), idx)
+@inline half_point(v::_AxisView, idx) = _peraxis_at(half_point, _axes(v), idx)
+@inline spacing(v::_AxisView, idx) = _peraxis_at(spacing, _axes(v), idx)
+@inline forward_spacing(v::_AxisView, idx) = _peraxis_at(forward_spacing, _axes(v), idx)
+@inline half_spacing(v::_AxisView, idx) = _peraxis_at(half_spacing, _axes(v), idx)
+@inline spacing(v::_AxisView, idx, ::Int) = spacing(v, idx)
+@inline forward_spacing(v::_AxisView, idx, ::Int) = forward_spacing(v, idx)
+@inline cell_measure(v::_AxisView, idx) = _apply_hs_logic(half_spacing(v, idx))
+
+# The first point has no backward stencil and the last no forward one, which the scalar
+# forms answer with a zero and the vector forms leave to the stencil to skip.
+@inline function spacing_for_derivative(v::_AxisView, idx)
+    i = _extract_linear_index(idx)
+    return i == 1 ? zero(eltype(v)) : spacing(v, i)
+end
+
+@inline function forward_spacing_for_derivative(v::_AxisView, idx)
+    i = _extract_linear_index(idx)
+    return i == npoints(v) ? zero(eltype(v)) : forward_spacing(v, i)
+end
+
+@inline backward_spacings_for_derivative(v::_AxisView) = _ax(v).spacings
+
+@inline function forward_spacings_for_derivative(v::_AxisView)
+    h = _ax(v).spacings
+    return @inbounds @view h[min(2, length(h)):end]
+end
+
+# Every mutator refuses and says which call on the parent does the job.
+@noinline function _throw_axis_view_mutation(called::String, remedy::String)
+    throw(ArgumentError("$called is refused: Ωₕ(d) is a read-only view of one axis of a " *
+                        "mesh. $remedy"))
+end
+
+const _MOVE_FROM_PARENT = "Move the points of the parent mesh with " *
+                          "set_points!(Ωₕ, d, pts) for the axis d, or change_points!(Ωₕ, pts) for every axis."
+const _LABEL_FROM_PARENT = "The view's markers follow its point count, and the labels " *
+                           "belong to the parent: change them with markers!(Ωₕ, mesh_markers) or " *
+                           "set_markers!(Ωₕ, domain_markers) on it."
+
+set_points!(::_AxisView, pts) = _throw_axis_view_mutation("set_points!(Ωₕ(d), pts)",
+    _MOVE_FROM_PARENT)
+change_points!(::_AxisView, pts) = _throw_axis_view_mutation("change_points!(Ωₕ(d), pts)",
+    _MOVE_FROM_PARENT)
+function change_points!(::_AxisView, ::DomainMarkers, pts; warn_marker_mismatch::Bool = true)
+    return _throw_axis_view_mutation("change_points!(Ωₕ(d), domain_markers, pts)",
+        _MOVE_FROM_PARENT)
+end
+iterative_refinement!(::_AxisView) = _throw_axis_view_mutation("iterative_refinement!(Ωₕ(d))",
+    _MOVE_FROM_PARENT)
+function iterative_refinement!(::_AxisView, ::DomainMarkers; warn_marker_mismatch::Bool = true)
+    return _throw_axis_view_mutation("iterative_refinement!(Ωₕ(d), domain_markers)",
+        _MOVE_FROM_PARENT)
+end
+markers!(::_AxisView, mesh_markers) = _throw_axis_view_mutation("markers!(Ωₕ(d), mesh_markers)",
+    _LABEL_FROM_PARENT)
+function set_markers!(::_AxisView, domain_markers; warn_marker_mismatch::Bool = true)
+    return _throw_axis_view_mutation("set_markers!(Ωₕ(d), domain_markers)", _LABEL_FROM_PARENT)
+end
+
+function Base.show(io::IO, v::_AxisView)
+    print(io, "Ωₕ(", v.axis, ") of Mesh{", dim(v.parent), "}(", npoints(v), " pts)")
+    return nothing
+end
+
+#------------------------------------------------------------------------------------------#
 # Copies and display
 #------------------------------------------------------------------------------------------#
 
