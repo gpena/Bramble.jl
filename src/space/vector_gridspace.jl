@@ -14,12 +14,6 @@ to be constructed and queried with zero overhead.
 A `CompositeGridSpace` represents a grid space formed by composing `N` individual sub-spaces.
 It is immutable and stack-allocatable, wrapping a tuple of spaces.
 
-The sub-spaces must share one element type: a composite whose sub-spaces differ in
-`eltype` (a `Float32` space beside a `Float64` one, or a `Dual` one beside a `Float64`
-one) throws an `ArgumentError` naming each element type. The composite's `eltype` is the
-common one, so it agrees with the backend of its first sub-space. Sub-spaces may still
-differ in policy or storage.
-
 # Fields
 
   - `spaces::Spaces`: the tuple of constituent sub-spaces.
@@ -27,33 +21,6 @@ differ in policy or storage.
 struct CompositeGridSpace{N, Spaces <: Tuple} <: AbstractSpaceType{N}
     "the tuple of constituent sub-spaces."
     spaces::Spaces
-
-    function CompositeGridSpace{N, Spaces}(spaces::Spaces) where {N, Spaces <: Tuple}
-        _check_common_eltype(Spaces)
-        return new{N, Spaces}(spaces)
-    end
-end
-
-# The element types are compared as types, so a concrete tuple folds the check away.
-# A nested composite's `eltype` is its first leaf's and was checked when it was built, so
-# the direct children are enough.
-@inline function _check_common_eltype(::Type{Spaces}) where {Spaces <: Tuple}
-    n = fieldcount(Spaces)
-    n <= 1 && return nothing
-    T = eltype(fieldtype(Spaces, 1))
-    all(i -> eltype(fieldtype(Spaces, i)) === T, 2:n) && return nothing
-    return _throw_mixed_eltype(Spaces)
-end
-
-@noinline function _throw_mixed_eltype(::Type{Spaces}) where {Spaces <: Tuple}
-    types = ntuple(i -> eltype(fieldtype(Spaces, i)), fieldcount(Spaces))
-    throw(
-        ArgumentError(
-        "the spaces of a CompositeGridSpace must share one element type, got " *
-        "$(join(types, ", ", " and ")), in the order of the spaces. Build every space " *
-        "from a backend of the same element type."
-    ),
-    )
 end
 
 function CompositeGridSpace(spaces::Tuple)
@@ -233,9 +200,6 @@ children; `leaf_count` counts the scalar leaves.
     ×(W₁::AbstractSpaceType, W₂::AbstractSpaceType) -> CompositeGridSpace
 
 Construct the Cartesian product space of `W₁` and `W₂`.
-
-The spaces must share one element type: a `Float32` space beside a `Float64` one, in
-either order, throws an `ArgumentError` (see [`CompositeGridSpace`](@ref)).
 
 Chaining products associatively flattens them into a flat `CompositeGridSpace{N}`,
 matching mathematical product space conventions (e.g. `W₁ × W₂ × W₃ -> CompositeGridSpace{3}`).
