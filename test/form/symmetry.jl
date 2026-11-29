@@ -151,8 +151,9 @@ _bytes(f, args...) = @allocated f(args...)
               Bramble.BackwardDifference{<:Any, <:Any, <:Bramble.IndexedTrialFunction}
         ci = only(code_typed(Bramble._same_operator_shape,
             (typeof(p.left_op), typeof(p.right_op), Bramble._SameStencil)))[1]
-        # A coverage run (CI) adds a `code_coverage_effect` per line ahead of the return
-        code = filter(s -> !Meta.isexpr(s, :code_coverage_effect), ci.code)
+        # A coverage run (CI) adds a `code_coverage_effect` per line, and a bare `nothing`,
+        # ahead of the return
+        code = filter(s -> !(Meta.isexpr(s, :code_coverage_effect) || s === nothing), ci.code)
         @test length(code) == 1 && code[1] isa Core.ReturnNode && code[1].val === true
         @test !Bramble._same_operator_shape(p.left_op, p.right_op)
         @test !issymmetric(e)

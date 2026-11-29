@@ -7,7 +7,7 @@
 #=
 # stencil_matrix.jl
 
-`stencil_matrix` and its CSC and dense backends, `_scale_rows!`, and the per-family
+`stencil_matrix` and its CSC and dense backends, and the per-family
 `_stencil_taps`/`_stencil_weights` over `StencilOp`. Included right after `stencil.jl`.
 =#
 
@@ -30,24 +30,29 @@ the value, decides the pattern.
 @inline _stencil_taps(::BackwardAvgOp) = (0, -1)
 @inline _stencil_taps(::ForwardAvgOp) = (1, 0)
 @inline _stencil_taps(::CenteredAvgOp) = (-1, 0, 1)
+@inline _stencil_taps(::ForwardShiftOp) = (1,)
+@inline _stencil_taps(::BackwardShiftOp) = (-1,)
 
 # --- Host mirror for the dense fallback's per-point weight reads --------------------- #
 #
-# `_stencil_weights` reads its mesh through four queries alone (checked against all ten
-# methods below): the spacing at a point, the spacing to its forward neighbour, the point
-# count along one axis, and the element type. For a device-backed mesh (Metal.jl), reading
-# spacing straight off the mesh scalar-indexes a device array and is refused outright by the
-# scalar-indexing guard -- not merely slow, an error before the dense fallback (below,
-# `_stencil_matrix`) ever gets to write anything (gpena/Bramble.jl#94, measured on a Metal
-# device). The dense fallback only ever needs `op`'s own axis, so this mirrors *that axis
-# alone* to the host once per `_stencil_matrix` call, via `host_spacings` (`mesh1d.jl`,
-# gpena/Bramble.jl#94) -- one bulk transfer, not one scalar read per point, and free on a
-# host-backed mesh since `host_spacings` returns the existing array there instead of copying
-# it.
+# `_stencil_weights` reads its mesh through four queries alone (checked against every
+# method below): the spacing at a point, the spacing to its forward neighbour, the point
+# count along one axis, and the element type. The five difference nodes of `difference.jl`
+# call these methods with their space's mesh, and the three average nodes of `average.jl`
+# call the `AvgOp` ones, so this file holds the one copy of both sets of weights.
+#
+# A device mesh is the catch. On Metal, reading a spacing off the mesh scalar-indexes a
+# device array, and the scalar-indexing guard refuses it with an error before the dense
+# fallback (`_stencil_matrix`, below) writes anything (gpena/Bramble.jl#94, measured on a
+# Metal device). That fallback needs only `op`'s own axis. So once per `_stencil_matrix`
+# call this mirrors *that axis alone* to the host through `host_spacings` (`mesh1d.jl`):
+# one bulk transfer. On a host mesh it costs nothing, since `host_spacings` returns the
+# existing array.
 #
 # Neither an `AbstractMeshType` nor a `spacing`/`npoints` overload: either one made JET's
 # `report_package` widen unrelated mesh calls to include it (gpena/Bramble.jl#94).
-# The `_axis_*` accessors are called by nothing else.
+# The `_axis_*` accessors are called by nothing else, and the nodes never pass the mirror:
+# they pass the mesh.
 struct _HostAxisSpacings{T}
     h::Vector{T}
 end
@@ -123,6 +128,8 @@ end
 ) where {Dim}
     n = _axis_npoints(Ωₕ, Dim)
     s = _axis_spacing(Ωₕ, I, Dim) + _axis_forward_spacing(Ωₕ, I, Dim)
+    # the averaged spacing, which is what D̃ divides by; `2 / s`, the weight of the forward
+    # star difference
     if I[Dim] == n
         z = zero(2 / s)
         return (z, z)
@@ -135,6 +142,7 @@ end
         ::CenteredDiffOp{Dim}, Ωₕ::Union{AbstractMeshType, _HostAxisSpacings}, I::CartesianIndex
 ) where {Dim}
     n = _axis_npoints(Ωₕ, Dim)
+    # no neighbour on one side at either end
     s = _axis_spacing(Ωₕ, I, Dim) + _axis_forward_spacing(Ωₕ, I, Dim)
     if I[Dim] == 1 || I[Dim] == n
         z = zero(inv(s))
@@ -144,17 +152,29 @@ end
     return (c, -c)
 end
 
+# Expanding the definition over the two one-sided differences gives a three-point stencil.
+# With S = h + hf,
+#
+#   D_h(u)_i = h/(S·hf) · u_{i+1} + (hf/(S·h) - h/(S·hf)) · u_i - hf/(S·h) · u_{i-1}
+#
+# which is where the two coefficients below come from: `a` is the weight of the forward
+# neighbour and `b` the magnitude of the backward one.
 @inline function _stencil_weights(
         ::CrossWeightedDiffOp{Dim}, Ωₕ::Union{AbstractMeshType, _HostAxisSpacings}, I::CartesianIndex
 ) where {Dim}
     n = _axis_npoints(Ωₕ, Dim)
     if I[Dim] == 1
+        # No point behind the first one: D̽ₕ has no truncated-boundary convention of its
+        # own, so it collapses to the one-sided difference the near side still gives,
+        # D₊(u)_1 = (u_2 - u_1)/h_1 (gpena/Bramble.jl#183). A one-point axis has h_1 == 0
+        # and no neighbour at all, so the weights are zero there (#622).
         h = _axis_spacing(Ωₕ, I, Dim)
         a = inv(h)
         z = zero(a)
         n == 1 && return (z, z, z)
         return (a, -a, z)
     elseif I[Dim] == n
+        # No point past the last one: collapses to D₋(u)_n = (u_n - u_{n-1})/h_n.
         b = inv(_axis_spacing(Ωₕ, I, Dim))
         return (zero(b), b, -b)
     else
@@ -195,62 +215,19 @@ end
     return (q, 2q, q)
 end
 
+# The shifts relabel values and measure nothing, so the one weight is 1 on every row. The
+# row with no neighbour has no entry at all, which leaves the pattern `spdiagm` stores.
+@inline _stencil_weights(
+    ::Union{ForwardShiftOp, BackwardShiftOp}, Ωₕ::Union{AbstractMeshType, _HostAxisSpacings},
+    I::CartesianIndex
+) = (one(_axis_eltype(Ωₕ)),)
+
 # --- Single-pass operator matrices: stencil_matrix ----------------------------------- #
 #
 # `stencil_matrix` fills one family's matrix in one sweep (count, then fill), with no
-# intermediate Kronecker products. Its taps and weights mirror the node ones in
-# `difference.jl`/`average.jl`/`jump.jl`; `kronecker_operator_matrix` checks them entrywise.
-
-# --- Diagonal scaling of an operator matrix ----------------------------------------- #
-# Every weighted operator in this subsystem is a diagonal scaling of an unscaled one: build
-# the matrix out of shifts, then multiply row `i` by a weight that depends on `i` alone.
-#
-# `w .* A` is the obvious spelling of that and the wrong one. Broadcasting a dense vector
-# against a `SparseMatrixCSC` sizes the result's `rowval` and `nzval` buffers for the dense
-# `n x n` case and shrinks them to the sparse result afterwards, and shrinking an array does
-# not release the `Memory` behind it. What comes back is numerically right and reports the
-# right `nnz`, `length(nzval)` and `sizeof(nzval)`, but it carries two buffers of `n^2`
-# elements for as long as the operator lives. Measured on a 100 x 100 mesh: `D₋ₓ` then had
-# 19800 stored entries and a `Base.summarysize` of 1.51 GiB, against 400 KB for the unscaled
-# `backward_difference` it scales. `Base.summarysize` is the only size that shows it.
-#
-# Scaling the stored entries in place touches the nonzeros alone. `rowvals(A)[k]` is the row
-# owning stored value `k`, whichever column it sits in, and that row is exactly the index
-# into the weight vector. Every caller passes a matrix `shift` has just built for it, so
-# mutating that matrix in place is safe.
-#
-# A truncated boundary slice is expressed as a zero weight, and the entries that weight
-# annihilates stay stored as explicit zeros. The pattern belongs to the stencil, not to its
-# values: pruning them would make it depend on the mesh, and a pattern that changes changes
-# identity behind any cache keyed on it (#534's replay). `stencil_matrix` stores the same
-# entries, so the two constructions agree on `nnz` as well as on values.
-#
-# One method with an `isa` branch, rather than the pair of methods this subsystem would
-# otherwise reach for. The branch is on the argument's *type*, so it folds away wherever the
-# backend's matrix type is known, and the method returns `A` itself, which keeps the return
-# type equal to the argument type. A `SparseMatrixCSC`/`AbstractMatrix` pair instead joins
-# the two returns to `AbstractArray` wherever the matrix type is not known statically, and
-# JET reads that back as a missing `innerₕ` method in `_pc_form_stencils`, whose operand is
-# untyped.
-@inline function _scale_rows!(A::AbstractMatrix, w::AbstractVector)
-    @boundscheck length(w) == size(A, 1) ||
-                 throw(DimensionMismatch("the weight vector has $(length(w)) entries and the operator has $(size(A, 1)) rows"))
-
-    if A isa SparseMatrixCSC
-        rows = rowvals(A)
-        nz = nonzeros(A)
-
-        @inbounds for k in eachindex(nz)
-            nz[k] *= w[rows[k]]
-        end
-    else
-        # A dense or GPU backend has no stored-entry list to walk, and nothing is saved by
-        # avoiding the full matrix: the broadcast is in place and allocates nothing.
-        A .= w .* A
-    end
-
-    return A
-end
+# intermediate Kronecker products. The five difference nodes of `difference.jl` and the
+# three average nodes of `average.jl` take their weights from the operators here. The
+# Kronecker oracle in `test/space/kronecker_oracle.jl` checks the matrices entrywise.
 
 """
     stencil_matrix(Ωₕ::AbstractMeshType, op::StencilOp)
@@ -264,8 +241,9 @@ handed to the backend's matrix type in one `copyto!` -- never one scalar write p
 entry into device memory (gpena/Bramble.jl#94). `Ωₕ` may be a mesh or a grid space, taken
 as `mesh(Wₕ)`.
 
-Checked entrywise, `nnz` included, against [`kronecker_operator_matrix`](@ref), the
-Kronecker-product construction every operator family used before (gpena/Bramble.jl#185).
+Checked entrywise, `nnz` included, against the Kronecker-product construction every
+operator family used before (gpena/Bramble.jl#185), kept as the oracle in
+`test/space/kronecker_oracle.jl`.
 """
 @inline function stencil_matrix(Ωₕ::AbstractMeshType, op::StencilOp{Dim}) where {Dim}
     _check_stencil_dim(Dim, dim(Ωₕ))
@@ -293,7 +271,7 @@ function _stencil_matrix(
     # The weight is not consulted: only an off-grid tap contributes nothing. A family's
     # zeroed boundary weight (a `BackwardFiniteDiffOp`'s row 1, an average's row 1 or `n`)
     # is stored as an explicit zero, so the pattern is the stencil's whatever the mesh, and
-    # the Kronecker oracle's `_scale_rows!` (above) keeps the same entries (#662).
+    # the Kronecker oracle's `_scale_rows!` keeps the same entries (#662).
     colptr = zeros(Ti, N + 1)
     @inbounds for I in CartesianIndices(dims)
         idim = I[Dim]
@@ -367,8 +345,9 @@ function _stencil_matrix(
 
     # Built on the host, where `setindex!` is a plain memory write, and handed to `MT` in
     # one `copyto!` -- not one device-side scalar write per stored entry (gpena/Bramble.jl#94;
-    # see `_shift_ones` for the same trade). `mirror` (above) is what makes `_stencil_weights`
-    # itself safe to call in this loop despite `Ωₕ` possibly being device-backed.
+    # the Kronecker oracle's `_shift_ones` makes the same trade). `mirror` (above) is what
+    # makes `_stencil_weights` itself safe to call in this loop despite `Ωₕ` possibly being
+    # device-backed.
     h = host_spacings(Ωₕ(Dim))
     mirror = _HostAxisSpacings(h)
     host = zeros(T, N, N)

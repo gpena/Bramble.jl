@@ -81,35 +81,6 @@ struct OperatorAdd{D, LeftType <: LazyOp{D}, RightType <: LazyOp{D}} <: LazyOp{D
     right_op::RightType
 end
 
-# A sum built by the `εₕ`/`divₕ`/`divₘₕ` `inner₊` builders (operators/difference.jl), or by
-# `inner₊` of two composite gradients (`_GradientRows`, inner.jl, gpena/Bramble.jl#958),
-# with the component pair of each term in its type. `P` mirrors the `OperatorAdd`s of
-# `sum`, a leaf `(i, j)` for a term whose trial leaves are all `u(i)` and test leaves all
-# `v(j)`, a join `(L, R)` for a `+`. `simplify_ast` (simplifier.jl) reads `P` to
-# distribute a scalar over the sum by type where `_mixes_components` compares runtime
-# indices, so a captured coefficient gives `form` one type (gpena/Bramble.jl#939); an
-# unscaled one is just `sum`.
-#
-# Nothing past `simplify_ast` sees it. `resolve_ast` and `_resolve_surfaces` (inner.jl)
-# rebuild it around their result, and the other walkers before them read its type or return
-# it as built. Only a sum whose pairs differ is wrapped, and such a sum names more than one
-# component, so a difference, average or restriction over it distributes and simplifies its
-# operand (`_LinearWrapper`, simplifier.jl) rather than keep it whole, marker and all.
-struct _ComponentSum{D, P, S <: LazyOp{D}} <: LazyOp{D}
-    sum::S
-end
-
-@inline function _component_sum(s::LazyOp{D}, ::Val{P}) where {D, P}
-    return _pairs_differ(P) ? _ComponentSum{D, P, typeof(s)}(s) : s
-end
-
-# Whether the leaves of the label tree `P` hold two different pairs. Folds: `P` is a constant.
-@inline _pairs_differ(P) = _differs_from(P, _first_pair(P))
-@inline _first_pair(P::Tuple{Int, Int}) = P
-@inline _first_pair(P::Tuple) = _first_pair(P[1])
-@inline _differs_from(P::Tuple{Int, Int}, q) = P !== q
-@inline _differs_from(P::Tuple, q) = _differs_from(P[1], q) || _differs_from(P[2], q)
-
 # A scale node: a scalar or a grid function times an operator.
 const _Scale = Union{OperatorScale, GridFunctionScale}
 
@@ -138,8 +109,6 @@ struct DiracSource{D, P, S} <: LazyOp{D}
     points::P
     strengths::S
 end
-
-@inline DiracSource{D}(points::P, strengths::S) where {D, P, S} = DiracSource{D, P, S}(points, strengths)
 
 """
     dirac(x0::Union{Real, NTuple{D, Real}, AbstractVector{<:Real}}, strength = 1) -> DiracSource{D}
@@ -336,9 +305,9 @@ expression(op::DiracSource) = "dirac($(string(op.points)), $(string(op.strengths
 # `constrained`). An `Int` `-1` stored in the node is collapsed by value
 # (gpena/Bramble.jl#240) and makes `form` a `Union` there. Not a `Number`, so Base never
 # promotes it and it adds no method that would invalidate Base code on load. `simplify_ast`
-# folds it (`_fold_mul`) and `form` lowers what is left to the `Int` `-1` (`_lower_signs`);
-# the readers of a raw tree (`expression`, `scale_stencil`, the rank-one split) take it as
-# `-1`.
+# folds it (`_fold_mul`) and `form` lowers what is left to the `Int` `-1`
+# (`_lower_scalars`); the readers of a raw tree (`expression`, `scale_stencil`, the
+# rank-one split) take it as `-1`.
 struct _MinusOne end
 Base.show(io::IO, ::_MinusOne) = print(io, -1)
 

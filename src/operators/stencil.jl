@@ -16,6 +16,10 @@ centered traversal and its three-point precondition stay in `difference.jl`.
 abstract type GridDirection end
 struct Forward <: GridDirection end
 struct Backward <: GridDirection end
+# `D̃`: the forward traversal over the averaged spacing ``(h_i + h_{i+1})/2``. Its stencil
+# is `Forward()`'s; only `_compute_difference` reads the spacing differently, averaging the
+# two raw spacings itself, so the engines take the mesh's own spacings array (difference.jl).
+struct Star <: GridDirection end
 
 # --- Argument validation shared by every operator ----------------------------------- #
 # Thrown rather than asserted: these check caller arguments, and an @assert reports a
@@ -37,14 +41,6 @@ struct Backward <: GridDirection end
 end
 
 @noinline _throw_stencil_symbol_error(d::Symbol) = throw(ArgumentError("the stencil direction must be :x, :y or :z, got :$d"))
-
-@noinline function _throw_stencil_size_error(lout::Int, lin::Int, dims)
-    throw(
-        DimensionMismatch(
-        "out has $lout entries and in has $lin, but the grid $(dims) has $(prod(dims))"
-    ),
-    )
-end
 
 # Every stencil reads a neighbour of the coordinate it writes, and the traversal is a
 # single contiguous pass: aliased destination and source would overwrite an entry before
@@ -105,18 +101,25 @@ end
 @inline _op_mesh(Wₕ::AbstractSpaceType) = mesh(Wₕ)
 @inline _op_mesh(uₕ::VectorElement) = mesh(space(uₕ))
 
+# The dimension the tuple-valued aliases unroll over. A symbolic operand carries it in its
+# type, so `node_family.jl` adds `_op_dim(::LazyOp{D})`; that file comes after `LazyOp`.
+@inline _op_dim(arg) = dim(_op_mesh(arg))
+
 """
     OperatorArgument
 
 The three things a discrete operator accepts: a mesh, a grid space or a
-[`VectorElement`](@ref). Exactly the three `_op_mesh` has a method for.
+[`VectorElement`](@ref). `_op_mesh` has a method for each, and a fourth for a
+`GhostVector`, which reaches the per-coordinate and tuple aliases, through their untyped
+`arg`.
 
 Named so that the dimensional entry points can say it. The per-coordinate aliases take an
-untyped `arg`, which is harmless at one argument, but `D₋(arg, d)` shares its name with the
-form layer's `D₋(op::LazyOp, ::Val)`: an untyped two-argument method would swallow a
-`LazyOp` and hand it to the grid engines, and an `Int` direction on a symbolic node cannot
-be type-stable anyway (`BackwardDifference{D, 1, …}` and `{D, 2, …}` are different types).
-Spelling the union keeps that a `MethodError` (gpena/Bramble.jl#74).
+untyped `arg`, which is harmless at one argument, but `D₋(arg, d)` with an `Int` or a
+`Symbol` `d` must not take a `LazyOp`: an untyped two-argument method would hand it to the
+grid engines, and an `Int` direction on a symbolic node cannot be type-stable anyway
+(`BackwardDifference{D, 1, …}` and `{D, 2, …}` are different types). Spelling the union
+keeps that a `MethodError` (gpena/Bramble.jl#74). Only the `Val` form of a family with a
+node also takes a `LazyOp`, and forwards it to the base function that builds the node.
 """
 const OperatorArgument = Union{AbstractMeshType, AbstractSpaceType, VectorElement}
 
@@ -203,6 +206,7 @@ end
 
 @inline _neighbour(::Forward, I, step) = I + step
 @inline _neighbour(::Backward, I, step) = I - step
+@inline _neighbour(::Star, I, step) = _neighbour(Forward(), I, step)
 
 # The interior and boundary index ranges, as tuples of ranges to build
 # `CartesianIndices` from. A forward stencil reaches past the last slice along `DIM`, a
@@ -233,6 +237,9 @@ end
     return interior, boundary
 end
 
+@inline _stencil_ranges(full_axes::NTuple{D, Any}, dim_val::Val, ::Star) where {D} = _stencil_ranges(
+    full_axes, dim_val, Forward())
+
 """
     StencilOp{Dim}
 
@@ -252,6 +259,8 @@ struct CrossWeightedDiffOp{Dim} <: StencilOp{Dim} end
 struct BackwardAvgOp{Dim} <: StencilOp{Dim} end
 struct ForwardAvgOp{Dim} <: StencilOp{Dim} end
 struct CenteredAvgOp{Dim} <: StencilOp{Dim} end
+struct ForwardShiftOp{Dim} <: StencilOp{Dim} end
+struct BackwardShiftOp{Dim} <: StencilOp{Dim} end
 
 # --- Alias and docstring generators -------------------------------------------------- #
 #
@@ -399,6 +408,9 @@ which differ both in what happens at the ends -- `D̃`/`Dc` truncate, `D̽` fall
 to a one-sided difference (gpena/Bramble.jl#183) -- and in whether a mesh needs at least
 three points along the direction).
 
+`node`, given non-empty, names the AST node the alias builds from a symbolic operand of a
+form, and the docstring says so after describing `arg`.
+
 `source` attributes the generated method to the family's own call site, as in
 [`_alias_bang_expr`](@ref).
 """
@@ -414,11 +426,15 @@ function _alias_expr(
         formula_note::String = "",
         alias_note::String = "",
         trailing_note::String = "",
+        node::String = "",
         source = nothing
 )
     fn = isempty(formula_note) ? "" : " " * formula_note
     an = isempty(alias_note) ? "" : " " * alias_note
     tn = isempty(trailing_note) ? "" : " " * trailing_note
+    nn = isempty(node) ? "" :
+         " A symbolic operand of a form, a `LazyOp`, gives the `$node` node that applies " *
+         "it during assembly."
     opening = if isempty(opening_sentence)
         "The `$dir_string` $what along the `$suffix` direction, ``$formula``.$fn"
     else
@@ -432,7 +448,7 @@ function _alias_expr(
 
     Alias for `$base_op_name(arg, Val($direction_index))`.$an `arg` is a mesh, a grid space
     or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-    third applies it and returns a `VectorElement`.$tn
+    third applies it and returns a `VectorElement`.$nn$tn
 
     Accepts a grid function of a scalar or of a composite grid space. On a composite one
     the operator is applied to each component in turn, and the result is the composite
@@ -460,12 +476,16 @@ operator families generated the same three methods independently before this exi
 
 `note`, given non-empty, is an extra sentence appended after the worked 2D example --
 `D̽ₕ` uses this to place itself relative to `∇ₕ`/`∇₊ₕ`, a comparison none of the other
-vectorial aliases need.
+vectorial aliases need. `node`, given non-empty, names the AST node each entry is when
+`arg` is a symbolic operand of a form.
 """
 function _vectorial_expr(
-        base_op_name, alias_name, dir_string, what; note::String = "", source = nothing
+        base_op_name, alias_name, dir_string, what;
+        note::String = "", node::String = "", source = nothing
 )
     n = isempty(note) ? "" : " " * note
+    nn = isempty(node) ? "" :
+         " On a symbolic operand of a form, a `LazyOp`, each entry is a `$node` node."
     # A family with no direction word to give -- the jump belongs to an interface, not to a
     # direction of travel -- passes `dir_string` empty, and the qualifier collapses to
     # `what` alone rather than leaving a double space in the sentence.
@@ -479,7 +499,7 @@ function _vectorial_expr(
 
     For a 2D space, `$alias_name(uₕ)` is
     `($base_op_name(uₕ, Val(1)), $base_op_name(uₕ, Val(2)))`. `arg` is a mesh, a grid
-    space or a [`VectorElement`](@ref), as for `$base_op_name`.$n
+    space or a [`VectorElement`](@ref), as for `$base_op_name`.$nn$n
 
     Accepts a grid function of a scalar or of a composite grid space, componentwise on
     the latter: each entry of the tuple is then itself a composite grid function.
@@ -490,11 +510,11 @@ function _vectorial_expr(
     # methods, and that two-argument signature is the one the dimensional entry point needs
     # for the *direction* (gpena/Bramble.jl#74).
     #
-    # `Val(dim(_op_mesh(arg)))` is read off the mesh *type*, so it is a literal by the time
-    # `_vectorial_apply` dispatches on it; no `Val` here is ever built from a runtime value
-    # (gpena/Bramble.jl#146).
+    # `Val(_op_dim(arg))` is read off the mesh *type*, or off `D` in a `LazyOp{D}`, so it is
+    # a literal by the time `_vectorial_apply` dispatches on it; no `Val` here is ever built
+    # from a runtime value (gpena/Bramble.jl#146).
     entry = :(@inline $(alias_name)(arg) = $(_vectorial_apply)(
-        $(base_op_name), arg, Val($(dim)($(_op_mesh)(arg)))
+        $(base_op_name), arg, Val($(_op_dim)(arg))
     ))
 
     documented_entry = Expr(
@@ -543,12 +563,7 @@ function _vectorial_index_expr(alias_name, alias_stem, source)
             i == 3 && return $stem_z
             throw(BoundsError($alias_name, i))
         end),
-        :(@inline function Base.getindex(::typeof($alias_name), s::Symbol)
-            s === :x && return $stem_x
-            s === :y && return $stem_y
-            s === :z && return $stem_z
-            throw(ArgumentError("the coordinate direction must be :x, :y or :z, got :$s"))
-        end)
+        :(@inline Base.getindex(a::typeof($alias_name), s::Symbol) = a[$(_dim_index)(s)])
     ]
     return Expr[_relocate!(e, source) for e in exprs]
 end
@@ -575,6 +590,12 @@ define `jump(arg, ::Val) = jump(arg, ::Val)`.
 `opening_sentence` is the family's own prose template, substituted with `d` as the
 direction; the families that do not override it get the generic
 "The `\$dir_string` `\$what` along the `d` direction, ``\$formula``." instead.
+
+`has_node = true` widens the `Val` method to a `LazyOp` too, which it forwards to the base
+function, where `@node_family` put the node constructor. `LazyOp` is spelled as a
+`GlobalRef` because this file is included before `ast/ast.jl` defines it; the method is
+evaluated at the family's call site, after it. The `Int` and `Symbol` methods stay
+`OperatorArgument`-only, as [`OperatorArgument`](@ref) explains.
 """
 function _dimensional_expr(
         base_op_name,
@@ -584,6 +605,7 @@ function _dimensional_expr(
         what,
         formula;
         opening_sentence::String = "",
+        has_node::Bool = false,
         source = nothing
 )
     opening = if isempty(opening_sentence)
@@ -598,8 +620,8 @@ function _dimensional_expr(
     $opening
 
     `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-    `Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-    [`$(alias_stem)ₓ`](@ref) and its siblings forward through; the other two select between
+    `Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `$base_op_name(arg, Val(d))`, as
+    [`$(alias_stem)ₓ`](@ref) and its siblings do; the other two select between
     literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
     stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
     its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -627,9 +649,11 @@ function _dimensional_expr(
 
     exprs = Expr[documented_int, sym_method]
     if alias_name !== base_op_name
+        val_arg = has_node ? :(Union{$(OperatorArgument), $(GlobalRef(@__MODULE__, :LazyOp))}) :
+                  OperatorArgument
         pushfirst!(
             exprs,
-            :(@inline $(alias_name)(arg::$(OperatorArgument), dim_val::Val) = $(base_op_name)(
+            :(@inline $(alias_name)(arg::$(val_arg), dim_val::Val) = $(base_op_name)(
                 arg, dim_val
             ))
         )
@@ -638,7 +662,7 @@ function _dimensional_expr(
 end
 
 """
-    _grid_function_forms_expr(base_name, apply_fn, extra_args, dir_instance;
+    _grid_function_forms_expr(base_name, apply_fn, dir_instance;
                               docstring = "", source = nothing)
 
 Returns the expressions defining the three methods every directional operator family
@@ -647,18 +671,17 @@ function, `base_name!` on a composite one, and the allocating `base_name` built 
 them.
 
 The three are byte-identical across the families apart from which applicator they call and
-what it takes before the direction (gpena/Bramble.jl#101):
+which direction they pass it (gpena/Bramble.jl#101):
 
-| Family | `apply_fn` | `extra_args` |
-|:--|:--|:--|
-| unscaled difference | `_apply_spaced!` | `(_no_spacing, _no_precheck)` |
-| finite difference | `_apply_spaced!` | `(spacings_func, _no_precheck)` |
-| `D̃`/`Dc`/`D̽ₕ` | `_apply_spaced!` | `(spacing_func, precheck)` |
-| average | `_apply_averaged!` | `()` |
+| Family | `apply_fn` |
+|:--|:--|
+| unscaled difference | `_apply_unscaled!` |
+| finite difference, `D̃`/`Dc`/`D̽ₕ` | `_apply_spaced!` |
+| average | `_apply_averaged!` |
 
-`extra_args` are spliced as bare identifiers, so each generated method names an ordinary
-top-level function rather than closing over one: that is what keeps every call site
-specialising to its own zero-allocation method, as the hand-written versions did.
+Whatever else the applicator needs, such as a spacing or a precondition, it reads off the
+direction by dispatch (gpena/Bramble.jl#1062), so each call site still specialises to its
+own zero-allocation method, as the hand-written versions did.
 
 The composite method recurses into the scalar one through `apply_fn`'s own composite
 method rather than repeating the walk, so a leaf's own submesh is what each leaf is
@@ -668,23 +691,22 @@ measured against (gpena/Bramble.jl#79).
 whose prose lives here rather than on a separately hand-written matrix form use it.
 """
 function _grid_function_forms_expr(
-        base_name, apply_fn, extra_args, dir_instance;
+        base_name, apply_fn, dir_instance;
         docstring::String = "", source = nothing
 )
     bang_name = Symbol(base_name, :!)
-    extra = Any[extra_args...]
 
     scalar = :(@inline $(bang_name)(
         vₕ::$(VectorElement){<:$(ScalarGridSpace)},
         uₕ::$(VectorElement){<:$(ScalarGridSpace)},
         dim_val::Val
-    ) = $(apply_fn)(vₕ, uₕ, $(extra...), $(dir_instance), dim_val))
+    ) = $(apply_fn)(vₕ, uₕ, $(dir_instance), dim_val))
 
     composite = :(@inline $(bang_name)(
         vₕ::$(VectorElement){<:$(CompositeGridSpace)},
         uₕ::$(VectorElement){<:$(CompositeGridSpace)},
         dim_val::Val
-    ) = $(apply_fn)(vₕ, uₕ, $(extra...), $(dir_instance), dim_val))
+    ) = $(apply_fn)(vₕ, uₕ, $(dir_instance), dim_val))
 
     allocating = :(@inline $(base_name)(uₕ::$(VectorElement), dim_val::Val) = $(bang_name)(similar(uₕ), uₕ, dim_val))
 
@@ -702,7 +724,7 @@ end
                            vectorial_dir_string = dir_string, vectorial_what = what,
                            vectorial_note = "", opening_sentence = "", formula_note = "",
                            alias_note = "", trailing_note = "", bang_opening_sentence = "",
-                           source = nothing)
+                           node = "", source = nothing)
 
 Returns the expressions defining one family's whole alias surface, as a `Vector{Expr}`: the
 per-coordinate `alias_stem` pair for every direction (`Dcₓ`/`Dcₓ!`, `Mᵧ`/`Mᵧ!`, …), the
@@ -713,7 +735,6 @@ dimensional entry point `dispatch_alias(arg, d)`, and, when `vectorial_alias` is
 `D₋ₓ`, `D₋ᵧ`, `D₋₂` and `D₋(uₕ, d)`. The averages pass their tuple-valued alias instead, so
 that the family gains a direction argument without minting a bare `M` -- the single most
 common local name in finite-element code, and one `using Bramble` would then reserve.
-Passing `nothing` skips the entry point altogether.
 
 The five note keywords are prose templates rather than finished sentences: each may carry
 `{direction}` and `{suffix}`, substituted per alias by [`_subst`](@ref). They were closures
@@ -727,6 +748,8 @@ families that describe the tuple-valued alias differently from the per-coordinat
 `D̃`/`Dc`/`D̽` override every directional `opening_sentence` and so pass `dir_string`
 and `what` empty, while `D̃ₕ`/`Dcₕ`/`D̽ₕ` still want "the centered difference of `arg`
 along every coordinate".
+
+`node` names the AST node a symbolic operand builds; see `@operator_family`.
 """
 function _operator_aliases_expr(
         base_name,
@@ -744,6 +767,7 @@ function _operator_aliases_expr(
         alias_note::String = "",
         trailing_note::String = "",
         bang_opening_sentence::String = "",
+        node::String = "",
         source = nothing
 )
     bang_name = Symbol(base_name, :!)
@@ -768,6 +792,7 @@ function _operator_aliases_expr(
                 formula_note = _subst(formula_note, direction, suffix),
                 alias_note = _subst(alias_note, direction, suffix),
                 trailing_note = _subst(trailing_note, direction, suffix),
+                node,
                 source
             )
         )
@@ -787,21 +812,20 @@ function _operator_aliases_expr(
         )
     end
 
-    if dispatch_alias !== nothing
-        append!(
-            exprs,
-            _dimensional_expr(
-                base_name,
-                dispatch_alias,
-                alias_stem,
-                dir_string,
-                what,
-                formula;
-                opening_sentence,
-                source
-            )
+    append!(
+        exprs,
+        _dimensional_expr(
+            base_name,
+            dispatch_alias,
+            alias_stem,
+            dir_string,
+            what,
+            formula;
+            opening_sentence,
+            has_node = !isempty(node),
+            source
         )
-    end
+    )
 
     vectorial_alias === nothing && return exprs
     append!(
@@ -812,6 +836,7 @@ function _operator_aliases_expr(
             vectorial_dir_string,
             vectorial_what;
             note = vectorial_note,
+            node,
             source
         )
     )
@@ -835,12 +860,13 @@ Keywords, all optional except `base` and `stem`:
 |:--|:--|
 | `base` | the base operator name the aliases forward to, e.g. `backward_finite_difference` |
 | `stem` | the alias stem, e.g. `D₋`, giving `D₋ₓ`, `D₋ᵧ`, `D₋₂` and their `!` forms |
-| `apply_fn`, `extra_args`, `direction` | passed to [`_grid_function_forms_expr`](@ref); omitting `apply_fn` skips the grid-function forms, for a family that writes them itself |
+| `apply_fn`, `direction` | passed to [`_grid_function_forms_expr`](@ref); omitting `apply_fn` skips the grid-function forms, for a family that writes them itself |
 | `docstring` | attached to the scalar `base!` method |
 | `dir_string`, `what`, `formula` | fill the generic docstring template |
 | `dispatch_alias` | the name carrying the dimensional entry point `f(arg, d)`; defaults to `stem` (gpena/Bramble.jl#74) |
 | `vectorial_alias`, `vectorial_dir_string`, `vectorial_what`, `vectorial_note` | the `ₕ` alias over every coordinate |
 | `opening_sentence`, `formula_note`, `alias_note`, `trailing_note`, `bang_opening_sentence` | prose templates; see [`_operator_aliases_expr`](@ref) for where each lands and for the `{direction}`/`{suffix}` placeholders |
+| `node` | the AST node a symbolic operand builds, which `@node_family` declares with the same `base`; given, the prose names it and the dimensional `Val` method also takes a `LazyOp` |
 
 Every value is a literal: a symbol for a name, a string for prose, a call such as
 `Backward()` for the direction tag. Nothing is evaluated at expansion time beyond assembling
@@ -863,7 +889,6 @@ macro operator_family(kwargs...)
             _grid_function_forms_expr(
                 opts[:base],
                 opts[:apply_fn],
-                Tuple(_tuple_args(get(opts, :extra_args, Expr(:tuple)))),
                 opts[:direction];
                 docstring = get_str(:docstring),
                 source = __source__
@@ -889,17 +914,13 @@ macro operator_family(kwargs...)
             alias_note = get_str(:alias_note),
             trailing_note = get_str(:trailing_note),
             bang_opening_sentence = get_str(:bang_opening_sentence),
+            node = haskey(opts, :node) ? String(opts[:node]::Symbol) : "",
             source = __source__
         )
     )
 
     return esc(Expr(:block, exprs...))
 end
-
-# `extra_args = (spacings_func, _no_precheck)` reaches the macro as a tuple expression; a
-# family that needs none writes nothing and gets the empty tuple.
-_tuple_args(ex::Expr) = ex.head === :tuple ? ex.args : Any[ex]
-_tuple_args(s::Symbol) = Any[s]
 
 # A keyword that defaults to another keyword's value rather than to the empty string.
 _get_str_or(opts, key, fallback) = haskey(opts, key) ? _macro_string(opts[key]) : fallback

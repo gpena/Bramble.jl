@@ -76,20 +76,11 @@ end
 # `BackwardDifference{D,Dim,TestFunction{D}}` (different `OpType`, so `typeof(a) ==
 # typeof(b)` is false for the one case this trait exists to recognise). Each method below
 # fixes every type parameter except the wrapped operator's own type, and recurses into it
-# instead of requiring it to match structurally.
-for W in (
-    :BackwardDifference,
-    :ForwardDifference,
-    :CenteredDifference,
-    :StarDifference,
-    :CrossWeightedDifference,
-    :SecondDifference,
-    :BackwardAverage,
-    :ForwardAverage,
-    :CenteredAverage,
-    :JumpNode
-)
-    @eval _same_operator_shape(a::$W{D, Dim}, b::$W{D, Dim}, m) where {D, Dim} = _same_operator_shape(a.inner_op, b.inner_op, m)
+# instead of requiring it to match structurally. The ten tapped nodes are one method: `D` and
+# `Dim` come from the signature and the node's family from its type name, which ignores `Op`.
+function _same_operator_shape(a::TappedNode{D, Dim}, b::TappedNode{D, Dim}, m) where {D, Dim}
+    Base.typename(typeof(a)) === Base.typename(typeof(b)) || return false
+    return _same_operator_shape(a.inner_op, b.inner_op, m)
 end
 
 # `shift_amount` is a field, not a type parameter, so, like `RegionRestriction.region` and
@@ -186,7 +177,7 @@ _is_transposed_pair(p, q) = false
 _side_summands(op::OperatorAdd) = (_side_summands(op.left_op)..., _side_summands(op.right_op)...)
 _side_summands(op) = (op,)
 function _expand_product(p::BilinearProduct{D, K}) where {D, K}
-    return [BilinearProduct{D, K, typeof(l), typeof(r)}(p.inner, l, r)
+    return [BilinearProduct{D, K}(p.inner, l, r)
             for l in _side_summands(p.left_op) for r in _side_summands(p.right_op)]
 end
 
@@ -500,12 +491,8 @@ function Base.show(io::IO, ::MIME"text/plain", l::LinearForm{D}) where {D}
         pp = PrettyPrinter(io)
         Vₕ = test_space(l)
 
-        printstyled(io, "LinearForm"; bold = true, color = :cyan)
-        print(io, " {")
-        printstyled(io, "$(D)D"; color = :yellow)
-        print(io, ", ")
-        printstyled(io, "$(eltype(Vₕ))"; color = :yellow)
-        println(io, "}:")
+        print_type_header(io, "LinearForm", D, eltype(Vₕ))
+        println(io, ":")
 
         pp_indented = with_indent(pp, 1)
         print_key_value(pp_indented, "Test space", sprint(show, Vₕ); separator = ": ")
@@ -525,12 +512,8 @@ function Base.show(io::IO, ::MIME"text/plain", a::BilinearForm{D}) where {D}
         Uₕ = trial_space(a)
         Vₕ = test_space(a)
 
-        printstyled(io, "BilinearForm"; bold = true, color = :cyan)
-        print(io, " {")
-        printstyled(io, "$(D)D"; color = :yellow)
-        print(io, ", ")
-        printstyled(io, "$(eltype(Vₕ))"; color = :yellow)
-        println(io, "}:")
+        print_type_header(io, "BilinearForm", D, eltype(Vₕ))
+        println(io, ":")
 
         pp_indented = with_indent(pp, 1)
         print_key_value(pp_indented, "Trial space", sprint(show, Uₕ); separator = ": ")

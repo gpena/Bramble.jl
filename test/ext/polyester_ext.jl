@@ -18,7 +18,8 @@ using SparseArrays
 using SparseArrays: getcolptr
 using LinearAlgebra: issymmetric, mul!, ldiv!
 using Random
-using ..TestUtils: alloc_test, _BROADCAST_SIZES, _broadcast_space, _check_broadcast_equal, _check_stencils,
+using ..TestUtils: alloc_test, _BROADCAST_SIZES, _check_untouched_ends, _broadcast_space, _check_broadcast_equal,
+                   _check_stencils,
                    _fillnz!, _grid, _grid_sample, _mg_jitter_mesh, _mg_spd, _mg_transfer_meshes, _reset_seen!,
                    _sine_source,
                    _spy, _STENCIL_F, _STENCIL_G, _stencil_mesh_pair, _stencil_op!, _threads_seen,
@@ -860,6 +861,12 @@ _pa_close(b, s) = isapprox(b, s; rtol = 1e-12, atol = 1e-12 * max(1.0, maximum(a
         end
     end
 
+    # The CI shard that loads Polyester never runs test/space/threaded_vector_calculus.jl,
+    # so its `CpuPolyester` leg lives here.
+    @testset "Accumulation keeps the ends" begin
+        foreach(n -> _check_untouched_ends(n, CpuPolyester()), ((7,), (9, 7)))
+    end
+
     @testset "Determinism across repeated runs" begin
         p = _poisson_pair(Val(2), 15)
         A1 = assemble(p.ab)
@@ -942,8 +949,8 @@ end
 # Under `CpuPolyester` every CPU stencil engine (the one-sided and centered difference
 # engines and both average engines) runs banded along the grid's last axis, one band per
 # `@batch` task (mirroring `test/space/threaded_stencils.jl`'s own
-# `CpuThreaded` check, `Bramble._batch_difference_engine!`/`_batch_average_engine!`/
-# `_batch_centered_average_engine!` in `ext/BramblePolyesterExt.jl`). Every point is still
+# `CpuThreaded` check; the engines reach `Bramble._batch_run_bands!` in
+# `ext/BramblePolyesterExt.jl`). Every point is still
 # computed by the very loop body the serial engine runs, so the answer must equal `Serial()`
 # exactly, not merely to a tolerance -- the meshes are non-uniform for the same reason: on a
 # uniform mesh a band that picked up the wrong spacing index would still give the right
@@ -972,8 +979,9 @@ end
     @test _poly_min_bytes(16) == _poly_min_bytes(160)
 end
 
-# A `StarSpacings` spacing crosses `@batch` as its array (gpena/Bramble.jl#998): before,
-# the struct boxed the loop's arguments, 80 B per engine call, 160 B per vector operator.
+# `Dc` and `D̃` hand the engines the mesh's plain spacings array, which crosses `@batch`
+# boxing nothing (gpena/Bramble.jl#998, #1062): a `StarSpacings` struct there once boxed the
+# loop's arguments, 80 B per engine call, 160 B per vector operator.
 if Threads.nthreads() >= 2
     @testset "StarSpacings stencils: 0 B (#998)" begin
         _, Ωb = _stencil_mesh_pair((40, 37), CpuPolyester())

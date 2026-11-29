@@ -81,16 +81,13 @@ speeds up every symbolic inner-product term; the measured figures are in gpena/B
 
 ### The one-dimensional case
 
-`space_weights(Ωₕ::AbstractMeshType{1})` (`src/space/scalar_gridspace.jl`) wraps its
-single per-axis vector in a `SeparableWeights{1}` the same way the `D ≥ 2` method wraps
-`D` of them -- there is no separate, dense-vector code path kept for one dimension, even
-though a one-factor product has nothing left to separate. The comment above that method
-calls this measured rather than assumed, and the measurement is narrower than it might
-sound: a `SeparableWeights{1}`'s linear `getindex` converts index `i` to
-`CartesianIndices((n,))[i]`, which for a one-dimensional shape is the identity, and then
-reads `factors[1][i]` -- the same single array access a plain `Vector`'s own `getindex`
-already is, with nothing left for the wrapper to add. A `SeparableWeights{1}` is therefore
-no slower to read element by element than a plain `Vector`.
+`space_weights` has one method for every `D`. In 1D it wraps the single per-axis vector in
+a `SeparableWeights{1}`, as `D ≥ 2` wraps `D` of them; no dense-vector path is kept for one
+dimension. The wrapper costs nothing to read: a `SeparableWeights{1}`'s linear `getindex`
+turns index `i` into `CartesianIndices((n,))[i]`, the identity for a one-dimensional shape,
+then reads `factors[1][i]`, the one array access a plain `Vector` makes. A separate 1D
+method once saved two full-length vectors. Since #115 the general method allocates only the
+`D` `aligned` vectors, so the saving was gone and the method went with it.
 
 ### Allocation and construction
 
@@ -158,9 +155,13 @@ none of the three, so it had nothing left to win on once option 2 existed.
 
 ### Why the Kronecker construction is kept
 
-`src/operators/shift.jl` keeps its Kronecker-product construction, now named
-`kronecker_operator_matrix`, rather than being deleted once `stencil_matrix` took
-over every family's public alias. gpena/Bramble.jl#185's acceptance criterion is exact
+`test/space/kronecker_oracle.jl` keeps the Kronecker-product construction, named
+`kronecker_operator_matrix`, rather than deleting it once `stencil_matrix` took
+over every family's public alias. It moved out of `src/` (gpena/Bramble.jl#944)
+because only the tests and `benchmark/operator_matrices.jl` read it. It builds on its
+own `shift`, the Kronecker product of one-dimensional shifts, which also left `src/`
+(gpena/Bramble.jl#1038) once `forward_shift` and `backward_shift` took their matrices
+from `stencil_matrix` too. gpena/Bramble.jl#185's acceptance criterion is exact
 agreement between the old and new matrices, and proving that needs two independent
 constructions to compare -- checking `stencil_matrix`'s output against itself would prove
 nothing. `test/space/operators.jl`'s "stencil_matrix agrees with the Kronecker oracle
@@ -176,34 +177,39 @@ no regression.
 
 ### What unification was and was not achieved
 
-`stencil_matrix`'s own `_stencil_taps`/`_stencil_weights` methods
-(`stencil_matrix.jl`) are a second, reduced implementation of the same offsets and
-coefficients the form layer already computes under the same names in the AST half of
-`src/operators/{difference,average,jump}.jl`, for the AST node types
-(`BackwardDifference`, `JumpNode`, and the rest) that back `local_stencil`. They are not
-shared code: `stencil_matrix.jl` is included before the AST core and cannot depend on
-form-layer AST nodes without inverting the package's own layering (forms are built on top
-of the space layer's operators, not the other way around), so calling the form layer's
-methods from here was never an option.
-The two are held equal only by the equality test above, mesh point by mesh point, not by
-a function either implementation calls.
+`stencil_matrix`'s `_stencil_taps` and `_stencil_weights` methods (`stencil_matrix.jl`)
+are the single copy of the difference offsets and coefficients. The five difference nodes
+(`BackwardDifference`, `ForwardDifference`, `CenteredDifference`, `StarDifference`,
+`CrossWeightedDifference`) take their weights from them: `_stencil_op` maps a node to its
+`StencilOp` (`BackwardFiniteDiffOp` to `CrossWeightedDiffOp`), and one `_stencil_weights`
+method in `difference.jl` calls the operator's method with `mesh(space)`. The nodes keep
+their own `Val` taps, because an operator's taps are `Int`s indexed by a runtime `k`.
+`stencil_matrix.jl` is included before the AST core, so the dependency runs from the form
+layer to the space layer's operators and never back, which is the package's layering.
 
-This answers half of gpena/Bramble.jl#185's "eliminate logic triplication": the
-Kronecker construction, the third implementation the issue named, is retired from every
-production call site and demoted to a test oracle, but the matrix construction and the
-pointwise construction (form-layer `local_stencil`) still disagree in code even though
-they now agree in shape (both are keyed on a fixed set of neighbour offsets and matching
-weights). Finishing the unification would need the form layer's AST nodes to expose
-their offsets and weights through an interface `src/space/` can depend on -- a trait, or
-a plain function taking the offsets and weights rather than a `LazyOp` tree -- which is
-out of scope here and was not attempted.
+The nodes pass the mesh, never the host mirror (`_HostAxisSpacings`) the dense fallback
+builds for a device-backed mesh: the mirror is not a mesh, and the assembly loop reads the
+mesh it already has.
+
+Not every node is covered. The three average nodes (`average.jl`) take their weights from
+`AvgOp` (`BackwardAvgOp{Dim}()` and its siblings, converted to the space's element type per
+entry), so they share the matrices' copy. `SecondDifference` has no operator and `JumpNode`
+(`jump.jl`) has none either, so each keeps its own weights. Those two are held equal to the
+matrices only by the equality test above, mesh point by mesh point, not by a function both
+sides call.
+
+This answers part of gpena/Bramble.jl#185's "eliminate logic triplication": the Kronecker
+construction, the third implementation the issue named, is retired from every production
+call site and demoted to a test oracle, and the five difference nodes no longer carry a
+second copy of their weights, and the three average nodes read the `AvgOp` weights. The
+jump node would need the same map to an operator.
 
 ### Adding a new operator family
 
 A new `StencilOp` subtype implements `_stencil_taps` and
 `_stencil_weights` for it and gets `stencil_matrix` for free; keeping
-`kronecker_operator_matrix`'s equality check honest means also adding an oracle method
-for the new family in `shift.jl` alongside it.
+`kronecker_operator_matrix`'s equality check honest means also adding a `_kron_*`
+builder and a dispatch method for the new family to `test/space/kronecker_oracle.jl`.
 
 ```@autodocs
 Modules = [Bramble]

@@ -5,186 +5,6 @@
 # a `LazyOp`. It is included after the AST core (`ast/ast.jl`, `common.jl`,
 # `expression.jl`, `operators/node_family.jl`), which the node half needs.
 
-"""
-    ⊗(A, B)
-
-Kronecker product operator (alias for `kron`).
-
-Computes the Kronecker product (tensor product) of matrices `A` and `B`.
-This operator is used extensively in constructing multidimensional shift operators.
-
-# Examples
-
-```julia
-I₂ = I(2)
-I₃ = I(3)
-result = I₂ ⊗ I₃  # 6×6 identity matrix
-```
-
-See also: [`shift`](@ref)
-"""
-@inline ⊗(A, B) = kron(A, B)
-
-"""
-    _Eye(be::Backend, npts, ::Val{i})
-
-Internal helper to create identity or shifted diagonal matrices, in the matrix type the
-backend `be` chose, routed through [`backend_eye`](@ref)/`matrix_type(be)` rather than a
-package-specific lazy type, so the result always matches whatever `matrix_type` the caller's
-backend picked.
-
-# Arguments
-
-  - `be::Backend`: the backend whose `matrix_type` the result is built in.
-  - `npts::Int`: Size of the square matrix.
-  - `::Val{i}`: Diagonal offset (0 = main diagonal, 1 = superdiagonal, -1 = subdiagonal).
-
-# Returns
-
-  - For `i=0`: Identity matrix of size `npts × npts`.
-  - For `i≠0`: Matrix with ones on the `i`-th diagonal, zeros elsewhere.
-
-See also: [`shift`](@ref)
-"""
-@inline _Eye(be, npts::Int, ::Val{0}) = backend_eye(be, npts)
-@inline _Eye(be, npts::Int, ::Val{i}) where {i} = _shift_ones(matrix_type(be), npts, i, npts - abs(i))
-
-# The three-way dispatch mirrors `_backend_eye` (backend.jl): a fast path for
-# `SparseMatrixCSC` and for dense `Matrix`, and a generic fallback for anything else.
-# `spdiagm` alone carries the offset arithmetic, so the two fast paths only differ in
-# what the sparse result is converted to. `spdiagm` always returns `Int` indices, so the
-# sparse path converts to the backend's `Ti` as well; without it every `kron` factor, and so
-# every shift, came back `Int64` on an `Int32` backend. Hence `convert`. The constructor
-# would copy even an `Int` result that needs nothing.
-@inline _shift_ones(
-    ::Type{<:SparseMatrixCSC{T, Ti}}, npts::Int, i::Int, nz::Int
-) where {T, Ti} = convert(SparseMatrixCSC{T, Ti}, spdiagm(npts, npts, i => fill(one(T), nz)))
-@inline _shift_ones(::Type{<:Matrix{T}}, npts::Int, i::Int, nz::Int) where {T} = Matrix{T}(spdiagm(npts, npts, i =>
-    fill(one(T), nz)))
-# The generic fallback (gpena/Bramble.jl#94): `nz` scalar `setindex!` calls straight into a
-# device array error outright under Metal.jl's scalar-indexing guard, rather than merely
-# running slowly -- measured on a Metal device, not assumed. Built on the host,
-# where `setindex!` is a plain memory write, and handed to `MT` in one `copyto!` instead.
-function _shift_ones(::Type{MT}, npts::Int, i::Int, nz::Int) where {T, MT <: AbstractMatrix{T}}
-    host = zeros(T, npts, npts)
-    r0, c0 = i >= 0 ? (0, i) : (-i, 0)
-    for k in 1:nz
-        host[r0 + k, c0 + k] = one(T)
-    end
-    A = MT(undef, npts, npts)
-    copyto!(A, host)
-    return A
-end
-
-@inline function _recursive_shift(
-        Ωₕ::AbstractMeshType, ::Val{1}, ::Val{DIFF_DIM}, ::Val{i}
-) where {DIFF_DIM, i}
-    dims = npoints(Ωₕ, Tuple)
-    be = backend(Ωₕ)
-
-    if DIFF_DIM == 1
-        return _Eye(be, dims[1], Val(i))
-    else
-        return backend_eye(be, dims[1])
-    end
-end
-
-@inline function _recursive_shift(
-        Ωₕ::AbstractMeshType, ::Val{D}, ::Val{DIFF_DIM}, ::Val{i}
-) where {D, DIFF_DIM, i}
-    dims = npoints(Ωₕ, Tuple)
-    be = backend(Ωₕ)
-
-    if DIFF_DIM == D
-        op_current = _Eye(be, dims[D], Val(i))
-    else
-        op_current = backend_eye(be, dims[D])
-    end
-
-    op_lower_dims = _recursive_shift(Ωₕ, Val(D - 1), Val(DIFF_DIM), Val(i))
-
-    return op_current ⊗ op_lower_dims
-end
-
-"""
-    shift(Ωₕ::AbstractMeshType, ::Val{SHIFT_DIM}, ::Val{i})
-
-Returns the matrix that shifts a grid function by `i` points along direction
-`SHIFT_DIM`, in the backend's `matrix_type`, over the flattened degrees of freedom of
-`Ωₕ`.
-
-# Arguments
-
-  - `SHIFT_DIM`: the direction to shift along, `1` for ``x``, `2` for ``y``, `3` for ``z``.
-  - `i`: how far to shift. `1` is the superdiagonal, `-1` the subdiagonal, `0` the
-    identity. The stencil is truncated at the boundary rather than wrapped, so the
-    matrix has `n - |i|` nonzeros per direction rather than `n`.
-
-# Tensor-product structure
-
-A mesh is a tensor product of its one-dimensional meshes, and its degrees of freedom are
-flattened in column-major order, so a shift along one direction is the identity in every
-other direction. Writing ``E_k`` for the identity of size ``n_k`` and ``S_k(i)`` for the
-one-dimensional shift by `i`, the operator is a Kronecker product with ``S`` in one slot:
-
-```math
-\\begin{aligned}
-\\text{along } x: &\\quad E_z \\otimes E_y \\otimes S_x(i) \\\\
-\\text{along } y: &\\quad E_z \\otimes S_y(i) \\otimes E_x \\\\
-\\text{along } z: &\\quad S_z(i) \\otimes E_y \\otimes E_x
-\\end{aligned}
-```
-
-`_recursive_shift` builds exactly this, recursing from the outermost dimension inwards
-and placing ``S`` when it reaches `SHIFT_DIM`. The per-direction forms it generalises,
-each of which the test suite checks against `shift`:
-
-```julia
-# 1D
-shift(Ωₕ, Val(1), Val(i))  ==  _Eye(be, nₓ, Val(i))
-
-# 2D, on an nₓ × n_y grid
-shift(Ωₕ, Val(1), Val(i))  ==  backend_eye(be, n_y) ⊗ _Eye(be, nₓ, Val(i))
-shift(Ωₕ, Val(2), Val(i))  ==  _Eye(be, n_y, Val(i)) ⊗ backend_eye(be, nₓ)
-
-# 3D, on an nₓ × n_y × n_z grid
-shift(Ωₕ, Val(3), Val(i))  ==  _Eye(be, n_z, Val(i)) ⊗ backend_eye(be, nₓ * n_y)
-```
-
-`i == 0` short-circuits to the identity of the whole grid without building any Kronecker
-product.
-
-It builds the `S₊`/`S₋` matrix forms and the Kronecker oracle
-[`kronecker_operator_matrix`](@ref); the operator families' own matrices come from
-[`stencil_matrix`](@ref).
-
-See also: [`⊗`](@ref), [`diff₋ₓ`](@ref).
-"""
-function shift(Ωₕ::AbstractMeshType, ::Val{SHIFT_DIM}, ::Val{i}) where {SHIFT_DIM, i}
-    if i == 0
-        return backend_eye(backend(Ωₕ), npoints(Ωₕ))
-    end
-
-    return _recursive_shift(Ωₕ, Val(dim(Ωₕ)), Val(SHIFT_DIM), Val(i))
-end
-
-"""
-    kronecker_operator_matrix(Ωₕ, op)
-
-The Kronecker-product construction [`stencil_matrix`](@ref) replaces in every operator
-family (gpena/Bramble.jl#185): `op` is one of the public per-axis aliases (`D₋ₓ`, `jumpᵧ`,
-`M₂`, ...) and this returns the same matrix built the old way, out of [`shift`](@ref) and
-its combinations (`difference_shift`, `add_half_shift`).
-
-Kept, rather than removed with the rest of the Kronecker construction
-(gpena/Bramble.jl#185), as the oracle [`stencil_matrix`](@ref) is checked against: the
-equality test needs an independent construction, not a deprecated one. Declared here; a
-dispatch method is added next to each family's own implementation (`difference.jl`,
-`average.jl`, `jump.jl`), mapping its public aliases to the `_kron_*` construction that
-family kept.
-"""
-function kronecker_operator_matrix end
-
 # ==============================================================================
 # The index shifts `S₊` and `S₋` (gpena/Bramble.jl#352)
 # ==============================================================================
@@ -192,9 +12,9 @@ function kronecker_operator_matrix end
 # `S₊ₓ(uₕ)` is `u_{i+1}` and `S₋ₓ(uₕ)` is `u_{i-1}`, one grid point along the direction and
 # no spacing: they relabel values, they do not measure anything. The one boundary slice
 # with no neighbour reads 0, the convention `jump` uses (`D₊` instead writes 0 on that
-# slice), so the grid function agrees with `shift(Ωₕ, Val(dim), Val(±1))`, whose missing
-# diagonal entry is exactly that 0, and `S₊ₓ(uₕ) - uₕ == jumpₓ(uₕ)` holds on every point,
-# the last one included.
+# slice), so the grid function agrees with the matrix `stencil_matrix` builds for the shift,
+# whose missing diagonal entry is exactly that 0, and `S₊ₓ(uₕ) - uₕ == jumpₓ(uₕ)` holds on
+# every point, the last one included.
 #
 # The traversal is the average engine's (`average.jl`): an interior pass reading the
 # neighbour, a boundary pass writing 0, both banded along the grid's last axis under
@@ -237,22 +57,13 @@ neighbour gets 0. `nbands == 1` is the whole grid, which is the serial engine.
     return nothing
 end
 
-@noinline function _throw_no_device_shift()
-    throw(
-        ArgumentError(
-        "the index shifts (S₊ₓ, S₊ᵧ, S₊₂, S₋ₓ, S₋ᵧ, S₋₂, S₊ₕ, S₋ₕ) have no device kernel: " *
-        "one is tracked on milestone v4.7.0. Apply them to a host-backed VectorElement.",
-    ),
-    )
-end
-
-# Every CPU policy goes through `_run_bands!` (`vector_calculus.jl`): the single band
+# Every CPU policy goes through `_run_bands!` (`utils/linear_algebra.jl`): the single band
 # serially, one band per thread under `CpuThreaded`, one per `@batch` task under
 # `CpuPolyester` through the generic `_batch_run_bands!` hook `BramblePolyesterExt` already
 # fills, so the shifts need no extension hook of their own.
 @inline _shift_engine!(policy::CpuPolicy, out, in_ref, dims, dir, dim_val) = _run_bands!(
     policy, _shift_band!, out, in_ref, dims, dir, dim_val)
-@noinline _shift_engine!(::GpuPolicy, out, in_ref, dims, dir, dim_val) = _throw_no_device_shift()
+@noinline _shift_engine!(::GpuPolicy, out, in_ref, dims, dir, dim_val) = _throw_no_device_kernel(:shift)
 
 # The applicator `@operator_family` calls. A device-backed element on a host policy is
 # refused here too, before the host loop scalar-indexes it; a `GpuPolicy` space reaches
@@ -268,7 +79,7 @@ end
     _check_no_alias(vₕ, uₕ)
     _check_same_grid(vₕ, uₕ)
     (locality(typeof(vₕ.data)) isa DeviceLocality ||
-     locality(typeof(uₕ.data)) isa DeviceLocality) && _throw_no_device_shift()
+     locality(typeof(uₕ.data)) isa DeviceLocality) && _throw_no_device_kernel(:shift)
     dims = _grid_dims(uₕ)
     _check_stencil_dim(DIM, length(dims))
     _shift_engine!(execution_policy(space(uₕ)), vₕ.data, uₕ.data, dims, dir, Val(DIM))
@@ -284,11 +95,6 @@ end
 )
     _apply_componentwise!((v, u) -> _apply_shifted!(v, u, dir, dim_val), vₕ, uₕ)
     return vₕ
-end
-
-@inline function _shift_matrix(Ωₕ::AbstractMeshType, ::Val{DIM}, amount::Val) where {DIM}
-    _check_stencil_dim(DIM, dim(Ωₕ))
-    return shift(Ωₕ, Val(DIM), amount)
 end
 
 """
@@ -312,8 +118,9 @@ matrix of `forward_shift` is the transpose of that of [`backward_shift`](@ref).
   mesh, a space or a grid function, since the direction is part of the node's type.
 
 # Returns
-- For a mesh or a grid space, the `npoints(Ωₕ) × npoints(Ωₕ)` matrix `shift(Ωₕ, dim_val,
-  Val(1))`, in the backend's `matrix_type`, with ones on the superdiagonal of that direction.
+- For a mesh or a grid space, the `npoints(Ωₕ) × npoints(Ωₕ)` matrix
+  [`stencil_matrix`](@ref)`(Ωₕ, ForwardShiftOp{Dim}())`, where `dim_val == Val(Dim)`, in the
+  backend's `matrix_type`, with ones on the superdiagonal of that direction.
 - For a `VectorElement`, a new `VectorElement` of the same space holding ``u_{i+1}``.
 - For a `LazyOp`, the `ShiftNode` that assembles ``u_{i+1}`` inside a form.
 
@@ -341,7 +148,8 @@ parent(forward_shift(uₕ, Val(1)))
 
 See also: [`backward_shift`](@ref), [`S₊ₕ`](@ref), [`jump`](@ref).
 """
-@inline forward_shift(Ωₕ::AbstractMeshType, dim_val::Val) = _shift_matrix(Ωₕ, dim_val, Val(1))
+@inline forward_shift(Ωₕ::AbstractMeshType, ::Val{Dim}) where {Dim} = stencil_matrix(
+    Ωₕ, ForwardShiftOp{Dim}())
 @inline forward_shift(Wₕ::AbstractSpaceType, dim_val::Val) = forward_shift(mesh(Wₕ), dim_val)
 
 """
@@ -363,8 +171,9 @@ that of [`forward_shift`](@ref).
   mesh, a space or a grid function, since the direction is part of the node's type.
 
 # Returns
-- For a mesh or a grid space, the `npoints(Ωₕ) × npoints(Ωₕ)` matrix `shift(Ωₕ, dim_val,
-  Val(-1))`, in the backend's `matrix_type`, with ones on the subdiagonal of that direction.
+- For a mesh or a grid space, the `npoints(Ωₕ) × npoints(Ωₕ)` matrix
+  [`stencil_matrix`](@ref)`(Ωₕ, BackwardShiftOp{Dim}())`, where `dim_val == Val(Dim)`, in the
+  backend's `matrix_type`, with ones on the subdiagonal of that direction.
 - For a `VectorElement`, a new `VectorElement` of the same space holding ``u_{i-1}``.
 - For a `LazyOp`, the `ShiftNode` that assembles ``u_{i-1}`` inside a form.
 
@@ -392,7 +201,8 @@ parent(backward_shift(uₕ, Val(1)))
 
 See also: [`forward_shift`](@ref), [`S₋ₕ`](@ref).
 """
-@inline backward_shift(Ωₕ::AbstractMeshType, dim_val::Val) = _shift_matrix(Ωₕ, dim_val, Val(-1))
+@inline backward_shift(Ωₕ::AbstractMeshType, ::Val{Dim}) where {Dim} = stencil_matrix(
+    Ωₕ, BackwardShiftOp{Dim}())
 @inline backward_shift(Wₕ::AbstractSpaceType, dim_val::Val) = backward_shift(mesh(Wₕ), dim_val)
 
 @operator_family(base=forward_shift,
@@ -499,11 +309,12 @@ end
     )
 end
 
-# The operand's stencil at `I` itself, read only where it is used: a bare leaf's is relabelled
-# as it stands. Every other operand is evaluated afresh at the shifted point, so reading it at
+# The operand's stencil at `I` itself, read only where it is used: a leaf's (`_AnyLeaf`) is
+# relabelled as it stands, so this method and the relabel one in `ast/common.jl` take the same
+# leaves. Every other operand is evaluated afresh at the shifted point, so reading it at
 # `I` too doubled the work per level of nested shifts, 2^depth in all, once `simplify_ast`
 # stopped merging them (gpena/Bramble.jl#530). The other paths ignore `nothing`.
-@inline _shift_operand_stencil(op::_BareLeaf, space, I, markers, lin_idx::Int) = local_stencil(
+@inline _shift_operand_stencil(op::_AnyLeaf, space, I, markers, lin_idx::Int) = local_stencil(
     op, space, I, markers, lin_idx
 )
 @inline _shift_operand_stencil(op, space, I, markers, lin_idx::Int) = nothing
@@ -511,7 +322,7 @@ end
 # A chain of shifts down to a bare leaf is re-evaluated inline, as the leaf itself is
 # (`_wraps_leaf`, `ast/common.jl`): each link has one tap, so inlining grows the code by the
 # chain's length, not taps^depth. Out of line, `S₊ₓ(S₊ₓ(u))` paid a call per link per point.
-# The one-link case is the `StencilNode{D, Dim, <:_BareLeaf}` method in `average.jl`.
+# The one-link case is the `StencilNode{D, Dim, <:_AnyLeaf}` method in `average.jl`.
 @inline _wraps_leaf(op::ShiftNode{D, Dim, <:ShiftNode}) where {D, Dim} = _wraps_leaf(op.inner_op)
 
 @inline _shift_node_stencil(
