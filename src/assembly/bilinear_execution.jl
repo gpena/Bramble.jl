@@ -424,33 +424,21 @@ end
 # transposed half on the second's: the same kernel, so nothing new is compiled when the
 # leaves share a type, and nothing is dispatched at run time.
 
-@inline function _replay_pair_segment!(
-        A::AbstractMatrix, term::TERM, sp, row_offset::Int, col_offset::Int,
-        segment::Segment, α1, α2, half::Int
-) where {TERM}
-    sink = _PairReplaySink(
-        A, segment.point_ptr, segment.positions, segment.positions_t, α1, α2, half
-    )
-    _visit_stencil!(
-        sink,
-        sink,
-        term,
-        sp,
-        row_offset,
-        col_offset
-    )
-    return nothing
-end
-
 # The serial leaves: one unit, one walk (`_visit_stencil!`). `p2`, the pair's second
 # bare product, and `offsets2`, its block's `(row_offset, col_offset)`, are unused here; the
 # threaded leaf needs `p2`'s reach to colour the sweep.
 @inline _replay_unit!(::_SerialReplay, A, term, sp, row_offset, col_offset, segment, α) = _replay_segment!(
     A, term, sp, row_offset, col_offset, segment, α)
-@inline _replay_pair_unit!(
-    ::_SerialReplay, A, p1, _p2, sp, row_offset, col_offset, _offsets2, segment, α1, α2,
-    half
-) = _replay_pair_segment!(A, p1, sp, row_offset, col_offset, segment, α1, α2, half)
+@inline function _replay_pair_unit!(
+        ::_SerialReplay, A::AbstractMatrix, p1, _p2, sp, row_offset::Int, col_offset::Int,
+        _offsets2, segment::Segment, α1, α2, half::Int
+)
+    sink = _PairReplaySink(
+        A, segment.point_ptr, segment.positions, segment.positions_t, α1, α2, half
+    )
+    _visit_stencil!(sink, sink, p1, sp, row_offset, col_offset)
+    return nothing
+end
 
 @noinline function _replay_pair!(
         mode::_ReplayMode, A::AbstractMatrix, t1, t2, sp, segments::Vector{Segment{D}},
@@ -1079,8 +1067,8 @@ end
 end
 
 # The point reads the leaf as the walk does (`_walk_space`), built here in the task: through
-# its walk state, or the space itself for a term reading a component. Held in the point,
-# the state's meshes grew the closure of an L-shaped 13×13 refill to 1008 bytes.
+# its walk state, a component term's too (#995). Held in the point, the state's meshes grew
+# the closure of an L-shaped 13×13 refill to 1008 bytes.
 @inline function _cut_band!(point, nbands::Int, span::Int, b::Int)
     ax = axes(point.lin_indices)
     slices = _cut_slices(point.sp.walk, length(last(ax)), nbands, span, b)
@@ -1381,10 +1369,10 @@ end
 
 # The bands of a cut walk (`_RowRestricted`, #884): the bands and colours of the whole grid,
 # each band walking only the walk's points in it (`_each_walked`) and reading the leaf as
-# the serial cut walk does (`_cut_band!`): through its walk state, or the space itself for
-# a term reading a component. Bands still own whole slices of the last axis, each holding
-# about as many points (`_cut_slices`). A grid too short to band walks its points on one
-# thread, because a point colour is strided and the walk's line pieces do not cut it.
+# the serial cut walk does (`_cut_band!`): through its walk state. Bands still own whole
+# slices of the last axis, each holding about as many points (`_cut_slices`). A grid too
+# short to band walks its points on one thread, because a point colour is strided and the
+# walk's line pieces do not cut it.
 function _sweep_bilinear!(
         A, rsp::_RowRestricted, term::TERM, strides, row_offset::Int, col_offset::Int,
         α = true

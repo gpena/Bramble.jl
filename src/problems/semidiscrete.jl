@@ -217,26 +217,28 @@ Base.@constprop :aggressive function semidiscretize(
 
     jf = _sd_jacobian_form(a, coefficients, labels, l, mass)
     A = assemble(a; dirichlet = labels, dirichlet_components = dirichlet_components)
+
+    return _semidiscretization(
+        a, l, sp, A, mass, labels, constraints, dirichlet_components, state,
+        _wrap_update(update_coefficients!, hook_reads_state),
+        Val(reassemble || jf !== nothing), jf
+    )
+end
+
+# What the two `semidiscretize` methods share once the operator matrix `A` is assembled:
+# the mass matrix, the source buffer sized from `A`, and the struct. `reassemble` arrives as
+# a `Val` that each caller builds under its own `@constprop :aggressive` (#981).
+function _semidiscretization(
+        operator, l, sp, A, mass, labels, constraints, dirichlet_components, state, update,
+        reassemble::Val, jf
+)
     M = _assemble_mass_matrix(
         mass === nothing ? _default_mass_form(sp) : mass, labels, dirichlet_components
     )
     F = parent(element(sp, eltype(A)))
-
     return Semidiscretization(
-        a,
-        l,
-        sp,
-        A,
-        M,
-        F,
-        constraints,
-        labels === nothing ? () : labels,
-        dirichlet_components,
-        state,
-        _wrap_update(update_coefficients!, hook_reads_state),
-        Val(reassemble || jf !== nothing),
-        Dict{DataType, Any}(),
-        jf
+        operator, l, sp, A, M, F, constraints, labels === nothing ? () : labels,
+        dirichlet_components, state, update, reassemble, Dict{DataType, Any}(), jf
     )
 end
 
@@ -348,25 +350,9 @@ Base.@constprop :aggressive function semidiscretize(
     # `operator_matrix(sd)` returns: a step at `typeof(t0)` refills it in place.
     operator = TypeCachedOperator(build, typeof(t0), (a0, refill0!, A0))
 
-    M = _assemble_mass_matrix(
-        mass === nothing ? _default_mass_form(sp) : mass, labels, dirichlet_components
-    )
-    F = parent(element(sp, eltype(A0)))
-
-    return Semidiscretization(
-        operator,
-        l,
-        sp,
-        A0,
-        M,
-        F,
-        constraints,
-        labels === nothing ? () : labels,
-        dirichlet_components,
-        state,
-        _wrap_update(update_coefficients!),
-        Val(reassemble),
-        Dict{DataType, Any}()
+    return _semidiscretization(
+        operator, l, sp, A0, mass, labels, constraints, dirichlet_components, state,
+        _wrap_update(update_coefficients!), Val(reassemble), nothing
     )
 end
 
@@ -400,21 +386,18 @@ end
 # `VectorElement` iterate -- as the thing a fresh element type is ever reached through: the
 # only way a `Semidiscretization`'s operator becomes `T`-typed is a Rosenbrock stepper
 # differentiating its right-hand side through `t` (see `TypeCachedOperator`'s docstring).
+# The entry is the same `_TypeCachedEntry`, so the fill crosses the same barrier.
 function _fetch_or_build!(op::TypeCachedOperator, ::Type{T}, t) where {T}
-    a, refill!, A = if haskey(op.cache, T)
-        op.cache[T]
-    else
-        a, refill! = op.build(t)
-        # Populated before the pattern walk, not after -- same reason `type_cached_assemble!`
-        # does: a coefficient buffer built `undef` and read before `refill!` ever ran throws
-        # inside `allocate_system_matrix` for a non-`isbits` `T`.
-        refill!(t)
-        entry = (a, refill!, allocate_system_matrix(a))
-        op.cache[T] = entry
-        entry
-    end
+    found = get(op.cache, T, nothing)
+    found === nothing || return found::_TypeCachedEntry
+    a, refill! = op.build(t)
+    # Populated before the pattern walk, not after -- same reason `type_cached_assemble!`
+    # does: a coefficient buffer built `undef` and read before `refill!` ever ran throws
+    # inside `allocate_system_matrix` for a non-`isbits` `T`.
     refill!(t)
-    return a, A
+    entry = _TypeCachedEntry(a, refill!, allocate_system_matrix(a), nothing)
+    op.cache[T] = entry
+    return entry
 end
 
 @inline _default_mass_form(sp) = form(sp, sp, (u, v) -> innerₕ(u, v))
@@ -423,10 +406,10 @@ end
 # leaf by leaf the same mesh (`_same_mesh`: the same object, or one with the same points), so
 # two `gridspace` calls over one mesh pass but same-sized meshes with other points do not.
 function _validate_semidiscrete_spaces(
-        a::BilinearForm, l::LinearForm; mass = nothing, name = "a"
+        a::BilinearForm, l::LinearForm; mass = nothing
 )
     sp = test_space(l)
-    _validate_form_space(a, name, sp)
+    _validate_form_space(a, "a", sp)
     mass === nothing || _validate_form_space(mass, "mass", sp)
     return nothing
 end
@@ -554,11 +537,7 @@ end
 # The twin of `sd` at element type `T`, built at the first call there. Untyped, so the
 # barrier keeps it out of the residual's typed path.
 @noinline function _state_twin(sd::Semidiscretization, ::Type{T}) where {T}
-    twin = get(sd.twins, T, nothing)
-    twin === nothing || return twin
-    twin = _build_state_twin(sd, T)
-    sd.twins[T] = twin
-    return twin
+    return get!(() -> _build_state_twin(sd, T), sd.twins, T)
 end
 
 # A state buffer of type `T` holding the state's values (the pattern walk of a new matrix
@@ -683,9 +662,8 @@ end
 end
 
 # The state at `t`: a plain state ignores it, a ghost space's lifts `u` at `t`.
-@inline _sync_state!(state, u, t) = _sync_state!(state, u)
-@inline _sync_state!(::Nothing, u) = nothing
-@inline function _sync_state!(state, u)
+@inline _sync_state!(::Nothing, u, t...) = nothing
+@inline function _sync_state!(state, u, t...)
     copyto!(parent(state), u)
     return nothing
 end
@@ -757,29 +735,11 @@ end
 # `semidiscretize` normalised once, rather than through `assemble!`'s `dirichlet` keyword,
 # which would normalise them again on every step.
 @inline function _assemble_source!(
-        F::AbstractVector, sd, c::StaticConstraints, p, t
+        F::AbstractVector, sd, c::_ValueConstraints, p, t
 )
     assemble!(F, sd.source)
     return apply_dirichlet_conditions!(
-        F, sd.source, c.constraints, sd.labels, sd.components
-    )
-end
-
-@inline function _assemble_source!(
-        F::AbstractVector, sd, c::TimeDependentConstraints, p, t
-)
-    assemble!(F, sd.source)
-    return apply_dirichlet_conditions!(
-        F, sd.source, c.constraints(t), sd.labels, sd.components
-    )
-end
-
-@inline function _assemble_source!(
-        F::AbstractVector, sd, c::TimeParamDependentConstraints, p, t
-)
-    assemble!(F, sd.source)
-    return apply_dirichlet_conditions!(
-        F, sd.source, c.constraints(t, p), sd.labels, sd.components
+        F, sd.source, _constraints_at(c, t, p), sd.labels, sd.components
     )
 end
 
@@ -822,13 +782,22 @@ end
 
 # A fresh matrix, of whichever element type `x` and `t` are running at, fetched from (or
 # added to) `op`'s cache. Its entries are untyped, so this path dispatches at run time; the
-# barrier keeps that out of the typed path above.
+# barrier keeps that out of the typed path above. As in `type_cached_assemble!`, the
+# arguments cross in a typed `Ref` kept on the entry, so the one dynamic call boxes nothing.
 @noinline function _reassemble_cached!(
         op::TypeCachedOperator, ::Type{T}, sd::Semidiscretization, t
 ) where {T}
-    a, A = _fetch_or_build!(op, T, t)
-    assemble!(A, a; dirichlet = sd.labels, dirichlet_components = sd.components)
-    return A
+    entry = _fetch_or_build!(op, T, t)
+    args = (t, sd.labels, sd.components)
+    slot = entry.args
+    if slot isa Base.RefValue{typeof(args)}
+        slot[] = args
+    else
+        slot = Ref(args)
+        entry.args = slot
+    end
+    Base.inferencebarrier(_type_cached_fill!)(entry.a, entry.refill!, entry.A, slot)
+    return entry.A
 end
 
 # --- The Jacobian ------------------------------------------------------------------- #

@@ -68,6 +68,27 @@ end
               OperatorScale(0.5, u)
     end
 
+    # One walk lowers the sign and converts, decided on the tree before the sign is
+    # lowered: the sign must count as a `Float64`-safe `-1`, or a form holding a minus
+    # would keep its `Float32` (#1053).
+    @testset "A minus beside a loose scalar" begin
+        s(c) = form(W, W, (u, v) -> c * inner₊(∇ₕ(u), ∇ₕ(v)) - innerₕ(D₋ₓ(u), v))
+        ls(c) = form(W, v -> c * innerₕ(1.0, v) - innerₕ(2.0, D₋ₓ(v)))
+        for c in (2.0f0, π, 1 // 3)
+            @test typeof(s(c).ast) === typeof(s(Float64(c)).ast)
+            @test typeof(ls(c).ast) === typeof(ls(Float64(c)).ast)
+            @test scalar_types(typeof(s(c).ast)) == Set([Float64, Int])
+            @test assemble(s(c)) == assemble(s(Float64(c)))
+            @test assemble(ls(c)) == assemble(ls(Float64(c)))
+        end
+        u = Bramble.trial_function(W)
+        @test Bramble._normalise_scalars(-u, Float64) === OperatorScale(-1, u)
+        @test Bramble._normalise_scalars(OperatorScale(2.0f0, -u), Float64) ===
+              OperatorScale(2.0f0, OperatorScale(-1, u))
+        @test Bramble._normalise_scalars(OperatorScale(1 // 2, -u), Float32) ===
+              OperatorScale(1 // 2, OperatorScale(-1, u))
+    end
+
     @testset "A restricted sum of an Int and 1 // 3" begin
         Wr = graded_space((9, 11); markers = (:l => :left, :r => :right))
         R(c) = form(Wr, Wr,
@@ -124,9 +145,9 @@ end
 function strain_half(u::Bramble.LazyOp{D}) where {D}
     entries = ntuple(Val(D)) do i
         ntuple(Val(D)) do j
-            i == j && return (Bramble._vc_bwd(u(i), i),)
-            return (0.5 * Bramble._vc_avg(Bramble._vc_bwd(u(i), j), i),
-                0.5 * Bramble._vc_avg(Bramble._vc_bwd(u(j), i), j))
+            i == j && return (Bramble._vc_axis(Bramble.D₋, u(i), i),)
+            return (0.5 * Bramble._vc_axis(Bramble.Mₕ, Bramble._vc_axis(Bramble.D₋, u(i), j), i),
+                0.5 * Bramble._vc_axis(Bramble.Mₕ, Bramble._vc_axis(Bramble.D₋, u(j), i), j))
         end
     end
     return Bramble._StrainTensor{D, typeof(entries)}(entries)

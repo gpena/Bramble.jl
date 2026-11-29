@@ -17,10 +17,10 @@
 # instead gathered from its 3^D fine neighbours with the same per-axis weights, the same
 # products `prolongate!` forms, so `coarsen!` is `Pᵀ` to rounding with no storage at all.
 #
-# Both sweep through `_run_bands!` (vector_calculus.jl), which bands the last axis of each
-# sweep's index range: serial on `CpuSerial`, one band per thread under `Threads.@threads` on
-# `CpuThreaded`, `Polyester.@batch` on `CpuPolyester`. Within one sweep the points written and
-# the points read are disjoint, so the bands never race.
+# Both sweep through `_run_bands!` (utils/linear_algebra.jl), which bands the last axis of
+# each sweep's index range: serial on `CpuSerial`, one band per thread under
+# `Threads.@threads` on `CpuThreaded`, `Polyester.@batch` on `CpuPolyester`. Within one
+# sweep the points written and the points read are disjoint, so the bands never race.
 
 """
     prolongate!(xf, H::GeometricMeshHierarchy, l::Integer, xc) -> xf
@@ -76,7 +76,10 @@ function prolongate!(
     Ωf, fd, cd, policy = _gmg_transfer_setup(:prolongate!, H, l, xf, xc)
     nf = npoints(Ωf, Tuple)
     _run_bands!(policy, _gmg_inject_band!, fd, cd, nf)
-    _gmg_axis_sweeps!(policy, fd, _gmg_axis_points(Ωf), nf)
+    xs = _gmg_axis_points(Ωf)
+    for d in 1:length(xs)
+        _run_bands!(policy, _gmg_axis_band!, fd, xs[d], nf, d)
+    end
     return xf
 end
 
@@ -204,13 +207,6 @@ end
     R = _gmg_band_last(ntuple(k -> 1:1:nc[k], Val(D)), nbands, b)
     @inbounds for J in CartesianIndices(R)
         fd[lf[CartesianIndex(map(j -> 2j - 1, Tuple(J)))]] = cd[lc[J]]
-    end
-    return nothing
-end
-
-function _gmg_axis_sweeps!(policy, fd, xs::NTuple{D, Any}, nf::NTuple{D, Int}) where {D}
-    for d in 1:D
-        _run_bands!(policy, _gmg_axis_band!, fd, xs[d], nf, d)
     end
     return nothing
 end

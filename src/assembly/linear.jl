@@ -210,7 +210,7 @@ end
 function _lower_sources(op::LinearProduct{D, W}, space) where {D, W}
     left = _lower_sources(op.left_op, space)
     return left === op.left_op ? op :
-           LinearProduct{D, W, typeof(left), typeof(op.right_op)}(op.inner, left, op.right_op)
+           LinearProduct{D, W}(op.inner, left, op.right_op)
 end
 
 function _lower_sources(op::ShiftNode{D, Dim}, space) where {D, Dim}
@@ -218,8 +218,8 @@ function _lower_sources(op::ShiftNode{D, Dim}, space) where {D, Dim}
     return inner === op.inner_op ? op : ShiftNode{D, Dim, typeof(inner)}(op.shift_amount, inner)
 end
 
-# Every other one-operand node (differences, averages, jumps) lowers its operand, as
-# `_lower_signs` does: the node reads its operand at the same points either way.
+# Every other one-operand node (scales, differences, averages, jumps) lowers its operand,
+# as `_lower_scalars` does: the node reads its operand at the same points either way.
 _lower_sources(op::UnaryWrapper, space) = _rewrap_inner(op, _lower_sources(op.inner_op, space))
 
 # Two exceptions. A restricted source is called only at the points its region reaches, on
@@ -350,7 +350,7 @@ end
 function _typed_restrictions(op::LinearProduct{D, W}, sp, reach) where {D, W}
     left = _typed_restrictions(op.left_op, sp, reach)
     return left === op.left_op ? op :
-           LinearProduct{D, W, typeof(left), typeof(op.right_op)}(op.inner, left, op.right_op)
+           LinearProduct{D, W}(op.inner, left, op.right_op)
 end
 
 function _typed_restrictions(op::RegionRestriction, sp, reach)
@@ -453,10 +453,11 @@ function form(Wₕ, f)
     raw_ast = f(test_function(Wₕ))
     _validate_form_expression(raw_ast, Val(D), Val(:linear))
     E = eltype(Wₕ)
-    # Real coefficients made `Float64` first where that keeps the bits (bilinear.jl, #912).
+    # Signs lowered and real coefficients made `Float64` where that keeps the bits, in one
+    # walk (bilinear.jl, #912).
     ast = _split_restricted_products(
         _normalise_scalars(
-            _lower_signs(simplify_ast(_resolve_surfaces_for_space(resolve_ast(raw_ast), Wₕ))),
+            simplify_ast(_resolve_surfaces_for_space(resolve_ast(raw_ast), Wₕ)),
             _leaf_eltype(Wₕ)),
         E)
     _check_centered_meshes(ast, Wₕ)
@@ -491,7 +492,7 @@ function _type_value(T, E, L = E)
         return Base.promote_op(
             *, Base.promote_op(*, _type_value(T.parameters[3], E, L),
                 _type_value(T.parameters[4], E, L)), E)
-    elseif T <: Union{_DifferenceNode, _AverageNode}
+    elseif T <: TappedNode
         # every stencil node but a shift, which moves its operand's weights and scales none
         return Base.promote_op(*, E, _type_value(fieldtype(T, :inner_op), E, L))
     elseif T <: UnaryWrapper
@@ -536,14 +537,14 @@ function _split_restricted_products(op::LinearProduct{D, W}, ::Type{E}) where {D
     if length(rs) == 1 || _mixed_scales(r)
         _mixed_scales(r) || (r = _hoisted(r, rs))
         return r === op.right_op ? op :
-               LinearProduct{D, W, typeof(op.left_op), typeof(r)}(op.inner, op.left_op, r)
+               LinearProduct{D, W}(op.inner, op.left_op, r)
     end
     return _linear_product_sum(op, rs)
 end
 
 function _widened_product(op::LinearProduct{D, W}, ::Type{E}) where {D, W, E}
     r = _bits_uniform_scales(op.right_op, E)
-    return LinearProduct{D, W, typeof(op.left_op), typeof(r)}(op.inner, op.left_op, r)
+    return LinearProduct{D, W}(op.inner, op.left_op, r)
 end
 
 # One `LinearProduct` per group, summed left to right; recursive on the tuple's type, so the
@@ -551,8 +552,8 @@ end
 @inline _linear_product_sum(op::LinearProduct, rs::Tuple{Any}) = _linear_piece(op, rs[1])
 @inline _linear_product_sum(op::LinearProduct, rs::Tuple) = OperatorAdd(
     _linear_product_sum(op, Base.front(rs)), _linear_piece(op, rs[end]))
-@inline _linear_piece(op::LinearProduct{D, W}, r) where {D, W} = LinearProduct{
-    D, W, typeof(op.left_op), typeof(r)}(op.inner, op.left_op, r)
+@inline _linear_piece(op::LinearProduct{D, W}, r) where {D, W} = LinearProduct{D, W}(
+    op.inner, op.left_op, r)
 
 # --- A VectorElement source must live on the leaf it is read on --- #
 #
@@ -566,8 +567,10 @@ end
 # components outside the space never reach here, as `_lower_sources_for_space` runs first
 # in `form` and throws for them. The walk reaches what `_host_sources` does. Once, at
 # `form`: points moved later (`change_points!`) are not caught, as in `_same_mesh`.
-_check_source_meshes(ast, Wₕ) = _check_walked_meshes(_check_source_mesh, ast, Wₕ, Wₕ)
+_check_source_meshes(ast, Wₕ) = _check_walked_meshes(
+    Base.Fix1(_each_mesh_node, _check_source_mesh), ast, Wₕ, Wₕ)
 
+# One node's check; `_each_mesh_node` walks the term.
 _check_source_mesh(op, Ωₕ) = nothing
 
 function _check_source_mesh(op::SourceVector{D, <:VectorElement}, Ωₕ) where {D}
@@ -582,18 +585,8 @@ function _check_source_mesh(op::GridFunctionScale{D, <:VectorElement}, Ωₕ) wh
     _check_not_ghost(space(op.grid_function))
     Ωs = mesh(space(op.grid_function))
     _same_mesh(Ωs, Ωₕ) || _throw_source_mesh(Ωs, Ωₕ)
-    return _check_source_mesh(op.inner_op, Ωₕ)
-end
-
-function _check_source_mesh(op::Union{OperatorAdd, LinearProduct, BilinearProduct}, Ωₕ)
-    _check_source_mesh(op.left_op, Ωₕ)
-    _check_source_mesh(op.right_op, Ωₕ)
     return nothing
 end
-
-# The operand of an `InterpolationNode` lives on another mesh, so it is not entered.
-_check_source_mesh(op::InterpolationNode, Ωₕ) = nothing
-_check_source_mesh(op::UnaryWrapper, Ωₕ) = _check_source_mesh(op.inner_op, Ωₕ)
 
 # An element of a `GhostGridSpace` holds one value per degree of freedom (physical nodes,
 # then ghosts by facet), while the walk reads one per padded point, so it reads past its
@@ -656,44 +649,54 @@ end
 # walks, so a composite whose collapsed leaf the term never touches still forms. A
 # component outside the space matches no leaf here and is refused where it was before. The
 # operand of an `InterpolationNode` lives on another mesh, so it is not entered. A linear
-# form walks its test space; `bilinear.jl`'s `form` passes both of its spaces and runs both
-# checks in one walk (`_check_form_meshes`), since no source is lowered between them there.
+# form walks its test space; `bilinear.jl`'s `form` passes both of its spaces and routes
+# each term once for both checks (`_check_form_meshes`), since no source is lowered between
+# them there.
 # The walk is `_check_walked_meshes`, shared with `_check_source_meshes` above.
 _check_centered_meshes(ast, Vₕ) = _check_centered_meshes(ast, Vₕ, Vₕ)
-_check_centered_meshes(ast, Wₕ, Vₕ) = _check_walked_meshes(_check_centered_mesh, ast, Wₕ, Vₕ)
+function _check_centered_meshes(ast, Wₕ, Vₕ)
+    _check_walked_meshes(
+        Base.Fix1(_each_mesh_node, _check_centered_mesh), ast, Wₕ, Vₕ)
+end
 
 _check_form_meshes(ast, Wₕ, Vₕ) = _check_walked_meshes(_check_term_meshes, ast, Wₕ, Vₕ)
 
 function _check_term_meshes(term, Ωₕ)
-    _check_centered_mesh(term, Ωₕ)
-    _check_source_mesh(term, Ωₕ)
+    _each_mesh_node(_check_centered_mesh, term, Ωₕ)
+    _each_mesh_node(_check_source_mesh, term, Ωₕ)
+    return nothing
+end
+
+# Calls `check(node, Ωₕ)` on every node of the term `op` the mesh checks read: a wrapper
+# before its operand, the two sides of a sum or product, never a product itself. The
+# operand of an `InterpolationNode` lives on another mesh, so it is not entered.
+_each_mesh_node(check::C, op, Ωₕ) where {C} = check(op, Ωₕ)
+_each_mesh_node(check::C, op::InterpolationNode, Ωₕ) where {C} = nothing
+
+function _each_mesh_node(check::C, op::UnaryWrapper, Ωₕ) where {C}
+    check(op, Ωₕ)
+    return _each_mesh_node(check, op.inner_op, Ωₕ)
+end
+
+function _each_mesh_node(
+        check::C, op::Union{OperatorAdd, LinearProduct, BilinearProduct}, Ωₕ) where {C}
+    _each_mesh_node(check, op.left_op, Ωₕ)
+    _each_mesh_node(check, op.right_op, Ωₕ)
     return nothing
 end
 
 # Calls `check(term, Ωₕ)` for each term of `ast` on the mesh of every leaf the sweep walks
-# it over, routed as described above. A sum's terms are visited from one generated body,
-# not one method per partial sum, and a term whose type holds no node either check reads
-# (`_reads_meshes`) is routed but not checked, so neither the leaf loop nor the checks
-# compile for it (gpena/Bramble.jl#763). The routing queries stay: `assemble` compiles the
-# same ones per term (`block_of`), so skipping them here only moves them there.
-_check_walked_meshes(check::C, ast, Wₕ, Vₕ) where {C} = _check_summand_meshes(
-    check, ast, Wₕ, Vₕ)
-
-# Whether a node of type `T` may hold one the checks above read: a centered or
-# cross-weighted difference (`_check_centered_mesh`), or a field holding a `VectorElement`
-# (`_check_source_mesh`). Read off the type alone and folded at compile time, as
-# `_may_restrict` is (block_extract.jl); a field whose type is not concrete answers `true`.
-Base.@nospecializeinfer Base.@assume_effects :foldable function _reads_meshes(
-        @nospecialize(T))
-    T isa DataType || return true
-    T <: Union{CenteredDifference, CrossWeightedDifference} && return true
-    for i in 1:fieldcount(T)
-        F = fieldtype(T, i)
-        isconcretetype(F) || return true
-        F <: VectorElement && return true
-        F <: Union{LazyOp, Tuple} && _reads_meshes(F) && return true
+# it over, routed as described above. A sum's terms are visited from one generated body
+# (`_foldl_summands`), not one method per partial sum, and a term whose type holds no node
+# either check reads (`_reads_meshes`) is routed but not checked, so neither the leaf loop
+# nor the checks compile for it (gpena/Bramble.jl#763). The routing queries stay:
+# `assemble` compiles the same ones per term (`block_of`), so skipping them here only moves
+# them there.
+function _check_walked_meshes(check::C, ast, Wₕ, Vₕ) where {C}
+    return _foldl_summands(_summands_by_path(ast), nothing) do term, _
+        _check_summand_meshes(check, term, Wₕ, Vₕ)
+        return nothing
     end
-    return false
 end
 
 # The field paths from a sum of type `T`, reached as `path`, to each of its summands.
@@ -703,9 +706,27 @@ function _summand_paths(@nospecialize(T), path)
         _summand_paths(fieldtype(T, :right_op), :($path.right_op)))
 end
 
-@generated function _check_summand_meshes(check::C, op::OperatorAdd, Wₕ, Vₕ) where {C}
-    calls = [:(_check_summand_meshes(check, $p, Wₕ, Vₕ)) for p in _summand_paths(op, :op)]
-    return :($(calls...); nothing)
+# The summands of `op`, as `_summands` gives them, gathered by one generated tuple of field
+# reads (`op.left_op.right_op`, ...). `form` runs the mesh checks before any assembly, and
+# `_summands` there compiled one instance of itself and of `concatenate_stencils` per
+# partial sum: 91 more method instances at the first `form` of 3D elasticity.
+@generated _summands_by_path(op) = Expr(:tuple, _summand_paths(op, :op)...)
+
+# Whether a node of type `T` may hold one the checks above read: a centered or
+# cross-weighted difference (`_check_centered_mesh`), or a field holding a `VectorElement`
+# (`_check_source_mesh`). Read off the type alone and folded at compile time, as
+# `_may_restrict` is (block_extract.jl); a field whose type is not concrete answers `true`.
+Base.@nospecializeinfer Base.@assume_effects :foldable function _reads_meshes(
+        @nospecialize(T))
+    return _type_any(_reads_mesh_node, T, true)
+end
+function _reads_mesh_node(@nospecialize(T))
+    T <: Union{CenteredDifference, CrossWeightedDifference} && return true
+    isconcretetype(T) || return false
+    for i in 1:fieldcount(T)
+        fieldtype(T, i) <: VectorElement && return true
+    end
+    return false
 end
 
 function _check_summand_meshes(check::C, term, Wₕ, Vₕ) where {C}
@@ -738,14 +759,6 @@ end
 end
 
 _check_centered_mesh(op, Ωₕ) = nothing
-_check_centered_mesh(op::InterpolationNode, Ωₕ) = nothing
-_check_centered_mesh(op::UnaryWrapper, Ωₕ) = _check_centered_mesh(op.inner_op, Ωₕ)
-
-function _check_centered_mesh(op::Union{OperatorAdd, LinearProduct, BilinearProduct}, Ωₕ)
-    _check_centered_mesh(op.left_op, Ωₕ)
-    _check_centered_mesh(op.right_op, Ωₕ)
-    return nothing
-end
 
 function _check_centered_mesh(
         op::Union{CenteredDifference{D, Dim}, CrossWeightedDifference{D, Dim}},
@@ -753,7 +766,7 @@ function _check_centered_mesh(
 ) where {D, Dim}
     n = npoints(Ωₕ, Tuple)[Dim]
     n >= 3 || _throw_centered_too_few_points(Dim, n)
-    return _check_centered_mesh(op.inner_op, Ωₕ)
+    return nothing
 end
 
 # --- Assembly implementations ----------------------------------------------------- #
@@ -771,15 +784,7 @@ function apply_dirichlet_conditions!(
 
     dirichlet_conditions === nothing && _throw_labels_without_conditions(dirichlet_labels)
 
-    if dirichlet_labels isa Symbol
-        dirichlet_bc!(
-            b,
-            test_space(form),
-            dirichlet_conditions,
-            dirichlet_labels;
-            components = dirichlet_components
-        )
-    elseif dirichlet_labels isa Tuple && !isempty(dirichlet_labels)
+    if !isempty(dirichlet_labels)
         dirichlet_bc!(
             b,
             test_space(form),
@@ -894,7 +899,8 @@ end
 # and a term naming none on every leaf.
 function _assembled_eltype(ast, space::CompositeGridSpace)
     leaves = leaf_spaces_offsets(space)
-    return _routed_eltype(ast, leaves, leaves, eltype(space))
+    return _routed_summands_eltype(
+        _routed_eltype, _summands(ast), leaves, leaves, eltype(space))
 end
 
 # A space's leaves as a tuple, a scalar space being its own one leaf.
@@ -1063,13 +1069,17 @@ end
 @inline _value_eltype(T, f::Function) = _value_eltype(T, f())
 @inline _value_eltype(T, x) = promote_type(T, typeof(x))
 
+# The promotion of `route(t, leaves, diagonal, T)` over every summand `t` in `ts`, `route`
+# being `_routed_eltype` or `_trial_routed_eltype`. A fold over types: the accumulator is
+# taken as `::Type{A}` so each step specializes on it and the whole fold infers a constant.
 # `diagonal` holds the leaves an unnamed term is assembled on: every leaf for a linear form,
 # those with a trial partner for a bilinear one.
-function _routed_eltype(op::OperatorAdd, leaves, diagonal, T)
-    return promote_type(
-        _routed_eltype(op.left_op, leaves, diagonal, T),
-        _routed_eltype(op.right_op, leaves, diagonal, T)
-    )
+@inline function _routed_summands_eltype(
+        route::F, ts::Tuple, leaves, diagonal, ::Type{T}) where {F, T}
+    step = function (t, ::Type{A}) where {A}
+        return promote_type(A, route(t, leaves, diagonal, T))
+    end
+    return _foldl_summands(step, ts, Union{})
 end
 
 function _routed_eltype(term, leaves, diagonal, T)
@@ -1087,13 +1097,6 @@ end
     term, first(first(leaves)), T)
 @inline _every_leaf_eltype(term, leaves::Tuple, T) = _every_leaf_eltype(
     term, Base.tail(leaves), _folded_eltype(term, first(first(leaves)), T))
-
-function _trial_routed_eltype(op::OperatorAdd, leaves, diagonal, T)
-    return promote_type(
-        _trial_routed_eltype(op.left_op, leaves, diagonal, T),
-        _trial_routed_eltype(op.right_op, leaves, diagonal, T)
-    )
-end
 
 function _trial_routed_eltype(term, leaves, diagonal, T)
     target = trial_component_or_nothing(term)
@@ -1131,7 +1134,7 @@ end
 # differ in type and the loop over them boxed at every point (27216 B on a 7x9 grid). Both
 # are read off the types (`_type_value`), so a form of one weight type walks as before.
 #
-# The units are visited by `_fold_summands`, not `map`, and gathered by
+# The units are visited by `_foldl_summands`, not `map`, and gathered by
 # `concatenate_stencils` and `_each_entry`, not a splat and `map`: past `_INLINED_ENTRIES`
 # summands those run generically, and a warm `assemble!` of 40 restricted products
 # allocated 22288 B on 9x11 (#853).
@@ -1140,9 +1143,9 @@ end
     return nothing
 end
 @inline function _fold_walk_units(f::F, ast, acc, ::Type{E}) where {F, E}
-    _unit_bits(ast) > 2 && return _fold_summands(f, _walk_summands(ast), acc)
+    _unit_bits(ast) > 2 && return _foldl_summands(f, _walk_summands(ast), acc)
     _values_differ(_walk_summands(ast), E) &&
-        return _fold_summands(f, _value_groups(_walk_summands(ast), E), acc)
+        return _foldl_summands(f, _value_groups(_walk_summands(ast), E), acc)
     return f(ast, acc)
 end
 
@@ -1179,15 +1182,6 @@ end
     return ts isa Tuple{Any} ? (op,) : _each_entry(t -> _rewrap_inner(op, t), ts)
 end
 @inline _walk_summands(op) = (op,)
-@inline _fold_summands(f::F, ::Tuple{}, acc) where {F} = acc
-@inline _fold_summands(f::F, ts::Tuple, acc) where {F} = _fold_summands(
-    f, Base.tail(ts), f(first(ts), acc))
-# `Base.tail` splats generically past `_INLINED_ENTRIES`: split there, as
-# `_concat_summand_stencils` does.
-@inline function _fold_summands(f::F, ts::_LongStencil, acc) where {F}
-    head, rest = _split_long_summands(ts)
-    return _fold_summands(f, rest, _fold_summands(f, head, acc))
-end
 
 # The restricted summands of a linear form, as `_shape_bits` (bilinear.jl) counts an
 # operand's, over both sides of each product and every restriction wrapping a product.
@@ -1504,7 +1498,7 @@ here, and the three consumers differ only in what they do per leaf.
 
 Recursing the tree rather than flattening it into a vector of terms first avoids allocation
 (see `_summands` and `_visit_operator_add2` in assembly/stencil_eval.jl, and
-`_fold_summands` above).
+`_foldl_summands` there).
 =#
 
 # Which leaves a term goes to. Resolved once per term, not once per (term, leaf).
@@ -1588,7 +1582,7 @@ function _contract_term(
 end
 
 function _route_terms_contract(op::OperatorAdd, acc, leaves, v)
-    return _fold_summands(_summands(op), acc) do term, a
+    return _foldl_summands(_summands(op), acc) do term, a
         return _route_terms_contract(term, a, leaves, v)
     end
 end
@@ -1677,9 +1671,9 @@ end
 # The shared core behind `assemble!` and `assemble`: takes `ast` positionally, the public
 # entry points passing `form.ast`, the device path its host-sourced copy (`_host_sources`).
 # Split on where the test space lives, a type-level choice the compiler folds away: a host
-# space sweeps `b` directly, a device one goes through a host buffer
-# (`_assemble_linear_device!`, below). The length check comes first, before any write and
-# before the device path builds its buffer.
+# space sweeps `b` directly, a device one goes through a host buffer (the `DeviceLocality`
+# method, below). The length check comes first, before any write and before the device
+# path builds its buffer.
 @inline function _assemble_linear!(
         b::AbstractVector, form::LinearForm, ast, dirichlet, dirichlet_components
 )
@@ -1689,37 +1683,13 @@ end
     )
 end
 
-@inline function _assemble_linear!(
-        ::DeviceLocality, b::AbstractVector, form::LinearForm, ast, dirichlet,
-        dirichlet_components
-)
-    return _assemble_linear_device!(b, form, ast, dirichlet, dirichlet_components)
-end
-
 function _assemble_linear!(
         ::HostLocality, b::AbstractVector, form::LinearForm, ast, dirichlet,
         dirichlet_components
 )
     dirichlet_labels, dirichlet_conditions = _normalize_dirichlet(dirichlet)
     fill!(b, zero(eltype(b)))
-    space = form.test_space
-    _validate_term_markers(ast, markers(mesh(space)), "the form's space")
-
-    # Two branches, not three: `CpuSerial` runs the serial core, and everything else goes
-    # to `_assemble_linear_parallel_core!`, whose own `_sweep_parallel!` computes the
-    # effective policy and dispatches to `Threads.@threads` for `CpuThreaded` or to the
-    # `_batch_*` hook for `CpuPolyester`. A `CpuPolyester` fast-fail used to sit here, on the
-    # reasoning that failing before the call chain was more honest; it was neither, since
-    # it fired even with Polyester loaded and the hooks implemented, so `assemble` on a
-    # `LinearForm` could never work under `CpuPolyester` at all. Without
-    # Polyester the hook still raises, one frame deeper, naming the package.
-    policy = execution_policy(space)
-    if policy isa CpuSerial
-        _assemble_linear_core!(b, space, ast)
-    else
-        _assemble_linear_parallel_core!(b, space, ast)
-    end
-
+    _assemble_add_linear!(HostLocality(), b, form.test_space, ast)
     apply_dirichlet_conditions!(
         b, form, dirichlet_conditions, dirichlet_labels, dirichlet_components
     )
@@ -1736,11 +1706,12 @@ end
 # and silently slow. The buffer and the mirrors are rebuilt on every call, so unlike the
 # host path this one allocates; a mirror is a snapshot, which is also what keeps live
 # coefficients live: a `SourceVector` over device storage is copied fresh each time.
-function _assemble_linear_device!(
-        b::AbstractVector, form::LinearForm{D}, ast, dirichlet, dirichlet_components
+function _assemble_linear!(
+        ::DeviceLocality, b::AbstractVector, form::LinearForm{D}, ast, dirichlet,
+        dirichlet_components
 ) where {D}
     hspace = _host_mirror_space(form.test_space)
-    hast = _host_sources(DeviceLocality(), ast)
+    hast = _host_sources(ast)
     hform = LinearForm{D, typeof(hspace), typeof(hast)}(hspace, hast)
     hb = Vector{eltype(b)}(undef, length(b))
     _assemble_linear!(HostLocality(), hb, hform, hast, dirichlet, dirichlet_components)
@@ -1788,13 +1759,6 @@ end
 # one fails loudly at its first scalar read rather than assembling wrong numbers.
 @inline _host_sources(op) = op
 
-# The 1-arg walk, tagged with the locality; its only caller is `_assemble_linear_device!`.
-@inline _host_sources(::DeviceLocality, op) = _host_sources(op)
-
-@inline _host_array(x) = x
-@inline _host_array(v::AbstractArray) = _host_array(locality(typeof(v)), v)
-@inline _host_array(::HostLocality, v::AbstractArray) = v
-@inline _host_array(::DeviceLocality, v::AbstractArray) = Array(v)
 # A host `VectorElement` stays itself, so a bilinear walk binding it (`stencil_eval.jl`)
 # keeps its type and copies nothing; only device storage is copied, to a plain `Vector`.
 @inline _host_array(v::VectorElement) = _host_array(locality(typeof(parent(v))), v)
@@ -1820,16 +1784,13 @@ end
 function _host_sources(op::LinearProduct{D, W}) where {D, W}
     left = _host_sources(op.left_op)
     right = _host_sources(op.right_op)
-    return LinearProduct{D, W, typeof(left), typeof(right)}(op.inner, left, right)
+    return LinearProduct{D, W}(op.inner, left, right)
 end
 
 # The nodes holding one `inner_op` and nothing to copy: `OperatorScale`, `ShiftNode`,
 # `RegionRestriction` (its region and zero stencil kept) and the `@node_family` nodes
 # (`operators/node_family.jl`), each rebuilt around the walked operand by `_rewrap_inner`.
-function _host_sources(op::Union{OperatorScale, ShiftNode, RegionRestriction,
-        BackwardDifference, ForwardDifference, CenteredDifference, StarDifference,
-        CrossWeightedDifference, SecondDifference, BackwardAverage, ForwardAverage,
-        CenteredAverage, JumpNode})
+function _host_sources(op::Union{OperatorScale, ShiftNode, RegionRestriction, TappedNode})
     return _rewrap_inner(op, _host_sources(op.inner_op))
 end
 

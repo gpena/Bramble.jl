@@ -90,7 +90,9 @@ end
 _jf_coefficient(k::Int, x) = _throw_jf_declaration(k, x)
 
 # What `_dterm` carries down the walk: the declared coefficients, which of them were
-# reached, and one refill per `GridFunctionScale` reading one of them.
+# reached, and one refill per `GridFunctionScale` reading one of them. Build-time only:
+# `refills` is a `Vector{Any}` because each refill has its own type, and `jacobian_form`
+# turns it into a `Tuple` before anything runs it.
 struct _JFWalk{C, S}
     coefficients::C
     space::S
@@ -178,7 +180,7 @@ end
 function _dterm(op::Union{TappedNode, ShiftNode}, w::_JFWalk)
     _check_other_fields(op, w, (:inner_op,), "a coefficient in the node's own data")
     d = _dterm(op.inner_op, w)
-    return d === nothing ? nothing : _rebuilt_around(op, d)
+    return d === nothing ? nothing : _rewrap_value(op, d)
 end
 
 # Unprobed (`()` outside the region): the zero stencil `form` may have stored is typed for
@@ -201,7 +203,7 @@ function _dterm(op::BilinearProduct{D, W}, w::_JFWalk) where {D, W}
     left, right = _jf_to_trial(op.left_op, op.right_op, w)
     d = _dterm(left, w)
     d === nothing && return nothing
-    return BilinearProduct{D, W, typeof(d), typeof(right)}(op.inner, d, right)
+    return BilinearProduct{D, W}(op.inner, d, right)
 end
 
 # The pair `(left, right)` with the test side's top scales moved onto the trial side, as

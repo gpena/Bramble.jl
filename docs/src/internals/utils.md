@@ -20,7 +20,8 @@ Modules = [Bramble]
 Public = false
 Filter = x -> x ∉ (
     Bramble._batch_for!, Bramble._batch_axis_for!, Bramble._batch_scatter_for!,
-    Bramble._batch_dot, Bramble._batch_dot_masked, Bramble._gpu_for!, Bramble._gpu_scatter_for!
+    Bramble._batch_dot, Bramble._batch_dot_masked, Bramble._batch_run_bands!,
+    Bramble._gpu_for!, Bramble._gpu_scatter_for!
 )
 Pages = ["utils/linear_algebra.jl", ]
 ```
@@ -32,7 +33,7 @@ Modules = [Bramble]
 Public = false
 Filter = x -> x in (
     Bramble._batch_for!, Bramble._batch_axis_for!, Bramble._batch_scatter_for!,
-    Bramble._batch_dot, Bramble._batch_dot_masked
+    Bramble._batch_dot, Bramble._batch_dot_masked, Bramble._batch_run_bands!
 )
 Pages = ["utils/linear_algebra.jl", ]
 ```
@@ -70,10 +71,10 @@ Public = false
 Pages = ["utils/device_kernels.jl", ]
 ```
 
-## Macros
+## Pretty printing
 
 ```@autodocs
 Modules = [Bramble]
 Public = false
-Pages = ["utils/macros.jl", ]
+Pages = ["utils/pretty_print.jl", ]
 ```

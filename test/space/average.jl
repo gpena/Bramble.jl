@@ -1,10 +1,14 @@
+# `test_operator_matrix_equivalence` comes from difference.jl, which the space group includes
+# first; the guards let this file run alone too (as `verify_subplan.sh` lists it).
+isdefined(Main, :SpaceVectorElementsTests) || include("vector_elements.jl")
+isdefined(Main, :SpaceDifferenceTests) || include("difference.jl")
+
 module SpaceAverageTests
 
 using Test
 using Bramble
 using Bramble: Mᵧ, M₂, Mₓ, VectorElement
 import Bramble: forward_average, backward_average, M₊ₓ, M₊ᵧ, M₊₂, M₊ₕ
-import Bramble: forward_average_dim!, backward_average_dim!
 using LinearAlgebra: norm
 using SparseArrays: nnz
 using ..SpaceVectorElementsTests: setup_test_grid
@@ -31,7 +35,6 @@ using ..SpaceDifferenceTests: test_operator_matrix_equivalence
             dims, Wₕ, uₕ = setup_test_grid(Val(D))
             Ωₕ = mesh(Wₕ)
             pts = points(Ωₕ)
-            vₕ = similar(uₕ)
             coords = Base.Fix1(get_coord, pts)
 
             # Define a linear test function and project it onto the grid
@@ -59,10 +62,6 @@ using ..SpaceDifferenceTests: test_operator_matrix_equivalence
                     # Test the primary out-of-place applicator
                     res_oop = forward_average(uₕ, Val(i))
                     @test norm(res_oop.data - expected_vals) < 1e-12
-
-                    # Test the in-place version against the out-of-place one
-                    forward_average_dim!(vₕ.data, uₕ.data, dims, Val(i))
-                    @test norm(res_oop.data - vₕ.data) < 1e-12
                 end
 
                 # --- Test aliases ---
@@ -111,10 +110,6 @@ using ..SpaceDifferenceTests: test_operator_matrix_equivalence
                     # Test the primary out-of-place applicator
                     res_oop = backward_average(uₕ, Val(i))
                     @test norm(res_oop.data - expected_vals) < 1e-12
-
-                    # Test the in-place version against the out-of-place one
-                    backward_average_dim!(vₕ.data, uₕ.data, dims, Val(i))
-                    @test norm(res_oop.data - vₕ.data) < 1e-12
                 end
 
                 # --- Test aliases ---
@@ -165,8 +160,9 @@ end
 end
 
 using LinearAlgebra: Diagonal
-using Bramble: kronecker_operator_matrix, centered_average_dim!, Mcₓ, Mcᵧ, weights, Innerh,
-               D₋ᵧ, trial_function, test_function
+include("kronecker_oracle.jl")
+using .KroneckerOracle: kronecker_operator_matrix
+using Bramble: Mcₓ, Mcᵧ, weights, Innerh, D₋ᵧ, trial_function, test_function
 
 # The dense matrix backend takes `stencil_matrix`'s dense fallback and the dense branch of
 # `_scale_rows!` in the Kronecker oracle; every average family against that oracle, entry for
@@ -182,32 +178,6 @@ using Bramble: kronecker_operator_matrix, centered_average_dim!, Mcₓ, Mcᵧ, w
             @test A == kronecker_operator_matrix(Ωd, ops[d])
         end
     end
-end
-
-# (u_{i-1} + 2 u_i + u_{i+1}) / 4 along the direction, zero on both end slices, written out
-# by hand; the in-place form also has to survive `out === in`, which it reads from a copy.
-@testset "centered_average_dim!" begin
-    dims = (5, 4)
-    u = Float64[i^2 + 3j for i in 1:5, j in 1:4]
-    ref = (zeros(dims), zeros(dims))
-    ref[1][2:4, :] .= (u[1:3, :] .+ 2 .* u[2:4, :] .+ u[3:5, :]) ./ 4
-    ref[2][:, 2:3] .= (u[:, 1:2] .+ 2 .* u[:, 2:3] .+ u[:, 3:4]) ./ 4
-    for d in 1:2
-        out = zeros(20)
-        centered_average_dim!(out, vec(u), dims, Val(d))
-        @test out == vec(ref[d])
-        same = vec(copy(u))
-        centered_average_dim!(same, same, dims, Val(d))
-        @test same == vec(ref[d])
-    end
-
-    err = try
-        forward_average_dim!(zeros(5), zeros(6), (2, 3), Val(1))
-    catch e
-        e
-    end
-    @test err isa DimensionMismatch
-    @test err.msg == "out has 5 entries and in has 6, but the grid (2, 3) has 6"
 end
 
 # The form-layer stencils of the forward and centered averages, assembled under the discrete
@@ -232,6 +202,35 @@ end
     @test Bramble._wraps_leaf(M₊ₓ(u))
     @test Bramble._wraps_leaf(Mcᵧ(v))
     @test !Bramble._wraps_leaf(M₊ₓ(D₋ᵧ(u)))
+
+    # a component leaf `u(i)` is a leaf too, so its averages relabel inline (#995)
+    r = Ref{Any}()
+    V = Wₕ^Val(2)
+    form(V, V, (u, v) -> (r[] = (u, v); innerₕ(u, v)))
+    u1, v2 = r[][1](1), r[][2](2)
+    @test u1 isa Bramble.IndexedTrialFunction
+    @test v2 isa Bramble.IndexedTestFunction
+    @test Bramble._wraps_leaf(M₊ₓ(u1))
+    @test Bramble._wraps_leaf(Mcᵧ(v2))
+    @test Bramble._wraps_leaf(Mₓ(u1))
+    @test !Bramble._wraps_leaf(M₊ₓ(D₋ᵧ(u1)))
+    @test Bramble._wraps_leaf(Bramble.D₋ₓ(u1))
+    # a scaled component leaf too, by a scalar or a grid function
+    c = Rₕ(Wₕ, x -> 1.0 + x[1])
+    @test 2.0 * u1 isa Bramble.OperatorScale
+    @test c * v2 isa Bramble.GridFunctionScale
+    @test Bramble._wraps_leaf(2.0 * u1)
+    @test Bramble._wraps_leaf(2.0 * v2)
+    @test Bramble._wraps_leaf(c * u1)
+    @test Bramble._wraps_leaf(c * v2)
+    # and a shift of one reads the scalar leaf's stencil at every point, the last included
+    lin = LinearIndices(Bramble.indices(Ωₕ))
+    for s in (Bramble.forward_shift, Bramble.backward_shift), I in (first(lin), last(lin))
+
+        J = CartesianIndices(lin)[I]
+        st(w) = Bramble.local_stencil(s(w, Val(1)), Wₕ, J, nothing, I)
+        @test st(u1) === st(u)
+    end
 end
 
 end # module SpaceAverageTests

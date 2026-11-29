@@ -147,7 +147,7 @@ end
 @inline scale_stencil(inner::Tuple, scalar::Number) = _each_entry(
     t -> (Base.front(t)..., t[end] * scalar), inner)
 # The sign of `-` (`_MinusOne`, ast.jl) in an operator that never went through `form`, whose
-# `_lower_signs` would have made it the `Int` `-1` it stands for.
+# `_lower_scalars` would have made it the `Int` `-1` it stands for.
 @inline scale_stencil(inner::Tuple, ::_MinusOne) = scale_stencil(inner, -1)
 
 """
@@ -469,13 +469,14 @@ read at the clamped point, so the stencil keeps one length and one type at every
 
 The stencil `inner_op` contributes `delta` points away in direction `Dim`, given `inner`, its
 stencil already evaluated at `I`. Called from a [`ShiftNode`](@ref), `inner` is that stencil
-only for a bare `TrialFunction` or `TestFunction`, and `nothing` for any other operand, whose
-paths below re-evaluate it at the shifted point and never read `inner`.
+only for a trial or test leaf (`TrialFunction`, `TestFunction` or a component `u(i)`,
+`v(i)`), and `nothing` for any other operand, whose paths below re-evaluate it at the
+shifted point and never read `inner`.
 
 The one place the "shift by relabelling" assumption is made, so the one place a node that
 cannot be relabelled has to be handled. The default dispatches on
 `stencil_shift_trait`: [`TranslationInvariantStencil`](@ref) evaluates `inner_op` at the
-shifted point and relabels its offsets (a bare trial or test leaf relabels `inner` itself);
+shifted point and relabels its offsets (a trial or test leaf relabels `inner` itself);
 [`PointDependentStencil`](@ref) evaluates `inner_op` at the shifted point, relabelling its
 offsets only when they are offsets (`_has_relative_offsets`): not for an interpolation's
 absolute columns or a source's value.
@@ -542,7 +543,8 @@ end
     return scale_stencil(shift_stencil(at_shift, Val(Dim), delta), on_grid)
 end
 
-# Whether `op` wraps a bare trial or test leaf directly. Such an operand's re-evaluation is
+# Whether `op` wraps a trial or test leaf directly, of a scalar space or a component of a
+# composite one (`_AnyLeaf`). Such an operand's re-evaluation is
 # a handful of flops and is inlined into each tap; anything deeper is called out of line
 # instead, since inlining a fresh evaluation per tap makes the generated code (and so the
 # first-call compile time) grow like taps^depth. Answered by dispatch on the operand's type
@@ -558,12 +560,13 @@ const _LeafNode = Union{_AnyLeaf, SourceFunction, SourceVector, SourceConstant, 
     IdentityOperator, ZeroOperator}
 @inline _wraps_leaf(::Any) = false
 @inline _wraps_leaf(::Union{
-    OperatorScale{D, S, <:_BareLeaf}, GridFunctionScale{D, S, <:_BareLeaf}}) where {D, S} = true
+    OperatorScale{D, S, <:_AnyLeaf}, GridFunctionScale{D, S, <:_AnyLeaf}}) where {D, S} = true
 
-# A bare leaf's stencil is the same everywhere, so relabelling it is exact.
+# A leaf's stencil is the same everywhere, so relabelling it is exact: a component leaf's
+# too, `((zero_offset(Val(D)), 1),)` like the scalar one's (#995).
 @inline _shifted_inner_stencil(
     ::TranslationInvariantStencil,
-    inner_op::Union{TrialFunction, TestFunction},
+    inner_op::_AnyLeaf,
     inner,
     space,
     I::CartesianIndex{D},
@@ -670,21 +673,17 @@ end
 # every node type in its signatures.
 
 """
-    trial_function(::Val{D}) -> TrialFunction{D, nothing}
     trial_function(space::AbstractSpaceType) -> TrialFunction{dim(space), leaf_count(space)}
 
-Constructs a `TrialFunction` of dimension `D` or for a specific grid `space`.
+Constructs a `TrialFunction` for the grid `space`.
 """
-@inline trial_function(::Val{D}) where {D} = TrialFunction{D, nothing}()
 @inline trial_function(space::AbstractSpaceType) = TrialFunction{dim(space), leaf_count(space)}()
 
 """
-    test_function(::Val{D}) -> TestFunction{D, nothing}
     test_function(space::AbstractSpaceType) -> TestFunction{dim(space), leaf_count(space)}
 
-Constructs a `TestFunction` of dimension `D` or for a specific grid `space`.
+Constructs a `TestFunction` for the grid `space`.
 """
-@inline test_function(::Val{D}) where {D} = TestFunction{D, nothing}()
 @inline test_function(space::AbstractSpaceType) = TestFunction{dim(space), leaf_count(space)}()
 
 """
@@ -721,10 +720,10 @@ source_function(f, ::Val{D}) where {D} = SourceFunction{D, typeof(f)}(f)
 # only `interpolate_at` at fill time can see `uₕ`'s mesh move and refuse it; its type
 # depends on `uₕ`'s element type only, so it costs no recompilation either.
 #
-# The pass descends `OperatorScale`, `GridFunctionScale` and `OperatorAdd` here, and
-# `LinearProduct` and every `UnaryWrapper` (differences, averages, jumps, shifts) in
-# `assembly/linear.jl` (whose `_lower_sources_for_space` routes `LinearProduct`/`OperatorAdd`
-# across a `CompositeGridSpace`'s leaves), so `innerₕ(D₋ₓ(sf), v)` samples `sf` under the
+# The pass descends `OperatorAdd` here, and `LinearProduct` and every `UnaryWrapper`
+# (scales, differences, averages, jumps, shifts) in `assembly/linear.jl` (whose
+# `_lower_sources_for_space` routes `LinearProduct`/`OperatorAdd` across a
+# `CompositeGridSpace`'s leaves), so `innerₕ(D₋ₓ(sf), v)` samples `sf` under the
 # difference. Two wrappers are left unchanged. A `RegionRestriction` keeps its
 # `SourceFunction`, called only where its region reaches, on every assembly, since the
 # source may be undefined outside the region and `markers!` can move the region after
@@ -737,20 +736,31 @@ source_function(f, ::Val{D}) where {D} = SourceFunction{D, typeof(f)}(f)
     return SourceVector{D, typeof(vec)}(vec)
 end
 
-function _lower_sources(op::OperatorScale, space)
-    inner = _lower_sources(op.inner_op, space)
-    return inner === op.inner_op ? op : OperatorScale(op.scalar, inner)
+# The body that rebuilds a sum of type `T`, read at `path`, from one call `f(term, arg)`
+# per summand: a pass over a sum compiles one method per sum type, not one per partial sum
+# (gpena/Bramble.jl#1098, #975). A summand, or the sum, whose type `kept` answers `true`
+# for is left as it is, with no call compiled for it. `_lower_scalars` (simplifier.jl)
+# uses it too. Generators run in the world they were defined in, so it comes before both.
+function _lowered_sum_expr(f::Symbol, arg::Symbol, @nospecialize(T), path,
+        kept = Returns(false))
+    kept(T) && return path
+    T <: OperatorAdd || return :($f($path, $arg))
+    return :(OperatorAdd(
+        $(_lowered_sum_expr(f, arg, fieldtype(T, :left_op), :($path.left_op), kept)),
+        $(_lowered_sum_expr(f, arg, fieldtype(T, :right_op), :($path.right_op), kept))))
 end
 
-function _lower_sources(op::GridFunctionScale, space)
-    inner = _lower_sources(op.inner_op, space)
-    return inner === op.inner_op ? op : GridFunctionScale(op.grid_function, inner)
-end
-
+# A sum whose type is not concrete cannot run the generator and takes the recursion, which
+# hands back `op` itself when no summand changed. The generated body needs no such check: a
+# sum rebuilt from unchanged summands is `===` to `op`.
 function _lower_sources(op::OperatorAdd, space)
-    left = _lower_sources(op.left_op, space)
-    right = _lower_sources(op.right_op, space)
-    return left === op.left_op && right === op.right_op ? op : OperatorAdd(left, right)
+    if @generated
+        return _lowered_sum_expr(:_lower_sources, :space, op, :op)
+    else
+        left = _lower_sources(op.left_op, space)
+        right = _lower_sources(op.right_op, space)
+        return left === op.left_op && right === op.right_op ? op : OperatorAdd(left, right)
+    end
 end
 
 # `ShiftNode` (operators/shift.jl) and `LinearProduct` (operators/inner.jl) are

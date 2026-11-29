@@ -3,7 +3,8 @@ module SpaceThreadedVectorCalculusTests
 using Test
 using Bramble
 using Random
-using ..TestUtils: alloc_test, TEST_DIMS, WITH_SLOW_TESTS, _reset_seen!, _spy, _threads_seen
+using ..TestUtils: alloc_test, TEST_DIMS, WITH_SLOW_TESTS, _check_untouched_ends, _reset_seen!,
+                   _spy, _threads_seen
 
 # Under a `CpuThreaded` (`Parallel()`) backend the in-place vector-calculus operators -- the
 # gradients, divergences, curls and strain tensors of vector_calculus.jl -- reach the banded
@@ -128,6 +129,13 @@ const _SIZES = (((1,), (2,), (3,), (5,), (401,)),
 # still fewer than the band count). The full sweep runs in `slow`.
 const _UNIT_SIZES = (((2,), (3,)), ((9, 2), (3, 3)), ((5, 4, 2), (4, 3, 3)))
 
+# The CPU policies: `CpuPolyester` only where `BramblePolyesterExt` is loaded.
+function _cpu_policies()
+    pols = (Bramble.CpuSerial(), Bramble.CpuThreaded())
+    Base.get_extension(Bramble, :BramblePolyesterExt) === nothing && return pols
+    return (pols..., Bramble.CpuPolyester())
+end
+
 @testset "Threaded vector calculus" begin
     @testset "CpuThreaded equal to Serial, $(D)D" for D in TEST_DIMS
         # The composite field dispatches the same banded engines whatever the dimension, so
@@ -173,6 +181,10 @@ const _UNIT_SIZES = (((2,), (3,)), ((9, 2), (3, 3)), ((5, 4, 2), (4, 3, 3)))
                 end
             end
         end
+    end
+
+    @testset "Accumulation keeps the ends, $(nameof(typeof(pol)))" for pol in _cpu_policies()
+        foreach(n -> _check_untouched_ends(n, pol), ((7,), (9, 7)))
     end
 
     @testset "In-place allocation is size-independent" begin
