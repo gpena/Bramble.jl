@@ -7,7 +7,7 @@ using Bramble: Mesh, MeshState, change_points!, set_points!, set_markers!, is_un
                markers, dim, set, indices, boundary_indices, interior_indices, spacings, half_points,
                half_spacings, host_points, cell_measures, point, half_point, spacing,
                forward_spacing, half_spacing, cell_measure, hₘᵢₙ, topo_dim, is_collapsed,
-               index_in_marker, _walk_mesh, _mesh_version, _unified_mesh, _marker_words,
+               index_in_marker, iterative_refinement!, _walk_mesh, _mesh_version, _unified_mesh, _marker_words,
                _marker_ids, _marker_stamp, _predicate_labels
 using ..TestUtils: alloc_test, WITH_3D_TESTS, @test_allocs
 
@@ -165,6 +165,97 @@ function check_refusals(b, D)
     @test_throws ArgumentError change_points!(b, flat)
     @test _mesh_version(b) == v
     @test (D == 1 ? (points(b),) : points(b)) == before
+    return nothing
+end
+
+# The message of the `ArgumentError` that `f` throws, or fails the test.
+function refusal(f)
+    try
+        f()
+    catch e
+        e isa ArgumentError && return sprint(showerror, e)
+        rethrow()
+    end
+    @test false
+    return ""
+end
+
+# The axis view `b(d)` answers what the old mesh's submesh `a(d)` answers, with the 1D shapes.
+function agree_axis(a, b, D)
+    for d in 1:D
+        agree_geometry(a(d), b(d), 1)
+        agree_geometry(a(d), b(d), 1; ks = (2, 4))
+        @test keys(markers(a(d))) == keys(markers(b(d)))
+        @test markers(a(d)) == markers(b(d))
+        @test index_in_marker(a(d), :interior) == index_in_marker(b(d), :interior)
+        @test b(d) isa Bramble.AbstractMeshType{1}
+        @test !(b(d) isa Bramble.Mesh1D)
+        @test !(b(d) isa Mesh)
+        @test !hasfn(typeof(b(d)))
+        @test backend(a(d)) === backend(b(d))
+        @test Bramble.host_spacings(a(d)) == Bramble.host_spacings(b(d))
+        @test Bramble.host_half_spacings(a(d)) == Bramble.host_half_spacings(b(d))
+        @test Bramble.backward_spacings_for_derivative(a(d)) ==
+              Bramble.backward_spacings_for_derivative(b(d))
+        @test Bramble.forward_spacings_for_derivative(a(d)) ==
+              Bramble.forward_spacings_for_derivative(b(d))
+        for i in (1, 3, npoints(b(d)))
+            @test Bramble.spacing_for_derivative(a(d), i) ==
+                  Bramble.spacing_for_derivative(b(d), i)
+            @test Bramble.forward_spacing_for_derivative(a(d), i) ==
+                  Bramble.forward_spacing_for_derivative(b(d), i)
+        end
+    end
+    return nothing
+end
+
+# A view taken before a change reads the points the parent holds after it.
+function check_live_view(b, D)
+    for d in 1:D
+        v = b(d)
+        n = npoints(v)
+        p = nonuniform(n, D + d) .* 2.0
+        ver = _mesh_version(b)
+        set_points!(b, d, p)
+        @test points(v) == p
+        @test points(v) === points(b(d))
+        @test spacings(v) == diff(p)[[1; 1:(n - 1)]]
+        @test _mesh_version(v) == ver + 1 == _mesh_version(b)
+        @test is_uniform(v) == is_uniform(_walk_mesh(b)(d))
+
+        # a new point count: the view sees it, with the markers of the new length
+        q = nonuniform(n + 3, d)
+        set_points!(b, d, q)
+        @test npoints(v) == n + 3
+        @test points(v) == q
+        @test length(markers(v)[:boundary]) == n + 3
+        @test npoints(b, Tuple)[d] == n + 3
+    end
+    return nothing
+end
+
+# Every mutator refuses on the view, names the parent call and leaves the parent as it was.
+function check_view_refusals(b, D)
+    v = b(D)
+    ver = _mesh_version(b)
+    before = map(copy, D == 1 ? (points(b),) : points(b))
+    n = npoints(v)
+    p = nonuniform(n, 2)
+    Ω = unit_domain(1)
+    parent = "set_points!(Ωₕ, d, pts)"
+    for f in (() -> set_points!(v, p), () -> change_points!(v, p),
+        () -> change_points!(v, markers(Ω), p), () -> iterative_refinement!(v),
+        () -> iterative_refinement!(v, markers(Ω)))
+        @test occursin(parent, refusal(f))
+    end
+    for f in (() -> Bramble.markers!(v, markers(v)), () -> set_markers!(v, markers(Ω)))
+        @test occursin("markers!(Ωₕ, mesh_markers)", refusal(f))
+    end
+    @test_throws ArgumentError set_points!(v, p)
+    @test_throws ArgumentError change_points!(v, p)
+    @test _mesh_version(b) == ver
+    @test (D == 1 ? (points(b),) : points(b)) == before
+    @test npoints(v) == n
     return nothing
 end
 
@@ -368,8 +459,155 @@ end
         @test npoints(c, Tuple) == (6, 5)
     end
 
+    @testset "Axis view" begin
+        for (D, n) in ((1, (9,)), (2, (9, 7)))
+            @testset "$(D)D reads" begin
+                a, b = moved_pair(unit_domain(D), n)
+                agree_axis(a, b, D)
+                agree_axis(mesh(unit_domain(D), n), _unified_mesh(unit_domain(D), n), D)
+            end
+
+            @testset "$(D)D live" begin
+                check_live_view(_unified_mesh(unit_domain(D), n), D)
+            end
+
+            @testset "$(D)D refusals" begin
+                check_view_refusals(moved_pair(unit_domain(D), n)[2], D)
+            end
+        end
+
+        @testset "Inference and allocations" begin
+            b = moved_pair(unit_domain(2), (9, 7))[2]
+            v = b(2)
+            @test @inferred(b(2)) isa Bramble._AxisView
+            @test @inferred(points(v)) isa Vector{Float64}
+            @test @inferred(spacings(v)) isa Vector{Float64}
+            @test @inferred(npoints(v)) isa Int
+            @test @inferred(npoints(v, Tuple)) isa NTuple{1, Int}
+            @test @inferred(point(v, 3)) isa Float64
+            @test @inferred(half_spacing(v, CartesianIndex(3))) isa Float64
+            @test @inferred(eltype(v)) === Float64
+            @test @inferred(hₘᵢₙ(v)) isa Float64
+            @test @inferred(set(v)) isa Bramble.CartesianProduct{1}
+            @test @inferred(markers(v)) isa Bramble.MeshMarkers
+            @test_allocs b(2)
+            @test_allocs points(b(2))
+            @test_allocs npoints(b(2))
+            @test_allocs point(b(2), 3)
+            @test_allocs spacing(b(2), 3)
+            @test_allocs hₘₐₓ(b(2))
+        end
+
+        @testset "The 1D set and the backend" begin
+            Ω = domain(interval(0.0, 2.0) × interval(-1.0, 3.0))
+            b = _unified_mesh(Ω, (6, 5))
+            @test set(b(1)) == interval(0.0, 2.0)
+            @test set(b(2)) == interval(-1.0, 3.0)
+            @test set(b(2)) isa Bramble.CartesianProduct{1}
+            @test backend(b(1)) === backend(b)
+            @test eltype(b(1)) === eltype(b)
+            @test eltype(typeof(b(1))) === Float64
+        end
+
+        @testset "The axis number" begin
+            b = _unified_mesh(unit_domain(2), (6, 5))
+            @test_throws BoundsError b(0)
+            @test_throws BoundsError b(3)
+            @test points(b(Int32(2))) == points(b)[2]
+            @test b(1)(1) === b(1)
+            @test_throws BoundsError b(1)(2)
+
+            # A 1D mesh has the one axis: `Ωₕ(1)` is a view, `Ωₕ(2)` fails here, where a
+            # `Mesh1D` answers itself for any integer (`difference.jl` checks the axis first).
+            b1, a1 = _unified_mesh(unit_domain(1), (6,)), mesh(unit_domain(1), (6,))
+            @test b1(1) isa Bramble._AxisView
+            @test b1(1) !== b1
+            @test points(b1(1)) == points(b1)
+            @test_throws BoundsError b1(2)
+            @test_throws BoundsError b1(0)
+            @test a1(2) === a1
+        end
+
+        @testset "Markers of the axis" begin
+            Ω = unit_domain(2, :l => :left, :c => _c)
+            b = _unified_mesh(Ω, (6, 5))
+            m = markers(b(1))
+            @test sort(collect(keys(m))) == [:boundary, :interior]
+            @test m[:boundary] == [true, false, false, false, false, true]
+            @test m[:interior] == .!m[:boundary]
+            @test index_in_marker(b(2), :boundary) == [true, false, false, false, true]
+
+            # a copy: an edit reaches neither the view nor the parent
+            m[:boundary][2] = true
+            @test !markers(b(1))[:boundary][2]
+            @test markers(b)[:l] isa BitVector
+            c = _unified_mesh(unit_domain(2), (1, 4))
+            @test markers(c(1))[:boundary] == [true]
+        end
+
+        @testset "The walk state's axis" begin
+            b = moved_pair(unit_domain(2), (9, 7))[2]
+            s = _walk_mesh(b)
+            @test s(2) isa Bramble._Axis{Vector{Float64}}
+            @test s(2) === s.axes[2]
+            @test isconcretetype(typeof(s(2)))
+            @test spacings(s(2)) == spacings(b)[2] == spacings(b(2))
+            @test points(s(2)) === points(b(2))
+            @test_throws BoundsError s(3)
+
+            # the state taken before a change is replaced, and the new one has the points
+            p = nonuniform(7, 4)
+            set_points!(b, 2, p)
+            t = _walk_mesh(b)
+            @test t !== s
+            @test t(2).pts == p
+            @test t.version == s.version + 1
+            @test t(1) === s(1)
+        end
+
+        @testset "set_points! with one axis: parent rules" begin
+            p = nonuniform(5, 2)
+
+            # the same count keeps a custom face label; a predicate label refuses it
+            Ω = unit_domain(2, :l => :left)
+            b = _unified_mesh(Ω, (6, 5))
+            lbl = copy(markers(b)[:l])
+            set_points!(b, 2, p)
+            @test points(b)[2] == p
+            @test markers(b)[:l] == lbl
+            c = _unified_mesh(unit_domain(2, :c => _c), (6, 5))
+            v = _mesh_version(c)
+            before = copy(points(c)[2])
+            msg = refusal(() -> set_points!(c, 2, p))
+            @test occursin("change_points!(Ωₕ, markers(Ω), pts)", msg)
+            @test occursin("set_points!(Ωₕ, d, pts)", msg)
+            @test _mesh_version(c) == v
+            @test points(c)[2] == before
+
+            # a new count refuses a custom label, with the same remedy, and nothing changes
+            q = nonuniform(8, 2)
+            for m in (b, c)
+                w = _mesh_version(m)
+                msg = refusal(() -> set_points!(m, 2, q))
+                @test occursin("change_points!(Ωₕ, markers(Ω), pts)", msg)
+                @test _mesh_version(m) == w
+                @test npoints(m, Tuple) == (6, 5)
+            end
+
+            # a bare mesh takes the new count, and so does its view
+            d = _unified_mesh(unit_domain(2), (6, 5))
+            vw = d(2)
+            set_points!(d, 2, q)
+            @test npoints(vw) == 8
+            @test npoints(d, Tuple) == (6, 8)
+            @test length(markers(d)[:boundary]) == 48
+        end
+    end
+
     @testset "Show" begin
-        @test sprint(show, _unified_mesh(unit_domain(2), (6, 5))) == "Mesh{2}(6×5 pts)"
+        b = _unified_mesh(unit_domain(2), (6, 5))
+        @test sprint(show, b) == "Mesh{2}(6×5 pts)"
+        @test sprint(show, b(2)) == "Ωₕ(2) of Mesh{2}(5 pts)"
     end
 
     # 3D only: built in `slow` and by the nightly run (gpena/Bramble.jl#650).
@@ -413,6 +651,16 @@ end
         change_points!(b, markers(Ω), pts)
         agree_geometry(a, b, 3)
         agree_markers(a, b)
+    end
+
+    # 3D only: built in `slow` and by the nightly run (gpena/Bramble.jl#650).
+    WITH_3D_TESTS && @testset "3D axis view" begin
+        n = (5, 6, 7)
+        a, b = moved_pair(unit_domain(3), n)
+        agree_axis(a, b, 3)
+        check_view_refusals(b, 3)
+        check_live_view(b, 3)
+        @test_throws BoundsError b(4)
     end
 end
 
