@@ -43,10 +43,11 @@ end
 # method, on a non-uniform mesh, made from inside a function that takes its arguments as
 # plain values so the closure types are the ones user code infers. ThreadTeams runs every
 # loop serially while a package precompiles, which still caches `run_chunks` for these
-# closures. Left out: a region whose closure carries a user function (`Rₕ!`, `avgₕ!`, the
-# semidiscrete coefficient refill), which no workload can name; `jacobian!`, which needs
-# ForwardDiff; and the other directions and dimensions (one call per method, never per type
-# or dimension).
+# closures. Assembly and the matrix-free and Kronecker products are cached for this form's
+# terms only. Left out: a region whose closure carries a user function or expression
+# (`Rₕ!`, `avgₕ!`, a broadcast, the semidiscrete coefficient refill), which no workload can
+# name; `jacobian!`, which needs ForwardDiff; and the other directions and dimensions (one
+# call per method, never per type or dimension).
 function _tw_first_calls(u, w, A, a, b, l, x, y, gv, C)
     Bramble.D₋ₓ!(w, u)
     Bramble.Mₓ!(w, u)
@@ -54,7 +55,6 @@ function _tw_first_calls(u, w, A, a, b, l, x, y, gv, C)
     Bramble.Dcₓ!(w, u)
     Bramble.innerₕ(u, w)
     Bramble.inner₊(u, w, Val(()); markers = (:boundary,))
-    w .= 2.0 .* u .+ w
     Bramble.assemble!(A, a)
     Bramble.assemble!(b, l)
     mul!(y, Bramble.matrix_free_operator(a), x)
