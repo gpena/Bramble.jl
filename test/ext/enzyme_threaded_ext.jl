@@ -335,8 +335,7 @@ end
             @testset "$(c.hook)" begin
                 _check_children(c.hook, modes; policy = :CpuThreadTeams,
                     rule = EnzymePolicyCases.team_rule(c),
-                    separate = ("_static_band_colour!", "_static_colour!",
-                        "_threaded_ghost_mf"))
+                    separate = ("_static_band_colour!", "_static_colour!"))
             end
         end
     end
