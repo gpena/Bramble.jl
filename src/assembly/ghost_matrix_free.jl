@@ -229,10 +229,8 @@ function _ghost_mf_bands!(y, op::GhostMatrixFreeOperator, x, α, β)
     _closure_columns_band!(op.xpad, SparseArrays.getcolptr(Et), rowvals(Et), nonzeros(Et),
         x, cols.ptr, cols.lo, cols.hi, cols.grid, cols.lines, 1, 1)
     fill!(op.ypad, zero(eltype(op.ypad)))
-    s = ActionSink(op.ypad, op.xpad, _mf_alpha(eltype(op.padded), true), nothing, nothing)
-    op.policy isa CpuThreadTeams &&
-        return _team_bands!(_ghost_mf_walk_band!, nb, y, op, α, β, s)
-    shared = Ref((y, op, α, β, s))
+    op.policy isa CpuThreadTeams && return _team_bands!(_ghost_mf_walk_band!, nb, y, op, α, β)
+    shared = Ref((y, op, α, β))
     @sync begin
         for b in 2:nb
             Threads.@spawn _ghost_mf_walk_band!(shared, b)
@@ -246,9 +244,13 @@ end
     shared[]..., length(shared[][2].outcut) - 1, b)
 
 # Band `b` of `nb`: the team calls it with the parts the spawned bands share behind a `Ref`.
-@noinline function _ghost_mf_walk_band!(y, op, α, β, s, nb::Int, b::Int)
+# The band builds its own sink: handed to `_team_bands!`, the sink (arrays and a float)
+# fails Enzyme's calling convention by value, and a `Ref` around the parts costs the team
+# 816 bytes a product and gave the sink's constant `α` a forward tangent.
+@noinline function _ghost_mf_walk_band!(y, op, α, β, nb::Int, b::Int)
     cuts = op.outcut
-    _mf_band_task!(s.y, s, op.walk, op.padded.plan, nb, nb, b)
+    s = ActionSink(op.ypad, op.xpad, _mf_alpha(eltype(op.padded), true), nothing, nothing)
+    _mf_band_task!(op.ypad, s, op.walk, op.padded.plan, nb, nb, b)
     E = op.test_space.E
     _ghost_mf_out_rows!(y, SparseArrays.getcolptr(E), rowvals(E), nonzeros(E), op.ypad,
         op.mask.chunks, α, β, cuts[b]:(cuts[b + 1] - 1))
