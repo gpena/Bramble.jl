@@ -134,8 +134,9 @@ const _GHOST_FORM_UNSPECIALISED = raw"""
 # four tractions a tangent equal to their value, a wrong gradient with no error: 4.5 and 4.3
 # for a derivative of 4.0 on Enzyme 0.13.221. The cells are slots 3 and 4 of `_TractionsX`
 # in test/ext/enzyme_relations_corner.jl, callable structs as there: written as a closure,
-# the same relations give the right tangent. No upstream issue yet: the note
-# docs/notes/internals/ad_reductions/1226_corner_forward.md found no bare reproducer.
+# the same relations give the right tangent. Slots 3 and 4 put their datum past Enzyme's
+# 512-byte type-analysis offset; the bare pin `_rel_slot` below reproduces that without
+# Bramble.
 const _COMPOSITE_RELATIONS_CALL = raw"""
     n0 = length(methods(Bramble._composite_relations))
     @eval Bramble @noinline function _composite_relations(Gs::Tuple, out)
@@ -292,6 +293,36 @@ if RUN_ENZYME
         fwd = only(Enzyme.gradient(Enzyme.Forward, Enzyme.Const(_splat_loss), [3.0]))
         return rev ≈ [12.0] && fwd ≈ [12.0]
     end
+
+    # Copied from docs/notes/internals/ad_reductions/1226_bare.jl, which says more.
+    struct _RelOp
+        scalar::Float64
+        K::Vector{Float64}
+        pad::NTuple{20, Float64}
+    end
+    struct _Rel{O}
+        d::Int
+        s::Int
+        name::Symbol
+        op::O
+        data::Float64
+        c::Int
+    end
+    const _REL_PAD = ntuple(_ -> 0.0, 20)
+    _rel_op(β) = _RelOp(β, [1.0], _REL_PAD)
+    _rel_pairs(β) = (:xmin => _rel_op(β) => 1.0, :xmin => _rel_op(β) => 0.2,
+        :ymin => _rel_op(β) => 0.5, :ymin => _rel_op(β) => 0.3)
+    _rel(p, i) = _Rel(p.first === :xmin ? 1 : 2, 1, p.first, p.second.first, p.second.second, i)
+    @noinline _rel_build(prs) = map(_rel, prs, (1, 2, 3, 4))
+    @noinline _rel_scalar_and_datum(r) = ([r.op.scalar], [r.data])
+    struct _RelSlotLoss{K} end
+    function (::_RelSlotLoss{K})(p) where {K}
+        x, y = _rel_scalar_and_datum(_rel_build(_rel_pairs(p[1]))[K])
+        return sum(abs2, x) + sum(y)
+    end
+    # The derivative of `β² + datum` is 4 at β = 2 in every slot.
+    _rel_slot(k) = only(only(Enzyme.gradient(set_runtime_activity(Enzyme.Forward),
+        Enzyme.Const(_RelSlotLoss{k}()), [2.0])))
 end
 
 @testset verbose=true "Enzyme upstream pins" begin
@@ -349,6 +380,15 @@ end
         @testset "bare: capture past the type-analysis offset, forward (#1159)" begin
             _, ok = _pin(_BARE_TYPE_OFFSET)
             @test_broken ok
+        end
+
+        # No upstream issue yet. Slots 3 and 4 put their datum past byte 512 of the returned
+        # tuple and get a tangent equal to it (4.5 and 4.3). Slots 1 and 2 are right today.
+        # Bramble's `_composite_relations` is `@inline`, so the tuple is not passed through
+        # a call (gpena/Bramble.jl#1226).
+        @testset "bare: tuple slots past the type-analysis offset, forward (#1226)" begin
+            @test _rel_slot(1) ≈ 4.0 && _rel_slot(2) ≈ 4.0
+            @test_broken _rel_slot(3) ≈ 4.0 && _rel_slot(4) ≈ 4.0
         end
     end
 end
