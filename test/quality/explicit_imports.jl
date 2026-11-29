@@ -207,6 +207,9 @@ using ThreadTeams: ThreadTeams
                 # the `CpuThreaded` reduction, which the unmasked `_batch_dot` hooks return at
                 # one thread, so the three CPU policies agree bitwise there.
                 :_threaded_dot,
+                # `_partials` (src/utils/linear_algebra.jl): a task's reused partial-sum
+                # buffer, shared with `CpuThreadTeams` so a warm reduction allocates nothing.
+                :_partials,
                 # `BlasInt`, `@blasfunc`, `libblastrampoline` (BrambleKroneckerExt): the `ccall`
                 # vocabulary of its direct LAPACK bindings (`sygvd`, `potrf`, `gges3`, which
                 # `LinearAlgebra.LAPACK` does not wrap for the shapes the fast diagonalisation
