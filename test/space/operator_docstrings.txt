@@ -197,18 +197,11 @@ The `backward` finite difference along the `x` direction, ``\frac{u_{i} - u_{i-1
 
 Alias for `backward_finite_difference(arg, Val(1))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `BackwardDifference` node that applies it during assembly.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    D₋ₓ(op::LazyOp{D})
-
-The symbolic backward finite difference of `op` along the `x` direction.
-
-Alias for `D₋(op, Val(1))`.
 
 ### end D₋ₓ
 ### D₋ₓ!
@@ -236,18 +229,11 @@ The `backward` finite difference along the `y` direction, ``\frac{u_{i} - u_{i-1
 
 Alias for `backward_finite_difference(arg, Val(2))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `BackwardDifference` node that applies it during assembly.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    D₋ᵧ(op::LazyOp{D})
-
-The symbolic backward finite difference of `op` along the `y` direction.
-
-Alias for `D₋(op, Val(2))`.
 
 ### end D₋ᵧ
 ### D₋ᵧ!
@@ -275,18 +261,11 @@ The `backward` finite difference along the `z` direction, ``\frac{u_{i} - u_{i-1
 
 Alias for `backward_finite_difference(arg, Val(3))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `BackwardDifference` node that applies it during assembly.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    D₋₂(op::LazyOp{D})
-
-The symbolic backward finite difference of `op` along the `z` direction.
-
-Alias for `D₋(op, Val(3))`.
 
 ### end D₋₂
 ### D₋₂!
@@ -314,18 +293,11 @@ The `forward` finite difference along the `x` direction, ``\frac{u_{i+1} - u_i}{
 
 Alias for `forward_finite_difference(arg, Val(1))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `ForwardDifference` node that applies it during assembly.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    D₊ₓ(op::LazyOp{D})
-
-The symbolic forward finite difference of `op` along the `x` direction.
-
-Alias for `D₊(op, Val(1))`.
 
 ### end D₊ₓ
 ### D₊ₓ!
@@ -353,18 +325,11 @@ The `forward` finite difference along the `y` direction, ``\frac{u_{i+1} - u_i}{
 
 Alias for `forward_finite_difference(arg, Val(2))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `ForwardDifference` node that applies it during assembly.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    D₊ᵧ(op::LazyOp{D})
-
-The symbolic forward finite difference of `op` along the `y` direction.
-
-Alias for `D₊(op, Val(2))`.
 
 ### end D₊ᵧ
 ### D₊ᵧ!
@@ -392,18 +357,11 @@ The `forward` finite difference along the `z` direction, ``\frac{u_{i+1} - u_i}{
 
 Alias for `forward_finite_difference(arg, Val(3))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `ForwardDifference` node that applies it during assembly.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    D₊₂(op::LazyOp{D})
-
-The symbolic forward finite difference of `op` along the `z` direction.
-
-Alias for `D₊(op, Val(3))`.
 
 ### end D₊₂
 ### D₊₂!
@@ -431,18 +389,11 @@ The jump across the interfaces along the `x` direction, ``\llbracket u \rrbracke
 
 Alias for `jump(arg, Val(1))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`. The last point along `x` has no forward neighbour and is treated as though it were zero, as in [`diff₊ₓ`](@ref).
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `JumpNode` node that applies it during assembly. The last point along `x` has no forward neighbour and is treated as though it were zero, as in [`diff₊ₓ`](@ref).
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    jumpₓ(op::LazyOp{D})
-
-The symbolic jump across the interfaces of `op` along the `x` direction.
-
-Alias for `jump(op, Val(1))`.
 
 ### end jumpₓ
 ### jumpₓ!
@@ -470,18 +421,11 @@ The jump across the interfaces along the `y` direction, ``\llbracket u \rrbracke
 
 Alias for `jump(arg, Val(2))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`. The last point along `y` has no forward neighbour and is treated as though it were zero, as in [`diff₊ᵧ`](@ref).
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `JumpNode` node that applies it during assembly. The last point along `y` has no forward neighbour and is treated as though it were zero, as in [`diff₊ᵧ`](@ref).
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    jumpᵧ(op::LazyOp{D})
-
-The symbolic jump across the interfaces of `op` along the `y` direction.
-
-Alias for `jump(op, Val(2))`.
 
 ### end jumpᵧ
 ### jumpᵧ!
@@ -509,18 +453,11 @@ The jump across the interfaces along the `z` direction, ``\llbracket u \rrbracke
 
 Alias for `jump(arg, Val(3))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`. The last point along `z` has no forward neighbour and is treated as though it were zero, as in [`diff₊₂`](@ref).
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `JumpNode` node that applies it during assembly. The last point along `z` has no forward neighbour and is treated as though it were zero, as in [`diff₊₂`](@ref).
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    jump₂(op::LazyOp{D})
-
-The symbolic jump across the interfaces of `op` along the `z` direction.
-
-Alias for `jump(op, Val(3))`.
 
 ### end jump₂
 ### jump₂!
@@ -548,18 +485,11 @@ The `backward` average along the `x` direction, ``\frac{u_{i-1} + u_{i}}{2}``.
 
 Alias for `backward_average(arg, Val(1))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `BackwardAverage` node that applies it during assembly.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    Mₓ(op::LazyOp{D})
-
-The symbolic backward spatial average of `op` along the `x` direction.
-
-Alias for `Mₕ(op, Val(1))`.
 
 ### end Mₓ
 ### Mₓ!
@@ -587,18 +517,11 @@ The `backward` average along the `y` direction, ``\frac{u_{i-1} + u_{i}}{2}``.
 
 Alias for `backward_average(arg, Val(2))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `BackwardAverage` node that applies it during assembly.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    Mᵧ(op::LazyOp{D})
-
-The symbolic backward spatial average of `op` along the `y` direction.
-
-Alias for `Mₕ(op, Val(2))`.
 
 ### end Mᵧ
 ### Mᵧ!
@@ -626,18 +549,11 @@ The `backward` average along the `z` direction, ``\frac{u_{i-1} + u_{i}}{2}``.
 
 Alias for `backward_average(arg, Val(3))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `BackwardAverage` node that applies it during assembly.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    M₂(op::LazyOp{D})
-
-The symbolic backward spatial average of `op` along the `z` direction.
-
-Alias for `Mₕ(op, Val(3))`.
 
 ### end M₂
 ### M₂!
@@ -665,18 +581,11 @@ The `centered` average along the `x` direction, ``\frac{u_{i-1} + 2 u_{i} + u_{i
 
 Alias for `centered_average(arg, Val(1))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`. The first and last points along `x` are truncated to zero. On a device-backed grid function it throws, as there is no device kernel yet.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `CenteredAverage` node that applies it during assembly. The first and last points along `x` are truncated to zero. On a device-backed grid function it throws, as there is no device kernel yet.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    Mcₓ(op::LazyOp{D})
-
-The symbolic centered spatial average of `op` along the `x` direction.
-
-Alias for `Mcₕ(op, Val(1))`.
 
 ### end Mcₓ
 ### Mcₓ!
@@ -704,18 +613,11 @@ The `centered` average along the `y` direction, ``\frac{u_{i-1} + 2 u_{i} + u_{i
 
 Alias for `centered_average(arg, Val(2))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`. The first and last points along `y` are truncated to zero. On a device-backed grid function it throws, as there is no device kernel yet.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `CenteredAverage` node that applies it during assembly. The first and last points along `y` are truncated to zero. On a device-backed grid function it throws, as there is no device kernel yet.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    Mcᵧ(op::LazyOp{D})
-
-The symbolic centered spatial average of `op` along the `y` direction.
-
-Alias for `Mcₕ(op, Val(2))`.
 
 ### end Mcᵧ
 ### Mcᵧ!
@@ -743,18 +645,11 @@ The `centered` average along the `z` direction, ``\frac{u_{i-1} + 2 u_{i} + u_{i
 
 Alias for `centered_average(arg, Val(3))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`. The first and last points along `z` are truncated to zero. On a device-backed grid function it throws, as there is no device kernel yet.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `CenteredAverage` node that applies it during assembly. The first and last points along `z` are truncated to zero. On a device-backed grid function it throws, as there is no device kernel yet.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    Mc₂(op::LazyOp{D})
-
-The symbolic centered spatial average of `op` along the `z` direction.
-
-Alias for `Mcₕ(op, Val(3))`.
 
 ### end Mc₂
 ### Mc₂!
@@ -782,18 +677,11 @@ The `forward` average along the `x` direction, ``\frac{u_{i} + u_{i+1}}{2}``.
 
 Alias for `forward_average(arg, Val(1))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `ForwardAverage` node that applies it during assembly.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    M₊ₓ(op::LazyOp{D})
-
-The symbolic forward spatial average of `op` along the `x` direction.
-
-Alias for `M₊ₕ(op, Val(1))`.
 
 ### end M₊ₓ
 ### M₊ₓ!
@@ -821,18 +709,11 @@ The `forward` average along the `y` direction, ``\frac{u_{i} + u_{i+1}}{2}``.
 
 Alias for `forward_average(arg, Val(2))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `ForwardAverage` node that applies it during assembly.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    M₊ᵧ(op::LazyOp{D})
-
-The symbolic forward spatial average of `op` along the `y` direction.
-
-Alias for `M₊ₕ(op, Val(2))`.
 
 ### end M₊ᵧ
 ### M₊ᵧ!
@@ -860,18 +741,11 @@ The `forward` average along the `z` direction, ``\frac{u_{i} + u_{i+1}}{2}``.
 
 Alias for `forward_average(arg, Val(3))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `ForwardAverage` node that applies it during assembly.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    M₊₂(op::LazyOp{D})
-
-The symbolic forward spatial average of `op` along the `z` direction.
-
-Alias for `M₊ₕ(op, Val(3))`.
 
 ### end M₊₂
 ### M₊₂!
@@ -899,18 +773,11 @@ The forward difference of `uₕ` along the `x` direction over the averaged spaci
 
 Alias for `forward_star_difference(arg, Val(1))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`. The last point along `x` is truncated to zero.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `StarDifference` node that applies it during assembly. The last point along `x` is truncated to zero.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    D̃ₓ(op::LazyOp{D})
-
-The symbolic averaged-spacing forward difference of `op` along the `x` direction.
-
-Alias for `D̃(op, Val(1))`.
 
 ### end D̃ₓ
 ### D̃ₓ!
@@ -938,18 +805,11 @@ The forward difference of `uₕ` along the `y` direction over the averaged spaci
 
 Alias for `forward_star_difference(arg, Val(2))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`. The last point along `y` is truncated to zero.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `StarDifference` node that applies it during assembly. The last point along `y` is truncated to zero.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    D̃ᵧ(op::LazyOp{D})
-
-The symbolic averaged-spacing forward difference of `op` along the `y` direction.
-
-Alias for `D̃(op, Val(2))`.
 
 ### end D̃ᵧ
 ### D̃ᵧ!
@@ -977,18 +837,11 @@ The forward difference of `uₕ` along the `z` direction over the averaged spaci
 
 Alias for `forward_star_difference(arg, Val(3))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`. The last point along `z` is truncated to zero.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `StarDifference` node that applies it during assembly. The last point along `z` is truncated to zero.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    D̃₂(op::LazyOp{D})
-
-The symbolic averaged-spacing forward difference of `op` along the `z` direction.
-
-Alias for `D̃(op, Val(3))`.
 
 ### end D̃₂
 ### D̃₂!
@@ -1016,18 +869,11 @@ The centered difference of `uₕ` along the `x` direction, ``\frac{u_{i+1} - u_{
 
 Alias for `centered_difference(arg, Val(1))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`. The first and last points along `x` are truncated to zero, so the mesh needs at least three points along `x` and an `ArgumentError` is thrown when it has fewer.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `CenteredDifference` node that applies it during assembly. The first and last points along `x` are truncated to zero, so the mesh needs at least three points along `x` and an `ArgumentError` is thrown when it has fewer.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    Dcₓ(op::LazyOp{D})
-
-The symbolic centered difference of `op` along the `x` direction.
-
-Alias for `Dc(op, Val(1))`.
 
 ### end Dcₓ
 ### Dcₓ!
@@ -1055,18 +901,11 @@ The centered difference of `uₕ` along the `y` direction, ``\frac{u_{i+1} - u_{
 
 Alias for `centered_difference(arg, Val(2))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`. The first and last points along `y` are truncated to zero, so the mesh needs at least three points along `y` and an `ArgumentError` is thrown when it has fewer.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `CenteredDifference` node that applies it during assembly. The first and last points along `y` are truncated to zero, so the mesh needs at least three points along `y` and an `ArgumentError` is thrown when it has fewer.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    Dcᵧ(op::LazyOp{D})
-
-The symbolic centered difference of `op` along the `y` direction.
-
-Alias for `Dc(op, Val(2))`.
 
 ### end Dcᵧ
 ### Dcᵧ!
@@ -1094,18 +933,11 @@ The centered difference of `uₕ` along the `z` direction, ``\frac{u_{i+1} - u_{
 
 Alias for `centered_difference(arg, Val(3))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`. The first and last points along `z` are truncated to zero, so the mesh needs at least three points along `z` and an `ArgumentError` is thrown when it has fewer.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `CenteredDifference` node that applies it during assembly. The first and last points along `z` are truncated to zero, so the mesh needs at least three points along `z` and an `ArgumentError` is thrown when it has fewer.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    Dc₂(op::LazyOp{D})
-
-The symbolic centered difference of `op` along the `z` direction.
-
-Alias for `Dc(op, Val(3))`.
 
 ### end Dc₂
 ### Dc₂!
@@ -1133,18 +965,11 @@ The cross-weighted centered difference of `uₕ` along the `x` direction, the ba
 
 Alias for `cross_weighted_difference(arg, Val(1))`. Second order on a non-uniform grid, where [`Dcₓ`](@ref) is first. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`. Unlike [`Dcₓ`](@ref), the first and last points along `x` are not truncated: with no neighbour on the far side, each collapses to the one-sided difference the near side still gives, [`D₊ₓ`](@ref) at the first point and [`D₋ₓ`](@ref) at the last. The mesh still needs at least three points along `x`, and an `ArgumentError` is thrown when it has fewer.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `CrossWeightedDifference` node that applies it during assembly. Unlike [`Dcₓ`](@ref), the first and last points along `x` are not truncated: with no neighbour on the far side, each collapses to the one-sided difference the near side still gives, [`D₊ₓ`](@ref) at the first point and [`D₋ₓ`](@ref) at the last. The mesh still needs at least three points along `x`, and an `ArgumentError` is thrown when it has fewer.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    D̽ₓ(op::LazyOp{D})
-
-The symbolic cross-weighted centered difference of `op` along the `x` direction.
-
-Alias for `D̽ₕ(op, Val(1))`.
 
 ### end D̽ₓ
 ### D̽ₓ!
@@ -1172,18 +997,11 @@ The cross-weighted centered difference of `uₕ` along the `y` direction, the ba
 
 Alias for `cross_weighted_difference(arg, Val(2))`. Second order on a non-uniform grid, where [`Dcᵧ`](@ref) is first. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`. Unlike [`Dcᵧ`](@ref), the first and last points along `y` are not truncated: with no neighbour on the far side, each collapses to the one-sided difference the near side still gives, [`D₊ᵧ`](@ref) at the first point and [`D₋ᵧ`](@ref) at the last. The mesh still needs at least three points along `y`, and an `ArgumentError` is thrown when it has fewer.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `CrossWeightedDifference` node that applies it during assembly. Unlike [`Dcᵧ`](@ref), the first and last points along `y` are not truncated: with no neighbour on the far side, each collapses to the one-sided difference the near side still gives, [`D₊ᵧ`](@ref) at the first point and [`D₋ᵧ`](@ref) at the last. The mesh still needs at least three points along `y`, and an `ArgumentError` is thrown when it has fewer.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    D̽ᵧ(op::LazyOp{D})
-
-The symbolic cross-weighted centered difference of `op` along the `y` direction.
-
-Alias for `D̽ₕ(op, Val(2))`.
 
 ### end D̽ᵧ
 ### D̽ᵧ!
@@ -1211,18 +1029,11 @@ The cross-weighted centered difference of `uₕ` along the `z` direction, the ba
 
 Alias for `cross_weighted_difference(arg, Val(3))`. Second order on a non-uniform grid, where [`Dc₂`](@ref) is first. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`. Unlike [`Dc₂`](@ref), the first and last points along `z` are not truncated: with no neighbour on the far side, each collapses to the one-sided difference the near side still gives, [`D₊₂`](@ref) at the first point and [`D₋₂`](@ref) at the last. The mesh still needs at least three points along `z`, and an `ArgumentError` is thrown when it has fewer.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `CrossWeightedDifference` node that applies it during assembly. Unlike [`Dc₂`](@ref), the first and last points along `z` are not truncated: with no neighbour on the far side, each collapses to the one-sided difference the near side still gives, [`D₊₂`](@ref) at the first point and [`D₋₂`](@ref) at the last. The mesh still needs at least three points along `z`, and an `ArgumentError` is thrown when it has fewer.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
 grid function whose components are those results.
-
----
-    D̽₂(op::LazyOp{D})
-
-The symbolic cross-weighted centered difference of `op` along the `z` direction.
-
-Alias for `D̽ₕ(op, Val(3))`.
 
 ### end D̽₂
 ### D̽₂!
@@ -1444,17 +1255,10 @@ a one-tuple.
 
 For a 2D space, `∇ₕ(uₕ)` is
 `(backward_finite_difference(uₕ, Val(1)), backward_finite_difference(uₕ, Val(2)))`. `arg` is a mesh, a grid
-space or a [`VectorElement`](@ref), as for `backward_finite_difference`.
+space or a [`VectorElement`](@ref), as for `backward_finite_difference`. On a symbolic operand of a form, a `LazyOp`, each entry is a `BackwardDifference` node.
 
 Accepts a grid function of a scalar or of a composite grid space, componentwise on
 the latter: each entry of the tuple is then itself a composite grid function.
-
----
-    ∇ₕ(op::LazyOp{D})
-
-The symbolic backward finite difference of `op` along every coordinate, as a `D`-tuple of nodes. In one
-dimension there is one direction, so the node itself is returned rather than a
-one-element tuple.
 
 ---
     ∇ₕ(ops::Tuple)
@@ -1490,17 +1294,10 @@ a one-tuple.
 
 For a 2D space, `∇₊ₕ(uₕ)` is
 `(forward_finite_difference(uₕ, Val(1)), forward_finite_difference(uₕ, Val(2)))`. `arg` is a mesh, a grid
-space or a [`VectorElement`](@ref), as for `forward_finite_difference`.
+space or a [`VectorElement`](@ref), as for `forward_finite_difference`. On a symbolic operand of a form, a `LazyOp`, each entry is a `ForwardDifference` node.
 
 Accepts a grid function of a scalar or of a composite grid space, componentwise on
 the latter: each entry of the tuple is then itself a composite grid function.
-
----
-    ∇₊ₕ(op::LazyOp{D})
-
-The symbolic forward finite difference of `op` along every coordinate, as a `D`-tuple of nodes. In one
-dimension there is one direction, so the node itself is returned rather than a
-one-element tuple.
 
 ---
     ∇₊ₕ(ops::Tuple)
@@ -1572,9 +1369,8 @@ centered difference per direction:
     \frac{h_{i+1}}{h_i + h_{i+1}}\, \textrm{D}_{-}\textrm{u}_h(x_i).
 ```
 
-The same function as [`D̽ₕ`](@ref): the dispatch alias and the tuple-valued alias coincide
-for this family, so `∇̽ₕ` is simply another name for it, under the
-`∇` notation the other vectorial gradients share. In 1D it returns the bare grid function,
+The same function as [`D̽ₕ`](@ref), under the `∇` notation the other vectorial gradients
+share. The stem that takes the direction is [`D̽`](@ref). In 1D it returns the bare grid function,
 above a `D`-tuple. The first and last point along each direction have no truncated-boundary
 convention of their own and fall back to the one-sided difference the near side still
 defines, unlike [`∇cₕ`](@ref).
@@ -1621,17 +1417,10 @@ a one-tuple.
 
 For a 2D space, `jumpₕ(uₕ)` is
 `(jump(uₕ, Val(1)), jump(uₕ, Val(2)))`. `arg` is a mesh, a grid
-space or a [`VectorElement`](@ref), as for `jump`.
+space or a [`VectorElement`](@ref), as for `jump`. On a symbolic operand of a form, a `LazyOp`, each entry is a `JumpNode` node.
 
 Accepts a grid function of a scalar or of a composite grid space, componentwise on
 the latter: each entry of the tuple is then itself a composite grid function.
-
----
-    jumpₕ(op::LazyOp{D})
-
-The symbolic jump across the interfaces of `op` along every coordinate, as a `D`-tuple of nodes. In one
-dimension there is one direction, so the node itself is returned rather than a
-one-element tuple.
 
 ### end jumpₕ
 ### Mₕ
@@ -1640,8 +1429,8 @@ one-element tuple.
 The `backward` average along the `d` direction, ``\frac{u_{i-1} + u_{i}}{2}``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`Mₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `backward_average(arg, Val(d))`, as
+[`Mₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -1664,7 +1453,7 @@ a one-tuple.
 
 For a 2D space, `Mₕ(uₕ)` is
 `(backward_average(uₕ, Val(1)), backward_average(uₕ, Val(2)))`. `arg` is a mesh, a grid
-space or a [`VectorElement`](@ref), as for `backward_average`.
+space or a [`VectorElement`](@ref), as for `backward_average`. On a symbolic operand of a form, a `LazyOp`, each entry is a `BackwardAverage` node.
 
 Accepts a grid function of a scalar or of a composite grid space, componentwise on
 the latter: each entry of the tuple is then itself a composite grid function.
@@ -1674,19 +1463,12 @@ the latter: each entry of the tuple is then itself a composite grid function.
 
 The symbolic backward spatial average of `op` along direction `Dim`, as a `BackwardAverage` node.
 
-The entry point [`Mₓ`](@ref) and its siblings forward through, and the same
-function the space layer applies to a grid function: `Mₕ(uₕ, Val(1))` computes
-values, `Mₕ(U, Val(1))` builds the node that will compute them during assembly.
+The same function the space layer applies to a grid function: `Mₕ(uₕ, Val(1))`
+computes values, `Mₕ(U, Val(1))` builds the node that will compute them during
+assembly. Both reach `backward_average`, as [`Mₓ`](@ref) and its siblings do.
 
 Takes a `Val` and not an `Int`, unlike its space-layer namesake: `Dim` is a type
 parameter of the node, so a runtime direction would make the return type a `Union`.
-
----
-    Mₕ(op::LazyOp{D})
-
-The symbolic backward spatial average of `op` along every coordinate, as a `D`-tuple of nodes. In one
-dimension there is one direction, so the node itself is returned rather than a
-one-element tuple.
 
 ### end Mₕ
 ### Mcₕ
@@ -1695,8 +1477,8 @@ one-element tuple.
 The `centered` average along the `d` direction, ``\frac{u_{i-1} + 2 u_{i} + u_{i+1}}{4}``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`Mcₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `centered_average(arg, Val(d))`, as
+[`Mcₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -1719,7 +1501,7 @@ a one-tuple.
 
 For a 2D space, `Mcₕ(uₕ)` is
 `(centered_average(uₕ, Val(1)), centered_average(uₕ, Val(2)))`. `arg` is a mesh, a grid
-space or a [`VectorElement`](@ref), as for `centered_average`.
+space or a [`VectorElement`](@ref), as for `centered_average`. On a symbolic operand of a form, a `LazyOp`, each entry is a `CenteredAverage` node.
 
 Accepts a grid function of a scalar or of a composite grid space, componentwise on
 the latter: each entry of the tuple is then itself a composite grid function.
@@ -1729,19 +1511,12 @@ the latter: each entry of the tuple is then itself a composite grid function.
 
 The symbolic centered spatial average of `op` along direction `Dim`, as a `CenteredAverage` node.
 
-The entry point [`Mcₓ`](@ref) and its siblings forward through, and the same
-function the space layer applies to a grid function: `Mcₕ(uₕ, Val(1))` computes
-values, `Mcₕ(U, Val(1))` builds the node that will compute them during assembly.
+The same function the space layer applies to a grid function: `Mcₕ(uₕ, Val(1))`
+computes values, `Mcₕ(U, Val(1))` builds the node that will compute them during
+assembly. Both reach `centered_average`, as [`Mcₓ`](@ref) and its siblings do.
 
 Takes a `Val` and not an `Int`, unlike its space-layer namesake: `Dim` is a type
 parameter of the node, so a runtime direction would make the return type a `Union`.
-
----
-    Mcₕ(op::LazyOp{D})
-
-The symbolic centered spatial average of `op` along every coordinate, as a `D`-tuple of nodes. In one
-dimension there is one direction, so the node itself is returned rather than a
-one-element tuple.
 
 ### end Mcₕ
 ### M₊ₕ
@@ -1750,8 +1525,8 @@ one-element tuple.
 The `forward` average along the `d` direction, ``\frac{u_{i} + u_{i+1}}{2}``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`M₊ₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `forward_average(arg, Val(d))`, as
+[`M₊ₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -1774,7 +1549,7 @@ a one-tuple.
 
 For a 2D space, `M₊ₕ(uₕ)` is
 `(forward_average(uₕ, Val(1)), forward_average(uₕ, Val(2)))`. `arg` is a mesh, a grid
-space or a [`VectorElement`](@ref), as for `forward_average`.
+space or a [`VectorElement`](@ref), as for `forward_average`. On a symbolic operand of a form, a `LazyOp`, each entry is a `ForwardAverage` node.
 
 Accepts a grid function of a scalar or of a composite grid space, componentwise on
 the latter: each entry of the tuple is then itself a composite grid function.
@@ -1784,19 +1559,12 @@ the latter: each entry of the tuple is then itself a composite grid function.
 
 The symbolic forward spatial average of `op` along direction `Dim`, as a `ForwardAverage` node.
 
-The entry point [`M₊ₓ`](@ref) and its siblings forward through, and the same
-function the space layer applies to a grid function: `M₊ₕ(uₕ, Val(1))` computes
-values, `M₊ₕ(U, Val(1))` builds the node that will compute them during assembly.
+The same function the space layer applies to a grid function: `M₊ₕ(uₕ, Val(1))`
+computes values, `M₊ₕ(U, Val(1))` builds the node that will compute them during
+assembly. Both reach `forward_average`, as [`M₊ₓ`](@ref) and its siblings do.
 
 Takes a `Val` and not an `Int`, unlike its space-layer namesake: `Dim` is a type
 parameter of the node, so a runtime direction would make the return type a `Union`.
-
----
-    M₊ₕ(op::LazyOp{D})
-
-The symbolic forward spatial average of `op` along every coordinate, as a `D`-tuple of nodes. In one
-dimension there is one direction, so the node itself is returned rather than a
-one-element tuple.
 
 ### end M₊ₕ
 ### D̃ₕ
@@ -1808,17 +1576,10 @@ a one-tuple.
 
 For a 2D space, `D̃ₕ(uₕ)` is
 `(forward_star_difference(uₕ, Val(1)), forward_star_difference(uₕ, Val(2)))`. `arg` is a mesh, a grid
-space or a [`VectorElement`](@ref), as for `forward_star_difference`.
+space or a [`VectorElement`](@ref), as for `forward_star_difference`. On a symbolic operand of a form, a `LazyOp`, each entry is a `StarDifference` node.
 
 Accepts a grid function of a scalar or of a composite grid space, componentwise on
 the latter: each entry of the tuple is then itself a composite grid function.
-
----
-    D̃ₕ(op::LazyOp{D})
-
-The symbolic averaged-spacing forward difference of `op` along every coordinate, as a `D`-tuple of nodes. In one
-dimension there is one direction, so the node itself is returned rather than a
-one-element tuple.
 
 ### end D̃ₕ
 ### Dcₕ
@@ -1830,41 +1591,13 @@ a one-tuple.
 
 For a 2D space, `Dcₕ(uₕ)` is
 `(centered_difference(uₕ, Val(1)), centered_difference(uₕ, Val(2)))`. `arg` is a mesh, a grid
-space or a [`VectorElement`](@ref), as for `centered_difference`.
+space or a [`VectorElement`](@ref), as for `centered_difference`. On a symbolic operand of a form, a `LazyOp`, each entry is a `CenteredDifference` node.
 
 Accepts a grid function of a scalar or of a composite grid space, componentwise on
 the latter: each entry of the tuple is then itself a composite grid function.
 
----
-    Dcₕ(op::LazyOp{D})
-
-The symbolic centered difference of `op` along every coordinate, as a `D`-tuple of nodes. In one
-dimension there is one direction, so the node itself is returned rather than a
-one-element tuple.
-
 ### end Dcₕ
 ### D̽ₕ
-    D̽ₕ(arg, d)
-
-The cross-weighted centered difference of `uₕ` along the `d` direction, the backward differences at ``x_{i+1}`` and ``x_i`` weighted by ``h_i`` and ``h_{i+1}``.
-
-`d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`D̽ₓ`](@ref) and its siblings forward through; the other two select between
-literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
-stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
-its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
-throws an `ArgumentError`.
-
-Alias for `cross_weighted_difference(arg, Val(d))`. `arg` is a mesh, a grid space or a
-[`VectorElement`](@ref): the first two give the operator as a sparse matrix, the third
-applies it and returns a `VectorElement`.
-
-Accepts a grid function of a scalar or of a composite grid space. On a composite one
-the operator is applied to each component in turn, and the result is the composite
-grid function whose components are those results.
-
----
     D̽ₕ(arg)
 
 The cross-weighted centered difference of `arg` along every coordinate, as a tuple with one entry per
@@ -1873,29 +1606,10 @@ a one-tuple.
 
 For a 2D space, `D̽ₕ(uₕ)` is
 `(cross_weighted_difference(uₕ, Val(1)), cross_weighted_difference(uₕ, Val(2)))`. `arg` is a mesh, a grid
-space or a [`VectorElement`](@ref), as for `cross_weighted_difference`. The second-order, non-uniform-grid counterpart of [`∇ₕ`](@ref) and [`∇₊ₕ`](@ref), built from [`D̽ₓ`](@ref) rather than from the one-sided differences.
+space or a [`VectorElement`](@ref), as for `cross_weighted_difference`. On a symbolic operand of a form, a `LazyOp`, each entry is a `CrossWeightedDifference` node. The second-order, non-uniform-grid counterpart of [`∇ₕ`](@ref) and [`∇₊ₕ`](@ref), built from [`D̽ₓ`](@ref) rather than from the one-sided differences. `D̽ₕ(arg, d)` is [`D̽`](@ref)`(arg, d)`.
 
 Accepts a grid function of a scalar or of a composite grid space, componentwise on
 the latter: each entry of the tuple is then itself a composite grid function.
-
----
-    D̽ₕ(op::LazyOp{D}, ::Val{Dim})
-
-The symbolic cross-weighted centered difference of `op` along direction `Dim`, as a `CrossWeightedDifference` node.
-
-The entry point [`D̽ₓ`](@ref) and its siblings forward through, and the same
-function the space layer applies to a grid function: `D̽ₕ(uₕ, Val(1))` computes
-values, `D̽ₕ(U, Val(1))` builds the node that will compute them during assembly.
-
-Takes a `Val` and not an `Int`, unlike its space-layer namesake: `Dim` is a type
-parameter of the node, so a runtime direction would make the return type a `Union`.
-
----
-    D̽ₕ(op::LazyOp{D})
-
-The symbolic cross-weighted centered difference of `op` along every coordinate, as a `D`-tuple of nodes. In one
-dimension there is one direction, so the node itself is returned rather than a
-one-element tuple.
 
 ### end D̽ₕ
 ### S₊ₕ
@@ -1934,8 +1648,8 @@ the latter: each entry of the tuple is then itself a composite grid function.
 The `backward` unscaled difference along the `d` direction, ``u_{i} - u_{i-1}``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`diff₋ₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `backward_difference(arg, Val(d))`, as
+[`diff₋ₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -1956,8 +1670,8 @@ grid function whose components are those results.
 The `forward` unscaled difference along the `d` direction, ``u_{i+1} - u_i``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`diff₊ₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `forward_difference(arg, Val(d))`, as
+[`diff₊ₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -1978,8 +1692,8 @@ grid function whose components are those results.
 The `backward` finite difference along the `d` direction, ``\frac{u_{i} - u_{i-1}}{h_i}``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`D₋ₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `backward_finite_difference(arg, Val(d))`, as
+[`D₋ₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -1998,9 +1712,9 @@ grid function whose components are those results.
 
 The symbolic backward finite difference of `op` along direction `Dim`, as a `BackwardDifference` node.
 
-The entry point [`D₋ₓ`](@ref) and its siblings forward through, and the same
-function the space layer applies to a grid function: `D₋(uₕ, Val(1))` computes
-values, `D₋(U, Val(1))` builds the node that will compute them during assembly.
+The same function the space layer applies to a grid function: `D₋(uₕ, Val(1))`
+computes values, `D₋(U, Val(1))` builds the node that will compute them during
+assembly. Both reach `backward_finite_difference`, as [`D₋ₓ`](@ref) and its siblings do.
 
 Takes a `Val` and not an `Int`, unlike its space-layer namesake: `Dim` is a type
 parameter of the node, so a runtime direction would make the return type a `Union`.
@@ -2012,8 +1726,8 @@ parameter of the node, so a runtime direction would make the return type a `Unio
 The `forward` finite difference along the `d` direction, ``\frac{u_{i+1} - u_i}{h_i}``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`D₊ₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `forward_finite_difference(arg, Val(d))`, as
+[`D₊ₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -2032,9 +1746,9 @@ grid function whose components are those results.
 
 The symbolic forward finite difference of `op` along direction `Dim`, as a `ForwardDifference` node.
 
-The entry point [`D₊ₓ`](@ref) and its siblings forward through, and the same
-function the space layer applies to a grid function: `D₊(uₕ, Val(1))` computes
-values, `D₊(U, Val(1))` builds the node that will compute them during assembly.
+The same function the space layer applies to a grid function: `D₊(uₕ, Val(1))`
+computes values, `D₊(U, Val(1))` builds the node that will compute them during
+assembly. Both reach `forward_finite_difference`, as [`D₊ₓ`](@ref) and its siblings do.
 
 Takes a `Val` and not an `Int`, unlike its space-layer namesake: `Dim` is a type
 parameter of the node, so a runtime direction would make the return type a `Union`.
@@ -2057,8 +1771,8 @@ forward difference are the same quantity. The name records which of the two is m
 The jump across the interfaces along the `d` direction, ``\llbracket u \rrbracket = u_{i+1} - u_i``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`jumpₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `jump(arg, Val(d))`, as
+[`jumpₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -2077,9 +1791,9 @@ grid function whose components are those results.
 
 The symbolic jump across the interfaces of `op` along direction `Dim`, as a `JumpNode` node.
 
-The entry point [`jumpₓ`](@ref) and its siblings forward through, and the same
-function the space layer applies to a grid function: `jump(uₕ, Val(1))` computes
-values, `jump(U, Val(1))` builds the node that will compute them during assembly.
+The same function the space layer applies to a grid function: `jump(uₕ, Val(1))`
+computes values, `jump(U, Val(1))` builds the node that will compute them during
+assembly.
 
 Takes a `Val` and not an `Int`, unlike its space-layer namesake: `Dim` is a type
 parameter of the node, so a runtime direction would make the return type a `Union`.
@@ -2091,8 +1805,8 @@ parameter of the node, so a runtime direction would make the return type a `Unio
 The forward difference of `uₕ` along the `d` direction over the averaged spacing, ``\frac{u_{i+1} - u_i}{(h_i + h_{i+1})/2}``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`D̃ₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `forward_star_difference(arg, Val(d))`, as
+[`D̃ₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -2111,9 +1825,9 @@ grid function whose components are those results.
 
 The symbolic averaged-spacing forward difference of `op` along direction `Dim`, as a `StarDifference` node.
 
-The entry point [`D̃ₓ`](@ref) and its siblings forward through, and the same
-function the space layer applies to a grid function: `D̃(uₕ, Val(1))` computes
-values, `D̃(U, Val(1))` builds the node that will compute them during assembly.
+The same function the space layer applies to a grid function: `D̃(uₕ, Val(1))`
+computes values, `D̃(U, Val(1))` builds the node that will compute them during
+assembly. Both reach `forward_star_difference`, as [`D̃ₓ`](@ref) and its siblings do.
 
 Takes a `Val` and not an `Int`, unlike its space-layer namesake: `Dim` is a type
 parameter of the node, so a runtime direction would make the return type a `Union`.
@@ -2125,8 +1839,8 @@ parameter of the node, so a runtime direction would make the return type a `Unio
 The centered difference of `uₕ` along the `d` direction, ``\frac{u_{i+1} - u_{i-1}}{h_i + h_{i+1}}``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`Dcₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `centered_difference(arg, Val(d))`, as
+[`Dcₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -2145,22 +1859,56 @@ grid function whose components are those results.
 
 The symbolic centered difference of `op` along direction `Dim`, as a `CenteredDifference` node.
 
-The entry point [`Dcₓ`](@ref) and its siblings forward through, and the same
-function the space layer applies to a grid function: `Dc(uₕ, Val(1))` computes
-values, `Dc(U, Val(1))` builds the node that will compute them during assembly.
+The same function the space layer applies to a grid function: `Dc(uₕ, Val(1))`
+computes values, `Dc(U, Val(1))` builds the node that will compute them during
+assembly. Both reach `centered_difference`, as [`Dcₓ`](@ref) and its siblings do.
 
 Takes a `Val` and not an `Int`, unlike its space-layer namesake: `Dim` is a type
 parameter of the node, so a runtime direction would make the return type a `Union`.
 
 ### end Dc
+### D̽
+    D̽(arg, d)
+
+The cross-weighted centered difference of `uₕ` along the `d` direction, the backward differences at ``x_{i+1}`` and ``x_i`` weighted by ``h_i`` and ``h_{i+1}``.
+
+`d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `cross_weighted_difference(arg, Val(d))`, as
+[`D̽ₓ`](@ref) and its siblings do; the other two select between
+literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
+stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
+its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
+throws an `ArgumentError`.
+
+Alias for `cross_weighted_difference(arg, Val(d))`. `arg` is a mesh, a grid space or a
+[`VectorElement`](@ref): the first two give the operator as a sparse matrix, the third
+applies it and returns a `VectorElement`.
+
+Accepts a grid function of a scalar or of a composite grid space. On a composite one
+the operator is applied to each component in turn, and the result is the composite
+grid function whose components are those results.
+
+---
+    D̽(op::LazyOp{D}, ::Val{Dim})
+
+The symbolic cross-weighted centered difference of `op` along direction `Dim`, as a `CrossWeightedDifference` node.
+
+The same function the space layer applies to a grid function: `D̽(uₕ, Val(1))`
+computes values, `D̽(U, Val(1))` builds the node that will compute them during
+assembly. Both reach `cross_weighted_difference`, as [`D̽ₓ`](@ref) and its siblings do.
+
+Takes a `Val` and not an `Int`, unlike its space-layer namesake: `Dim` is a type
+parameter of the node, so a runtime direction would make the return type a `Union`.
+
+### end D̽
 ### S₊
     S₊(arg, d)
 
 The forward index shift along the `d` direction, ``(S_+ u)_i = u_{i+1}``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`S₊ₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `forward_shift(arg, Val(d))`, as
+[`S₊ₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,
@@ -2181,8 +1929,8 @@ grid function whose components are those results.
 The backward index shift along the `d` direction, ``(S_- u)_i = u_{i-1}``.
 
 `d` names the direction three ways: a `Val` (`Val(1)`), an `Int` (`1`, `2`, `3`) or a
-`Symbol` (`:x`, `:y`, `:z`). The `Val` form is the one
-[`S₋ₓ`](@ref) and its siblings forward through; the other two select between
+`Symbol` (`:x`, `:y`, `:z`). The `Val` form calls `backward_shift(arg, Val(d))`, as
+[`S₋ₓ`](@ref) and its siblings do; the other two select between
 literal `Val`s, one arm per direction the mesh has, so the direction still reaches the
 stencil engine as a compile-time constant and a loop over `d` allocates nothing beyond
 its results. An `Int` outside `1:dim(mesh)`, or a `Symbol` that is not `:x`/`:y`/`:z`,

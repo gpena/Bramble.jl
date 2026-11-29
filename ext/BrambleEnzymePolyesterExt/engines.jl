@@ -1,10 +1,13 @@
 # engines.jl: Enzyme rules for the average, centred average and band engines under
-# `CpuPolyester` (`_batch_average_engine!`, `_batch_centered_average_engine!`,
-# `_batch_run_bands!`).
+# `CpuPolyester` (`_run_bands!` over `_average_band!` and `_centered_average_band!`, and
+# `_batch_run_bands!` itself).
 #
-# The two average engines take `difference.jl`'s fixed-kernel route. Each writes
-# `out = A in_ref` with `A` constant, one `_average_band!`/`_centered_average_band!` per
-# `@batch` band. Forward runs the same band kernel on the tangents, every lane in each band.
+# The two average engines take `difference.jl`'s fixed-kernel route: methods of
+# `_batch_run_bands!`'s rule more specific in the kernel, which arrives behind a `Ref`
+# (src/utils/linear_algebra.jl), and its arguments. They count their entries under the key
+# of the engine each replaced. Each writes `out = A in_ref` with `A` constant, one
+# `_average_band!`/`_centered_average_band!` per `@batch` band. Forward runs the same band
+# kernel on the tangents, every lane in each band.
 # Reverse runs the gather-form `_average_band_adjoint!`/`_centered_average_band_adjoint!`
 # (src/operators/average.jl), each `d_in[j]` written by the band owning `j`, then clears
 # `d_out` in a second `@batch`, since a band reads its neighbour's `d_out` across the band
@@ -46,11 +49,11 @@
 # and every other argument, `Const` ones too since the reverse reads them, are copied whole
 # before the primal, in one walk so that arrays they share stay shared, whenever `out`
 # carries a shadow. Their `overwritten` entries do not say whether later code writes the
-# data they hold: the kernel arrives behind a fresh `Ref`, and a closure or a `StarSpacings`
-# passed as an argument reaches its arrays by reference.
+# data they hold: the kernel arrives behind a fresh `Ref`, and a closure or a tuple of
+# spacing arrays passed as an argument reaches its arrays by reference.
 #
 # `_run_bands!` hands the kernel behind a `Ref`, and every argument that may mix arrays with
-# plain numbers behind a `Ref` of a `_BandArg` (src/operators/vector_calculus.jl), for the
+# plain numbers behind a `Ref` of a `_BandArg` (src/utils/linear_algebra.jl), for the
 # calling-convention reason `_sweep_for!` does; the task unwraps them (`_kernel`,
 # `_band_unbox`). Reverse hands the band thunks, by value as a `MixedDuplicated` whose
 # shadow is that `Ref`, the kernel and each `_BandArg` whose value mixes arrays with active
@@ -59,9 +62,8 @@
 # captured `Float32` a zero derivative; passed by value at the hook, a closure argument
 # lost it too, and a batched call stopped Enzyme.
 
-const _AverageEngine = typeof(Bramble._batch_average_engine!)
-const _CenteredEngine = typeof(Bramble._batch_centered_average_engine!)
-const _RunBands = typeof(Bramble._batch_run_bands!)
+const _AverageKernel = Base.RefValue{typeof(Bramble._average_band!)}
+const _CenteredKernel = Base.RefValue{typeof(Bramble._centered_average_band!)}
 
 # --- The average engines ----------------------------------------------------------- #
 
@@ -85,8 +87,7 @@ end
     return nothing
 end
 
-function _avg_forward!(band!::K, d_outs, d_ins, dims, extra) where {K}
-    n = Threads.nthreads()
+function _avg_forward!(band!::K, d_outs, d_ins, dims, extra, n) where {K}
     @batch for b in 1:n
         _avg_tangent_band!(band!, d_outs, d_ins, dims, extra, n, b)
     end
@@ -102,8 +103,7 @@ end
 end
 
 # Every lane's adjoint in one `@batch` launch, then `d_out` cleared in a second.
-function _avg_reverse!(adj!::K, d_outs, d_ins, dims, extra) where {K}
-    n = Threads.nthreads()
+function _avg_reverse!(adj!::K, d_outs, d_ins, dims, extra, n) where {K}
     @batch for b in 1:n
         _avg_adjoint_band!(adj!, d_outs, d_ins, dims, extra, n, b)
     end
@@ -113,66 +113,72 @@ function _avg_reverse!(adj!::K, d_outs, d_ins, dims, extra) where {K}
     return nothing
 end
 
-function EnzymeRules.forward(config::FwdConfig, func::Const{_AverageEngine}, ::Type{RT},
+function EnzymeRules.forward(config::FwdConfig, func::Const{_RunBands}, ::Type{RT},
+        f::Annotation{_AverageKernel}, nbands::Annotation,
         out::Annotation{<:AbstractVector}, in_ref::Annotation, dims::Annotation,
         dir::Annotation, dim_val::Annotation) where {RT}
     _entered!(:_batch_average_engine!)
-    func.val(out.val, in_ref.val, dims.val, dir.val, dim_val.val)
+    func.val(f.val, nbands.val, out.val, in_ref.val, dims.val, dir.val, dim_val.val)
     W = Val(EnzymeRules.width(config))
     d_outs = _lanes(out, W)
     all(isnothing, d_outs) && return nothing
     _avg_forward!(Bramble._average_band!, d_outs, _lanes(in_ref, W), dims.val,
-        (dir.val, dim_val.val))
+        (dir.val, dim_val.val), nbands.val)
     return nothing
 end
 
-function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_AverageEngine},
-        ::Type{RT}, out::Annotation{<:AbstractVector}, in_ref::Annotation,
-        dims::Annotation, dir::Annotation, dim_val::Annotation) where {RT}
+function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_RunBands},
+        ::Type{RT}, f::Annotation{_AverageKernel}, nbands::Annotation,
+        out::Annotation{<:AbstractVector}, in_ref::Annotation, dims::Annotation,
+        dir::Annotation, dim_val::Annotation) where {RT}
     _entered!(:_batch_average_engine!)
-    func.val(out.val, in_ref.val, dims.val, dir.val, dim_val.val)
+    func.val(f.val, nbands.val, out.val, in_ref.val, dims.val, dir.val, dim_val.val)
     return AugmentedReturn(nothing, nothing, nothing)
 end
 
-function EnzymeRules.reverse(config::RevConfig, func::Const{_AverageEngine}, ::Type{RT},
-        tape, out::Annotation{<:AbstractVector}, in_ref::Annotation, dims::Annotation,
+function EnzymeRules.reverse(config::RevConfig, func::Const{_RunBands}, ::Type{RT},
+        tape, f::Annotation{_AverageKernel}, nbands::Annotation,
+        out::Annotation{<:AbstractVector}, in_ref::Annotation, dims::Annotation,
         dir::Annotation, dim_val::Annotation) where {RT}
     W = Val(EnzymeRules.width(config))
     d_outs = _lanes(out, W)
     all(isnothing, d_outs) || _avg_reverse!(Bramble._average_band_adjoint!, d_outs,
-        _lanes(in_ref, W), dims.val, (dir.val, dim_val.val))
-    return (nothing, nothing, nothing, nothing, nothing)
+        _lanes(in_ref, W), dims.val, (dir.val, dim_val.val), nbands.val)
+    return ntuple(_ -> nothing, Val(7))
 end
 
-function EnzymeRules.forward(config::FwdConfig, func::Const{_CenteredEngine}, ::Type{RT},
+function EnzymeRules.forward(config::FwdConfig, func::Const{_RunBands}, ::Type{RT},
+        f::Annotation{_CenteredKernel}, nbands::Annotation,
         out::Annotation{<:AbstractVector}, in_ref::Annotation, dims::Annotation,
         dim_val::Annotation) where {RT}
     _entered!(:_batch_centered_average_engine!)
-    func.val(out.val, in_ref.val, dims.val, dim_val.val)
+    func.val(f.val, nbands.val, out.val, in_ref.val, dims.val, dim_val.val)
     W = Val(EnzymeRules.width(config))
     d_outs = _lanes(out, W)
     all(isnothing, d_outs) && return nothing
     _avg_forward!(Bramble._centered_average_band!, d_outs, _lanes(in_ref, W), dims.val,
-        (dim_val.val,))
+        (dim_val.val,), nbands.val)
     return nothing
 end
 
-function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_CenteredEngine},
-        ::Type{RT}, out::Annotation{<:AbstractVector}, in_ref::Annotation,
-        dims::Annotation, dim_val::Annotation) where {RT}
+function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_RunBands},
+        ::Type{RT}, f::Annotation{_CenteredKernel}, nbands::Annotation,
+        out::Annotation{<:AbstractVector}, in_ref::Annotation, dims::Annotation,
+        dim_val::Annotation) where {RT}
     _entered!(:_batch_centered_average_engine!)
-    func.val(out.val, in_ref.val, dims.val, dim_val.val)
+    func.val(f.val, nbands.val, out.val, in_ref.val, dims.val, dim_val.val)
     return AugmentedReturn(nothing, nothing, nothing)
 end
 
-function EnzymeRules.reverse(config::RevConfig, func::Const{_CenteredEngine}, ::Type{RT},
-        tape, out::Annotation{<:AbstractVector}, in_ref::Annotation, dims::Annotation,
+function EnzymeRules.reverse(config::RevConfig, func::Const{_RunBands}, ::Type{RT},
+        tape, f::Annotation{_CenteredKernel}, nbands::Annotation,
+        out::Annotation{<:AbstractVector}, in_ref::Annotation, dims::Annotation,
         dim_val::Annotation) where {RT}
     W = Val(EnzymeRules.width(config))
     d_outs = _lanes(out, W)
     all(isnothing, d_outs) || _avg_reverse!(Bramble._centered_average_band_adjoint!,
-        d_outs, _lanes(in_ref, W), dims.val, (dim_val.val,))
-    return (nothing, nothing, nothing, nothing)
+        d_outs, _lanes(in_ref, W), dims.val, (dim_val.val,), nbands.val)
+    return ntuple(_ -> nothing, Val(6))
 end
 
 # --- _batch_run_bands! --------------------------------------------------------------- #
