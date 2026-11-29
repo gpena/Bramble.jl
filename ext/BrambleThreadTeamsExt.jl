@@ -40,30 +40,14 @@ function Bramble._team_chunks!(g::G, n::Int) where {G}
 end
 
 # The team regions a first call would compile (gpena/Bramble.jl#1293): one 2D call per team
-# method, on a non-uniform mesh, made from inside a function that takes its arguments as
-# plain values so the closure types are the ones user code infers. ThreadTeams runs every
-# loop serially while a package precompiles, which still caches `run_chunks` for these
-# closures. Assembly and the matrix-free and Kronecker products are cached for this form's
-# terms only. Left out: a region whose closure carries a user function or expression
-# (`Rₕ!`, `avgₕ!`, a broadcast, the semidiscrete coefficient refill), which no workload can
-# name; `jacobian!`, which needs ForwardDiff; and the other directions and dimensions (one
-# call per method, never per type or dimension).
-function _tw_first_calls(u, w, A, a, b, l, x, y, gv, C)
-    Bramble.D₋ₓ!(w, u)
-    Bramble.Mₓ!(w, u)
-    Bramble.Mcₓ!(w, u)
-    Bramble.Dcₓ!(w, u)
-    Bramble.innerₕ(u, w)
-    Bramble.inner₊(u, w, Val(()); markers = (:boundary,))
-    Bramble.assemble!(A, a)
-    Bramble.assemble!(b, l)
-    mul!(y, Bramble.matrix_free_operator(a), x)
-    mul!(y, Bramble.kronecker_operator(a), x)
-    Bramble.update_ghosts!(gv, C, 0.4)
-    return nothing
-end
-_tw_ghost_data(x, t) = sin(t) + x[2] * cos(t)
-
+# method, on a non-uniform mesh. ThreadTeams runs every loop serially while a package
+# precompiles, which still caches `run_chunks` for these closures; a call at the top of the
+# workload also caches its entry method. Assembly and the matrix-free and Kronecker
+# products are cached for this form's terms only. Left out: a region whose closure
+# carries a user function or expression (`Rₕ!`, `avgₕ!`, a broadcast, the semidiscrete
+# coefficient refill, the ghost time-datum band `_TimeDatumBand{typeof(gdata)}`), which
+# no workload can name; `jacobian!`, which needs ForwardDiff; and the other directions
+# and dimensions (one call per method, never per type or dimension).
 if Bramble.PRECOMPILE_WORKLOAD
     @setup_workload begin
         @compile_workload begin
@@ -76,11 +60,24 @@ if Bramble.PRECOMPILE_WORKLOAD
             a = B.form(W, W, (U, V) -> B.innerₕ(U, V) + B.inner₊(B.∇ₕ(U), B.∇ₕ(V)))
             l = B.form(W, V -> B.innerₕ(u, V))
             G = B.gridspace(Ω((6, 7)); ghosts = (:xmin, :xmax))
-            C = B.constrained(G, U -> (:xmin => B.∂ₙ(U) => _tw_ghost_data,
-                :xmax => U + 0.5 * B.∂ₙ(U) => _tw_ghost_data))
+            gd = (x, t) -> sin(t) + x[2] * cos(t)
+            C = B.constrained(G, U -> (:xmin => B.∂ₙ(U) => gd, :xmax => U + 0.5 * B.∂ₙ(U) => gd))
             x = ones(B.ndofs(W))
-            _tw_first_calls(u, w, B.assemble(a), a, B.assemble(l), l, x, similar(x),
-                B.GhostVector(C, zeros(B.ndofs(C))), C)
+            y = similar(x)
+            A = B.assemble(a)
+            b = B.assemble(l)
+            gv = B.GhostVector(C, zeros(B.ndofs(C)))
+            B.D₋ₓ!(w, u)
+            B.Mₓ!(w, u)
+            B.Mcₓ!(w, u)
+            B.Dcₓ!(w, u)
+            B.innerₕ(u, w)
+            B.inner₊(u, w, Val(()); markers = (:boundary,))
+            B.assemble!(A, a)
+            B.assemble!(b, l)
+            mul!(y, B.matrix_free_operator(a), x)
+            mul!(y, B.kronecker_operator(a), x)
+            B.update_ghosts!(gv, C, 0.4)
         end
     end
 end
