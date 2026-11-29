@@ -315,8 +315,10 @@ if RUN_ENZYME
     end
     const _REL_PAD = ntuple(_ -> 0.0, 20)
     _rel_op(β) = _RelOp(β, [1.0], _REL_PAD)
-    _rel_pairs(β) = (:xmin => _rel_op(β) => 1.0, :xmin => _rel_op(β) => 0.2,
-        :ymin => _rel_op(β) => 0.5, :ymin => _rel_op(β) => 0.3)
+    function _rel_pairs(β)
+        (:xmin => _rel_op(β) => 1.0, :xmin => _rel_op(β) => 0.2,
+            :ymin => _rel_op(β) => 0.5, :ymin => _rel_op(β) => 0.3)
+    end
     _rel(p, i) = _Rel(p.first === :xmin ? 1 : 2, 1, p.first, p.second.first, p.second.second, i)
     @noinline _rel_build(prs) = map(_rel, prs, (1, 2, 3, 4))
     @noinline _rel_scalar_and_datum(r) = ([r.op.scalar], [r.data])
@@ -329,7 +331,9 @@ if RUN_ENZYME
     # grows `vals` (capacity 3 to 9) and reverse mode loses its entry. The derivative is 8p.
     function _four_pushes(p)
         vals = eltype(p)[]
-        push!(vals, p[1]); push!(vals, p[1]); push!(vals, p[1])
+        push!(vals, p[1])
+        push!(vals, p[1])
+        push!(vals, p[1])
         push!(vals, p[1])
         return sum(abs2, vals)
     end
@@ -337,8 +341,10 @@ if RUN_ENZYME
         [0.7]))) ≈ 8 * 0.7
 
     # The derivative of `β² + datum` is 4 at β = 2 in every slot.
-    _rel_slot(k) = only(only(Enzyme.gradient(set_runtime_activity(Enzyme.Forward),
-        Enzyme.Const(_RelSlotLoss{k}()), [2.0])))
+    function _rel_slot(k)
+        only(only(Enzyme.gradient(set_runtime_activity(Enzyme.Forward),
+            Enzyme.Const(_RelSlotLoss{k}()), [2.0])))
+    end
 end
 
 @testset verbose=true "Enzyme upstream pins" begin

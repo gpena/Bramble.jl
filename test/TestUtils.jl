@@ -374,9 +374,10 @@ function traced_include(real_include::F, path) where {F}
     return result
 end
 
-# With no keywords, measure `f(args...)` itself. On Julia 1.14.0-beta1 an empty `kwargs...`
-# splat costs 16 B for some argument lists (`evaluate!(b, l, vₕ)` in
-# test/form/zero_allocations.jl), though the call alone allocates nothing.
+# With no keywords, measure `f(args...)` itself. On Julia 1.14.0-beta1 the second call of
+# `dot` allocates 16 B (JuliaLang/julia#65311), and a measurement that forwards `kwargs...`
+# shows it while a positional one does not: `evaluate!(b, l, vₕ)`, which ends in `dot`,
+# measured 16 B in test/form/zero_allocations.jl after one warm-up call.
 @inline function alloc_test(f::F, args...; kwargs...) where {F}
     isempty(kwargs) && return _alloc_test_positional(f, args...)
     f(args...; kwargs...) # warm up
