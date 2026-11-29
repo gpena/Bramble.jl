@@ -67,8 +67,9 @@ end
 const W = Space([1.0])
 # d/dc (3c)² = 18c = 12.6 at 0.7.
 for check in (true, false), (rname, run) in (("inline", run_inl!), ("noinline", run_out!))
+
     f = c -> (a = Form(W, W, Ast(c[1])); op = Op(a, make_plan(a)); y = [0.0];
-    apply!(y, op, run, check); y[1]^2)
+        apply!(y, op, run, check); y[1]^2)
     g = try
         only(Enzyme.gradient(set_runtime_activity(Enzyme.Reverse), Const(f), [0.7]))
     catch e
