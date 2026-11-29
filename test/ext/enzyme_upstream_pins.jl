@@ -387,26 +387,26 @@ end
             @test_broken _set_splat_ok()
         end
 
-        # No upstream issue yet. Bramble's ghost `form` specialises on `f`, so its call is
+        # EnzymeAD/Enzyme.jl#4142. Bramble's ghost `form` specialises on `f`, so its call is
         # static (gpena/Bramble.jl#1159).
-        @testset "bare: capture past the type-analysis offset, forward (#1159)" begin
+        @testset "bare: capture past the type-analysis offset, forward (Enzyme.jl#4142)" begin
             _, ok = _pin(_BARE_TYPE_OFFSET)
             @test_broken ok
         end
 
-        # No upstream issue yet. Slots 3 and 4 put their datum past byte 512 of the returned
+        # EnzymeAD/Enzyme.jl#4142. Slots 3 and 4 put their datum past byte 512 of the returned
         # tuple and get a tangent equal to it (4.5 and 4.3). Slots 1 and 2 are right today.
         # Bramble's `_composite_relations` is `@inline`, so the tuple is not passed through
         # a call (gpena/Bramble.jl#1226).
-        @testset "bare: tuple slots past the type-analysis offset, forward (#1226)" begin
+        @testset "bare: tuple slots past the type-analysis offset, forward (Enzyme.jl#4142)" begin
             @test _rel_slot(1) ≈ 4.0 && _rel_slot(2) ≈ 4.0
             @test_broken _rel_slot(3) ≈ 4.0 && _rel_slot(4) ≈ 4.0
         end
 
-        # No upstream issue yet; EnzymeAD/Enzyme.jl#3908 is a reallocation bug of the same
-        # kind. Bramble's reverse rules on `_corner_entry` refuse an active corner entry
+        # EnzymeAD/Enzyme.jl#4143 (#3908 is a reallocation bug of the same kind). Bramble's
+        # reverse rules on `_corner_entry` refuse an active corner entry
         # (gpena/Bramble.jl#1180).
-        @testset "bare: push! that grows the vector, reverse (#1180)" begin
+        @testset "bare: push! that grows the vector, reverse (Enzyme.jl#4143)" begin
             @test_broken _four_pushes_ok()
         end
     end
