@@ -43,9 +43,15 @@ on:
   schedule:
     - cron: "0 6 * * *"
   workflow_dispatch:
+    inputs:
+      only:
+        description: "Run one job (slow, convergence, quality or format); empty runs them all"
+        default: ""
 
+# Per ref, so a dispatch on a throwaway branch doesn't queue behind main's scheduled run or
+# behind another branch's dispatch.
 concurrency:
-  group: ${{ github.workflow }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -97,7 +103,7 @@ jobs:
   slow:
     name: Julia 1.13 + deferred tests (macOS-latest, ${{ matrix.shard }})
     needs: changed
-    if: ${{ needs.changed.outputs.run == 'true' }}
+    if: ${{ needs.changed.outputs.run == 'true' && (inputs.only == '' || inputs.only == 'slow') }}
     runs-on: macOS-latest
     # 180, for the slowest shard (ghost, 75 min of tests) behind a cold cache's 30 min of
     # precompiling, on a runner like 2026-10-19's, 1.2 to 1.9 times slower in every file.
@@ -192,7 +198,7 @@ jobs:
   convergence:
     name: Julia 1.13 + convergence studies (macOS-latest)
     needs: changed
-    if: ${{ needs.changed.outputs.run == 'true' }}
+    if: ${{ needs.changed.outputs.run == 'true' && (inputs.only == '' || inputs.only == 'convergence') }}
     runs-on: macOS-latest
     timeout-minutes: 120
     permissions:
@@ -309,7 +315,7 @@ jobs:
   quality:
     name: Quality (Aqua & JET, Julia ${{ matrix.version }})
     needs: changed
-    if: ${{ needs.changed.outputs.run == 'true' }}
+    if: ${{ needs.changed.outputs.run == 'true' && (inputs.only == '' || inputs.only == 'quality') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45  # a green run takes ~19 min; slower runners (2026-10-07) ran it past 30
     permissions:
@@ -386,7 +392,7 @@ jobs:
   format:
     name: Format check
     needs: changed
-    if: ${{ needs.changed.outputs.run == 'true' }}
+    if: ${{ needs.changed.outputs.run == 'true' && (inputs.only == '' || inputs.only == 'format') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
