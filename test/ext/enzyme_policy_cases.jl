@@ -37,7 +37,7 @@ module EnzymePolicyCases
 
 using Bramble
 using Bramble: CpuPolyester, CpuSerial, D₋ₓ, D₋ᵧ, Mₓ, Mᵧ, Mcₓ, Mcᵧ, S₊, semidiscretize_rhs
-using Bramble: _sweep_for!
+using Bramble: _sweep_for!, matrix_free_operator, polygon, polygon_spaces
 using Enzyme
 using ForwardDiff
 using Kronecker
@@ -566,6 +566,33 @@ end
 _build_ghost_backward(policy) = _ghost(policy, Bramble.backward_finite_difference!)
 _build_ghost_star(policy) = _ghost(policy, Bramble.forward_star_difference!)
 
+# The matrix-free product of a polygon-space ghost form on a real `x` taken from the
+# parameters. The octagon's walk is cut (`!whole`), so a threaded policy runs it in bands:
+# `_ghost_mf_walk_band!` under `_team_bands!` on the team. The operator is built inside `f`:
+# a product writes its padded buffers, which Enzyme tracks only when `f` allocates them.
+const _OCTAGON = [(1.0, 0.0), (3.0, 0.0), (4.0, 1.0), (4.0, 3.0), (3.0, 4.0), (1.0, 4.0),
+    (0.0, 3.0), (0.0, 1.0)]
+function _build_ghost_mf(policy)
+    Bramble._seed_mesh1d_rng!(SEED)
+    Ω = try
+        mesh(domain(interval(-1.0, 5.0) × interval(-1.0, 5.0), :P => polygon(_OCTAGON)),
+            (19, 19), (false, false); backend = backend(policy = policy))
+    finally
+        Bramble._unseed_mesh1d_rng!()
+    end
+    U, W = polygon_spaces(Ω, :P, x -> 1 + x[1] - 2x[2])
+    a = form(U, W, (u, v) -> innerₕ(-Δₕ(u), v))
+    a.walk.whole && error("the ghost walk is whole: the case would not cut it in bands")
+    B = randn(MersenneTwister(SEED), ndofs(U), NPARAM)
+    function f(p)
+        op = matrix_free_operator(a)
+        y = zeros(eltype(p), size(op, 1))
+        mul!(y, op, B * p)
+        return sum(abs2, y)
+    end
+    return f, _start()
+end
+
 # The cases test/ext/enzyme_threaded_ext.jl runs under `CpuThreaded` besides `THREADED`, each
 # naming the `CpuThreaded` rule it must enter: the critic's reproducers of S2.2 (an operand
 # overwritten after the call, `Active` scalars, the ghost operators' tuples, a scalar in a
@@ -586,7 +613,9 @@ const THREADED_CASES = (
     (hook = "_threaded_nested_shift", kind = "fixed", build = _build_run_bands,
         rule = "_run_bands!"),
     (hook = "_threaded_nested_kron", kind = "fixed", build = _build_kron_scaled,
-        rule = "_kron_fused!")
+        rule = "_kron_fused!"),
+    (hook = "_threaded_ghost_mf", kind = "fixed", build = _build_ghost_mf,
+        rule = "_ghost_mf_walk_band!", team = "_team_bands!")
 )
 
 # Three summands assembled into one matrix on a 9 x 9 non-uniform mesh, the coefficient from
