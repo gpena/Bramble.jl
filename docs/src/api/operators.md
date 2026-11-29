@@ -88,7 +88,7 @@ The first paragraph of this page lists which operators accept `[d]`, destructuri
 The vectorial operators are exported: `∇ₕ`, `∇̃ₕ`, `∇cₕ`, `∇̽ₕ`, `jumpₕ`, `Mₕ`, `Mcₕ`, `S₊ₕ`,
 `S₋ₕ`, and the divergence, curl, Laplacian and strain operators of the backward, tilde,
 centred and cross-weighted families. The per-coordinate aliases (`D₋ₓ`, `jumpₓ`, `Mₓ`, ...),
-the stems `D₋`, `D₊`, `Dc`, `D̃` and `jump`, the in-place `!` forms and the forward operators
+the stems `D₋`, `D₊`, `Dc`, `D̃`, `D̽` and `jump`, the in-place `!` forms and the forward operators
 (`D₊*`, `∇₊ₕ`, `div₊ₕ`, `M₊*`, ...) are `public` and not exported: write `Bramble.D₊ₓ` or
 import by name. Forms are written with the backward operator paired with
 [`inner₊`](@ref); the forward ones are what it is built and checked against.
@@ -160,6 +160,7 @@ D̽ᵧ!
 D̽₂
 D̽₂!
 D̽ₕ
+D̽
 ```
 
 The vector calculus operators built on those differences: the divergence and the curl of a

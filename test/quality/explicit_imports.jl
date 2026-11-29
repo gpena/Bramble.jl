@@ -125,22 +125,6 @@ using SparseMatricesCSR: SparseMatricesCSR
                 # exported or public.
                 :SeparableWeights,
                 :sparse!,
-                # `_difference_band!`, `_average_band!`, `_centered_average_band!`
-                #: the per-band loop bodies
-                # `_batch_difference_engine!`/`_batch_average_engine!`/
-                # `_batch_centered_average_engine!` below run under `@batch`, the same bodies
-                # `_threaded_difference_engine!`/`_threaded_average_engine!`/
-                # `_threaded_centered_average_engine!` already run under `Threads.@threads`.
-                # Neither exported nor public.
-                :_difference_band!,
-                :_average_band!,
-                :_centered_average_band!,
-                # `StarSpacings`, `_StarTag`, `_in_band`: a `StarSpacings` spacing crosses
-                # `@batch` as its array and a tag, rebuilt in each band, as the ghost path
-                # does (gpena/Bramble.jl#998). None is public.
-                :StarSpacings,
-                :_StarTag,
-                :_in_band,
                 # `_broadcast_band!`: the
                 # per-band broadcast loop body `_batch_broadcast!` below runs under `@batch`,
                 # the same body `_threaded_broadcast!` already runs under `Threads.@threads`
@@ -452,19 +436,12 @@ using SparseMatricesCSR: SparseMatricesCSR
                 # `Polyester.@batch` counterparts of the `CpuThreaded` replay sweeps.
                 :_batch_bilinear_band_replay!,
                 :_batch_bilinear_colour_replay!,
-                # `_batch_difference_engine!`, `_batch_average_engine!`,
-                # `_batch_centered_average_engine!` (BramblePolyesterExt): the `Polyester.@batch` counterparts of the `CpuThreaded` stencil
-                # engines in `src/operators/difference.jl` and
-                # `src/operators/average.jl`, extended here rather than called.
-                :_batch_difference_engine!,
-                :_batch_average_engine!,
-                :_batch_centered_average_engine!,
                 # `_batch_run_bands!`: the
                 # `Polyester.@batch` counterpart of `_run_bands!`'s `CpuThreaded` arm in
-                # `src/operators/vector_calculus.jl`, reached by the divergence, curl
-                # and strain-average engines. Unlike the three S7.2 hooks above it stays
-                # generic over the band function `f` instead of naming one, extended here
-                # rather than called.
+                # `src/utils/linear_algebra.jl`, reached by the difference, average,
+                # divergence, curl and strain-average engines. It stays generic over the
+                # band function `f` instead of naming one, extended here rather than
+                # called.
                 :_batch_run_bands!,
                 # `_batch_broadcast!`: the
                 # `Polyester.@batch` counterpart of `_threaded_broadcast!`'s `CpuThreaded` arm

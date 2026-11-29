@@ -381,7 +381,7 @@ Base.@constprop :aggressive function _bilinear_form(Wₕ, Vₕ, raw_ast)
     E = promote_type(eltype(Wₕ), eltype(Vₕ))
     N = _join_eltype(_leaf_eltype(Wₕ), _leaf_eltype(Vₕ))
     ast = _split_restricted_products(
-        _normalise_scalars(_lower_signs(simplify_ast(resolved)), N), E)
+        _normalise_scalars(simplify_ast(resolved), N), E)
     _check_space_components(ast, Wₕ, trial_component_or_nothing, "trial")
     _check_space_components(ast, Vₕ, test_component_or_nothing, "test")
     _check_form_meshes(ast, Wₕ, Vₕ)  # linear.jl (gpena/Bramble.jl#629, #685)
@@ -454,11 +454,12 @@ function _type_scale_depth(T)
 end
 
 # Whether every scalar of `T` promotes with `Float64` to `Float64` and every data value
-# of `T` is a `Float64`.
+# of `T` is a `Float64`. A sign `_MinusOne` counts as the `Int` `-1` it is lowered to.
 function _float64_scalar(S)
-    S isa DataType &&
-        (S <: Base.RefValue ? _float64_scalar(S.parameters[1]) :
-         S <: Real && promote_type(Float64, S) === Float64)
+    S === _MinusOne && return true
+    S isa DataType || return false
+    S <: Base.RefValue && return _float64_scalar(S.parameters[1])
+    return S <: Real && promote_type(Float64, S) === Float64
 end
 function _float64_data(V)
     V === Float64 && return true
@@ -479,7 +480,6 @@ end
 precompile(_type_loose_scalars, (Any,))
 precompile(_type_scale_depth, (Any,))
 precompile(_type_float64_values, (Any,))
-@generated _holds_loose_scalar(::T) where {T} = _type_loose_scalars(T)
 # Julia 1.14 does not run a generator while inferring a call with a `Type{E}` argument if
 # the generator reads `E`: the call inferred `Any`, and so did `_split_restricted_products`
 # (gpena/Bramble.jl#1282). It does run one for a `Val{E}`, so the generators here and below
@@ -497,28 +497,14 @@ precompile(_type_float64_values, (Any,))
 @inline _join_eltype(T) = T
 @inline _join_eltype(T, U, rest...) = T === U ? _join_eltype(T, rest...) : Nothing
 
-# `ast` with its loose scalars converted where that keeps the matrix (above), for spaces
-# whose every leaf has element type `E` (`Nothing` where two leaves' differ). `::Bool`:
+# `ast` with its signs lowered and its loose scalars converted where that keeps the matrix
+# (above), in one walk (`_lower_scalars`, simplifier.jl), for spaces whose every leaf has
+# element type `E` (`Nothing` where two leaves' differ). Decided on the tree before its
+# signs are lowered, which `_float64_scalar` counts as the `Int` `-1` they become. `::Bool`:
 # JET saw a runtime dispatch on an `Any` operand here (#913); every method is `Bool`.
-@inline _normalise_scalars(ast, ::Type{E}) where {E} = _normalisable(ast, E)::Bool ?
-                                                       _normalised(ast) : ast
-@inline _normalised_in(op) = _holds_loose_scalar(op) ? _normalised(op) : op
-@inline _normalised(op) = op
-@inline _normalised(op::UnaryWrapper) = _rewrap_inner(op, _normalised_in(op.inner_op))
-@inline _normalised(op::OperatorScale) = OperatorScale(
-    _normalised_scalar(op.scalar), _normalised_in(op.inner_op))
-@inline _normalised(op::OperatorAdd) = OperatorAdd(
-    _normalised_in(op.left_op), _normalised_in(op.right_op))
-@inline function _normalised(op::BilinearProduct{D, W}) where {D, W}
-    l, r = _normalised_in(op.left_op), _normalised_in(op.right_op)
-    return BilinearProduct{D, W}(op.inner, l, r)
-end
-@inline function _normalised(op::LinearProduct{D, W}) where {D, W}
-    l, r = _normalised_in(op.left_op), _normalised_in(op.right_op)
-    return LinearProduct{D, W}(op.inner, l, r)
-end
-@inline _normalised_scalar(c) = c
-@inline _normalised_scalar(c::_LooseScalar) = Float64(c)
+@inline _normalise_scalars(ast, ::Type{E}) where {E} = _lower_scalars(
+    ast, Val(_normalisable(ast, E)::Bool))
+@inline _lowered_scalar(c::_LooseScalar, ::Val{true}) = Float64(c)
 
 # --- At most two restricted summands per product (gpena/Bramble.jl#727) ------------- #
 #
@@ -636,7 +622,7 @@ end
 function _type_scale_in_node(T, under::Bool = false)
     T isa DataType || return false
     under && T <: OperatorScale &&
-        _type_holds_restriction(fieldtype(T, :inner_op)) && return true
+        _may_restrict(fieldtype(T, :inner_op)) && return true
     T <: StencilNode && return _type_scale_in_node(fieldtype(T, :inner_op), true)
     T <: UnaryWrapper && return _type_scale_in_node(fieldtype(T, :inner_op), under)
     T <: OperatorAdd && return _type_scale_in_node(T.parameters[2], under) ||
@@ -644,25 +630,16 @@ function _type_scale_in_node(T, under::Bool = false)
     return false
 end
 
-# Whether a `RegionRestriction` appears anywhere in `T`, its parameters searched in turn.
-# Defined before the generator that calls it, which runs in the world it was defined in.
-function _type_holds_restriction(T)
-    T isa DataType || return false
-    T <: RegionRestriction && return true
-    for p in T.parameters
-        p isa Type && _type_holds_restriction(p) && return true
-    end
-    return false
-end
-precompile(_type_holds_restriction, (Any,))
-@generated _holds_restriction(::T) where {T} = _type_holds_restriction(T)
+# Whether a `RegionRestriction` appears anywhere in `T`: `_may_restrict` (block_extract.jl),
+# which the generator runs in the world it was defined in.
+@generated _holds_restriction(::T) where {T} = _may_restrict(T)
 @generated _scale_in_node(::T) where {T} = _type_scale_in_node(T)
 
 # Whether a product in the form type `T`, reached as `_split_restricted_products` descends,
 # has an operand whose summands' weights differ in type once multiplied by a weight of the
 # spaces' element type `E` (`_type_scales_differ`, read off the types): `0.1 * v +
 # 3 * D₋ₓ(v)`, `g * v + 0.5 * D₋ₓ(v)` on a Float32 mesh. Asked with
-# `_type_holds_restriction` as one question, so a form with uniform weights and no
+# `_holds_restriction` as one question, so a form with uniform weights and no
 # restriction folds to itself (+17–26% on the first `form` of the 3D elasticity form when
 # every product was rewritten).
 function _type_mixed_scales(T, E)
@@ -715,7 +692,7 @@ end
 function _type_tap_scalar(T, E)
     K = _type_constant_scalar(T)
     K === Union{} && return Union{}
-    _type_holds_restriction(fieldtype(T, :inner_op)) || return Union{}
+    _may_restrict(fieldtype(T, :inner_op)) || return Union{}
     S = Base.promote_op(*, K, E)
     return Base.promote_op(*, E, Base.promote_op(*, K, Int)) ===
            Base.promote_op(*, E, S) ? Union{} : S
@@ -752,7 +729,7 @@ precompile(_type_taps_differ, (Any, Any))
 precompile(_type_tap_scalar, (Any, Any))
 # Each takes its types as a `Val`, as `_normalisable` does (above), so it infers on 1.14.
 @inline _needs_rewrite(op, ::Type{E}) where {E} = _needs_rewrite(op, Val(E))
-@generated _needs_rewrite(::T, ::Val{E}) where {T, E} = _type_holds_restriction(T) ||
+@generated _needs_rewrite(::T, ::Val{E}) where {T, E} = _may_restrict(T) ||
                                                         _type_mixed_scales(T, E)
 @inline _value_type(op, ::Type{E}) where {E} = _value_type(op, Val(E))
 @generated _value_type(::T, ::Val{E}) where {T, E} = _type_value(T, E)
@@ -962,7 +939,7 @@ end
 # before its distribution: each piece meets the other side's in a product of its own, and
 # where those box anyway the split only adds walks. `innerₕ(Mₓ(D₊ᵧ(Rₕ(:l, u) +
 # Rₕ(:r, u))), Mₓ(D₊ᵧ(Rₕ(:b, v) + Rₕ(:t, v))) + v)` refilled 157600 B against 130512 B.
-@inline _summands_of(op::_AverageNode, ::Val{true}) = (op,)
+@inline _summands_of(op::_AverageJumpNode, ::Val{true}) = (op,)
 @inline _summands_of(op, paired) = (op,)
 
 # A product's operand expanded as above, and a grid function scale over a sum holding a
@@ -1013,7 +990,7 @@ end
 # twin, paired in one sum, boxed (62496 B, gpena/Bramble.jl#759). An average or a jump
 # reads several points too: `Mₓ(D₊ᵧ(Rₕ(:l, v)))` and `D₋ₓ(M₊ᵧ(Rₕ(:l, v)))` with their twins
 # boxed 38304 B. Each such level over a restricted one adds a bit, so such a summand takes a
-# sum of its own at any depth. A shift is a stencil node too (ast/stencil_nodes.jl) and
+# sum of its own at any depth. A shift is a stencil node too (`StencilNode`, node_family.jl) and
 # counts the same way.
 #
 # A restriction over such a summand adds a bit as well, as its `()` outside the region is
