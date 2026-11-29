@@ -583,6 +583,11 @@ function _build_ghost_mf(policy)
     U, W = polygon_spaces(Ω, :P, x -> 1 + x[1] - 2x[2])
     a = form(U, W, (u, v) -> innerₕ(-Δₕ(u), v))
     a.walk.whole && error("the ghost walk is whole: the case would not cut it in bands")
+    if policy isa Union{Bramble.CpuThreaded, Bramble.CpuThreadTeams}
+        op = matrix_free_operator(a)
+        op.padded.plan isa Bramble._MFFusedPlan && !isempty(op.outcut) ||
+            error("the product would not run `_ghost_mf_walk_band!` in bands")
+    end
     B = randn(MersenneTwister(SEED), ndofs(U), NPARAM)
     function f(p)
         op = matrix_free_operator(a)
