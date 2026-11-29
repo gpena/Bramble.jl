@@ -1,7 +1,8 @@
 # test/ext/enzyme_policy_cases.jl: the Enzyme cases for the `_batch_*` hooks that
 # `CpuPolyester` fills (ext/BramblePolyesterExt.jl), and for the `CpuThreaded` engines that
-# S2.2 checks. Enzyme is not in test/Project.toml, so load it through a temporary environment
-# first; benchmark/enzyme_policy_census.jl does that. Standalone:
+# S2.2 checks, which `CpuThreadTeams` shares (`team_rule`). Enzyme is not in test/Project.toml,
+# so load it through a temporary environment first; benchmark/enzyme_policy_census.jl does
+# that. Standalone:
 #
 #   julia --project=test -t 2 -e 'using Bramble; include("test/TestUtils.jl");
 #     include("test/ext/enzyme_policy_cases.jl")'   (after the temporary environment)
@@ -36,7 +37,7 @@ module EnzymePolicyCases
 
 using Bramble
 using Bramble: CpuPolyester, CpuSerial, D₋ₓ, D₋ᵧ, Mₓ, Mᵧ, Mcₓ, Mcᵧ, S₊, semidiscretize_rhs
-using Bramble: _sweep_for!
+using Bramble: _sweep_for!, matrix_free_operator, polygon, polygon_spaces
 using Enzyme
 using ForwardDiff
 using Kronecker
@@ -44,6 +45,7 @@ using LinearAlgebra
 using Polyester
 using Random
 using SparseArrays
+using ThreadTeams
 import DifferentiationInterface as DI
 using DifferentiationInterface: AutoEnzyme, AutoForwardDiff
 
@@ -53,6 +55,10 @@ Threads.nthreads() >= 2 ||
 const MODES = (:reverse, :di_reverse, :forward)
 const BATCH_MODES = (:batch_forward, :batch_reverse)
 const NESTED_MODES = (:nested_reverse, :nested_forward)
+# `:di_gap` compares DifferentiationInterface's reverse gradient with direct Enzyme's, to
+# `DI_TOL`, rather than either with ForwardDiff.
+const DI_GAP = (:di_gap,)
+const DI_TOL = 1e-13
 const BATCH_WIDTH = 3
 const BATCH_COTANGENTS = (1.0, -0.5, 2.0)
 const TOL = 1e-10
@@ -314,16 +320,22 @@ const CASES = (
 )
 
 # The `CpuThreaded` engine entries S2.2 checks, each run under `CpuThreaded` with the builder
-# whose call reaches it.
+# whose call reaches it. `team` names the rule the same case enters under `CpuThreadTeams`,
+# where the entry differs from `rule` or `hook` (`team_rule`).
 const THREADED = (
-    (hook = "_static_bands!", kind = "fixed", build = _build_difference),
-    (hook = "_static_for!", kind = "closure", build = _build_for),
-    (hook = "_static_scatter_for!", kind = "closure", build = _build_scatter_for),
-    (hook = "_static_partials!", kind = "fixed", build = _build_dot),
+    (hook = "_static_bands!", kind = "fixed", build = _build_difference,
+        team = "_team_bands!"),
+    (hook = "_static_for!", kind = "closure", build = _build_for, team = "_team_for!"),
+    (hook = "_static_scatter_for!", kind = "closure", build = _build_scatter_for,
+        team = "_team_scatter_for!"),
+    (hook = "_static_partials!", kind = "fixed", build = _build_dot,
+        team = "_team_partials!"),
     (hook = "_static_band_colour!", kind = "closure", build = _build_diffusion,
-        rule = "_threaded_bands_ref!"),
-    (hook = "_static_colour!", kind = "closure", build = _build_colour),
-    (hook = "_static_cut_band_colour!", kind = "closure", build = _build_diffusion),
+        rule = "_threaded_bands_ref!", team = "_team_band_colour!"),
+    (hook = "_static_colour!", kind = "closure", build = _build_colour,
+        team = "_team_colour!"),
+    (hook = "_static_cut_band_colour!", kind = "closure", build = _build_diffusion,
+        team = "_team_cut_band_colour!"),
     (hook = "_kron_fused!", kind = "fixed", build = _build_kron),
     (hook = "_mf_run_bands!", kind = "fixed", build = _build_mf)
 )
@@ -554,15 +566,42 @@ end
 _build_ghost_backward(policy) = _ghost(policy, Bramble.backward_finite_difference!)
 _build_ghost_star(policy) = _ghost(policy, Bramble.forward_star_difference!)
 
+# The matrix-free product of a polygon-space ghost form on a real `x` taken from the
+# parameters. The octagon's walk is cut (`!whole`), so a threaded policy runs it in bands:
+# `_ghost_mf_walk_band!` under `_team_bands!` on the team. The operator is built inside `f`:
+# a product writes its padded buffers, which Enzyme tracks only when `f` allocates them.
+const _OCTAGON = [(1.0, 0.0), (3.0, 0.0), (4.0, 1.0), (4.0, 3.0), (3.0, 4.0), (1.0, 4.0),
+    (0.0, 3.0), (0.0, 1.0)]
+function _build_ghost_mf(policy)
+    Bramble._seed_mesh1d_rng!(SEED)
+    Ω = try
+        mesh(domain(interval(-1.0, 5.0) × interval(-1.0, 5.0), :P => polygon(_OCTAGON)),
+            (19, 19), (false, false); backend = backend(policy = policy))
+    finally
+        Bramble._unseed_mesh1d_rng!()
+    end
+    U, W = polygon_spaces(Ω, :P, x -> 1 + x[1] - 2x[2])
+    a = form(U, W, (u, v) -> innerₕ(-Δₕ(u), v))
+    a.walk.whole && error("the ghost walk is whole: the case would not cut it in bands")
+    B = randn(MersenneTwister(SEED), ndofs(U), NPARAM)
+    function f(p)
+        op = matrix_free_operator(a)
+        y = zeros(eltype(p), size(op, 1))
+        mul!(y, op, B * p)
+        return sum(abs2, y)
+    end
+    return f, _start()
+end
+
 # The cases test/ext/enzyme_threaded_ext.jl runs under `CpuThreaded` besides `THREADED`, each
 # naming the `CpuThreaded` rule it must enter: the critic's reproducers of S2.2 (an operand
 # overwritten after the call, `Active` scalars, the ghost operators' tuples, a scalar in a
 # matrix-free form).
 const THREADED_CASES = (
     (hook = "_threaded_broadcast_overwrite", kind = "fixed",
-        build = _build_broadcast_overwrite, rule = "_static_bands!"),
+        build = _build_broadcast_overwrite, rule = "_static_bands!", team = "_team_bands!"),
     (hook = "_threaded_unit_overwrite_x", kind = "closure", build = _build_unit_overwrite_x,
-        rule = "_threaded_bands_ref!"),
+        rule = "_threaded_bands_ref!", team = "_team_band_colour!"),
     (hook = "_threaded_kron_scaled", kind = "fixed", build = _build_kron_scaled,
         rule = "_kron_fused!"),
     (hook = "_threaded_ghost_backward", kind = "fixed", build = _build_ghost_backward,
@@ -574,7 +613,9 @@ const THREADED_CASES = (
     (hook = "_threaded_nested_shift", kind = "fixed", build = _build_run_bands,
         rule = "_run_bands!"),
     (hook = "_threaded_nested_kron", kind = "fixed", build = _build_kron_scaled,
-        rule = "_kron_fused!")
+        rule = "_kron_fused!"),
+    (hook = "_threaded_ghost_mf", kind = "fixed", build = _build_ghost_mf,
+        rule = "_ghost_mf_walk_band!", team = "_team_bands!")
 )
 
 # Three summands assembled into one matrix on a 9 x 9 non-uniform mesh, the coefficient from
@@ -601,8 +642,14 @@ const ASSEMBLY_REVERSE_CASES = (
     (hook = "_threaded_three_summands", kind = "closure", build = _build_three_summands,
         rule = "_threaded_bands_ref!", policy = :CpuThreaded),
     (hook = "_batch_three_summands", kind = "closure", build = _build_three_summands,
-        rule = "_batch_bilinear_band_replay!", policy = :CpuPolyester)
+        rule = "_batch_bilinear_band_replay!", policy = :CpuPolyester),
+    (hook = "_team_three_summands", kind = "closure", build = _build_three_summands,
+        rule = "_team_band_colour!", policy = :CpuThreadTeams)
 )
+
+# The rule `c` must enter under `CpuThreadTeams`: its `team` field, else its `rule`, else
+# its `hook`, as `run_child` defaults it.
+team_rule(c) = get(c, :team, get(c, :rule, c.hook))
 
 function case(hook::AbstractString)
     for c in (CASES..., THREADED..., CAPTURES..., THREADED_CASES..., ASSEMBLY_REVERSE_CASES...)
@@ -697,13 +744,14 @@ end
     evaluate(c; policy, mode, rule) -> NamedTuple
 
 Run one mode of the case `c` under `policy` and compare its derivative with the ForwardDiff
-oracle, lane by lane for a batch mode. Returns `status` (`"ok"` within `TOL`, `"wrong"`
-otherwise, `"throws"` when the mode raises, `"bypassed"` when a batch mode under a threaded
-policy never entered the hook's rule), `relerr` (the worst lane's), the first `error` text, and
-`entered`, whether `rule` (the case's own by default) ran during this mode.
+oracle, lane by lane for a batch mode (`:di_gap`: with direct Enzyme's, to `DI_TOL`). Returns
+`status` (`"ok"` within `TOL`, `"wrong"` otherwise, `"throws"` when the mode raises,
+`"bypassed"` when a batch mode under a threaded policy never entered the hook's rule),
+`relerr` (the worst lane's), the first `error` text, and `entered`, whether `rule` (the
+case's own by default) ran during this mode.
 """
 function evaluate(c; policy, mode::Symbol, rule::AbstractString = get(c, :rule, c.hook))
-    modes = (MODES..., BATCH_MODES..., NESTED_MODES...)
+    modes = (MODES..., BATCH_MODES..., NESTED_MODES..., DI_GAP...)
     mode in modes || throw(ArgumentError("mode must be one of $modes, got :$mode"))
     f, x = c.build(policy)
     ref = DI.gradient(f, AutoForwardDiff(), x)
@@ -717,11 +765,14 @@ function evaluate(c; policy, mode::Symbol, rule::AbstractString = get(c, :rule, 
     r = maximum(_relerr(g, w) for (g, w) in zip(got, want))
     ran = _rule_entries(rule) > entries
     entered = !(mode in (BATCH_MODES..., NESTED_MODES...)) || policy isa CpuSerial || ran
-    status = !(isfinite(r) && r <= TOL) ? "wrong" : entered ? "ok" : "bypassed"
+    tol = mode in DI_GAP ? DI_TOL : TOL
+    status = !(isfinite(r) && r <= tol) ? "wrong" : entered ? "ok" : "bypassed"
     return (status = status, relerr = r, error = "", entered = ran)
 end
 
 _mode_run(f, x, ref, ::Val{M}) where {M} = ([_gradient(f, x, Val(M))], [ref])
+_mode_run(f, x, ref, ::Val{:di_gap}) = (
+    [_gradient(f, x, Val(:di_reverse))], [_gradient(f, x, Val(:reverse))])
 _mode_run(f, x, ref, m::Val{:batch_forward}) = _batch(f, x, ref, m)
 _mode_run(f, x, ref, m::Val{:batch_reverse}) = _batch(f, x, ref, m)
 _mode_run(f, x, ref, ::Val{:nested_reverse}) = _nested(f, x, ref, :nested_reverse)
@@ -767,7 +818,7 @@ function _child_source(hook::AbstractString, modes, policy::Symbol, rule::Abstra
         _e = mktempdir()
         write(joinpath(_e, "Project.toml"), $(repr(ENZYME_TOML)))
         push!(LOAD_PATH, _e)
-        using Bramble, Polyester, Enzyme, ForwardDiff
+        using Bramble, Polyester, ThreadTeams, Enzyme, ForwardDiff
         Base.include(Main, $(repr(HARNESS_PATH)))
         for m in $(repr(Tuple(modes)))
             r = EnzymePolicyCases.evaluate(EnzymePolicyCases.case($(repr(hook)));
