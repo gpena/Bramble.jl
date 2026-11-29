@@ -41,7 +41,7 @@ asm(A::Padded, l::Form) = sum(A.form.f, A.form.s.m.x) + sum(l.f, l.s.m.x)
 let S = Space(Points(collect(0.0:0.25:1.0), 0))
     A = Padded(ntuple(_ -> 0.0, 84), Form(Space(Points(collect(0.0:0.25:1.0), 0)), x -> 1.0))
     f = p -> (l = Base.inferencebarrier(mk)(S, x -> p[1] * x);
-    Base.inferencebarrier(asm)(A, l)^2)
+        Base.inferencebarrier(asm)(A, l)^2)
     println("field offsets of f: ", [fieldoffset(typeof(f), i) for i in 1:fieldcount(typeof(f))])
     g = Enzyme.gradient(set_runtime_activity(Enzyme.Forward), Const(f), [0.7])
     println("ran: ", g, ", exact: ", 2 * (5 + 0.7 * 2.5) * 2.5)

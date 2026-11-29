@@ -14,7 +14,9 @@ using Enzyme, ForwardDiff
 
 function four_pushes(p)
     vals = eltype(p)[]
-    push!(vals, p[1]); push!(vals, p[1]); push!(vals, p[1])
+    push!(vals, p[1])
+    push!(vals, p[1])
+    push!(vals, p[1])
     push!(vals, p[1])
     return sum(abs2, vals)
 end
@@ -22,7 +24,9 @@ end
 function four_pushes_hinted(p)
     vals = eltype(p)[]
     sizehint!(vals, 8)
-    push!(vals, p[1]); push!(vals, p[1]); push!(vals, p[1])
+    push!(vals, p[1])
+    push!(vals, p[1])
+    push!(vals, p[1])
     push!(vals, p[1])
     return sum(abs2, vals)
 end
