@@ -84,7 +84,8 @@ end
 # not flip this pin; a fix in Bramble will (gpena/Bramble.jl#1338).
 const _MF_INLINE = raw"""
     n0 = length(methods(Bramble._mf_run_bands!))
-    @eval Bramble @inline _mf_run_bands!(p::CpuThreaded, s, a, plan, nbands::Int, walk = nothing) = _mf_run_bands!(
+    @eval Bramble @inline _mf_run_bands!(p::Union{CpuThreaded, CpuThreadTeams}, s, a, plan,
+        nbands::Int, walk = nothing) = _mf_run_bands!(
         p, Ref(s), Ref((plan, walk)), Ref((trial_space(a), test_space(a), a.ast)), nbands)
     _replaced(length(methods(Bramble._mf_run_bands!)) == n0)
     W = gridspace(_ghost_mesh(Parallel(), (9, 9)))
