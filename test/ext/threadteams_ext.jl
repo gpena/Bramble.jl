@@ -307,6 +307,68 @@ _polyester_op(name) = startswith(name, "mf, Polyester") || startswith(name, "mf 
     end
 end
 
+# An exception from a team chunk reaches the caller as itself: `ThreadTeams` rethrows the
+# chunk's own exception, not a `CompositeException`. The kernel throws only past
+# `x[1] > 0.5`, so the caller's type probe at the first grid point cannot fake it. Every
+# recovery check runs under the hold above, so `_threads_seen() >= 2` is real.
+_boom(x) = (x[1] > 0.5 && error("boom"); 0.0)
+_thrown(f) = try
+    f()
+    nothing
+catch err
+    err
+end
+_is_boom(err) = err isa ErrorException && err.msg == "boom"
+
+# The restriction kernel and a semidiscrete coefficient refill (`update_coefficients!`, a
+# team region with a user function), each followed by a healthy call on two threads.
+function _sweep_rows(p)
+    W = case_space(p, 2)
+    κ = Rₕ(W, f_of_x)
+    a = form(W, W, (u, v) -> innerₕ(u, v) + inner₊(κ * ∇ₕ(u), ∇ₕ(v)))
+    sd = semidiscretize(a, form(W, v -> innerₕ(κ, v)); update_coefficients! = t -> Rₕ!(κ, _boom))
+    r = Bramble.semidiscretize_rhs(sd)
+    u = [0.3 + 0.7 * sin(0.37i) for i in 1:ndofs(W)]
+    du = zeros(ndofs(W))
+    return (
+        restriction = (() -> Rₕ!(κ, _boom), () -> Rₕ!(κ, f_of_x)),
+        coefficient = (() -> r(du, u, nothing, 0.4), () -> Rₕ!(κ, f_of_x)),
+    )
+end
+
+@testset "A team sweep's error reaches the caller" begin
+    rows = _sweep_rows(CpuThreadTeams())
+    for name in (:restriction, :coefficient)
+        bad, good = getproperty(rows, name)
+        @test _is_boom(_thrown(bad))
+        _reset_seen!()
+        good()
+        @test _threads_seen() >= 2
+    end
+end
+
+@testset "A team sweep's error in a threaded loop" begin
+    rows = _sweep_rows(CpuThreadTeams())
+    errs = Vector{Any}(nothing, _K)
+    Threads.@threads for i in 1:_K
+        errs[i] = _thrown(rows.restriction[1])
+    end
+    @test all(_is_boom, errs)
+    _reset_seen!()
+    rows.restriction[2]()
+    @test _threads_seen() >= 2
+end
+
+# A plain-function source `innerₕ(_boom, v)` is sampled eagerly at build (`form`), and that
+# sampling runs in a team chunk, so the throw is at build, not at `assemble`.
+@testset "A plain-function source throws at build" begin
+    W = case_space(CpuThreadTeams(), 2)
+    @test _is_boom(_thrown(() -> form(W, v -> innerₕ(_boom, v))))
+    _reset_seen!()
+    Bramble.assemble(form(W, v -> innerₕ(f_of_x, v)))
+    @test _threads_seen() >= 2
+end
+
 Base.delete_method(which(Bramble._team_chunks!, Tuple{Function, Int}))
 
 end # module
