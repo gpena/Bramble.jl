@@ -2,14 +2,16 @@
 # One script that measures one mesh layout in one Bramble tree (gpena/Bramble.jl#787): the
 # first call and the warm run of mesh construction, `change_points!`, `gridspace`, `form`,
 # `assemble`, a runtime operator, a ghost-space assembly and (2D) a polygon-space assembly,
-# plus Enzyme gradients through `assemble` and through the mesh points, plus Bramble's own
-# precompile, load and invalidation cost. An arm is a tree and a layout:
+# the time-stepping loop `move_cycle` (move the points, then `gridspace`, `form`, `assemble`
+# and an operator), plus Enzyme gradients through `assemble`, through the mesh points and
+# through the same loop, plus Bramble's own precompile, load and invalidation cost. An arm
+# is a tree and a layout:
 #
 #     julia --startup-file=no benchmark/one_mesh_ab.jl --arm main_old=~/worktrees/Bramble/one-mesh-787-base
 #         --arm proto_old=~/worktrees/Bramble/one-mesh-787
 #         --arm proto_unified=~/worktrees/Bramble/one-mesh-787:unified
-#         [--smoke] [--ad] [--launches 3] [--threads 1] [--workload-arm NAME] [--out FILE]
-#         [--keep]
+#         [--smoke] [--ad [--ad-kind KIND]] [--launches 3] [--threads 1] [--workload-arm NAME]
+#         [--out FILE] [--keep]
 #
 # `--arm <name>=<tree>[:unified]` is repeatable. The old layout calls `mesh`; an arm marked
 # `:unified` calls `Bramble._unified_mesh` and stops, before it spends any precompile time,
@@ -24,9 +26,9 @@
 #   (`JULIA_DEPOT_PATH`), so Bramble's pkgimage is missing and every dependency is not
 #   (`JULIA_PKG_OFFLINE=true`, as in benchmark/ttfx.jl). The phases of one mesh dimension
 #   run in one child, in this order: construct, change_points, gridspace, form, assemble,
-#   operator, ghost_assemble, and in 2D polygon_assemble. A phase's first call is whatever
-#   the phases before it did not already compile, so it is the cost of that step in a real
-#   session. One child per dimension, so 1D does not pay for 2D.
+#   operator, ghost_assemble, and in 2D polygon_assemble, then move_cycle. A phase's first
+#   call is whatever the phases before it did not already compile, so it is the cost of that
+#   step in a real session. One child per dimension, so 1D does not pay for 2D.
 # - Each first call goes through `Base.inferencebarrier`, so inference of the driver does
 #   not compile the callees before the phase's marker (benchmark/tracy_phases.jl). The
 #   first-call seconds are wall time; the compile seconds are `Base.cumulative_compile_time_ns`
@@ -36,11 +38,15 @@
 #   that were compiled (the phase's own call and what it did not inline), not every instance
 #   inferred below them, so the count ranks layouts and is not a census of specialisations.
 #   Warm runs start after the last first call, so BenchmarkTools' own compilation is charged
-#   to no phase.
+#   to no phase. `move_cycle` runs last, so its first call is the cost of the loop over what
+#   its steps already compiled: the compile cost of each step is in that step's own row.
 # - Warm seconds are the minimum of the BenchmarkTools samples (evals tuned, so a call
 #   shorter than the timer tick is still timed), through a function barrier, with the memory
 #   of that sample. Warm figures of the mutating phases
 #   move the mesh between two graded point sets and rebuild what they build each sample.
+#   `move_cycle` moves it to a new set of graded points each sample (the exponent of each
+#   axis shifts by a golden-ratio sequence in the sample number, so no state can make a
+#   repeated move free); the points are built inside the timed call and count in its bytes.
 # - Every figure is the median over `--launches` launches (default 3, 1 with `--smoke`),
 #   launches interleaved by round. Every mesh is non-uniform: seeded random points, then
 #   points graded with an exponent that differs per axis. There is no threshold in this
@@ -60,6 +66,13 @@
 #     [[row]]      arm, dim, phase, first_s, compile_s, instances, warm_s, warm_bytes, ...
 #     [[package]]  arm, precompile_s, load_s, invalidations (unique invalidated instances)
 #     [[ad]]       arm, kind, mode, policy, dim, status, first_s, warm_s, warm_bytes, grad_norm
+#
+# The `[[ad]]` kinds are `assemble` (a form coefficient through `assemble`), `mesh_points`
+# (the points of a mesh, through `change_points!`) and `move_cycle` (a fresh mesh moved to
+# graded points that change per call, then a form with a parameter-built coefficient
+# assembled; reverse mode, per policy and dimension). The moved points are constants of
+# the gradient, so `grad_norm` of a `move_cycle` row is the norm at the first call's points.
+# `--ad-kind KIND` runs only the AD cases of that kind, for a quick look.
 #
 # An `[[ad]]` row whose status is not `ok` is a finding: a gradient that errors, aborts or
 # is not finite is data, not a failure of the script. `grad_norm` is the one-norm of the
@@ -155,6 +168,24 @@ op_form(W) = form(W, W, FORM)
 op_assemble(a) = assemble(a)
 op_operator(W) = collect(D₋ₓ(Rₕ(W, FIELD)))
 
+graded_to(n, p) = collect(range(0.0, 1.0; length = n)) .^ p
+
+# The graded points of the `k`th move: the exponent of each axis shifts by a golden-ratio
+# sequence in `k`, so no two moves of a run reach the same set.
+cycle_exponent(axis, k) = 1.2 + 0.2 * axis + 0.3 * mod(0.6180339887498949 * k, 1.0)
+cycle_points(k) = DIM == 1 ? graded_to(N[1], cycle_exponent(1, k)) :
+                  ntuple(d -> graded_to(N[d], cycle_exponent(d, k)), DIM)
+
+# The time-stepping loop: move the points, rebuild the space and the form, assemble, apply
+# an operator.
+function op_cycle(Ωₕ, k)
+    k[] += 1
+    change_points!(Ωₕ, cycle_points(k[]))
+    W = gridspace(Ωₕ)
+    A = assemble(form(W, W, FORM))
+    return A, collect(D₋ₓ(Rₕ(W, FIELD)))
+end
+
 # A ghost mesh built, the physical mesh moved, the padded mesh read (which refreshes it) and
 # a form assembled on the ghost space.
 function op_ghost(Ωₕ, sets, k)
@@ -217,6 +248,7 @@ function run_phases()
     first_call!(firsts, "operator", op_operator, W)
     first_call!(firsts, "ghost_assemble", op_ghost, Ωₕ, sets, Ref(0))
     DIM == 2 && first_call!(firsts, "polygon_assemble", op_polygon, Ωp, NPOLY)
+    first_call!(firsts, "move_cycle", op_cycle, Ωₕ, Ref(0))
     println(stderr, "#PHASE warm")
     flush(stderr)
     # The first calls moved the mesh under the space and the form. The warm runs take a
@@ -230,7 +262,8 @@ function run_phases()
         ("operator", op_operator, (Ww,))]
     DIM == 2 && push!(plan, ("polygon_assemble", op_polygon, (Ωp, NPOLY)))
     push!(plan, ("change_points", op_move!, (Ωw, sets, Ref(0))),
-        ("ghost_assemble", op_ghost, (Ωw, sets, Ref(0))))
+        ("ghost_assemble", op_ghost, (Ωw, sets, Ref(0))),
+        ("move_cycle", op_cycle, (op_construct(Ω, N, unif), Ref(0))))
     for (phase, op, args) in plan
         s, bytes = Base.invokelatest(warm, op, args...)
         first_s, compile_s = firsts[phase]
@@ -270,6 +303,14 @@ const SAMPLES = SMOKE ? 10 : 100
 
 alpha(u) = 3 + 1 / (1 + u^2)
 graded(n, axis) = collect(range(0.0, 1.0; length = n)) .^ (1.2 + 0.2 * axis)
+
+graded_to(n, p) = collect(range(0.0, 1.0; length = n)) .^ p
+
+# The graded points of the `k`th move: the exponent of each axis shifts by a golden-ratio
+# sequence in `k`, so no two moves reach the same set.
+cycle_exponent(axis, k) = 1.2 + 0.2 * axis + 0.3 * mod(0.6180339887498949 * k, 1.0)
+cycle_points(k) = DIM == 1 ? graded_to(N[1], cycle_exponent(1, k)) :
+                  ntuple(d -> graded_to(N[d], cycle_exponent(d, k)), DIM)
 
 function build_mesh(Ω, n, unif)
     return UNIFIED ? Bramble._unified_mesh(Ω, n, unif; backend = backend(policy = POLICY)) :
@@ -315,6 +356,24 @@ function objective_points(Ω)
     return f, graded(N[1], 1)
 end
 
+# The time-stepping loop: a fresh mesh moved to graded points that change per call, then one
+# assembly of a form whose coefficient is built from four parameters.
+function objective_cycle(Ω)
+    B = randn(MersenneTwister(1234), ndofs(gridspace(build_mesh(Ω, N))), 4)
+    k = Ref(0)
+    function f(p)
+        k[] += 1
+        Ωₕ = build_mesh(Ω, N)
+        change_points!(Ωₕ, cycle_points(k[]))
+        W = gridspace(Ωₕ)
+        u = element(W, eltype(p))
+        parent(u) .= B * p
+        a = form(W, W, (U, V) -> inner₊(map(c -> alpha.(c), Mₕ(u)) * ∇ₕ(U), ∇ₕ(V)))
+        return sum(abs2, nonzeros(assemble(a)))
+    end
+    return f, [0.5 + 0.3 * sin(j) for j in 1:4]
+end
+
 reverse_gradient(f, x) = Enzyme.gradient(
     Enzyme.set_runtime_activity(Enzyme.Reverse), Enzyme.Const(f), x)[1]
 forward_gradient(f, x) = Enzyme.gradient(
@@ -351,7 +410,8 @@ end
 
 function run_ad()
     Ω = domain(reduce(×, ntuple(_ -> interval(0.0, 1.0), DIM)))
-    f, x = KIND == "assemble" ? objective_assemble(Ω) : objective_points(Ω)
+    f, x = KIND == "assemble" ? objective_assemble(Ω) :
+           KIND == "move_cycle" ? objective_cycle(Ω) : objective_points(Ω)
     op = MODE == "reverse" ? reverse_gradient : forward_gradient
     r = first_call(op, f, x)
     status, warm_s, bytes, norm1 = r.status, 0.0, -1, 0.0
@@ -391,6 +451,7 @@ function parse_args(args::Vector{String})
     arms = Arm[]
     opts = Dict{String, Any}("smoke" => false, "ad" => false, "keep" => false,
         "launches" => nothing, "threads" => 1, "workload-arm" => nothing,
+        "ad-kind" => nothing,
         "out" => joinpath(@__DIR__, "results", "one_mesh_ab.toml"))
     i = 1
     value(flag) = (i += 1; i <= length(args) || fail("$flag needs a value"); args[i])
@@ -411,7 +472,7 @@ function parse_args(args::Vector{String})
             opts[a[3:end]] = true
         elseif a in ("--launches", "--threads")
             opts[a[3:end]] = parse(Int, value(a))
-        elseif a in ("--workload-arm", "--out")
+        elseif a in ("--workload-arm", "--out", "--ad-kind")
             opts[a[3:end]] = value(a)
         else
             fail("unknown argument: $a")
@@ -479,8 +540,12 @@ function make_env(arm::Arm, ad::Bool, workload::Bool)
 end
 
 # One child. Returns its standard output, its standard error and its exit code. A child that
-# runs past the timeout is killed.
-function run_child(env::Env, source_args::Vector{String}, threads::Int; trace::Bool = false)
+# runs past the timeout is killed. A start and a done line per child go to standard error,
+# so a long run shows where it is.
+function run_child(env::Env, source_args::Vector{String}, threads::Int; trace::Bool = false,
+        label::AbstractString = basename(first(source_args)))
+    println(stderr, "[child] start ", label)
+    t_start = time()
     out, err = tempname(), tempname()
     cmd = `$(Base.julia_cmd()) --startup-file=no --project=$(env.dir) --threads=$threads
         $(trace ? ["--trace-compile=stderr"] : String[]) $source_args`
@@ -491,6 +556,8 @@ function run_child(env::Env, source_args::Vector{String}, threads::Int; trace::B
     timer = Timer(_ -> kill(proc), CHILD_TIMEOUT_S)
     wait(proc)
     close(timer)
+    elapsed = round(time() - t_start; digits = 1)
+    println(stderr, "[child] done ", label, " (", elapsed, " s, exit ", proc.exitcode, ")")
     result = (; out = read(out, String), err = read(err, String), code = proc.exitcode,
         signal = proc.termsignal)
     rm(out; force = true)
@@ -507,6 +574,11 @@ end
 function expect_ok(r, what)
     r.code == 0 && r.signal == 0 && return r
     fail("$what failed (exit $(r.code), signal $(r.signal)):\n$(tail(r.err))")
+end
+
+# A child that must succeed, labelled by what it does.
+function child_ok(env, source_args, threads, what)
+    return expect_ok(run_child(env, source_args, threads; label = what), what)
 end
 
 function script_file(dir, name, source)
@@ -558,21 +630,21 @@ function measure_package(arm::Arm, env::Env, opts)
     threads = opts["threads"]
     loads = ["BenchmarkTools", "SnoopCompileCore", env.third_party...]
     warm_deps = script_file(dir, "deps.jl", "using " * join(loads, ", "))
-    expect_ok(run_child(env, [warm_deps], threads), "$(arm.name): precompiling the dependencies")
+    child_ok(env, [warm_deps], threads, "$(arm.name): precompiling the dependencies")
     load = script_file(dir, "load.jl", LOAD_SOURCE)
-    cold = expect_ok(run_child(env, [load], threads), "$(arm.name): the first using Bramble")
+    cold = child_ok(env, [load], threads, "$(arm.name): the first using Bramble")
     precompile_s = parse(Float64, only(tagged(cold.out, "LOAD"))[1])
     loads_s = Float64[]
     for _ in 1:max(opts["launches"], 1)
-        r = expect_ok(run_child(env, [load], threads), "$(arm.name): using Bramble")
+        r = child_ok(env, [load], threads, "$(arm.name): using Bramble")
         push!(loads_s, parse(Float64, only(tagged(r.out, "LOAD"))[1]))
     end
     inval = script_file(dir, "inval.jl", INVALIDATION_SOURCE)
-    r = expect_ok(run_child(env, [inval], threads), "$(arm.name): the invalidations")
+    r = child_ok(env, [inval], threads, "$(arm.name): the invalidations")
     total, edges, meths = parse.(Int, only(tagged(r.out, "INVALIDATIONS")))
     if opts["ad"]
         both = script_file(dir, "ad_deps.jl", "using Bramble, Enzyme, Polyester, BenchmarkTools")
-        expect_ok(run_child(env, [both], threads), "$(arm.name): precompiling Enzyme")
+        child_ok(env, [both], threads, "$(arm.name): precompiling Enzyme")
     end
     return Dict{String, Any}("arm" => arm.name, "precompile_s" => precompile_s,
         "load_s" => median(loads_s), "load_s_all" => loads_s, "invalidations" => total,
@@ -584,8 +656,8 @@ function measure_phases(arm::Arm, env::Env, dim::Int, opts, dir)
     source = script_file(dir, "phases.jl", PHASE_SOURCE)
     args = [source, string(dim), join(size.n[dim], ","), opts["smoke"] ? "smoke" : "full",
         arm.unified ? "unified" : "old", join(size.poly, ",")]
-    r = expect_ok(run_child(env, args, opts["threads"]; trace = true),
-        "$(arm.name) dim $dim phases")
+    r = expect_ok(run_child(env, args, opts["threads"]; trace = true,
+            label = "$(arm.name) phases dim $dim"), "$(arm.name) dim $dim phases")
     counts = count_instances(r.err)
     rows = Dict{String, Any}[]
     for f in tagged(r.out, "ROW")
@@ -602,12 +674,15 @@ function measure_phases(arm::Arm, env::Env, dim::Int, opts, dir)
 end
 
 # The cases of the AD rows: assembly under both policies and both modes in every dimension,
-# and one gradient with respect to the mesh points.
-function ad_cases()
+# one gradient with respect to the mesh points, and the time-stepping loop per dimension and
+# policy.
+function ad_cases(kind = nothing)
     cases = [(dim, policy, "assemble", mode) for dim in DIMS for policy in POLICIES
              for mode in ("reverse", "forward")]
     push!(cases, (2, "CpuSerial", "mesh_points", "reverse"))
-    return cases
+    append!(cases,
+        [(dim, policy, "move_cycle", "reverse") for dim in DIMS for policy in POLICIES])
+    return kind === nothing ? cases : filter(c -> c[3] == kind, cases)
 end
 
 function measure_ad(arm::Arm, env::Env, case, opts, dir)
@@ -616,7 +691,8 @@ function measure_ad(arm::Arm, env::Env, case, opts, dir)
     source = script_file(dir, "ad.jl", AD_SOURCE)
     args = [source, string(dim), join(size.ad[dim], ","), policy, kind, mode,
         arm.unified ? "unified" : "old", opts["smoke"] ? "smoke" : "full"]
-    r = run_child(env, args, opts["threads"])
+    r = run_child(env, args, opts["threads"];
+        label = "$(arm.name) ad $dim $policy $kind $mode")
     row = Dict{String, Any}("arm" => arm.name, "kind" => kind, "mode" => mode,
         "policy" => policy, "dim" => dim, "warm_bytes" => -1)
     fields = r.code == 0 && r.signal == 0 ? tagged(r.out, "AD") : []
@@ -718,7 +794,7 @@ function main()
                 push!(row_launches, measure_phases(arm, envs[arm.name], dim, opts, scratch))
             end
             ad || continue
-            for arm in arms, case in ad_cases()
+            for arm in arms, case in ad_cases(opts["ad-kind"])
 
                 println("[", arm.name, "] launch ", launch, ", AD ", case)
                 push!(ad_launches, measure_ad(arm, envs[arm.name], case, opts, scratch))
