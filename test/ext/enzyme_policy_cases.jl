@@ -879,6 +879,16 @@ function run_isolated(hook::AbstractString, modes; policy::Symbol, separate = ()
     codes = Int[]
     results = Dict{Symbol, @NamedTuple{status::Symbol, relerr::Float64, entered::Bool}}()
     for g in groups
+        # A child that passed in an earlier run on the same tree is read back from
+        # BRAMBLE_CASE_CACHE, a folder the caller names per commit; CI leaves it unset.
+        file = _cache_file(policy, hook, g, check_bounds)
+        cached = file === nothing ? nothing : _read_cached(file, g)
+        if cached !== nothing
+            println(stderr, "enzyme child: $policy $hook $(join(g, ',')) passed earlier, skipped")
+            push!(codes, 0)
+            merge!(results, cached)
+            continue
+        end
         # One line per child on stderr, so a long run's log shows how far it has got.
         println(stderr, "enzyme child: $policy $hook $(join(g, ',')) started")
         flush(stderr)
@@ -889,8 +899,30 @@ function run_isolated(hook::AbstractString, modes; policy::Symbol, separate = ()
         status = join(("$m=$(haskey(got, m) ? got[m].status : :missing)" for m in g), ' ')
         println(stderr, "enzyme child: $policy $hook $status exit=$code $(round(Int, time() - t)) s")
         flush(stderr)
+        ok = code == 0 && all(m -> haskey(got, m) && got[m].status == :ok && got[m].entered, g)
+        ok && file !== nothing && write(file,
+            join(("$m $(got[m].relerr) $(got[m].entered)" for m in g), '\n'))
     end
     return codes, results
+end
+
+function _cache_file(policy, hook, modes, check_bounds)
+    dir = get(ENV, "BRAMBLE_CASE_CACHE", "")
+    isempty(dir) && return nothing
+    mkpath(dir)
+    return joinpath(dir, "$policy-$(strip(hook, '!'))-$(join(modes, '+'))-cb$(something(check_bounds, "default"))")
+end
+
+# Only passed children are written, so a file holds an `:ok` result for every mode.
+function _read_cached(file, modes)
+    isfile(file) || return nothing
+    got = Dict{Symbol, @NamedTuple{status::Symbol, relerr::Float64, entered::Bool}}()
+    for line in eachline(file)
+        mode, relerr, entered = split(line)
+        got[Symbol(mode)] = (status = :ok, relerr = parse(Float64, relerr),
+            entered = parse(Bool, entered))
+    end
+    return all(m -> haskey(got, m), modes) ? got : nothing
 end
 
 end # module
