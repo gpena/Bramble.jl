@@ -161,24 +161,29 @@ for D in (2, 3)
         end)))
     end
     push!(_EXTRA,
-        ("mf, team op, serial leaves $(D)D", _row(p -> (
-            op = _fused_op(CpuSerial(), p, D); _mul_args(op, _mfx(size(op, 2)))))),
-        ("mf, Polyester op, leaves $(D)D", _row(p -> (
-            op = _fused_op(p, CpuPolyester(), D); _mul_args(op, _mfx(size(op, 2)))))))
+        ("mf, team op, serial leaves $(D)D",
+            _row(p -> (
+                op = _fused_op(CpuSerial(), p, D); _mul_args(op, _mfx(size(op, 2)))))),
+        ("mf, Polyester op, leaves $(D)D",
+            _row(p -> (
+                op = _fused_op(p, CpuPolyester(), D); _mul_args(op, _mfx(size(op, 2)))))))
 end
 push!(_EXTRA,
-    ("mf unfused, team op, serial leaves", _row(p -> (
-        op = _unfused_op(CpuSerial(), p); _mul_args(op, _mfx(size(op, 2)))))),
-    ("mf unfused, Polyester op, leaves", _row(p -> (
-        op = _unfused_op(p, CpuPolyester()); _mul_args(op, _mfx(size(op, 2)))))))
+    ("mf unfused, team op, serial leaves",
+        _row(p -> (
+            op = _unfused_op(CpuSerial(), p); _mul_args(op, _mfx(size(op, 2)))))),
+    ("mf unfused, Polyester op, leaves",
+        _row(p -> (
+            op = _unfused_op(p, CpuPolyester()); _mul_args(op, _mfx(size(op, 2)))))))
 for (nm, shape, box, n) in (("fig1", polygon(_FIG1), _box(0, 6, 0, 5), (10, 9)),
         ("octagon", polygon(_OCTAGON), _box(-1, 5, -1, 5), (19, 19))),
     T in (Float64, ComplexF64)
 
-    push!(_EXTRA, ("ghost $nm, $T", _row(p -> (
-        op = _ghost_op(p, shape, box, n);
-        x = randn(Xoshiro(3), T, size(op, 2));
-        _mul_args(op, x)))))
+    push!(_EXTRA, ("ghost $nm, $T",
+        _row(p -> (
+            op = _ghost_op(p, shape, box, n);
+            x = randn(Xoshiro(3), T, size(op, 2));
+            _mul_args(op, x)))))
 end
 
 # The operations that must thread under the team: the table's rows, the extras, and the
@@ -312,12 +317,13 @@ end
 # `x[1] > 0.5`, so the caller's type probe at the first grid point cannot fake it. Every
 # recovery check runs under the hold above, so `_threads_seen() >= 2` is real.
 _boom(x) = (x[1] > 0.5 && error("boom"); 0.0)
-_thrown(f) = try
-    f()
-    nothing
-catch err
-    err
-end
+_thrown(f) =
+    try
+        f()
+        nothing
+    catch err
+        err
+    end
 _is_boom(err) = err isa ErrorException && err.msg == "boom"
 
 # The restriction kernel and a semidiscrete coefficient refill (`update_coefficients!`, a
@@ -332,7 +338,7 @@ function _sweep_rows(p)
     du = zeros(ndofs(W))
     return (
         restriction = (() -> Rₕ!(κ, _boom), () -> Rₕ!(κ, f_of_x)),
-        coefficient = (() -> r(du, u, nothing, 0.4), () -> Rₕ!(κ, f_of_x)),
+        coefficient = (() -> r(du, u, nothing, 0.4), () -> Rₕ!(κ, f_of_x))
     )
 end
 
