@@ -14,9 +14,9 @@ Bramble.locality(b)                            # HostLocality() or DeviceLocalit
 ```
 
 `ExecutionPolicy` (`public`, like every policy type here except the exported `Serial` and
-`Parallel`) splits into `CpuPolicy` (`CpuSerial`, `CpuThreaded`, and `CpuPolyester`, which
-needs `using Polyester`) and `GpuPolicy` (`GpuKernel`). `Serial`/`Parallel` alias
-`CpuSerial`/`CpuThreaded`.
+`Parallel`) splits into `CpuPolicy` (`CpuSerial`, `CpuThreaded`, `CpuPolyester`, which needs
+`using Polyester`, and `CpuThreadTeams`, which needs `using ThreadTeams`) and `GpuPolicy`
+(`GpuKernel`). `Serial`/`Parallel` alias `CpuSerial`/`CpuThreaded`.
 `GpuOffload(device_backend, inner)` is a `CpuPolicy` for a host backend that sends `Rₕ!` and
 `avgₕ!` to `device_backend`. `metal_backend`/`gpu_backend` build a device backend (need
 `using Metal`); `csr_backend` selects a CSR sparse matrix type.
