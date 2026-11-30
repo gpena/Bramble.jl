@@ -698,9 +698,9 @@ _lit_mixed_pair(V) = form(V, V, (u, v) -> innerₕ(u(1), (v(1) + v(2)) + (v(2) +
         D₋ₓ(test_function(Vₕ)(1) + test_function(Vₕ)(2)))
 end
 
-# A shift is a stencil node like a difference (src/ast/stencil_nodes.jl, #767), so the
-# restricted-product split distributes it over a restricted sum: one summand per
-# restriction, each a shift of its own, where it was one summand before.
+# A shift is a stencil node like a difference (`StencilNode`, src/operators/node_family.jl,
+# #767), so the restricted-product split distributes it over a restricted sum: one summand
+# per restriction, each a shift of its own, where it was one summand before.
 @testset "shift over a restricted sum: split" begin
     I = interval(0.0, 1.0)
     Ωd = domain(I × I, :l => :left, :r => :right, :b => :bottom, :t => :top)
@@ -1037,6 +1037,12 @@ _rt_negated(W) = form(W, W, (u, v) -> innerₕ(u, v) - innerₕ(D₋ₓ(u), v))
     @test ast.right_op.scalar === -1
     @test !occursin("_MinusOne", string(typeof(ast)))
     @test occursin(" - ", Bramble.expression(_rt_negated(Wₕ)))
+    # One walk lowers the sign always and a loose scalar only when asked (#1053).
+    Sc = Bramble.OperatorScale
+    s = Sc(2.0f0, -u) + (-u)
+    @test Bramble._lower_scalars(s, Val(false)) === Sc(2.0f0, Sc(-1, u)) + Sc(-1, u)
+    @test Bramble._lower_scalars(s, Val(true)) === Sc(2.0, Sc(-1, u)) + Sc(-1, u)
+    @test Bramble._lower_scalars(u + 2.0 * u, Val(true)) === u + 2.0 * u
 
     # Each of these threw `Int64(::_MinusOne)` while the sign was an `Integer`.
     lap(u, v) = innerₕ(D₋ₓ(u), D₋ₓ(v)) + innerₕ(D₋ᵧ(u), D₋ᵧ(v))

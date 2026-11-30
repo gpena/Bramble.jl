@@ -3,7 +3,7 @@ module Bramble
 import Base: eltype, length
 import Base: show, first, last, getindex, setindex!, iterate, size, firstindex, lastindex, axes, eachindex
 
-using SparseArrays: SparseArrays, SparseMatrixCSC, spdiagm, spzeros, rowvals, nonzeros, nzrange, sparse, sparse!
+using SparseArrays: SparseArrays, SparseMatrixCSC, spzeros, rowvals, nonzeros, nzrange, sparse, sparse!
 
 using LinearAlgebra: I, Diagonal, svd, Adjoint, Transpose, factorize
 import LinearAlgebra: mul!, issymmetric, isposdef, ldiv!, Factorization, ×, qr, dot, lu, cholesky, ⋅, norm, ishermitian
@@ -89,7 +89,6 @@ include("assembly/stencil_eval.jl")
 include("ast/component.jl")
 include("ast/stencil_pattern.jl")
 include("assembly/block_extract.jl")
-include("ast/stencil_nodes.jl")
 include("ast/simplifier.jl")
 include("assembly/dirichlet_constraints.jl")
 include("assembly/linear.jl")

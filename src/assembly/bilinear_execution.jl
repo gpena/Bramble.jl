@@ -1067,8 +1067,8 @@ end
 end
 
 # The point reads the leaf as the walk does (`_walk_space`), built here in the task: through
-# its walk state, or the space itself for a term reading a component. Held in the point,
-# the state's meshes grew the closure of an L-shaped 13×13 refill to 1008 bytes.
+# its walk state, a component term's too (#995). Held in the point, the state's meshes grew
+# the closure of an L-shaped 13×13 refill to 1008 bytes.
 @inline function _cut_band!(point, nbands::Int, span::Int, b::Int)
     ax = axes(point.lin_indices)
     slices = _cut_slices(point.sp.walk, length(last(ax)), nbands, span, b)
@@ -1434,10 +1434,10 @@ end
 
 # The bands of a cut walk (`_RowRestricted`, #884): the bands and colours of the whole grid,
 # each band walking only the walk's points in it (`_each_walked`) and reading the leaf as
-# the serial cut walk does (`_cut_band!`): through its walk state, or the space itself for
-# a term reading a component. Bands still own whole slices of the last axis, each holding
-# about as many points (`_cut_slices`). A grid too short to band walks its points on one
-# thread, because a point colour is strided and the walk's line pieces do not cut it.
+# the serial cut walk does (`_cut_band!`): through its walk state. Bands still own whole
+# slices of the last axis, each holding about as many points (`_cut_slices`). A grid too
+# short to band walks its points on one thread, because a point colour is strided and the
+# walk's line pieces do not cut it.
 function _sweep_bilinear!(
         A, rsp::_RowRestricted, term::TERM, strides, row_offset::Int, col_offset::Int,
         α = true

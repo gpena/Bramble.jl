@@ -259,12 +259,22 @@ end
 # Broken out so the `include` override below (installed once, outside this module) is a
 # one-line forward into it.
 #
-# Format: `▸ path` before the file, then `✓ path  time  peak (+growth)` after it, with the
-# columns aligned and nested includes indented two spaces per level. The growth is how far
-# the process peak rose during this file, which is what tells files apart. The compile time
-# is the JIT time spent inside the file, nested files included, summed over threads.
-# `test/timing.jl` parses these lines.
+# Format: `▸ path` before the file, then `✓ path  time  peak (+growth)  jit` after it, with the
+# columns aligned and nested includes indented two spaces per level, with the directory left
+# off a file that sits in its parent's (`test/timing.jl` restores it). The growth is how far
+# the process peak rose during this file, which is what tells files apart. `jit` is the
+# compile time spent inside the file, nested files included, summed over threads.
+# `test/timing.jl` parses these lines (from a pipe, so it sees both lines, at this precision).
+#
+# On a terminal the line is shorter (66 columns): the `k/N` progress leads the `✓` line, times
+# have one decimal, and a name over 26 characters is cut in the middle. A leaf file's `▸` line
+# is overwritten by its `✓` line.
 const TRACE_DEPTH = Ref(0)
+
+# On a terminal a leaf file's `▸` line stays unfinished until its `✓` line overwrites it, so a
+# file takes one line. Anything else (a pipe, CI) gets both lines, so a crash still names the
+# running file. True while such a `▸` line is the last thing printed.
+const TRACE_PENDING = Ref(false)
 
 # The files being included, innermost last, each with the testset that was current when it
 # began: a testset recorded into that testset is a top-level testset of the file, whatever
@@ -333,22 +343,48 @@ function _trace_leaves()
     return TRACE_LEAVES[]
 end
 
+# `s` cut to `width` characters by replacing its middle with `…`, so the extension survives.
+function _trace_cut(s, width)
+    length(s) <= width && return s
+    head = (width - 1) ÷ 2 - 1
+    tail = width - 1 - head
+    return first(s, head) * "…" * last(s, tail)
+end
+
 function traced_include(real_include::F, path) where {F}
     TRACE_TESTS || return real_include(Main, path)
     indent = "  "^TRACE_DEPTH[]
-    rel = trace_path(path)
+    full_rel = trace_path(path)
+    parent_dir = isempty(INCLUDE_STACK) ? "" : dirname(INCLUDE_STACK[end][1])
+    prefix = parent_dir * Base.Filesystem.path_separator
+    rel = !isempty(parent_dir) && startswith(full_rel, prefix) ? full_rel[(length(prefix) + 1):end] :
+          full_rel
     leaves = _trace_leaves()
     full = normpath(isabspath(path) ? path : joinpath(Base.source_dir(), path))
-    progress = full in leaves ? "  [$(TRACE_DONE[] += 1)/$(length(leaves))]" : ""
-    println("▸ ", indent, rel, progress)
+    k = full in leaves ? (TRACE_DONE[] += 1) : 0
+    progress = k == 0 ? "" : "  [$k/$(length(leaves))]"
+    tty = stdout isa Base.TTY
+    TRACE_PENDING[] && println()
+    TRACE_PENDING[] = false
+    if tty && k > 0
+        # Left open for the `✓` line to overwrite; it carries the progress then.
+        print("▸ ", indent, rel, progress)
+        TRACE_PENDING[] = true
+    else
+        println("▸ ", indent, rel, tty ? "" : progress)
+    end
     flush(stdout)
     rss0_gb = Sys.maxrss() / 1024^3
     compile0 = Base.cumulative_compile_time_ns()[1]
     t0 = time()
     TRACE_DEPTH[] += 1
-    push!(INCLUDE_STACK, (rel, Test.get_testset()))
+    push!(INCLUDE_STACK, (full_rel, Test.get_testset()))
     result = try
         real_include(Main, path)
+    catch
+        TRACE_PENDING[] && println()
+        TRACE_PENDING[] = false
+        rethrow()
     finally
         pop!(INCLUDE_STACK)
         TRACE_DEPTH[] -= 1
@@ -356,11 +392,25 @@ function traced_include(real_include::F, path) where {F}
     elapsed = time() - t0
     compile_s = (Base.cumulative_compile_time_ns()[1] - compile0) / 1e9
     maxrss_gb = Sys.maxrss() / 1024^3
-    println(
-        "✓ ", rpad(indent * rel, 52),
-        @sprintf("%8.2f s %6.2f GB (+%.2f) %7.2f s compile",
-            elapsed, maxrss_gb, maxrss_gb - rss0_gb, compile_s)
-    )
+    if TRACE_PENDING[]
+        print("\r\e[2K")
+        TRACE_PENDING[] = false
+    end
+    if tty
+        w = 2 * ndigits(length(leaves)) + 1
+        println(
+            "✓ ", lpad(k == 0 ? "" : "$k/$(length(leaves))", w), " ",
+            rpad(indent * _trace_cut(rel, 26 - length(indent)), 26),
+            @sprintf("%5.1fs %5.2fG +%.2f %4.1fs jit",
+                elapsed, maxrss_gb, maxrss_gb - rss0_gb, compile_s)
+        )
+    else
+        println(
+            "✓ ", rpad(indent * rel, 36),
+            @sprintf("%7.2fs %5.2fG +%.2f %6.2fs jit",
+                elapsed, maxrss_gb, maxrss_gb - rss0_gb, compile_s)
+        )
+    end
     flush(stdout)
     # A named, failing `@test` beats a SIGKILL with no indication which file was running --
     # the whole reason the trace above exists (see its comment). A `@testset` whose
@@ -374,18 +424,28 @@ function traced_include(real_include::F, path) where {F}
     return result
 end
 
+# With no keywords, measure `f(args...)` itself. On Julia 1.14.0-beta1 the second call of
+# `dot` allocates 16 B (JuliaLang/julia#65311), and a measurement that forwards `kwargs...`
+# shows it while a positional one does not: `evaluate!(b, l, vₕ)`, which ends in `dot`,
+# measured 16 B in test/form/zero_allocations.jl after one warm-up call.
 @inline function alloc_test(f::F, args...; kwargs...) where {F}
+    isempty(kwargs) && return _alloc_test_positional(f, args...)
     f(args...; kwargs...) # warm up
     return @allocated(f(args...; kwargs...))
+end
+
+@inline function _alloc_test_positional(f::F, args...) where {F}
+    f(args...) # warm up
+    return @allocated(f(args...))
 end
 
 # The allocation and bitwise guarantees are stated at `--optimize=1`. At `-O0` nothing is
 # inlined, so a wrapper that is free at `-O1` boxes a few hundred bytes (a Kronecker `mul!`
 # measured 528 B), and two kernels that round alike from `-O1` up can differ in the last bit
 # (`normₕ(u)` against `sqrt(innerₕ(u, u))`: no fused multiply-add, no SIMD reduction).
-# `@test alloc_ok(bytes)` and `@test bits_eq(a, b)` hold at `-O0` up to that and demand 0 B
-# and bitwise equality from `-O1` up, so the suite can run at `-O0`, about twice as fast as
-# at `-O1` (the run is compile-bound).
+# `@test alloc_ok(bytes)` and `@test bits_eq(a, b)` demand 0 B and bitwise equality from
+# `-O1` up, where every group runs, and tolerate that much at `-O0`, so a run there still
+# passes.
 const OPTIMIZED = Base.JLOptions().opt_level >= 1
 alloc_ok(bytes::Integer) = !OPTIMIZED || bytes == 0
 bits_eq(a::T, b::T) where {T <: AbstractFloat} = OPTIMIZED ? a === b : isapprox(a, b; rtol = 4eps(T))
@@ -460,7 +520,8 @@ const ENZYME_FILES = (
     "space/autodiff_policies.jl",
     "space/autodiff_heavy.jl",
     "space/ad_coverage.jl",
-    "examples/inverse_diffusion.jl"
+    "examples/inverse_diffusion.jl",
+    "ext/enzyme_upstream_pins.jl"
 )
 const TEST_FILE = get(ENV, "BRAMBLE_TEST_FILE", "")
 isempty(TEST_FILE) || TEST_FILE in ENZYME_FILES ||
@@ -478,7 +539,8 @@ isempty(TEST_FILE) || TEST_FILE in ENZYME_FILES ||
 #
 # The two corner files of enzyme_relations_composite.jl's cells (#1226) run about 9 minutes
 # each locally. They go on `ad-1`, the shard with one file, rather than `ad-3`, which holds
-# six.
+# six. The upstream pins go on `ad-4`, the shortest shard on the 2026-11-27 Weekly run
+# (68 minutes).
 const AD_SHARDS = ("ad-1", "ad-2", "ad-3", "ad-4", "ad-5", "ad-6")
 const ENZYME_FILE_SHARDS = Dict(
     "ext/enzyme_polyester_hooks.jl" => "ad-1",
@@ -495,7 +557,8 @@ const ENZYME_FILE_SHARDS = Dict(
     "ext/chainrules_enzyme_ext.jl" => "ad-4",
     "space/autodiff_policies.jl" => "ad-4",
     "space/autodiff_heavy.jl" => "ad-4",
-    "examples/inverse_diffusion.jl" => "ad-4"
+    "examples/inverse_diffusion.jl" => "ad-4",
+    "ext/enzyme_upstream_pins.jl" => "ad-4"
 )
 issetequal(keys(ENZYME_FILE_SHARDS), ENZYME_FILES) ||
     error("ENZYME_FILE_SHARDS must give every one of the ENZYME_FILES a shard")
@@ -1132,6 +1195,43 @@ function random_mesh(ns::NTuple{D, Int}; seed = 11, lengths = ntuple(_ -> 1.0, D
     end
     foreach(_ -> iterative_refinement!(Ω), 1:level)
     return Ω
+end
+
+# The ends of axis `d` an accumulating difference leaves alone: the slice a one-sided
+# stencil truncates on, both for `Centered`, none for `CrossWeighted`, which takes a real
+# one-sided difference there.
+_untouched(::Bramble.Backward, i, n) = i == 1
+_untouched(::Union{Bramble.Forward, Bramble.Star}, i, n) = i == n
+_untouched(::Bramble.Centered, i, n) = i == 1 || i == n
+_untouched(::Bramble.CrossWeighted, i, n) = false
+
+# One direction of a divergence (`_accumulate_one!`) into a destination prefilled with
+# `-0.0`, then with `1.0` and the sign `-1`, against the serial difference engine's values.
+# An untouched end must keep its `-0.0` bit for bit: adding the band's zero there would turn
+# it into `0.0`, which `==` cannot see. Every other point must hold exactly `-0.0 + v` and
+# `1.0 - v`, so a band that stored rather than added shows on the second fill.
+# test/space/threaded_vector_calculus.jl runs it under `CpuSerial` and `CpuThreaded`,
+# test/ext/polyester_ext.jl under `CpuPolyester`.
+function _check_untouched_ends(n::NTuple{D, Int}, pol) where {D}
+    Ωₕ = random_mesh(n; seed = 3564)
+    u = randn(Xoshiro(7), prod(n))
+    for dir in (Bramble.Backward(), Bramble.Forward(), Bramble.Star(), Bramble.Centered(),
+            Bramble.CrossWeighted()),
+        d in 1:D
+
+        v = zeros(prod(n))
+        h = Bramble._derivative_spacings(dir, Ωₕ(d))
+        Bramble._difference_engine!(Bramble.CpuSerial(), v, u, h, n, dir, Val(d))
+        neg, pos = fill(-0.0, prod(n)), ones(prod(n))
+        Bramble._accumulate_one!(pol, neg, u, Ωₕ, n, dir, Val(d), 1)
+        Bramble._accumulate_one!(pol, pos, u, Ωₕ, n, dir, Val(d), -1)
+        ends = vec([_untouched(dir, I[d], n[d]) for I in CartesianIndices(n)])
+        @test all(neg[ends] .=== -0.0)
+        @test all(pos[ends] .=== 1.0)
+        @test all(neg[.!ends] .=== -0.0 .+ v[.!ends])
+        @test all(pos[.!ends] .=== 1.0 .+ -1 .* v[.!ends])
+        dir isa Bramble.CrossWeighted && @test !iszero(v[1])
+    end
 end
 
 """

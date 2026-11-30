@@ -8,7 +8,7 @@ module FormZeroAllocationsTests
 
 using Test
 using Bramble: Serial
-using ..TestUtils: alloc_test, WITH_3D_TESTS
+using ..TestUtils: alloc_ok, alloc_test, WITH_3D_TESTS
 
 isdefined(Main, :ZeroAllocationCases) ||
     Base.include(Main, joinpath(@__DIR__, "..", "zero_allocation_cases.jl"))
@@ -16,7 +16,8 @@ using Main.ZeroAllocationCases: CASES, EXCLUDED, FAMILIES, KNOWN, SHIFTS, SUFFIX
                                 THREADED_CASES
 
 # Bytes of the second call: `setup` builds the arguments, `alloc_test` warms and measures
-# behind a function barrier.
+# behind a function barrier. `alloc_ok` demands 0 B from `-O1` up; at `-O0` nothing is
+# inlined, and `fdm_solve! 2D` boxes 640 B there after the 1D cases.
 bytes_of(setup, policy) = alloc_test(setup(policy)...)
 
 wanted(c) = c.dim < 3 || WITH_3D_TESTS
@@ -25,7 +26,7 @@ wanted(c) = c.dim < 3 || WITH_3D_TESTS
     for c in CASES
         wanted(c) || continue
         @testset "$(c.name)" begin
-            @test bytes_of(c.setup, Serial()) == 0
+            @test alloc_ok(bytes_of(c.setup, Serial()))
         end
     end
 end

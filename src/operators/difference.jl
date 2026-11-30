@@ -39,6 +39,8 @@ struct CrossWeighted <: CenteredStencil end
     return @inbounds h[i]
 end
 @inline _get_h_val(h::F, i::Int) where {F <: Function} = h(i)
+# A ghost facet's padded spacings, an `NTuple{3, T}` (ghost_vector_operators.jl).
+@inline _get_h_val(h::Tuple, i::Int) = h[i]
 
 # The device kernels in `ext/BrambleKernelAbstractionsExt.jl` need, per grid point, exactly
 # the boundary test `_stencil_ranges` (operators/stencil.jl) already encodes as index
@@ -48,6 +50,7 @@ end
 # engines, since both stencils are one-sided in exactly the same sense.
 @inline _stencil_boundary_dim(::Forward, n::Int) = n
 @inline _stencil_boundary_dim(::Backward, n::Int) = 1
+@inline _stencil_boundary_dim(::Star, n::Int) = n
 
 # The kernels take the point and its neighbour in that order, whichever direction the
 # stencil runs, so that the engine can hand them `(cur, other)` without knowing which
@@ -73,6 +76,16 @@ end
     ::Backward, ::Val{false}, cur, other, h, i
 ) = (cur - other) / _get_h_val(h, i)
 
+# The averaged spacing `(h_i + h_{i+1}) / 2` that `D̃` divides by and `Dc` twice, read off
+# raw spacings `h` (the mesh's, or a ghost facet's tuple), written as `StarSpacings`
+# computes it so both agree bit for bit. `i + 1` is in range on the interiors both read it
+# on.
+@inline @propagate_inbounds _star_h(h, i) = (_get_h_val(h, i) + _get_h_val(h, i + 1)) / 2
+
+# `D̃`: the forward difference over the averaged spacing.
+@inline @propagate_inbounds _compute_difference(::Star, ::Val{false}, cur, other, h, i) = (other - cur) /
+                                                                                          _star_h(h, i)
+
 # The finite-difference boundary case (zero) is the one `GridDirection` method below; the
 # centered families' is the `CenteredStencil` method after it, which `CrossWeighted`
 # overrides.
@@ -81,17 +94,16 @@ end
 # a point and its neighbour. `Centered` does not read the middle one; it is passed anyway
 # so that both centered operators can share one traversal.
 #
-# `h` is the averaged spacing, the same view `D̃` divides by, because
+# `h` is the mesh's raw spacings, and the denominator twice the averaged spacing `D̃`
+# divides by, because
 #
 #     x_{i+1} - x_{i-1} = h_i + h_{i+1} = 2 h*_i
-#
-# so the centered denominator is twice it and one lazy view serves both operators.
 @inline @propagate_inbounds _compute_difference(
     ::Centered, ::Val{false}, back, _, fwd, h, i
-) = (fwd - back) / (2 * _get_h_val(h, i))
+) = (fwd - back) / (2 * _star_h(h, i))
 
 # The cross-weighted kernel needs the two spacings separately rather than their sum, so
-# its `h` is the mesh's cached spacings themselves:
+# its `h` is the raw spacings themselves, the mesh's cached ones or a ghost facet's tuple:
 #
 #     D̽ₕ(u)(i) = [h_i (u_{i+1} - u_i) / h_{i+1} + h_{i+1} (u_i - u_{i-1}) / h_i]
 #                / (h_i + h_{i+1})
@@ -107,7 +119,7 @@ end
     return (hᵢ * (fwd - cur) / hᵢ₊₁ + hᵢ₊₁ * (cur - back) / hᵢ) / (hᵢ + hᵢ₊₁)
 end
 
-# The one boundary method for every direction: Forward, Backward or CenteredStencil alike
+# The one boundary method for every direction: Forward, Backward, Star or CenteredStencil alike
 # have no stencil on a truncated slice, so all read zero there. `zero(cur)` rather than a
 # literal keeps the element type of the grid. No ambiguity against the `::Nothing` methods
 # above (the unscaled boundary case): those are more specific in both the direction and the
@@ -115,9 +127,9 @@ end
 @inline @propagate_inbounds _compute_difference(::GridDirection, ::Val{true}, cur, h, i) = zero(cur)
 
 # The two-sided (centred) engine's boundary call carries the one neighbour still on the
-# grid, in addition to `cur` -- `Centered`/`D̃` (the latter routed through the one-sided
-# engine and the fallback above; only `Centered` reaches this one) still have no stencil at
-# a truncated end and read zero regardless, ignoring it. `CrossWeighted` overrides this
+# grid, in addition to `cur` -- `Centered`/`D̃` (the latter, `Star`, routed through the
+# one-sided engine and the fallback above; only `Centered` reaches this one) still have no
+# stencil at a truncated end and read zero regardless, ignoring it. `CrossWeighted` overrides this
 # below to use it (gpena/Bramble.jl#183).
 @inline @propagate_inbounds _compute_difference(
     ::CenteredStencil, ::Val{true}, cur, neighbour, h, i
@@ -192,6 +204,13 @@ width gives half of it, the boundary cell being a half cell.
     return (@view(hv[1:(end - 1)]) .+ @view(hv[2:end])) ./ 2
 end
 
+# The device kernels divide `D̃` and `Dc` by the materialised averaged spacing, `D̃` as a
+# forward difference (gpena/Bramble.jl#1004), while the host engines take the raw spacings
+# with `Star()` or `Centered()` and average them per point.
+@inline _device_stencil(h, dir::GridDirection) = (_resolve_device_spacing(h), dir)
+@inline _device_stencil(h, ::Star) = (_resolve_device_spacing(StarSpacings(h)), Forward())
+@inline _device_stencil(h, dir::Centered) = (_resolve_device_spacing(StarSpacings(h)), dir)
+
 # A centered stencil reads both neighbours, so it needs a point on each side and is
 # undefined on a mesh with fewer than three points along the direction it differences.
 # Without this the operator returns all zeros (every point being truncated), which is a
@@ -219,9 +238,8 @@ end
     sp = space(uₕ)
     if execution_policy(sp) isa GpuPolicy
         dev = ka_device(backend(sp))
-        _launch_stencil_engine!(
-            vₕ.data, uₕ.data, _resolve_device_spacing(h), _grid_dims(uₕ), dir, dim_val, dev
-        )
+        hd, dird = _device_stencil(h, dir)
+        _launch_stencil_engine!(vₕ.data, uₕ.data, hd, _grid_dims(uₕ), dird, dim_val, dev)
     else
         _difference_engine!(
             execution_policy(sp), vₕ.data, uₕ.data, h, _grid_dims(uₕ), dir, dim_val
@@ -232,15 +250,19 @@ end
 
 # --- Deriving h and checking preconditions from a leaf's own submesh -------------- #
 #
-# Every family below (unscaled and finite differences, D̃, Dc, D̽ₕ) shares one shape:
-# derive `h` (or nothing) from the direction's submesh, optionally check a precondition on
-# it, then apply the stencil. Only what `h` is and whether there is a precondition differ.
-# `spacing_func`/`precheck` are ordinary named functions, never closures over local state,
-# so each of the family's call sites still specializes to its own zero-allocation method --
-# the same guarantee the duplicated versions this replaces already had.
+# Every scaled family below (finite differences, D̃, Dc, D̽ₕ) shares one shape: derive `h`
+# from the direction's submesh, check the direction's precondition on it, then apply the
+# stencil. The direction alone says what `h` is and whether there is a precondition, so
+# both are methods on it rather than functions threaded through as arguments: each call
+# site still specializes to its own zero-allocation method, and `h` reaches the engine as
+# the spacings array itself, never a callable (gpena/Bramble.jl#1062). The unscaled
+# differences share `Forward()`/`Backward()` with `D₊`/`D₋` but divide by nothing, so they
+# have an applicator of their own, `_apply_unscaled!`, rather than a direction of their own.
 
-@inline _no_spacing(sub) = nothing
-@inline _no_precheck(sub, dim::Int) = nothing
+@inline _derivative_spacings(::Forward, sub) = forward_spacings_for_derivative(sub)
+@inline _derivative_spacings(::Backward, sub) = backward_spacings_for_derivative(sub)
+# `D̃` and `Dc` average the raw spacings per point; `D̽ₕ` weights by them.
+@inline _derivative_spacings(::Union{Star, CenteredStencil}, sub) = spacings(sub)
 
 # A centered stencil needs a point on each side; shared by Dc and D̽ₕ, the two families that
 # check it.
@@ -249,22 +271,36 @@ end
     return nothing
 end
 
+@inline _precheck(::GridDirection, sub, dim::Int) = nothing
+@inline _precheck(::Union{Centered, CrossWeighted}, sub, dim::Int) = _check_centered_points(
+    sub, dim)
+
 @inline function _apply_spaced!(
         vₕ::VectorElement{<:ScalarGridSpace},
         uₕ::VectorElement{<:ScalarGridSpace},
-        spacing_func::F,
-        precheck::P,
         dir::GridDirection,
         dim_val::Val{DIM}
-) where {F, P, DIM}
+) where {DIM}
     # The direction check matters because a `Val` past the mesh dimension would otherwise
     # reach the stencil and fault or return all zeros. It comes before `_op_mesh(uₕ)(DIM)`:
     # on a 1D mesh `Ωₕ(2) === Ωₕ` passes, and the index `I[DIM]` faults only later.
     D = length(_grid_dims(uₕ))
     _check_stencil_dim(DIM, D)
     sub = _op_mesh(uₕ)(DIM)
-    precheck(sub, DIM)
-    _apply_stencil!(vₕ, uₕ, spacing_func(sub), dir, dim_val)
+    _precheck(dir, sub, DIM)
+    _apply_stencil!(vₕ, uₕ, _derivative_spacings(dir, sub), dir, dim_val)
+    return vₕ
+end
+
+# The unscaled differences: the same stencil with `h = nothing`, so no submesh to read.
+@inline function _apply_unscaled!(
+        vₕ::VectorElement{<:ScalarGridSpace},
+        uₕ::VectorElement{<:ScalarGridSpace},
+        dir::GridDirection,
+        dim_val::Val{DIM}
+) where {DIM}
+    _check_stencil_dim(DIM, length(_grid_dims(uₕ)))
+    _apply_stencil!(vₕ, uₕ, nothing, dir, dim_val)
     return vₕ
 end
 
@@ -272,19 +308,25 @@ end
 # necessarily the whole composite's, so `sub` (and whatever it derives) has to be
 # re-evaluated per leaf rather than once from `uₕ` -- checking or fetching it once only
 # validated leaf 1, and reused its value on every other leaf (gpena/Bramble.jl#79).
-# Recursing into the scalar method above does that for free, since each leaf is itself a
+# Recursing into the scalar methods above does that for free, since each leaf is itself a
 # scalar space.
 @inline function _apply_spaced!(
         vₕ::VectorElement{<:CompositeGridSpace},
         uₕ::VectorElement{<:CompositeGridSpace},
-        spacing_func,
-        precheck,
         dir::GridDirection,
         dim_val::Val
 )
-    _apply_componentwise!(
-        (v, u) -> _apply_spaced!(v, u, spacing_func, precheck, dir, dim_val), vₕ, uₕ
-    )
+    _apply_componentwise!((v, u) -> _apply_spaced!(v, u, dir, dim_val), vₕ, uₕ)
+    return vₕ
+end
+
+@inline function _apply_unscaled!(
+        vₕ::VectorElement{<:CompositeGridSpace},
+        uₕ::VectorElement{<:CompositeGridSpace},
+        dir::GridDirection,
+        dim_val::Val
+)
+    _apply_componentwise!((v, u) -> _apply_unscaled!(v, u, dir, dim_val), vₕ, uₕ)
     return vₕ
 end
 
@@ -381,7 +423,7 @@ end
 # interior/boundary split is along the differencing axis `DIM`, which is the banded axis
 # only when `DIM == D`: a band's slab then still reads its neighbour across the band edge,
 # which is safe because only the writes need to be disjoint, and each boundary slice falls
-# in exactly one band. `CpuPolyester` reaches `_batch_difference_engine!`, which
+# in exactly one band. `CpuPolyester` reaches `_batch_run_bands!`, which
 # `BramblePolyesterExt` fills by running the same `_difference_band!` per band.
 # `CpuThreadTeams` runs `CpuThreaded`'s bands on the team (`_team_bands!`, utils/team.jl).
 #------------------------------------------------------------------------------------------#
@@ -395,18 +437,54 @@ end
     return (Base.front(ranges)..., max(first(r), first(band)):min(last(r), last(band)))
 end
 
+# How a band writes its value `v` at `idx`. `_Store()` writes it, as every difference
+# engine does. `_AddScaled(s)` adds `s * v`, as the divergences and curls sum their
+# directions into one array (operators/vector_calculus.jl); `s` is the `Int` sign `±1`, so
+# `s * v` is `v` or `-v` exactly and an accumulated term is the very value a store writes.
+struct _Store end
+struct _AddScaled{S}
+    s::S
+end
+
+@inline @propagate_inbounds _write!(::_Store, out, idx, v) = (out[idx] = v; nothing)
+@inline @propagate_inbounds function _write!(w::_AddScaled, out, idx, v)
+    out[idx] += w.s * v
+    return nothing
+end
+
+# Whether a band runs its boundary pass. A store must, to write the truncated slices. An
+# accumulation skips them: it always carries a spacing, and with one every family but
+# `CrossWeighted` reads zero there (the unscaled `h === nothing` difference does not, but
+# nothing accumulates it). Adding that zero would turn a stored `-0.0` into `0.0`.
+# `CrossWeighted` takes a real one-sided difference at each end (gpena/Bramble.jl#183), so
+# it accumulates there too.
+@inline _writes_boundary(::_Store, ::GridDirection) = true
+@inline _writes_boundary(::_AddScaled, ::GridDirection) = false
+@inline _writes_boundary(::_AddScaled, ::CrossWeighted) = true
+
 """
-    _difference_band!(out, in_ref, h, dims::NTuple{D, Int}, dir::GridDirection, dim_val::Val, nbands::Int, b::Int) -> Nothing
+    _difference_band!(out, in_ref, h, dims::NTuple{D, Int}, dir::GridDirection, dim_val::Val, [w,] nbands::Int, b::Int) -> Nothing
 
 Runs `_difference_engine!`'s loops for `dir` on the `b`-th of `nbands` slabs of the grid
 cut along its last axis ([`_band_range`](@ref)). The slabs partition the grid, so running
 every band, in any order or concurrently, writes every point of `out` exactly once with the
 value the serial engine gives it.
+
+The writer `w` (`_Store()` when omitted) says how each value lands in `out`: `_Store()`
+writes it, `_AddScaled(s)` adds `s` times it, and then only where
+`_writes_boundary` says the boundary slices take a value.
 """
 @inline function _difference_band!(
-        out, in_ref, h::H, dims::NTuple{D, Int}, dir::GridDirection, ::Val{DIM},
+        out, in_ref, h::H, dims::NTuple{D, Int}, dir::GridDirection, dim_val::Val,
         nbands::Int, b::Int
-) where {H, D, DIM}
+) where {H, D}
+    return _difference_band!(out, in_ref, h, dims, dir, dim_val, _Store(), nbands, b)
+end
+
+@inline function _difference_band!(
+        out, in_ref, h::H, dims::NTuple{D, Int}, dir::GridDirection, ::Val{DIM}, w::W,
+        nbands::Int, b::Int
+) where {H, D, DIM, W}
     li = LinearIndices(dims)
     step = _stencil_step(Val(DIM), Val(D))
     band = _band_range(axes(li, D), nbands, b)
@@ -415,23 +493,24 @@ value the serial engine gives it.
 
     @inbounds @simd for I in CartesianIndices(interior)
         idx, other = li[I], li[_neighbour(dir, I, step)]
-        out[idx] = _compute_difference(
+        _write!(w, out, idx, _compute_difference(
             dir, Val(false), in_ref[idx], in_ref[other], h, I[DIM]
-        )
+        ))
     end
 
+    _writes_boundary(w, dir) || return nothing
     @inbounds @simd for I in CartesianIndices(boundary)
         idx = li[I]
-        out[idx] = _compute_difference(dir, Val(true), in_ref[idx], h, I[DIM])
+        _write!(w, out, idx, _compute_difference(dir, Val(true), in_ref[idx], h, I[DIM]))
     end
 
     return nothing
 end
 
 @inline function _difference_band!(
-        out, in_ref, h::H, dims::NTuple{D, Int}, dir::CenteredStencil, ::Val{DIM},
+        out, in_ref, h::H, dims::NTuple{D, Int}, dir::CenteredStencil, ::Val{DIM}, w::W,
         nbands::Int, b::Int
-) where {H, D, DIM}
+) where {H, D, DIM, W}
     li = LinearIndices(dims)
     step = _stencil_step(Val(DIM), Val(D))
     band = _band_range(axes(li, D), nbands, b)
@@ -441,19 +520,22 @@ end
     @inbounds @simd for I in CartesianIndices(interior)
         idx = li[I]
         back, fwd = li[I - step], li[I + step]
-        out[idx] = _compute_difference(
+        _write!(w, out, idx, _compute_difference(
             dir, Val(false), in_ref[back], in_ref[idx], in_ref[fwd], h, I[DIM]
-        )
+        ))
     end
 
+    _writes_boundary(w, dir) || return nothing
     @inbounds @simd for I in CartesianIndices(lo)
         idx, fwd = li[I], li[I + step]
-        out[idx] = _compute_difference(dir, Val(true), in_ref[idx], in_ref[fwd], h, I[DIM])
+        _write!(w, out, idx,
+            _compute_difference(dir, Val(true), in_ref[idx], in_ref[fwd], h, I[DIM]))
     end
 
     @inbounds @simd for I in CartesianIndices(hi)
         idx, back = li[I], li[I - step]
-        out[idx] = _compute_difference(dir, Val(true), in_ref[idx], in_ref[back], h, I[DIM])
+        _write!(w, out, idx,
+            _compute_difference(dir, Val(true), in_ref[idx], in_ref[back], h, I[DIM]))
     end
 
     return nothing
@@ -477,24 +559,28 @@ end
 # The offsets along `DIM`, in grid points, at which `out[m]` reads `in_ref`.
 @inline _difference_taps(::Forward) = (0, 1)
 @inline _difference_taps(::Backward) = (0, -1)
+@inline _difference_taps(::Star) = (0, 1)
 @inline _difference_taps(::CenteredStencil) = (-1, 0, 1)
 
 # Whether the point at index `k` of `n` along `DIM` has the neighbour a one-sided stencil
 # reads: the interior of `_stencil_ranges`.
 @inline _has_neighbour(::Forward, k::Int, n::Int) = k < n
 @inline _has_neighbour(::Backward, k::Int, n::Int) = k > 1
+@inline _has_neighbour(::Star, k::Int, n::Int) = k < n
 
-# Whether `out[m]`, at index `k` of `n` along `DIM`, reads the spacing `h(k)`; only `D̽ₕ`'s
-# interior reads `h(k + 1)` as well.
-@inline _reads_spacing(dir::Union{Forward, Backward}, k::Int, n::Int) = _has_neighbour(dir, k, n)
+# Whether `out[m]`, at index `k` of `n` along `DIM`, reads the spacing `h(k)`; the
+# interiors of `D̃`, `Dc` and `D̽ₕ` read `h(k + 1)` as well.
+@inline _reads_spacing(dir::Union{Forward, Backward, Star}, k::Int, n::Int) = _has_neighbour(
+    dir, k, n)
 @inline _reads_spacing(::CenteredStencil, k::Int, n::Int) = 1 < k < n
 @inline _reads_spacing(::CrossWeighted, k::Int, n::Int) = true
 @inline _reads_next_spacing(::GridDirection, k::Int, n::Int) = false
-@inline _reads_next_spacing(::CrossWeighted, k::Int, n::Int) = 1 < k < n
+@inline _reads_next_spacing(dir::Star, k::Int, n::Int) = _has_neighbour(dir, k, n)
+@inline _reads_next_spacing(::CenteredStencil, k::Int, n::Int) = 1 < k < n
 
 # The weight of `in_ref[m + t * step]` in `out[m]`, with `m` at index `k` of `n` along `DIM`.
 @inline @propagate_inbounds function _difference_weight(
-        dir::Union{Forward, Backward}, h, k::Int, n::Int, t::Int, ::Type{T}
+        dir::Union{Forward, Backward, Star}, h, k::Int, n::Int, t::Int, ::Type{T}
 ) where {T}
     o, z = one(T), zero(T)
     if _has_neighbour(dir, k, n)
@@ -556,8 +642,8 @@ end
 
 # `out[m]` at the point `I`, index `k` of `n` along `DIM`, recomputed from `in_ref`, gives
 # its partial derivatives in the spacings it reads, `(∂/∂h(k), ∂/∂h(k + 1))`. Called only
-# where `_reads_spacing` holds. Every stencil but `D̽ₕ`'s interior divides by the single
-# spacing `h(k)`, so its partial is `-out[m] / h(k)`.
+# where `_reads_spacing` holds. A one-sided stencil divides by the single spacing `h(k)`,
+# so its partial is `-out[m] / h(k)`.
 @inline @propagate_inbounds function _difference_spacing_partials(
         dir::Union{Forward, Backward}, in_ref, li, I, step, h, k::Int, n::Int
 )
@@ -566,12 +652,24 @@ end
     return (-v / _get_h_val(h, k), zero(v))
 end
 
+# `D̃` divides by `(h(k) + h(k + 1)) / 2` and `Dc` by twice that, so `out[m]` moves with
+# either spacing as `-out[m] / (h(k) + h(k + 1))`.
 @inline @propagate_inbounds function _difference_spacing_partials(
-        dir::CenteredStencil, in_ref, li, I, step, h, k::Int, n::Int
+        dir::Star, in_ref, li, I, step, h, k::Int, n::Int
+)
+    v = _compute_difference(
+        dir, Val(false), in_ref[li[I]], in_ref[li[_neighbour(dir, I, step)]], h, k)
+    p = -v / (2 * _star_h(h, k))
+    return (p, p)
+end
+
+@inline @propagate_inbounds function _difference_spacing_partials(
+        dir::Centered, in_ref, li, I, step, h, k::Int, n::Int
 )
     v = _compute_difference(dir, Val(false), in_ref[li[I - step]], in_ref[li[I]],
         in_ref[li[I + step]], h, k)
-    return (-v / _get_h_val(h, k), zero(v))
+    p = -v / (2 * _star_h(h, k))
+    return (p, p)
 end
 
 # `D̽ₕ`'s interior is `(hᵢ Δ₊ / hᵢ₊₁ + hᵢ₊₁ Δ₋ / hᵢ) / (hᵢ + hᵢ₊₁)` with `Δ₊ = u_{i+1} - u_i`
@@ -602,8 +700,8 @@ end
 
 The cotangent of the spacing values that [`_difference_band!`](@ref) reads, in gather form.
 For every `q` of the `b`-th of `nbands` bands of `eachindex(d_h)`, adds to `d_h[q]` the sum,
-over the outputs reading `h(q)` (the slice at `q` along `DIM`, and for `D̽ₕ` the interior
-slice at `q - 1`), of `d_out` times the output's partial derivative in `h(q)`. `d_h` is
+over the outputs reading `h(q)` (the slice at `q` along `DIM`, and for `D̃`, `Dc` and `D̽ₕ`
+the interior slice at `q - 1`), of `d_out` times the output's partial derivative in `h(q)`. `d_h` is
 indexed as `h` is. Only the band owning `q` writes `d_h[q]`.
 """
 @inline function _difference_spacing_adjoint!(
@@ -662,65 +760,19 @@ Adds to `d_out`, on the `b`-th of `nbands` slabs of the grid, the tangent of
     return nothing
 end
 
-"""
-    _star_spacings_adjoint!(d_h, d_s, nbands::Int, b::Int) -> Nothing
-
-Adds the cotangent `d_s` of a [`StarSpacings`](@ref) view's entries to the cotangent `d_h` of
-the spacings it averages, for every `q` of the `b`-th of `nbands` bands of `eachindex(d_h)`.
-Entry `i` of the view is ``(h_i + h_{i+1})/2``, so `d_h[q]` gathers half of `d_s[q - 1]` and
-of `d_s[q]`, each where it exists.
-"""
-@inline function _star_spacings_adjoint!(d_h, d_s, nbands::Int, b::Int)
-    m = length(d_s)
-    @inbounds for q in _band_range(Base.OneTo(length(d_h)), nbands, b)
-        acc = zero(eltype(d_h))
-        q <= m && (acc += d_s[q] / 2)
-        1 < q <= m + 1 && (acc += d_s[q - 1] / 2)
-        d_h[q] += acc
-    end
-    return nothing
-end
-
-"""
-    _threaded_difference_engine!(out, in_ref, h, dims::Tuple, dir::GridDirection, dim_val::Val) -> Nothing
-
-[`CpuThreaded`](@ref)'s `_difference_engine!`: one [`_difference_band!`](@ref) per thread
-under `Threads.@threads :static`, or every band in turn where a `:static` loop cannot start
-([`_static_or_serial`](@ref)). Kept in an isolated function, as [`_threaded_for!`](@ref)
-is, so the `Threads.@threads` closure is never built on a serial path.
-"""
-@noinline function _threaded_difference_engine!(
-        out, in_ref, h::H, dims::NTuple{D, Int}, dir::GridDirection, dim_val::Val
-) where {H, D}
-    return _static_or_serial(_static_bands!, _serial_bands!, _difference_band!,
-        Threads.nthreads(), out, in_ref, h, dims, dir, dim_val)
-end
-
-"""
-    _batch_difference_engine!(out, in_ref, h, dims::Tuple, dir::GridDirection, dim_val::Val) -> Nothing
-
-[`CpuPolyester`](@ref)'s `_difference_engine!`, filled by `BramblePolyesterExt` (one
-[`_difference_band!`](@ref) per band).
-Its `src/` method only throws, naming Polyester; `BramblePolyesterExt` defines the one that
-runs.
-"""
-@noinline function _batch_difference_engine!(out, in_ref, h, dims, dir, dim_val)
-    return _throw_cpubatch_without_polyester(:_batch_difference_engine!)
-end
-
 # `h::H` for the reason the engines above carry it: a spacing callable that is only
 # forwarded is otherwise not specialised on.
 @inline _difference_engine!(::CpuSerial, out, in_ref, h::H, dims, dir, dim_val) where {H} = _difference_engine!(
     out, in_ref, h, dims, dir, dim_val)
 @inline _difference_engine!(
-    ::CpuThreaded, out, in_ref, h::H, dims, dir, dim_val) where {H} = _threaded_difference_engine!(
-    out, in_ref, h, dims, dir, dim_val)
+    pol::CpuThreaded, out, in_ref, h::H, dims, dir, dim_val) where {H} = _run_bands!(
+    pol, _difference_band!, out, in_ref, h, dims, dir, dim_val)
 @noinline _difference_engine!(
-    ::CpuPolyester, out, in_ref, h::H, dims, dir, dim_val) where {H} = _late(_batch_difference_engine!,
-    out, in_ref, h, dims, dir, dim_val)
+    pol::CpuPolyester, out, in_ref, h::H, dims, dir, dim_val) where {H} = _run_bands!(
+    pol, _difference_band!, out, in_ref, h, dims, dir, dim_val)
 @noinline _difference_engine!(
-    ::CpuThreadTeams, out, in_ref, h::H, dims, dir, dim_val) where {H} = _team_bands!(
-    _difference_band!, Threads.nthreads(), out, in_ref, h, dims, dir, dim_val)
+    pol::CpuThreadTeams, out, in_ref, h::H, dims, dir, dim_val) where {H} = _run_bands!(
+    pol, _difference_band!, out, in_ref, h, dims, dir, dim_val)
 
 #------------------------------------------------------------------------------------------#
 # Device kernel launch stubs (gpena/Bramble.jl#94, #174)
@@ -848,13 +900,12 @@ end
 # where it is written: the family's configuration has to be literal at that point, not a
 # `config.field` read at load time (gpena/Bramble.jl#258).
 #
-# The unscaled difference divides by nothing, so it passes `_no_spacing`. The finite one
-# hands the engine the mesh's *cached* spacings vector rather than a callable: indexing it
-# is 3.6x faster than one call per grid point, and it allocates nothing.
+# The unscaled difference divides by nothing, so it applies through `_apply_unscaled!`. The
+# finite one hands the engine the mesh's *cached* spacings vector rather than a callable:
+# indexing it is 3.6x faster than one call per grid point, and it allocates nothing.
 @operator_family(base=forward_difference,
     stem=diff₊,
-    apply_fn=_apply_spaced!,
-    extra_args=(_no_spacing, _no_precheck),
+    apply_fn=_apply_unscaled!,
     direction=Forward(),
     dir_string="forward",
     what="unscaled difference",
@@ -864,8 +915,8 @@ end
 
 @operator_family(base=forward_finite_difference,
     stem=D₊,
+    node=ForwardDifference,
     apply_fn=_apply_spaced!,
-    extra_args=(forward_spacings_for_derivative, _no_precheck),
     direction=Forward(),
     dir_string="forward",
     what="finite difference",
@@ -875,8 +926,7 @@ end
 
 @operator_family(base=backward_difference,
     stem=diff₋,
-    apply_fn=_apply_spaced!,
-    extra_args=(_no_spacing, _no_precheck),
+    apply_fn=_apply_unscaled!,
     direction=Backward(),
     dir_string="backward",
     what="unscaled difference",
@@ -886,8 +936,8 @@ end
 
 @operator_family(base=backward_finite_difference,
     stem=D₋,
+    node=BackwardDifference,
     apply_fn=_apply_spaced!,
-    extra_args=(backward_spacings_for_derivative, _no_precheck),
     direction=Backward(),
     dir_string="backward",
     what="finite difference",
@@ -906,9 +956,9 @@ end
 
 @operator_family(base=forward_star_difference,
     stem=D̃,
+    node=StarDifference,
     apply_fn=_apply_spaced!,
-    extra_args=(star_spacings, _no_precheck),
-    direction=Forward(),
+    direction=Star(),
     docstring="""
           forward_star_difference(uₕ::VectorElement, dim_val::Val)
 
@@ -941,8 +991,8 @@ end
 
 @operator_family(base=centered_difference,
     stem=Dc,
+    node=CenteredDifference,
     apply_fn=_apply_spaced!,
-    extra_args=(star_spacings, _check_centered_points),
     direction=Centered(),
     docstring="""
           centered_difference(uₕ::VectorElement, dim_val::Val)
@@ -978,8 +1028,8 @@ end
 
 @operator_family(base=cross_weighted_difference,
     stem=D̽,
+    node=CrossWeightedDifference,
     apply_fn=_apply_spaced!,
-    extra_args=(spacings, _check_centered_points),
     direction=CrossWeighted(),
     docstring="""
           cross_weighted_difference(uₕ::VectorElement, dim_val::Val)
@@ -1023,13 +1073,17 @@ end
                           "the `{direction}` direction, the backward differences "*
                           "at ``x_{i+1}`` and ``x_i`` weighted by ``h_i`` and "*
                           "``h_{i+1}``, written into `vₕ`.",
-    dispatch_alias=D̽ₕ,
     vectorial_alias=D̽ₕ,
     vectorial_dir_string="cross-weighted centered",
     vectorial_what="difference",
     vectorial_note="The second-order, non-uniform-grid counterpart of [`∇ₕ`](@ref) and "*
                    "[`∇₊ₕ`](@ref), built from [`D̽ₓ`](@ref) rather than from the one-sided "*
-                   "differences.")
+                   "differences. `D̽ₕ(arg, d)` is [`D̽`](@ref)`(arg, d)`.")
+
+# `D̽ₕ(arg, d)` carried the direction before `D̽` was the dispatch name, and callers use it.
+# One method forwards a `Val`, `Int` or `Symbol` to `D̽`, and any other direction is a
+# `MethodError` on `D̽ₕ`. The arity-one tuple method above is untouched.
+@inline D̽ₕ(arg, d::Union{Val, Int, Symbol}) = D̽(arg, d)
 
 # ==============================================================================
 # Matrix forms for the three centred families
@@ -1066,7 +1120,7 @@ points along the direction.
 """
 function centered_difference(Ωₕ::AbstractMeshType, dim_val::Val{DIM}) where {DIM}
     _check_stencil_dim(DIM, dim(Ωₕ))
-    _check_centered_points(Ωₕ(DIM), DIM)
+    _precheck(Centered(), Ωₕ(DIM), DIM)
 
     return stencil_matrix(Ωₕ, CenteredDiffOp{DIM}())
 end
@@ -1083,7 +1137,7 @@ cross-weighting. The mesh still needs at least three points along the direction.
 """
 function cross_weighted_difference(Ωₕ::AbstractMeshType, dim_val::Val{DIM}) where {DIM}
     _check_stencil_dim(DIM, dim(Ωₕ))
-    _check_centered_points(Ωₕ(DIM), DIM)
+    _precheck(CrossWeighted(), Ωₕ(DIM), DIM)
 
     return stencil_matrix(Ωₕ, CrossWeightedDiffOp{DIM}())
 end
@@ -1108,7 +1162,7 @@ end
 
 An AST node representing a backward finite difference operator acting in dimension `Dim`.
 """
-struct BackwardDifference{D, Dim, OpType <: LazyOp{D}} <: StencilNode{D, Dim, OpType}
+struct BackwardDifference{D, Dim, OpType <: LazyOp{D}} <: _DifferenceNode{D, Dim, OpType}
     inner_op::OpType
 end
 
@@ -1117,7 +1171,7 @@ end
 
 An AST node representing a forward finite difference operator acting in dimension `Dim`.
 """
-struct ForwardDifference{D, Dim, OpType <: LazyOp{D}} <: StencilNode{D, Dim, OpType}
+struct ForwardDifference{D, Dim, OpType <: LazyOp{D}} <: _DifferenceNode{D, Dim, OpType}
     inner_op::OpType
 end
 
@@ -1130,17 +1184,19 @@ end
 # gradients and their tuple methods -- is the same text for both families but for the node
 # name, so it is now said once (gpena/Bramble.jl#74).
 #
-# `D₋(op, Val(1))` is the entry point the subscripts forward through, and it is a method of
-# the same `D₋` the space layer applies to a grid function: the argument decides whether a
-# difference is computed now or a node is built to compute it during assembly.
+# The node constructor is a method of `backward_finite_difference`, the function `D₋ₓ`,
+# `∇ₕ` and `D₋(arg, Val(1))` all call: the argument decides whether a difference is
+# computed now or a node is built to compute it during assembly (gpena/Bramble.jl#1065).
 
 @node_family(node=BackwardDifference,
+    base=backward_finite_difference,
     stem=D₋,
     what="backward finite difference",
     vectorial_alias=∇ₕ,
     componentwise=true)
 
 @node_family(node=ForwardDifference,
+    base=forward_finite_difference,
     stem=D₊,
     what="forward finite difference",
     vectorial_alias=∇₊ₕ,
@@ -1154,32 +1210,6 @@ end
 # `stencil_offsets` (ast/stencil_pattern.jl).
 @inline _stencil_taps(::BackwardDifference) = (Val(0), Val(-1))
 @inline _stencil_taps(::ForwardDifference) = (Val(1), Val(0))
-
-@inline function _stencil_weights(
-        op::BackwardDifference{D, Dim}, space, I::CartesianIndex{D}
-) where {D, Dim}
-    h = spacing(mesh(space), I, Dim)
-    # select, not `mask / h`: a collapsed axis has h == 0 and only edge points (#622)
-    if I[Dim] == 1
-        z = zero(inv(h))
-        return (z, z)
-    end
-    c = inv(h)
-    return (c, -c)
-end
-
-@inline function _stencil_weights(
-        op::ForwardDifference{D, Dim}, space, I::CartesianIndex{D}
-) where {D, Dim}
-    m = mesh(space)
-    h = forward_spacing(m, I, Dim)
-    if I[Dim] == npoints(m, Tuple)[Dim]
-        z = zero(inv(h))
-        return (z, z)
-    end
-    c = inv(h)
-    return (c, -c)
-end
 
 # ==============================================================================
 # AST Resolution
@@ -1213,7 +1243,7 @@ Dc(u)_i = \\frac{u_{i+1} - u_{i-1}}{h_i + h_{i+1}}
 
 Truncated at both ends of `Dim`, having no neighbour on one side.
 """
-struct CenteredDifference{D, Dim, OpType <: LazyOp{D}} <: StencilNode{D, Dim, OpType}
+struct CenteredDifference{D, Dim, OpType <: LazyOp{D}} <: _DifferenceNode{D, Dim, OpType}
     inner_op::OpType
 end
 
@@ -1229,7 +1259,7 @@ An AST node for the forward difference over the averaged spacing along `Dim`,
 The forward difference over the *averaged* spacing rather than the forward one, which is
 what makes the discrete integration by parts close. Truncated at the far end of `Dim`.
 """
-struct StarDifference{D, Dim, OpType <: LazyOp{D}} <: StencilNode{D, Dim, OpType}
+struct StarDifference{D, Dim, OpType <: LazyOp{D}} <: _DifferenceNode{D, Dim, OpType}
     inner_op::OpType
 end
 
@@ -1249,106 +1279,56 @@ The same two one-sided differences the centered difference combines, weighted by
 each collapses to the one-sided difference its near side still defines, `D₊` at the first
 point and `D₋` at the last.
 """
-struct CrossWeightedDifference{D, Dim, OpType <: LazyOp{D}} <: StencilNode{D, Dim, OpType}
+struct CrossWeightedDifference{D, Dim, OpType <: LazyOp{D}} <: _DifferenceNode{D, Dim, OpType}
     inner_op::OpType
 end
 
 # The three extended families, as `@node_family` calls like the one-sided pair above. Their
 # prose is thinner than the space layer's: the boundary conventions and the order-of-accuracy
 # comparisons that `Dcₓ` and `D̽ₓ` carry there describe arithmetic, and the arithmetic of
-# these nodes is `_stencil_weights` below, which documents itself.
-#
-# `D̽ₕ` is the one family whose dispatch alias and tuple-valued alias are the same name,
-# so `D̽ₕ(op)` gives the `D`-tuple and `D̽ₕ(op, Val(2))` the `y` node. They coexist by
-# arity.
+# these nodes is the one in `stencil_matrix.jl`, which documents itself.
 
 @node_family(node=CenteredDifference,
+    base=centered_difference,
     stem=Dc,
-    what="centered difference",
-    vectorial_alias=Dcₕ)
+    what="centered difference")
 
 @node_family(node=StarDifference,
+    base=forward_star_difference,
     stem=D̃,
-    what="averaged-spacing forward difference",
-    vectorial_alias=D̃ₕ)
+    what="averaged-spacing forward difference")
 
 @node_family(node=CrossWeightedDifference,
+    base=cross_weighted_difference,
     stem=D̽,
-    what="cross-weighted centered difference",
-    dispatch_alias=D̽ₕ,
-    vectorial_alias=D̽ₕ)
+    what="cross-weighted centered difference")
 
 # --- Stencils --------------------------------------------------------------------- #
 
 @inline _stencil_taps(::CenteredDifference) = (Val(1), Val(-1))
 @inline _stencil_taps(::StarDifference) = (Val(1), Val(0))
 
-@inline function _stencil_weights(
-        op::CenteredDifference{D, Dim}, space, I::CartesianIndex{D}
-) where {D, Dim}
-    m = mesh(space)
-    # no neighbour on one side at either end
-    s = spacing(m, I, Dim) + forward_spacing(m, I, Dim)
-    edge = I[Dim] == 1 || I[Dim] == npoints(m, Tuple)[Dim]
-    if edge
-        z = zero(inv(s))
-        return (z, z)
-    end
-    c = inv(s)
-    return (c, -c)
-end
-
-@inline function _stencil_weights(
-        op::StarDifference{D, Dim}, space, I::CartesianIndex{D}
-) where {D, Dim}
-    m = mesh(space)
-    s = spacing(m, I, Dim) + forward_spacing(m, I, Dim)
-    # the averaged spacing, which is what D̃ divides by; `2 / s`, the weight of the forward star difference
-    if I[Dim] == npoints(m, Tuple)[Dim]
-        z = zero(2 / s)
-        return (z, z)
-    end
-    c = 2 / s
-    return (c, -c)
-end
-
-# Expanding the definition over the two one-sided differences gives a three-point stencil.
-# With S = h + hf,
-#
-#   D_h(u)_i = h/(S·hf) · u_{i+1} + (hf/(S·h) - h/(S·hf)) · u_i - hf/(S·h) · u_{i-1}
-#
-# which is where the two coefficients below come from: `a` is the weight of the forward
-# neighbour and `b` the magnitude of the backward one.
 @inline _stencil_taps(::CrossWeightedDifference) = (Val(1), Val(0), Val(-1))
 
+# --- Weights from the stencil operators ---------------------------------------------- #
+
+# The five nodes above are the AST face of the operators `stencil_matrix.jl` assembles, so
+# their weights are those operators' weights: `_stencil_op` names the operator, and one
+# method hands it the space's mesh (never the host mirror, which is for the dense fallback
+# alone). `SecondDifference` has no operator and keeps its own weights below.
+@inline _stencil_op(::BackwardDifference{D, Dim}) where {D, Dim} = BackwardFiniteDiffOp{Dim}()
+@inline _stencil_op(::ForwardDifference{D, Dim}) where {D, Dim} = ForwardFiniteDiffOp{Dim}()
+@inline _stencil_op(::CenteredDifference{D, Dim}) where {D, Dim} = CenteredDiffOp{Dim}()
+@inline _stencil_op(::StarDifference{D, Dim}) where {D, Dim} = StarDiffOp{Dim}()
+@inline _stencil_op(::CrossWeightedDifference{D, Dim}) where {D, Dim} = CrossWeightedDiffOp{Dim}()
+
 @inline function _stencil_weights(
-        op::CrossWeightedDifference{D, Dim}, space, I::CartesianIndex{D}
-) where {D, Dim}
-    m = mesh(space)
-
-    if I[Dim] == 1
-        # No point behind the first one: D̽ₕ has no truncated-boundary convention of its
-        # own, so it collapses to the one-sided difference the near side still gives,
-        # D₊(u)_1 = (u_2 - u_1)/h_1 (gpena/Bramble.jl#183). A one-point axis has h_1 == 0
-        # and no neighbour at all, so the weights are zero there (#622).
-        h = spacing(m, I, Dim)
-        a = inv(h)
-        z = zero(a)
-        npoints(m, Tuple)[Dim] == 1 && return (z, z, z)
-        return (a, -a, z)
-    elseif I[Dim] == npoints(m, Tuple)[Dim]
-        # No point past the last one: collapses to D₋(u)_n = (u_n - u_{n-1})/h_n.
-        b = inv(spacing(m, I, Dim))
-        return (zero(b), b, -b)
-    else
-        h = spacing(m, I, Dim)
-        hf = forward_spacing(m, I, Dim)
-        total = h + hf
-
-        a = h / (total * hf)
-        b = hf / (total * h)
-        return (a, b - a, -b)
-    end
+        op::Union{
+            BackwardDifference{D}, ForwardDifference{D}, CenteredDifference{D},
+            StarDifference{D}, CrossWeightedDifference{D}},
+        space, I::CartesianIndex{D}
+) where {D}
+    return _stencil_weights(_stencil_op(op), mesh(space), I)
 end
 
 # --- The second difference ---------------------------------------------------------- #
@@ -1370,7 +1350,7 @@ first, where `D₋` is: entry for entry the composition `D̃ₓ(D₋ₓ(u))`, bu
 [`Δₕ`](@ref) once per axis. One node, so its operand is evaluated once per tap rather than
 once per tap of a nested inner stencil.
 """
-struct SecondDifference{D, Dim, OpType <: LazyOp{D}} <: StencilNode{D, Dim, OpType}
+struct SecondDifference{D, Dim, OpType <: LazyOp{D}} <: _DifferenceNode{D, Dim, OpType}
     inner_op::OpType
 end
 
@@ -1422,21 +1402,20 @@ end
 #
 # `form(Wₕ, Vₕ, f)` (bilinear.jl) already hands `f` the space's own `TrialFunction{D,N}`/
 # `TestFunction{D,N}`, and that object is already tuple-like: `u(i)` and `components(u)`
-# (ast/component.jl) address its `N` immediate subspaces, and
-# `TrialFunction`/`TestFunction` already answer `iterate`/`getindex`/`length`. What is
-# missing is passing `u` itself, unindexed, straight to a vectorial operator. `∇ₕ(u)` on a
-# composite `u` would hit the generic `∇ₕ(op::LazyOp{D})` method above, differencing the
-# whole composite as if it were one scalar function, rather than each of its `N` components
-# in turn. The two methods below intercept `TrialFunction{D,N}`/
-# `TestFunction{D,N}` ahead of that generic method -- a concrete struct is always more
-# specific than the abstract `LazyOp{D}` it is a subtype of, whatever `N` is -- and, only
-# when `N` is a genuine composite leaf count, forward to `∇ₕ`'s/`∇₊ₕ`'s own `componentwise`
-# tuple method (`@node_family`'s `vectorial_alias`, `node_family.jl`) over `components(u)`,
-# an `N`-tuple of `D`-tuples, the gradient tensor. A scalar space (`N === nothing` or
-# `N == 1`) has to keep exactly what the generic method already gave it -- reproduced in
-# `_∇ₕ_noncomposite`/`_∇₊ₕ_noncomposite` below, rather than falling through to it, since our
-# own method is the more specific one for every `N` and would otherwise shadow the scalar
-# case too.
+# (ast/component.jl) address its `N` immediate subspaces, and `TrialFunction`/`TestFunction`
+# already answer `iterate`/`getindex`/`length`. What is missing is passing `u` itself,
+# unindexed, straight to a vectorial operator. `∇ₕ(u)` on a composite `u` would hit the
+# untyped `∇ₕ(arg)` method `@operator_family` generates, differencing the whole composite as
+# if it were one scalar function, rather than each of its `N` components in turn. The two
+# methods below intercept `TrialFunction{D,N}`/`TestFunction{D,N}` ahead of that generic
+# method (a concrete struct is always more specific than an untyped argument, whatever `N`
+# is) and, only when `N` is a genuine composite leaf count, forward to `∇ₕ`'s/`∇₊ₕ`'s own
+# `componentwise` tuple method (`@node_family`'s `vectorial_alias`, `node_family.jl`) over
+# `components(u)`, an `N`-tuple of `D`-tuples, the gradient tensor. A scalar space
+# (`N === nothing` or `N == 1`) has to keep exactly what the generic method already gave it,
+# reproduced in `_∇ₕ_noncomposite`/`_∇₊ₕ_noncomposite` below rather than falling through to
+# it, since our own method is the more specific one for every `N` and would otherwise shadow
+# the scalar case too.
 #
 # The tensor comes back in a `_GradientRows`. Indexing, `length`, iteration,
 # `map`, broadcasting and `Tuple(g)` act on the tuple it holds; nothing else does. It
@@ -1489,7 +1468,9 @@ end
 end
 
 @inline _∇ₕ_noncomposite(op::LazyOp{1}) = D₋ₓ(op)
-@inline _∇ₕ_noncomposite(op::LazyOp{D}) where {D} = ntuple(dim -> D₋(op, Val(dim)), Val(D))
+@inline _∇ₕ_noncomposite(op::LazyOp{D}) where {D} = ntuple(
+    dim -> backward_finite_difference(op, Val(dim)), Val(D)
+)
 
 """
     ∇ₕ(u::Union{TrialFunction, TestFunction})
@@ -1514,7 +1495,9 @@ operator.
 end
 
 @inline _∇₊ₕ_noncomposite(op::LazyOp{1}) = D₊ₓ(op)
-@inline _∇₊ₕ_noncomposite(op::LazyOp{D}) where {D} = ntuple(dim -> D₊(op, Val(dim)), Val(D))
+@inline _∇₊ₕ_noncomposite(op::LazyOp{D}) where {D} = ntuple(
+    dim -> forward_finite_difference(op, Val(dim)), Val(D)
+)
 
 """
     ∇₊ₕ(u::Union{TrialFunction, TestFunction})
@@ -1553,10 +1536,13 @@ end
 # divₕ(v))` assembles `inner₊(divₕ(w), divₕ(w), Val(S))` of the runtime operator
 # (gpena/Bramble.jl#694). The staggered divergence has no runtime twin, hence its own name.
 
-# The `d`-th axis node of a node family, `family` being its dispatch alias (`D₋`, `Mₕ`, `Dc`,
-# `D̽ₕ`). Every `d ≥ 3` maps to the third axis, as the subscripted aliases stop there. The
-# branches keep each call's node type known to inference for a literal `d`, which a runtime
-# `Val(min(d, 3))` would not (gpena/Bramble.jl#921).
+# The `d`-th axis node of a node family, `family` being its base function
+# (`backward_finite_difference`, `backward_average`, `centered_difference`,
+# `cross_weighted_difference`), which builds the node itself: going through the dispatch
+# alias (`D₋`, `Mₕ`) would compile one more forwarding method per operand type
+# (gpena/Bramble.jl#1065). Every `d ≥ 3` maps to the third axis, as the subscripted aliases
+# stop there. The branches keep each call's node type known to inference for a literal `d`,
+# which a runtime `Val(min(d, 3))` would not (gpena/Bramble.jl#921).
 @inline function _vc_axis(family::F, op, d::Int) where {F}
     d == 1 && return family(op, Val(1))
     d == 2 && return family(op, Val(2))
@@ -1577,10 +1563,10 @@ end
 # Building the four cross terms directly, the way a user would expand `(a+b)*(c+d)` by hand,
 # means no node here ever mixes components in the first place.
 @inline function _strain_pieces(u, i::Int, j::Int)
-    i == j && return (_vc_axis(D₋, u(i), i),)
+    i == j && return (_vc_axis(backward_finite_difference, u(i), i),)
     return (
-        (1 // 2) * _vc_axis(Mₕ, _vc_axis(D₋, u(i), j), i),
-        (1 // 2) * _vc_axis(Mₕ, _vc_axis(D₋, u(j), i), j)
+        (1 // 2) * _vc_axis(backward_average, _vc_axis(backward_finite_difference, u(i), j), i),
+        (1 // 2) * _vc_axis(backward_average, _vc_axis(backward_finite_difference, u(j), i), j)
     )
 end
 
@@ -1591,9 +1577,9 @@ end
 # constant propagation does not reach through it and the elasticity `form` inferred `Any`
 # (gpena/Bramble.jl#921).
 @generated function _div_term(u, ::Val{i}, ::Val{D}) where {i, D}
-    ex = :(_vc_axis(D₋, u($i), $i))
+    ex = :(_vc_axis(backward_finite_difference, u($i), $i))
     for d in 1:D
-        d == i || (ex = :(_vc_axis(Mₕ, $ex, $d)))
+        d == i || (ex = :(_vc_axis(backward_average, $ex, $d)))
     end
     return :(@inline; $ex)
 end
@@ -1688,7 +1674,7 @@ through [`inner₊`](@ref)`(left, right, Val(S))`.
 See also: [`divₘₕ`](@ref), [`εₕ`](@ref).
 """
 function divₕ(u::LazyOp{D}) where {D}
-    terms = ntuple(i -> _vc_axis(D₋, u(i), i), Val(D))
+    terms = ntuple(i -> _vc_axis(backward_finite_difference, u(i), i), Val(D))
     return _DivergenceTerms{D, typeof(terms)}(terms)
 end
 
@@ -1752,7 +1738,7 @@ wherever an operator is, e.g. `innerₕ(p, divcₕ(v))`. Shares its name with th
 See also: [`εcₕ`](@ref), [`divₕ`](@ref).
 """
 function divcₕ(u::LazyOp{D}) where {D}
-    return foldl(+, ntuple(i -> _vc_axis(Dc, u(i), i), Val(D)))
+    return foldl(+, ntuple(i -> _vc_axis(centered_difference, u(i), i), Val(D)))
 end
 
 """
@@ -1766,8 +1752,8 @@ struct _CenteredStrainTensor{D, T}
     entries::T
 end
 
-# `diff(op, d)` is the family's difference along `d`: `_vc_axis(Dc, ...)` for `εcₕ`,
-# `_vc_axis(D̽ₕ, ...)` for `ε̽ₕ`.
+# `diff(op, d)` is the family's difference along `d`: `_vc_axis(centered_difference, ...)`
+# for `εcₕ`, `_vc_axis(cross_weighted_difference, ...)` for `ε̽ₕ`.
 @inline function _centered_strain_pieces(diff::F, u, i::Int, j::Int) where {F}
     i == j && return (diff(u(i), i),)
     return ((1 // 2) * diff(u(i), j), (1 // 2) * diff(u(j), i))
@@ -1792,7 +1778,7 @@ See also: [`divcₕ`](@ref), [`εₕ`](@ref).
 """
 function εcₕ(u::LazyOp{D}) where {D}
     entries = ntuple(Val(D)) do i
-        ntuple(j -> _centered_strain_pieces(Base.Fix1(_vc_axis, Dc), u, i, j), Val(D))
+        ntuple(j -> _centered_strain_pieces(Base.Fix1(_vc_axis, centered_difference), u, i, j), Val(D))
     end
     return _CenteredStrainTensor{D, typeof(entries)}(entries)
 end
@@ -1845,7 +1831,7 @@ wherever an operator is, e.g. `innerₕ(p, div̽ₕ(v))`. Shares its name with t
 See also: [`ε̽ₕ`](@ref), [`divcₕ`](@ref).
 """
 function div̽ₕ(u::LazyOp{D}) where {D}
-    return foldl(+, ntuple(i -> D̽ₕ(u(i), Val(i)), Val(D)))
+    return foldl(+, ntuple(i -> cross_weighted_difference(u(i), Val(i)), Val(D)))
 end
 
 """
@@ -1869,7 +1855,7 @@ See also: [`div̽ₕ`](@ref), [`εcₕ`](@ref).
 """
 function ε̽ₕ(u::LazyOp{D}) where {D}
     entries = ntuple(Val(D)) do i
-        ntuple(j -> _centered_strain_pieces(Base.Fix1(_vc_axis, D̽ₕ), u, i, j), Val(D))
+        ntuple(j -> _centered_strain_pieces(Base.Fix1(_vc_axis, cross_weighted_difference), u, i, j), Val(D))
     end
     return _CenteredStrainTensor{D, typeof(entries)}(entries)
 end

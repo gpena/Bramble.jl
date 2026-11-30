@@ -386,6 +386,26 @@ _mul_seconds(y, b, x) = @elapsed mul!(y, matrix_free_operator(b), x)
         u1 = TrialFunction{1}()
         @test Bramble._lower_sources(3 * u1, Wₕ1) === 3 * u1
         @test Bramble._lower_sources(cₕ * u1, Wₕ1) === cₕ * u1
+
+        # a sum is rebuilt from one generated body, summand by summand: only the source
+        # changes, and a sum with nothing to sample comes back as itself
+        @test Base.hasgenerator(which(Bramble._lower_sources, Tuple{OperatorAdd, Any}))
+        summed = Bramble._lower_sources(3 * u1 + sf + cₕ * u1 + D₋ₓ(u1), Wₕ1)
+        sv = SourceVector{1, Vector{Float64}}(summed.left_op.left_op.right_op.vec)
+        by_hand = OperatorAdd(OperatorAdd(OperatorAdd(3 * u1, sv), cₕ * u1), D₋ₓ(u1))
+        @test summed === by_hand
+        @test sv.vec ≈ sampled
+        @test @inferred(Bramble._lower_sources(3 * u1 + sf + cₕ * u1 + D₋ₓ(u1), Wₕ1)) isa
+              typeof(by_hand)
+        plain = 3 * u1 + cₕ * u1 + u1 + D₋ₓ(u1)
+        @test Bramble._lower_sources(plain, Wₕ1) === plain
+
+        # the scalar pass skips, by type, a tree that holds no sign
+        @test !Bramble._holds_sign(typeof(plain))
+        @test Bramble._holds_sign(typeof(plain - D₋ₓ(u1)))
+        @test Bramble._lower_scalars(plain, Val(false)) === plain
+        @test Bramble._lower_scalars(plain - D₋ₓ(u1), Val(false)) ===
+              plain + OperatorScale(-1, D₋ₓ(u1))
     end
 
     @testset "Combining nodes" begin

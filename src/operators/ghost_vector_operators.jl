@@ -28,7 +28,7 @@ struct _GhostLaplacian end
 # The fix-up of one facet normal to axis `d`: its physical index `i` along `d` (1 or the
 # last), the ghost number before its first ghost, whether it is the minimum facet,
 # whether it runs (the operator reads beyond the facet and the facet carries ghosts),
-# and the padded spacings the slab formula divides by.
+# and the padded spacings the slab formula reads.
 struct _FacetFix{T}
     d::Int
     i::Int
@@ -42,46 +42,51 @@ end
 # one the maximum, a centered one both.
 @inline _reads_ghost(::Backward, min::Bool) = min
 @inline _reads_ghost(::Forward, min::Bool) = !min
+@inline _reads_ghost(::Star, min::Bool) = _reads_ghost(Forward(), min)
 @inline _reads_ghost(::CenteredStencil, ::Bool) = true
 
+# The spacings a one-axis family divides by, read off its direction (an average divides by
+# none).
+@inline _ghost_spacing(::GridDirection, dir::GridDirection, sub) = _derivative_spacings(
+    dir, sub)
+@inline _ghost_spacing(::_GhostAverage, ::GridDirection, sub) = nothing
+
 # The padded spacings at the padded index `p` of the facet node, read from the family's own
-# spacing function on the padded axis `Gd`: what the operator on the lift divides by there.
-@inline function _ghost_h(::GridDirection, sf::S, Gd, p::Int, ::Bool, ::Type{T}) where {S, T}
-    return (convert(T, sf(Gd)[p]), zero(T), zero(T))
+# spacings `h` on the padded axis `Gd`: what the operator on the lift reads there.
+@inline function _ghost_h(::GridDirection, h::H, Gd, p::Int, ::Bool, ::Type{T}) where {H, T}
+    return (convert(T, h[p]), zero(T), zero(T))
 end
-@inline function _ghost_h(::CrossWeighted, sf::S, Gd, p::Int, ::Bool, ::Type{T}) where {S, T}
-    h = sf(Gd)
+# `D̃`, `Dc` and `D̽` take the two raw spacings; `D̃` and `Dc` average them in `_star_h`.
+@inline function _ghost_h(::Union{Star, CenteredStencil}, h::H, Gd, p::Int, ::Bool,
+        ::Type{T}) where {H, T}
     return (convert(T, h[p]), convert(T, h[p + 1]), zero(T))
 end
-@inline _ghost_h(::_GhostAverage, sf, Gd, p::Int, ::Bool, ::Type{T}) where {T} = (
+@inline _ghost_h(::_GhostAverage, h, Gd, p::Int, ::Bool, ::Type{T}) where {T} = (
     zero(T), zero(T), zero(T))
-@inline function _ghost_h(::_GhostLaplacian, sf, Gd, p::Int, min::Bool, ::Type{T}) where {T}
+@inline function _ghost_h(::_GhostLaplacian, h, Gd, p::Int, min::Bool, ::Type{T}) where {T}
     hb, hs = backward_spacings_for_derivative(Gd), star_spacings(Gd)
     min && return (convert(T, hb[p]), convert(T, hs[p]), zero(T))
     return (convert(T, hb[p + 1]), convert(T, hb[p]), convert(T, hs[p]))
 end
 
-@inline function _facet_fix(G::GhostMesh, Gd, d::Int, min::Bool, reads::Bool, kind, sf,
+@inline function _facet_fix(G::GhostMesh, Gd, d::Int, min::Bool, reads::Bool, kind, hG,
         ::Type{T}) where {T}
     s = min ? 1 : 2
     on = reads && G.active[d][s]
     i = min ? 1 : G.n[d]
-    h = on ? _ghost_h(kind, sf, Gd, i + G.lo[d], min, T) : (zero(T), zero(T), zero(T))
+    h = on ? _ghost_h(kind, hG, Gd, i + G.lo[d], min, T) : (zero(T), zero(T), zero(T))
     return _FacetFix{T}(d, i, G.offset[d][s], min, on, h)
 end
 
 # The value at a facet node `cur` with ghost `g` beyond it, `nb` its inward neighbour and
-# `o` what the engine wrote there: the operator's interior formula on the padded grid,
-# term for term as `_compute_difference`, `_compute_average` and `_accumulate_laplacian!`
-# write it.
-@inline _ghost_slab(::Backward, min, o, cur, g, nb, h) = (cur - g) / h[1]
-@inline _ghost_slab(::Forward, min, o, cur, g, nb, h) = (g - cur) / h[1]
-@inline _ghost_slab(::Centered, min::Bool, o, cur, g, nb, h) = (min ? nb - g : g - nb) /
-                                                               (2 * h[1])
-@inline function _ghost_slab(::CrossWeighted, min::Bool, o, cur, g, nb, h)
+# `o` what the engine wrote there: the operator's interior formula on the padded grid. A
+# difference calls `_compute_difference` on the facet's spacings `h`, at index 1. The
+# averages and the Laplacian write out `_compute_average` and `_accumulate_laplacian!`.
+@inline _ghost_slab(dir::Union{Backward, Forward, Star}, min, o, cur, g, nb, h) = _compute_difference(
+    dir, Val(false), cur, g, h, 1)
+@inline function _ghost_slab(dir::CenteredStencil, min::Bool, o, cur, g, nb, h)
     back, fwd = min ? (g, nb) : (nb, g)
-    hᵢ, hᵢ₊₁ = h[1], h[2]
-    return (hᵢ * (fwd - cur) / hᵢ₊₁ + hᵢ₊₁ * (cur - back) / hᵢ) / (hᵢ + hᵢ₊₁)
+    return _compute_difference(dir, Val(false), back, cur, fwd, h, 1)
 end
 @inline _ghost_slab(::_GhostAverage, min, o, cur, g, nb, h) = (cur + g) / 2
 @inline function _ghost_slab(::_GhostLaplacian, min::Bool, o, cur, g, nb, h)
@@ -180,48 +185,35 @@ end
 # `_average_band!`) on the physical values, then the facet slabs of that band, which the
 # engine has just written truncated. Both cut the grid along its last axis into the same
 # bands, so a band rewrites only points it wrote itself. The spacing crosses the band pass as
-# an array: `StarSpacings`, a struct around one, is rebuilt inside (`_in_band`), since a
-# `Polyester.@batch` task boxes a struct holding an array on the heap. `BramblePolyesterExt`
-# does the same for the plain `Dcₓ!`, `D̃ₓ!` and the vector operators.
-@inline function _ghost_stencil_band!(out, x, gb, h, wrap::W, n::NTuple{D, Int}, dir,
-        kind::K, dv::Val, fixes, nbands::Int, b::Int) where {W, D, K}
-    _ghost_interior_band!(kind, out, x, _in_band(wrap, h), n, dir, dv, nbands, b)
+# the mesh's own array, since a `Polyester.@batch` task boxes a struct holding an array on
+# the heap: `D̃` and `Dc` average it per point (`Star`, `Centered`).
+@inline function _ghost_stencil_band!(out, x, gb, h::H, n::NTuple{D, Int}, dir,
+        kind::K, dv::Val, fixes, nbands::Int, b::Int) where {H, D, K}
+    _ghost_interior_band!(kind, out, x, h, n, dir, dv, nbands, b)
     _ghost_facet_band!(out, x, gb, kind, n, fixes, nbands, b)
     return nothing
 end
 
 @inline _ghost_interior_band!(::GridDirection, out, x, h::H, n, dir, dv, nbands, b) where {H} = _difference_band!(
-    out, x, h, n, dir, dv, nbands, b)
+    out, x, h, n, dir, dv, _Store(), nbands, b)
 @inline _ghost_interior_band!(::_GhostAverage, out, x, h, n, dir, dv, nbands, b) = _average_band!(
     out, x, n, dir, dv, nbands, b)
 
-# The spacing the engine divides by, as the array that crosses the band pass, and the tag
-# `_in_band` rebuilds it from: a tag rather than the spacing function itself, which a band
-# pass forwarding it in a `Vararg` would not specialise on (it then allocates).
-struct _StarTag end
-@inline _band_spacing(sf::S, sub) where {S} = sf(sub)
-@inline _band_spacing(::typeof(star_spacings), sub) = spacings(sub)
-@inline _band_spacing(::Nothing, sub) = nothing
-@inline _band_tag(sf) = nothing
-@inline _band_tag(::typeof(star_spacings)) = _StarTag()
-@inline _in_band(::Nothing, h) = h
-@inline _in_band(::_StarTag, h) = StarSpacings(h)
-
 function _ghost_stencil!(out::AbstractVector, v::GhostVector{<:Any, <:Any, <:Any, <:GhostMesh{D}},
-        sf::S, precheck::P, dir::GridDirection, kind::K,
-        ::Val{DIM}) where {D, S, P, K, DIM}
+        dir::GridDirection, kind::K, ::Val{DIM}) where {D, K, DIM}
     _check_stencil_dim(DIM, D)
     G = v.mesh
     Gd = _padded(G)(DIM)
     dest = _ghost_dest(out, v)
     _check_ghost_operand(dest, v)
-    precheck(Gd, DIM)
+    _precheck(dir, Gd, DIM)
     Ω = G.physical
     T = eltype(G)
-    fixes = (_facet_fix(G, Gd, DIM, true, _reads_ghost(dir, true), kind, sf, T),
-        _facet_fix(G, Gd, DIM, false, _reads_ghost(dir, false), kind, sf, T))
+    hG = _ghost_spacing(kind, dir, Gd)
+    fixes = (_facet_fix(G, Gd, DIM, true, _reads_ghost(dir, true), kind, hG, T),
+        _facet_fix(G, Gd, DIM, false, _reads_ghost(dir, false), kind, hG, T))
     _run_bands!(execution_policy(Ω), _ghost_stencil_band!, dest, v.physical, v.ghosts,
-        _band_spacing(sf, Ω(DIM)), _band_tag(sf), G.n, dir, kind, Val(DIM), fixes)
+        _ghost_spacing(kind, dir, Ω(DIM)), G.n, dir, kind, Val(DIM), fixes)
     return out
 end
 
@@ -252,19 +244,19 @@ See also: [`Δₕ`](@ref), [`update_ghosts!`](@ref)
 
 @doc _GHOST_ONE_AXIS_DOC
 @inline backward_finite_difference!(out::AbstractVector, v::GhostVector, dv::Val) = _ghost_stencil!(
-    out, v, backward_spacings_for_derivative, _no_precheck, Backward(), Backward(), dv)
+    out, v, Backward(), Backward(), dv)
 @inline forward_finite_difference!(out::AbstractVector, v::GhostVector, dv::Val) = _ghost_stencil!(
-    out, v, forward_spacings_for_derivative, _no_precheck, Forward(), Forward(), dv)
+    out, v, Forward(), Forward(), dv)
 @inline backward_average!(out::AbstractVector, v::GhostVector, dv::Val) = _ghost_stencil!(
-    out, v, nothing, _no_precheck, Backward(), _GhostAverage(), dv)
+    out, v, Backward(), _GhostAverage(), dv)
 @inline forward_average!(out::AbstractVector, v::GhostVector, dv::Val) = _ghost_stencil!(
-    out, v, nothing, _no_precheck, Forward(), _GhostAverage(), dv)
+    out, v, Forward(), _GhostAverage(), dv)
 @inline centered_difference!(out::AbstractVector, v::GhostVector, dv::Val) = _ghost_stencil!(
-    out, v, star_spacings, _check_centered_points, Centered(), Centered(), dv)
+    out, v, Centered(), Centered(), dv)
 @inline forward_star_difference!(out::AbstractVector, v::GhostVector, dv::Val) = _ghost_stencil!(
-    out, v, star_spacings, _no_precheck, Forward(), Forward(), dv)
+    out, v, Star(), Star(), dv)
 @inline cross_weighted_difference!(out::AbstractVector, v::GhostVector, dv::Val) = _ghost_stencil!(
-    out, v, spacings, _check_centered_points, CrossWeighted(), CrossWeighted(), dv)
+    out, v, CrossWeighted(), CrossWeighted(), dv)
 
 @doc _GHOST_ONE_AXIS_DOC
 @inline backward_finite_difference(v::GhostVector, dv::Val) = backward_finite_difference!(
