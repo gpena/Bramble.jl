@@ -30,6 +30,12 @@ name: Weekly
 # This is a canary rather than a gate: it is not required for a merge, and a failure here
 # most often means an upstream release moved rather than that Bramble regressed. Read it
 # that way before hunting in `src/`.
+#
+# A dispatch with `julia` set to a prerelease series (`gh workflow run Weekly.yml -f
+# julia=1.14`) runs the `full` shards and `grids` on that Julia's newest build, beta or rc.
+# That run skips the coverage floor and the security audit, and neither restores nor saves a
+# cache or uploads coverage: those belong to the 1.13 runs. nightly.yml takes the same input,
+# and julia-nightly.yml runs `unit` on the prerelease.
 
 on:
   schedule:
@@ -37,12 +43,17 @@ on:
     # already landed or not by the time this decides what to install.
     - cron: "0 4 * * 1"
   workflow_dispatch:
+    inputs:
+      julia:
+        description: "Julia for the test jobs: 1.13, or a prerelease series such as 1.14 (see the header)"
+        default: "1.13"
 
 permissions:
   contents: read
 
+# Per Julia, so a prerelease dispatch doesn't wait on a 1.13 run.
 concurrency:
-  group: ${{ github.workflow }}
+  group: ${{ github.workflow }}-${{ inputs.julia || '1.13' }}
   cancel-in-progress: false
 
 env:
@@ -117,7 +128,7 @@ jobs:
         # this workflow tests is how the package extensions behave under their own upstream
         # releases, and `nightly` itself moves daily for reasons unrelated to Bramble, which would make a
         # red leg here noise rather than signal.
-        version: ["1.13"]
+        version: ["${{ inputs.julia || '1.13' }}"]
         # `BRAMBLE_TEST_SHARD`, test/TestUtils.jl: the plotting, solver and Kronecker files, the
         # Polyester files, and the AD files in six parts.
         shard: [ext-solvers, ext-polyester, ad-1, ad-2, ad-3, ad-4, ad-5, ad-6, ad-7]
@@ -127,6 +138,9 @@ jobs:
       - uses: julia-actions/setup-julia@v3
         with:
           version: ${{ matrix.version }}
+          # A prerelease series (1.14 today) has only betas and rcs, which setup-julia skips
+          # unless told; 1.13 must not pick up a 1.13.x rc.
+          include-all-prereleases: ${{ (inputs.julia || '1.13') != '1.13' }}
 
       # Compiled images are not cached here, on purpose. When this job had eight legs they were about 5 GB, and
       # the repository's cache quota is 10 GB: they evicted the `unit-and-slow` entry that CI
@@ -142,6 +156,7 @@ jobs:
       # job to finish saves; the others' saves find the key taken. An `ad-*` shard that
       # restores another job's entry downloads Enzyme in the "Add Enzyme" step.
       - uses: julia-actions/cache@v3
+        if: ${{ (inputs.julia || '1.13') == '1.13' }}
         with:
           cache-name: julia-cache;weekly;julia=1.13
           include-matrix: "false"
@@ -180,6 +195,7 @@ jobs:
       - uses: julia-actions/julia-runtest@v1
         with:
           optimize: "1"
+          coverage: ${{ (inputs.julia || '1.13') == '1.13' }}
           check_bounds: ${{ startsWith(matrix.shard, 'ad-') && 'auto' || 'yes' }}
         env:
           BRAMBLE_TEST_GROUP: backends
@@ -187,7 +203,9 @@ jobs:
           JULIA_PKG_PRECOMPILE_AUTO: ${{ startsWith(matrix.shard, 'ad-') && '0' || '1' }}
 
       - uses: julia-actions/julia-processcoverage@v1
+        if: ${{ (inputs.julia || '1.13') == '1.13' }}
       - uses: codecov/codecov-action@v7
+        if: ${{ (inputs.julia || '1.13') == '1.13' }}
         continue-on-error: true  # an upload failure must not fail a job whose tests passed (#909)
         with:
           files: lcov.info
@@ -197,7 +215,7 @@ jobs:
           fail_ci_if_error: false
       # Kept for the `coverage-floor` job below: each part sees only its own files.
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: ${{ always() && (inputs.julia || '1.13') == '1.13' }}
         with:
           name: lcov-backends-${{ matrix.shard }}
           path: lcov.info
@@ -210,7 +228,7 @@ jobs:
   # the symbolic layer, which does not vary by OS. It took 26 minutes on ubuntu-latest
   # (2026-10-19), 10 of them in tests.
   grids:
-    name: Full combinatorial grids (Julia 1.13, macOS-latest)
+    name: Full combinatorial grids (Julia ${{ inputs.julia || '1.13' }}, macOS-latest)
     needs: changed
     if: ${{ needs.changed.outputs.run == 'true' }}
     runs-on: macOS-latest
@@ -225,11 +243,13 @@ jobs:
 
       - uses: julia-actions/setup-julia@v3
         with:
-          version: "1.13"
+          version: ${{ inputs.julia || '1.13' }}
+          include-all-prereleases: ${{ (inputs.julia || '1.13') != '1.13' }}
 
       # Compiled images are not cached, for the cache quota, and the entry is the one the
       # `full` job's shards share (see there).
       - uses: julia-actions/cache@v3
+        if: ${{ (inputs.julia || '1.13') == '1.13' }}
         with:
           cache-name: julia-cache;weekly;julia=1.13
           include-matrix: "false"
@@ -261,7 +281,8 @@ jobs:
     name: Per-file coverage floor
     needs: full
     # Not when `full` was skipped for an unchanged `main`: there is nothing to report on.
-    if: ${{ always() && needs.full.result != 'skipped' }}
+    # Nor for a prerelease dispatch, which uploads no coverage.
+    if: ${{ always() && needs.full.result != 'skipped' && (inputs.julia || '1.13') == '1.13' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -369,6 +390,8 @@ jobs:
   # found.
   security-audit:
     name: Dependency vulnerability audit
+    # A prerelease dispatch is about Julia, not the dependencies.
+    if: ${{ (inputs.julia || '1.13') == '1.13' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
