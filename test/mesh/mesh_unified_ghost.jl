@@ -5,7 +5,9 @@ using Bramble
 using Bramble: GhostMesh, GhostMeshState, Mesh, MeshState, nghosts, ghost_index,
                boundary_node, is_absent, has_ghosts, physical_mesh, boundary_indices,
                index_in_marker, markers, change_points!, set_points!, set, _unified_mesh,
-               _walk_mesh, _mesh_version, _padded, _marker_stamp, _batch_state_type,
+               _walk_mesh, _mesh_version, _padded, is_uniform, locate_cell, host_spacings,
+               host_half_spacings, spacing_for_derivative, forward_spacing_for_derivative, _marker_stamp,
+               _batch_state_type,
                _surface_weight, spacing, half_spacing, forward_spacing, CpuSerial,
                CpuThreaded
 using ..TestUtils: alloc_test, @test_allocs, WITH_3D_TESTS
@@ -76,6 +78,56 @@ function agree_geometry(Ga, Gb)
     return nothing
 end
 
+# The ghost mesh over each layout on the same points, `ghosts` as given. A non-uniform mesh is
+# moved onto explicit points, so the two layouts draw nothing.
+function queries_pair(T, n, uni, ghosts)
+    D = length(n)
+    Ω = domain(reduce(×, ntuple(_ -> interval(T(0), T(1)), D)))
+    a, b = mesh(Ω, n, uni), _unified_mesh(Ω, n, uni)
+    if !uni
+        pts = ntuple(d -> T.(range(0, 1; length = n[d]) .^ (1.2 + 0.2d)), D)
+        change_points!(a, D == 1 ? only(pts) : pts)
+        change_points!(b, D == 1 ? only(pts) : pts)
+    end
+    return GhostMesh(a; ghosts), GhostMesh(b; ghosts)
+end
+
+# The queries the generic mesh methods answer through the padded axis: they read the old
+# layout's `Mesh1D`, where a padded `Mesh` has a view or nothing.
+function agree_queries(Ga, Gb)
+    D = dim(Ga)
+    for tol in (nothing, 0.0, 1.0e-3, 1.0)
+        @test is_uniform(Gb; tol) == is_uniform(Ga; tol)
+    end
+    xs = (-3.0, 0.0, 0.37, 0.5, 0.999, 1.0, 7.0, NaN, Inf, -Inf)
+    for x in (D == 1 ? xs : tuple.(xs, reverse(xs))), (A, B) in ((Ga, Gb), (_walk_mesh(Ga), _walk_mesh(Gb)))
+
+        @test locate_cell(B, x) == locate_cell(A, x)
+    end
+    D == 1 && @test locate_cell(Gb, (0.37,)) == locate_cell(Ga, (0.37,))
+    for I in CartesianIndices(npoints(Ga, Tuple))
+        idx = D == 1 ? I[1] : Tuple(I)
+        @test Gb[idx...] == Ga[idx...]
+        @test Gb[I] == Ga[I]
+        @test _walk_mesh(Gb)[I] == _walk_mesh(Ga)[I]
+    end
+    if D == 1
+        for (A, B) in ((Ga, Gb), (_walk_mesh(Ga), _walk_mesh(Gb)))
+            @test host_spacings(B) == host_spacings(A)
+            @test host_half_spacings(B) == host_half_spacings(A)
+            for i in 1:npoints(Ga)
+                @test spacing_for_derivative(B, i) == spacing_for_derivative(A, i)
+                @test forward_spacing_for_derivative(B, i) == forward_spacing_for_derivative(A, i)
+                @test spacing_for_derivative(B, CartesianIndex(i)) ==
+                      spacing_for_derivative(A, CartesianIndex(i))
+                @test forward_spacing_for_derivative(B, CartesianIndex(i)) ==
+                      forward_spacing_for_derivative(A, CartesianIndex(i))
+            end
+        end
+    end
+    return nothing
+end
+
 function check_layouts(n, policy)
     D = length(n)
     a, b, Ga, Gb = ghost_pair(n, policy)
@@ -138,6 +190,24 @@ end
     # 3D only: built in `slow` and by the nightly run (gpena/Bramble.jl#650).
     WITH_3D_TESTS && @testset "3D, $(nameof(typeof(p)))" for p in (CpuSerial(), CpuThreaded())
         check_layouts((7, 6, 5), p)
+    end
+
+    @testset "Generic queries on the padded axis" begin
+        @testset "$T, $n, uniform $uni, ghosts $ghosts" for T in (Float64, Float32),
+            n in ((9,), (2,), (7, 6)), uni in (true, false),
+            ghosts in (:boundary, (:xmin,), (:xmax,), ())
+            Ga, Gb = queries_pair(T, n, uni, ghosts)
+            agree_queries(Ga, Gb)
+            # After the physical mesh moves, the padded one is refreshed first.
+            if all(>(2), n)
+                pts = ntuple(d -> T.(range(0, 1; length = n[d]) .^ (1.5 + 0.2d)), length(n))
+                for G in (Ga, Gb)
+                    change_points!(physical_mesh(G), length(n) == 1 ? only(pts) : pts)
+                end
+                agree_queries(Ga, Gb)
+                @test is_uniform(Gb) == false
+            end
+        end
     end
 
     @testset "Named facets and no ghosts" begin

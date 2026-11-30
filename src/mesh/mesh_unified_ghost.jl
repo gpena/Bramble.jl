@@ -96,6 +96,61 @@ end
 end
 
 #------------------------------------------------------------------------------------------#
+# Queries
+#------------------------------------------------------------------------------------------#
+
+# A ghost mesh, or its walk state, over unified meshes.
+const _UnifiedGhost{D} = Union{GhostMesh{D, <:Mesh, <:Mesh},
+    GhostMeshState{D, <:MeshState, <:MeshState}}
+
+# The generic 1D `is_uniform` (`queries.jl`) reads `_walk_mesh(Ωₕ(1))`, the axis state of a
+# `Mesh1D`; the axis of a padded `Mesh` is a view with no state of its own. The answer is the
+# padded axis's, as for the old layout: the stored flag, or a rescan with an explicit `tol`.
+function is_uniform(G::GhostMesh{1, <:Mesh, <:Mesh}; tol = nothing)
+    return is_uniform(_padded(G)(1); tol)
+end
+
+# What the old layout's padded `Mesh1D` answers and a padded `Mesh` does not: the host copies
+# of the spacings, the one-sided derivative spacings, and `G[i]` for a point. Written on the
+# accessors a `Mesh` has, so a walk state answers them too.
+@inline host_spacings(G::_UnifiedGhost{1}) = _host_array(spacings(G))
+@inline host_half_spacings(G::_UnifiedGhost{1}) = _host_array(half_spacings(G))
+
+@inline function spacing_for_derivative(G::_UnifiedGhost{1}, idx)
+    i = idx isa CartesianIndex{1} ? _extract_linear_index(idx) : idx
+    return i == 1 ? zero(eltype(G)) : spacing(G, i)
+end
+
+@inline function forward_spacing_for_derivative(G::_UnifiedGhost{1}, idx)
+    i = idx isa CartesianIndex{1} ? _extract_linear_index(idx) : idx
+    return i == npoints(G) ? zero(eltype(G)) : forward_spacing(G, i)
+end
+
+# The cell of axis `pts` holding `x`, in the physical numbering: `searchsortedlast` clamped to
+# the end cells, which is the answer `locate_cell` of a `Mesh1D` gives on either of its paths
+# (NaN sorts last and takes the last cell). A `Mesh` has no `locate_cell` of its own yet.
+@inline function _locate_axis(pts::AbstractVector, x::Real)
+    n = length(pts)
+    n <= 1 && return 1
+    return clamp(searchsortedlast(pts, x), 1, n - 1)
+end
+
+@inline function _locate_unified(G::_UnifiedGhost{D}, x::NTuple{D, Real}) where {D}
+    _padded(G) # a stale ghost mesh throws, as the old layout's does
+    ax = _axes(G.physical)
+    return ntuple(d -> _locate_axis(_host_array(ax[d].pts), x[d]) + G.lo[d], Val(D))
+end
+
+@inline locate_cell(G::_UnifiedGhost{1}, x::Real) = only(_locate_unified(G, (x,)))
+@inline locate_cell(G::_UnifiedGhost{1}, x::NTuple{1, Real}) = locate_cell(G, x[1])
+@inline locate_cell(G::_UnifiedGhost{D}, x::NTuple{D, Real}) where {D} = CartesianIndex(
+    _locate_unified(G, x))
+
+@inline Base.getindex(G::_UnifiedGhost, idx::CartesianIndex) = point(G, idx)
+@inline Base.getindex(G::_UnifiedGhost, idx...) = point(G, idx)
+@inline Base.getindex(G::_UnifiedGhost{1}, i::Int) = point(G, i)
+
+#------------------------------------------------------------------------------------------#
 # The ghost space
 #------------------------------------------------------------------------------------------#
 
