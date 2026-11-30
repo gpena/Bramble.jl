@@ -202,7 +202,9 @@ end
 @inline _csr_spmv!(::CpuPolyester, args::Vararg{Any, N}) where {N} = _late(
     _batch_csr_spmv!, args...)
 # `_batch_csr_spmv!`'s rows on the team: each row sums in that method's order and writes
-# only its own `du[i]`, so the result is `CpuPolyester`'s to the bit.
+# only its own `du[i]`, so the result is `CpuPolyester`'s to the bit. The row closure, arrays
+# and the `z` beside them, crosses `_team_for!` behind a `Ref` for Enzyme's calling convention
+# (`_sweep_for!`'s team method gives the reason).
 @inline function _csr_spmv!(::CpuThreadTeams, du, rowptr, colval, perm, nzval, u)
     z = zero(promote_type(eltype(du), eltype(nzval), eltype(u)))
     row = i -> begin
@@ -212,7 +214,7 @@ end
         end
         return @inbounds du[i] - acc
     end
-    _team_for!(du, 1:(length(rowptr) - 1), row)
+    _team_for!(du, 1:(length(rowptr) - 1), Ref(row))
     return nothing
 end
 

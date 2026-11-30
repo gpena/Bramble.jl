@@ -272,6 +272,8 @@ end
             for c in EnzymePolicyCases.THREADED_CASES
                 # Enzyme aborts on its spawn region: gpena/Bramble.jl#1345.
                 c.hook == "_threaded_ghost_mf" && continue
+                # `CpuThreaded` runs this product serially; the team loop below covers it.
+                c.hook == "_team_csr_spmv" && continue
                 # The two nested cases differentiate inside a user's `Threads.@threads` loop,
                 # where the rules above `_static_or_serial` run their tasks in order.
                 modes = startswith(c.hook, "_threaded_nested_") ?

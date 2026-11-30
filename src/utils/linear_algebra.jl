@@ -45,7 +45,12 @@ caller actually uses, deriving `loc` from the destination array itself
 @inline _sweep_for!(::HostLocality, ::CpuThreaded, v, idxs, f::F) where {F} = _threaded_for!(v, idxs, f)
 @inline _sweep_for!(::HostLocality, ::CpuPolyester, v, idxs, f::F) where {F} = _late(
     _batch_for!, v, idxs, Ref(f))
-@inline _sweep_for!(::HostLocality, ::CpuThreadTeams, v, idxs, f::F) where {F} = _team_for!(v, idxs, f)
+# The team's kernels cross the runner behind a `Ref`, as `CpuThreaded`'s `_static_for_ref!`
+# and `_static_scatter_ref!` do: by value, a closure that captures an array and a plain value
+# fails Enzyme's calling convention at the widened rule. `_team_for!` and `_team_scatter_for!`
+# unwrap it before the region.
+@inline _sweep_for!(::HostLocality, ::CpuThreadTeams, v, idxs, f::F) where {F} = _team_for!(
+    v, idxs, Ref(f))
 @noinline _sweep_for!(::DeviceLocality, policy::GpuPolicy, v, idxs, f::F) where {F} = _gpu_for!(policy, v, idxs, f)
 @noinline _sweep_for!(loc::Locality, policy, v, idxs, f::F) where {F} = _throw_locality_mismatch(loc, policy)
 
@@ -575,7 +580,7 @@ end
 @inline _sweep_scatter_for!(::HostLocality, ::CpuPolyester, mats::Tuple, idxs, g::G) where {G} = _late(
     _batch_scatter_for!, mats, idxs, Ref(g))
 @inline _sweep_scatter_for!(::HostLocality, ::CpuThreadTeams, mats::Tuple, idxs, g::G) where {G} = _team_scatter_for!(
-    mats, idxs, g)
+    mats, idxs, Ref(g))
 @noinline _sweep_scatter_for!(
     ::DeviceLocality, policy::GpuPolicy, mats::Tuple, idxs, g::G) where {G} = _gpu_scatter_for!(
     policy, mats, idxs, g)
