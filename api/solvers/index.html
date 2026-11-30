@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Solvers and preconditioners — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=5b15821b">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=8f30923f">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Solvers and preconditioners — Bramble.jl">
   <meta property="og:title" content="Solvers and preconditioners — Bramble.jl">
@@ -112,7 +112,7 @@
 <div class="md-docstring" id="Bramble.pde_solve">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.pde_solve</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/pde_solve.jl#L44-L205" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/pde_solve.jl#L43-L204" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -389,7 +389,7 @@ uₕ = solve(a, l; dirichlet = bcs, preconditioner = :ilu0, solver = KrylovJL_GM
 <div class="md-docstring" id="Bramble.jacobi_preconditioner">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.jacobi_preconditioner</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/matrix_free_preconditioners.jl#L83-L136" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/matrix_free_preconditioners.jl#L84-L137" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -446,7 +446,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.JacobiPreconditioner">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.JacobiPreconditioner</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/matrix_free_preconditioners.jl#L56-L71" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/matrix_free_preconditioners.jl#L57-L72" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -599,7 +599,7 @@ sol = solve(LinearProblem(A, F), KrylovJL_GMRES(); Pl = P)</code></pre>
 <div class="md-docstring" id="Bramble.FDMPreconditioner">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.FDMPreconditioner</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/matrix_free_preconditioners.jl#L202-L217" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/matrix_free_preconditioners.jl#L205-L220" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -620,7 +620,7 @@ sol = solve(LinearProblem(A, F), KrylovJL_GMRES(); Pl = P)</code></pre>
 <div class="md-docstring" id="Bramble.max_eigenvalue_estimate">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.max_eigenvalue_estimate</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/chebyshev.jl#L227-L280" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/chebyshev.jl#L223-L276" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -752,7 +752,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.coarsen!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.coarsen!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_transfer.jl#L83-L133" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_transfer.jl#L86-L136" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -828,7 +828,7 @@ xc = coarsen!(zeros(npoints(H[1])), H, 2, xf)
 <div class="md-docstring" id="Bramble.JacobiSmoother">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.JacobiSmoother</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L47-L61" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L48-L62" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -851,7 +851,7 @@ xc = coarsen!(zeros(npoints(H[1])), H, 2, xf)
 <div class="md-docstring" id="Bramble.ChebyshevSmoother">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.ChebyshevSmoother</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L70-L88" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L71-L89" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -874,7 +874,7 @@ xc = coarsen!(zeros(npoints(H[1])), H, 2, xf)
 <div class="md-docstring" id="Bramble.RedBlackGaussSeidel">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.RedBlackGaussSeidel</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L99-L122" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L100-L123" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -899,7 +899,7 @@ xc = coarsen!(zeros(npoints(H[1])), H, 2, xf)
 <div class="md-docstring" id="Bramble.jacobi_smoother">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.jacobi_smoother</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L133-L198" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L134-L199" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -964,7 +964,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.chebyshev_smoother">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.chebyshev_smoother</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L223-L291" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L224-L292" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1029,7 +1029,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.red_black_gauss_seidel">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.red_black_gauss_seidel</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L321-L387" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L315-L381" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1093,7 +1093,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.smooth!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.smooth!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L468-L517" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L462-L511" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1150,12 +1150,12 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.gmg_preconditioner">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.gmg_preconditioner</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L103-L215" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L101-L213" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">gmg_preconditioner(build, Ωₕ::AbstractMeshType; levels = nothing, cycle = :V, ν₁ = 2, ν₂ = 2, smoother = op -&gt; chebyshev_smoother(op)) -&gt; GMGPreconditioner</code></pre>
+<pre><code class="language-julia">gmg_preconditioner(build, Ωₕ::AbstractMeshType; levels = nothing, cycle = :V, ν₁ = 2, ν₂ = 2, smoother = chebyshev_smoother) -&gt; GMGPreconditioner</code></pre>
 </div>
 <p>The geometric multigrid preconditioner of the form <code class="md-code-inline">build(gridspace(Ωₕ))</code>. <code class="md-code-inline">ldiv!(y, P, x)</code> runs one cycle for <code class="md-code-inline">A y = x</code> from <code class="md-code-inline">y = 0</code> over the hierarchy <a href="../../api/solvers/#Bramble.GeometricMeshHierarchy"><code class="md-code-inline">GeometricMeshHierarchy</code></a><code class="md-code-inline">(Ωₕ, levels)</code>. Each level <code class="md-code-inline">l</code> is rediscretised, so its form is <code class="md-code-inline">build(gridspace(H[l]))</code>, applied through <a href="../../api/forms/#Bramble.matrix_free_operator"><code class="md-code-inline">matrix_free_operator</code></a> under the backend&#39;s execution policy, and smoothed by <code class="md-code-inline">smoother(op)</code>. Levels are joined by <a href="../../api/solvers/#Bramble.prolongate!"><code class="md-code-inline">prolongate!</code></a> and <a href="../../api/solvers/#Bramble.coarsen!"><code class="md-code-inline">coarsen!</code></a> (<code class="md-code-inline">Pᵀ</code>, unscaled, since Bramble&#39;s forms carry the discrete measure). The coarsest level&#39;s matrix is assembled, stored dense and LU-factorised once, and solved exactly.</p>
 <p>A V-cycle on level <code class="md-code-inline">l</code> smooths <code class="md-code-inline">ν₁</code> times, restricts the residual, runs one cycle on level <code class="md-code-inline">l - 1</code> from zero (two for a W-cycle), adds the prolongated correction and smooths <code class="md-code-inline">ν₂</code> times with the adjoint smoother (a <a href="../../api/solvers/#Bramble.RedBlackGaussSeidel"><code class="md-code-inline">RedBlackGaussSeidel</code></a> runs black then red). With <code class="md-code-inline">ν₁ == ν₂</code> and an SPD <code class="md-code-inline">A</code>, the V- and W-cycles are symmetric positive definite, and conjugate gradients may use them (<code class="md-code-inline">Pl = P</code> in <code class="md-code-inline">LinearSolve</code>&#39;s <code class="md-code-inline">KrylovJL_CG</code>). The full multigrid cycle <code class="md-code-inline">:FMG</code> (<a href="../../api/solvers/#Bramble.fmg!"><code class="md-code-inline">fmg!</code></a>) is a linear operator but not symmetric.</p>
@@ -1177,7 +1177,7 @@ true</code></pre>
 </li>
 <li><p><code class="md-code-inline">ν₁</code>, <code class="md-code-inline">ν₂</code>: The number of <a href="../../api/solvers/#Bramble.smooth!"><code class="md-code-inline">smooth!</code></a> calls before and after the coarse correction (<code class="md-code-inline">2</code> each by default).</p>
 </li>
-<li><p><code class="md-code-inline">smoother</code>: A function of a level&#39;s <a href="../../api/forms/#Bramble.MatrixFreeOperator"><code class="md-code-inline">MatrixFreeOperator</code></a> returning its <a href="../../api/solvers/#Bramble.AbstractSmoother"><code class="md-code-inline">AbstractSmoother</code></a> (default: <code class="md-code-inline">op -&gt; chebyshev_smoother(op)</code>, degree 2, which damped most per product with <code class="md-code-inline">A</code> in the two-grid measurements of <a href="../../api/solvers/#Bramble.chebyshev_smoother"><code class="md-code-inline">chebyshev_smoother</code></a>). A smoother other than the three Bramble provides is post-smoothed with <code class="md-code-inline">smooth!</code> as well, so it must be self-adjoint in the <code class="md-code-inline">A</code> inner product for the cycle to be symmetric.</p>
+<li><p><code class="md-code-inline">smoother</code>: A function of a level&#39;s <a href="../../api/forms/#Bramble.MatrixFreeOperator"><code class="md-code-inline">MatrixFreeOperator</code></a> returning its <a href="../../api/solvers/#Bramble.AbstractSmoother"><code class="md-code-inline">AbstractSmoother</code></a> (default: <code class="md-code-inline">chebyshev_smoother</code>, degree 2, which damped most per product with <code class="md-code-inline">A</code> in the two-grid measurements of <a href="../../api/solvers/#Bramble.chebyshev_smoother"><code class="md-code-inline">chebyshev_smoother</code></a>). A smoother other than the three Bramble provides is post-smoothed with <code class="md-code-inline">smooth!</code> as well, so it must be self-adjoint in the <code class="md-code-inline">A</code> inner product for the cycle to be symmetric.</p>
 </li>
 </ul>
 <p><strong>Returns</strong></p>
@@ -1255,12 +1255,12 @@ x, y = rand(33^2), rand(33^2)
 <div class="md-docstring" id="Bramble.gmg_solve">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.gmg_solve</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L572-L638" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L563-L629" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">gmg_solve(build, Ωₕ::AbstractMeshType, b; levels = nothing, cycle = :V, ν₁ = 2, ν₂ = 2, smoother = op -&gt; chebyshev_smoother(op), tol = nothing, maxiters = 100) -&gt; VectorElement</code></pre>
+<pre><code class="language-julia">gmg_solve(build, Ωₕ::AbstractMeshType, b; levels = nothing, cycle = :V, ν₁ = 2, ν₂ = 2, smoother = chebyshev_smoother, tol = nothing, maxiters = 100) -&gt; VectorElement</code></pre>
 </div>
 <p>The solution of <code class="md-code-inline">A u = b</code> by multigrid iteration, with <code class="md-code-inline">A</code> the matrix of <code class="md-code-inline">build(gridspace(Ωₕ))</code>: from <code class="md-code-inline">u = 0</code>, cycles of <a href="../../api/solvers/#Bramble.gmg_preconditioner"><code class="md-code-inline">gmg_preconditioner</code></a><code class="md-code-inline">(build, Ωₕ; levels, cycle, ν₁, ν₂, smoother)</code> repeat until the residual satisfies <code class="md-code-inline">‖b - A u‖ ≤ tol ‖b‖</code> (2-norm). A <code class="md-code-inline">:V</code> or <code class="md-code-inline">:W</code> cycle is repeated as itself; <code class="md-code-inline">:FMG</code> runs <a href="../../api/solvers/#Bramble.fmg!"><code class="md-code-inline">fmg!</code></a> once and V-cycles after it. Each cycle costs one more product with <code class="md-code-inline">A</code> for the residual.</p>
 <p>This is a stationary iteration: its contraction per cycle is the cycle&#39;s, so where point smoothers stall (stretched cells, see <a href="../../api/solvers/#Bramble.gmg_preconditioner"><code class="md-code-inline">gmg_preconditioner</code></a>), conjugate gradients preconditioned by the V-cycle converges in fewer cycles. <code class="md-code-inline">A</code> needs no symmetry here, but the cycle must contract. As in <a href="../../api/solvers/#Bramble.gmg_preconditioner"><code class="md-code-inline">gmg_preconditioner</code></a>, every grid function in the form must be built from <code class="md-code-inline">W</code> inside <code class="md-code-inline">build</code>.</p>
@@ -1318,7 +1318,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.v_cycle!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.v_cycle!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L328-L371" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L326-L369" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1373,7 +1373,7 @@ v_cycle!(x, P, b)
 <div class="md-docstring" id="Bramble.w_cycle!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.w_cycle!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L378-L413" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L376-L411" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1422,7 +1422,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.fmg!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.fmg!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L420-L461" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L418-L459" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1540,7 +1540,7 @@ u = fact \ F</code></pre>
 <div class="md-docstring" id="Bramble.refactor!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.refactor!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/sparse_solvers.jl#L173-L209" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/sparse_solvers.jl#L214-L250" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1577,7 +1577,7 @@ refactor!(fact::Factorization, a::BilinearForm; dirichlet = nothing, dirichlet_c
 <div class="md-docstring" id="Bramble.sparse_refactor!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.sparse_refactor!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/sparse_solvers.jl#L242-L247" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/sparse_solvers.jl#L282-L287" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1645,7 +1645,7 @@ u = fact \ F</code></pre>
 <div class="md-docstring" id="Bramble.suitesparse_solve">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.suitesparse_solve</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/suitesparse_solver.jl#L69-L83" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/suitesparse_solver.jl#L68-L82" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1663,7 +1663,7 @@ suitesparse_solve(a::BilinearForm, l::LinearForm; dirichlet = nothing, dirichlet
 <div class="md-docstring" id="Bramble.suitesparse_refactor!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.suitesparse_refactor!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/suitesparse_solver.jl#L100-L123" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/suitesparse_solver.jl#L98-L121" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1681,7 +1681,7 @@ suitesparse_solve(a::BilinearForm, l::LinearForm; dirichlet = nothing, dirichlet
 <div class="md-docstring" id="Bramble.suitesparse_qr_factorize">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.suitesparse_qr_factorize</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/suitesparse_solver.jl#L151-L176" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/suitesparse_solver.jl#L140-L166" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1692,7 +1692,7 @@ suitesparse_qr_factorize(a::BilinearForm; dirichlet = nothing, dirichlet_compone
 </div>
 <p>Compute the sparse direct QR factorization of <code class="md-code-inline">A</code> (or the assembled matrix of <code class="md-code-inline">a</code>) using SuiteSparse&#39;s SPQR, suited to overdetermined least-squares systems and the rectangular blocks of a constrained saddle-point form. Unlike <a href="../../api/solvers/#Bramble.suitesparse_factorize"><code class="md-code-inline">suitesparse_factorize</code></a>, <code class="md-code-inline">A</code> need not be square, and this needs only <code class="md-code-inline">SparseArrays</code> – already a dependency of Bramble, no <code class="md-code-inline">using SuiteSparse</code> required.</p>
 <p>A <code class="md-code-inline">BilinearForm</code> on a dense or CSR backend is converted to <code class="md-code-inline">SparseMatrixCSC</code> first.</p>
-<p><code class="md-code-inline">kwargs</code> (<code class="md-code-inline">tol</code>, <code class="md-code-inline">ordering</code>, ...) are forwarded to <code class="md-code-inline">SparseArrays.SPQR.qr</code>.</p>
+<p><code class="md-code-inline">kwargs</code> (<code class="md-code-inline">tol</code>, <code class="md-code-inline">ordering</code>, ...) are forwarded to <code class="md-code-inline">SparseArrays.SPQR.qr</code>. The form method refuses <code class="md-code-inline">symmetrize</code> with an <code class="md-code-inline">ArgumentError</code>, as <a href="../../api/solvers/#Bramble.suitesparse_factorize"><code class="md-code-inline">suitesparse_factorize</code></a> does.</p>
 <p><strong>Examples</strong></p>
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
@@ -1707,7 +1707,7 @@ u = fact \ F</code></pre>
 <div class="md-docstring" id="Bramble.suitesparse_qr_solve">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.suitesparse_qr_solve</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/suitesparse_solver.jl#L195-L206" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/suitesparse_solver.jl#L185-L196" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1804,7 +1804,7 @@ u = fact \ F</code></pre>
 <div class="md-docstring" id="Bramble.accelerate_solve">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.accelerate_solve</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/accelerate_solver.jl#L159-L177" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/accelerate_solver.jl#L155-L173" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1822,7 +1822,7 @@ accelerate_solve(a::BilinearForm, l::LinearForm; dirichlet = nothing, dirichlet_
 <div class="md-docstring" id="Bramble.accelerate_refactor!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.accelerate_refactor!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/accelerate_solver.jl#L200-L219" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/accelerate_solver.jl#L191-L210" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1900,7 +1900,7 @@ u = fact \ F</code></pre>
 <div class="md-docstring" id="Bramble.mumps_solve">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.mumps_solve</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/mumps_solver.jl#L84-L117" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/mumps_solver.jl#L83-L116" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1939,7 +1939,7 @@ u = mumps_solve(A, F)</code></pre>
 <div class="md-docstring" id="Bramble.mumps_refactor!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.mumps_refactor!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/mumps_solver.jl#L134-L148" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/mumps_solver.jl#L132-L146" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1997,7 +1997,7 @@ u = fact \ F</code></pre>
 <div class="md-docstring" id="Bramble.sparspak_solve">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.sparspak_solve</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/sparspak_solver.jl#L79-L109" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/sparspak_solver.jl#L80-L110" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -2077,6 +2077,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=5b15821b"></script>
+  <script src="../../assets/materialdocs.js?v=8f30923f"></script>
 </body>
 </html>

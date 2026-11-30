@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CSR direct solve — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=f2763c24">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=86744df2">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="CSR direct solve — Bramble.jl">
   <meta property="og:title" content="CSR direct solve — Bramble.jl">
@@ -106,12 +106,12 @@
       <article class="md-article">
       <div class="md-article-actions"><a class="md-icon-btn md-edit-link" href="https://github.com/gpena/Bramble.jl/blob/main/docs/src/internals/csr_solvers.md#" title="Edit source on GitHub" aria-label="Edit source on GitHub"><svg class="md-icon" viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true" focusable="false"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 000-1.41l-2.34-2.34a.996.996 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></a></div>
 <h1 id="CSR-direct-solve" class="md-heading">CSR direct solve<a href="#CSR-direct-solve" class="md-heading-anchor" aria-label="Link to this section">#</a></h1>
-<p>No backend solver has a native <code class="md-code-inline">SparseMatrixCSR</code> path. <code class="md-code-inline">pde_solve</code>, <code class="md-code-inline">sparse_factorize</code> and <code class="md-code-inline">refactor!</code> convert a CSR matrix to <code class="md-code-inline">SparseMatrixCSC</code> first, a re-layout of the triplets that costs O(nnz) and reads the index base off <code class="md-code-inline">rowptr</code>, so a zero-based matrix converts too. The function is <code class="md-code-inline">_csr_to_csc</code> in <code class="md-code-inline">src/solvers/sparse_solvers.jl</code>.</p>
+<p>No backend solver has a native <code class="md-code-inline">SparseMatrixCSR</code> path. <code class="md-code-inline">pde_solve</code>, <code class="md-code-inline">sparse_factorize</code> and <code class="md-code-inline">refactor!</code> convert a CSR matrix to <code class="md-code-inline">SparseMatrixCSC</code> first, a re-layout of the triplets that costs O(nnz) and reads the index base off <code class="md-code-inline">rowptr</code>, so a zero-based matrix converts too. The function is <code class="md-code-inline">_csr_to_csc</code> in <code class="md-code-inline">ext/BrambleSparseMatricesCSRExt.jl</code>, which adds the <code class="md-code-inline">SparseMatrixCSR</code> methods of these entry points and of <code class="md-code-inline">accelerate_factorize</code>.</p>
 <h2 id="Refilling-a-VectorElement-from-a-factorization" class="md-heading">Refilling a <code class="md-code-inline">VectorElement</code> from a factorization<a href="#Refilling-a-VectorElement-from-a-factorization" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
 <div class="md-docstring" id="LinearAlgebra.ldiv!-Tuple{Bramble.VectorElement, LinearAlgebra.Factorization, AbstractVector}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>LinearAlgebra.ldiv!</code> — <span class="md-docstring-sig">Tuple{Bramble.VectorElement, LinearAlgebra.Factorization, AbstractVector}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vectorelement.jl#L253-L278" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vectorelement.jl#L233-L258" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -149,6 +149,6 @@ ldiv!(uₕ, factorize(A), F)</code></pre>
   <script>hljs.highlightAll();</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=f2763c24"></script>
+  <script src="../../assets/materialdocs.js?v=86744df2"></script>
 </body>
 </html>

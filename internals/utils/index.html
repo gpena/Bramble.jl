@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Utilities — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=2d16913d">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=42de714c">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Utilities — Bramble.jl">
   <meta property="og:title" content="Utilities — Bramble.jl">
@@ -107,10 +107,10 @@
       <div class="md-article-actions"><a class="md-icon-btn md-edit-link" href="https://github.com/gpena/Bramble.jl/blob/main/docs/src/internals/utils.md#" title="Edit source on GitHub" aria-label="Edit source on GitHub"><svg class="md-icon" viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true" focusable="false"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 000-1.41l-2.34-2.34a.996.996 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></a></div>
 <h1 id="Utilities" class="md-heading">Utilities<a href="#Utilities" class="md-heading-anchor" aria-label="Link to this section">#</a></h1>
 <h2 id="Backend" class="md-heading">Backend<a href="#Backend" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
-<div class="md-docstring" id="Base.eltype-Union{Tuple{Bramble.Backend{VT, MT, EP}}, Tuple{EP}, Tuple{MT}, Tuple{VT}} where {VT, MT, EP}">
+<div class="md-docstring" id="Base.eltype-Union{Tuple{Type{&lt;:Bramble.Backend{VT, MT, EP}}}, Tuple{EP}, Tuple{MT}, Tuple{VT}} where {VT, MT, EP}">
 <div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Base.eltype</code> — <span class="md-docstring-sig">Union{Tuple{Bramble.Backend{VT, MT, EP}}, Tuple{EP}, Tuple{MT}, Tuple{VT}} where {VT, MT, EP}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L681-L686" title="View source">source</a>
+<h4 class="md-docstring-binding"><code>Base.eltype</code> — <span class="md-docstring-sig">Union{Tuple{Type{&lt;:Bramble.Backend{VT, MT, EP}}}, Tuple{EP}, Tuple{MT}, Tuple{VT}} where {VT, MT, EP}</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L692-L697" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -124,7 +124,7 @@ eltype(::Type{&lt;:Backend{VT}}) -&gt; Type</code></pre>
 <div class="md-docstring" id="Bramble._gpu_functional-Tuple{Val}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._gpu_functional</code> — <span class="md-docstring-sig">Tuple{Val}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L783-L801" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L793-L812" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -132,7 +132,7 @@ eltype(::Type{&lt;:Backend{VT}}) -&gt; Type</code></pre>
 <pre><code class="language-julia">_gpu_functional(::Val{name}) -&gt; Bool</code></pre>
 </div>
 <p>Whether the GPU extension named by <code class="md-code-inline">name</code> (a <code class="md-code-inline">Symbol</code>, e.g. <code class="md-code-inline">:metal</code>) has a functional device, not merely that the corresponding package loaded.</p>
-<p>Defaults to <code class="md-code-inline">false</code> for every name: loading a GPU package extension (<code class="md-code-inline">using Metal</code>, and in future <code class="md-code-inline">using CUDA</code>/<code class="md-code-inline">using AMDGPU</code>) succeeds on any platform, whether or not that host actually has the accelerator&#39;s hardware and drivers – it degrades gracefully rather than erroring. <code class="md-code-inline">ext/BrambleMetalExt.jl</code> overrides this for <code class="md-code-inline">Val(:metal)</code> with <code class="md-code-inline">Metal.functional()</code>, the one call that actually probes the device. <a href="../../api/utilities/#Bramble.gpu_backend"><code class="md-code-inline">gpu_backend</code></a> requires both this and the extension being loaded.</p>
+<p>Defaults to <code class="md-code-inline">false</code> for every name: loading a GPU package extension (<code class="md-code-inline">using Metal</code>, and in future <code class="md-code-inline">using CUDA</code>/<code class="md-code-inline">using AMDGPU</code>) succeeds on any platform, whether or not that host actually has the accelerator&#39;s hardware and drivers – it degrades gracefully rather than erroring. <code class="md-code-inline">ext/BrambleMetalExt.jl</code> adds a method for <code class="md-code-inline">Val(:metal)</code> that answers <code class="md-code-inline">Metal.functional()</code>, the one call that actually probes the device. A method returns only its backend&#39;s own answer: <a href="../../api/utilities/#Bramble.gpu_backend"><code class="md-code-inline">gpu_backend</code></a> reads the test hook <code class="md-code-inline">_gpu_functional_override</code> before it calls this. It requires both this and the extension being loaded.</p>
 <p>It is declared with the generic <code class="md-code-inline">::Val</code> signature (rather than <code class="md-code-inline">::Val{:metal}</code> itself) so that <code class="md-code-inline">BrambleMetalExt</code>&#39;s own <code class="md-code-inline">Val(:metal)</code> method is strictly more specific than this stub – otherwise the extension&#39;s method would silently overwrite this one instead of adding to it, which precompilation reports as method overwriting.</p>
 </div>
 </div>
@@ -140,7 +140,7 @@ eltype(::Type{&lt;:Backend{VT}}) -&gt; Type</code></pre>
 <div class="md-docstring" id="Bramble.MarkedIndices">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.MarkedIndices</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L641-L652" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L710-L721" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -154,7 +154,7 @@ eltype(::Type{&lt;:Backend{VT}}) -&gt; Type</code></pre>
 <div class="md-docstring" id="Bramble.MarkedIndicesUnion">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.MarkedIndicesUnion</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L674-L687" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L743-L756" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -169,7 +169,7 @@ eltype(::Type{&lt;:Backend{VT}}) -&gt; Type</code></pre>
 <div class="md-docstring" id="Bramble._LastAxisChunks">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._LastAxisChunks</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L453-L462" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L519-L528" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -183,7 +183,7 @@ eltype(::Type{&lt;:Backend{VT}}) -&gt; Type</code></pre>
 <div class="md-docstring" id="Bramble._band_count-Tuple{Int64, Int64, Int64}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._band_count</code> — <span class="md-docstring-sig">Tuple{Int64, Int64, Int64}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L436-L445" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L502-L511" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -197,7 +197,7 @@ eltype(::Type{&lt;:Backend{VT}}) -&gt; Type</code></pre>
 <div class="md-docstring" id="Bramble._band_range-Tuple{AbstractRange, Int64, Int64}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._band_range</code> — <span class="md-docstring-sig">Tuple{AbstractRange, Int64, Int64}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L416-L428" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L482-L494" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -212,7 +212,7 @@ eltype(::Type{&lt;:Backend{VT}}) -&gt; Type</code></pre>
 <div class="md-docstring" id="Bramble._dot-Tuple{AbstractVector, AbstractVector, AbstractVector}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._dot</code> — <span class="md-docstring-sig">Tuple{AbstractVector, AbstractVector, AbstractVector}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L788-L815" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L857-L884" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -245,7 +245,7 @@ eltype(::Type{&lt;:Backend{VT}}) -&gt; Type</code></pre>
 <div class="md-docstring" id="Bramble._dot-Tuple{Bramble.DeviceLocality, Bramble.GpuPolicy, AbstractVector, AbstractVector, AbstractVector}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._dot</code> — <span class="md-docstring-sig">Tuple{Bramble.DeviceLocality, Bramble.GpuPolicy, AbstractVector, AbstractVector, AbstractVector}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L1094-L1103" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L1211-L1220" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -263,20 +263,20 @@ eltype(::Type{&lt;:Backend{VT}}) -&gt; Type</code></pre>
 <div class="md-docstring" id="Bramble._dot-Tuple{Bramble.ExecutionPolicy, Any, Any, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._dot</code> — <span class="md-docstring-sig">Tuple{Bramble.ExecutionPolicy, Any, Any, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L1060-L1067" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L1149-L1157" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
 <pre><code class="language-julia">_dot(policy::ExecutionPolicy, u, w, v) -&gt; Number</code></pre>
 </div>
-<p>Policy-dispatched <a href="../../internals/space/#Bramble._dot-Union{Tuple{D}, Tuple{Bramble.DeviceLocality, Bramble.GpuPolicy, AbstractVector, Bramble.SeparableWeights{D, T} where T, AbstractVector}} where D"><code class="md-code-inline">_dot</code></a>: derives the locality from <code class="md-code-inline">policy</code> and dispatches on the pair. On the host, <a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a> reaches the plain three-vector method, <a href="../../api/utilities/#Bramble.CpuThreaded"><code class="md-code-inline">CpuThreaded</code></a> reaches <a href="../../internals/utils/#Bramble._threaded_dot-Tuple{AbstractVector, AbstractVector, AbstractVector}"><code class="md-code-inline">_threaded_dot</code></a> and <a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a> reaches <a href="../../internals/utils/#Bramble._batch_dot-Tuple{Any, Any, Any}"><code class="md-code-inline">_batch_dot</code></a>; a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a> reaches the device methods below.</p>
+<p>Policy-dispatched <a href="../../internals/space/#Bramble._dot-Union{Tuple{D}, Tuple{Bramble.DeviceLocality, Bramble.GpuPolicy, AbstractVector, Bramble.SeparableWeights{D, T} where T, AbstractVector}} where D"><code class="md-code-inline">_dot</code></a>: derives the locality from <code class="md-code-inline">policy</code> and dispatches on the pair. On the host, <a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a> reaches the plain three-vector method, <a href="../../api/utilities/#Bramble.CpuThreaded"><code class="md-code-inline">CpuThreaded</code></a> reaches <a href="../../internals/utils/#Bramble._threaded_dot-Tuple{AbstractVector, AbstractVector, AbstractVector}"><code class="md-code-inline">_threaded_dot</code></a>, <a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a> reaches <a href="../../internals/utils/#Bramble._batch_dot-Tuple{Any, Any, Any}"><code class="md-code-inline">_batch_dot</code></a> and <a href="../../api/utilities/#Bramble.CpuThreadTeams"><code class="md-code-inline">CpuThreadTeams</code></a> runs <code class="md-code-inline">_threaded_dot</code>&#39;s bands on the team; a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a> reaches the device methods below.</p>
 </div>
 </div>
 <div class="md-docstring" id="Bramble._dot_band-Tuple{Any, Any, Any, Any, Int64, Int64}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._dot_band</code> — <span class="md-docstring-sig">Tuple{Any, Any, Any, Any, Int64, Int64}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L931-L944" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L1020-L1033" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -290,7 +290,7 @@ eltype(::Type{&lt;:Backend{VT}}) -&gt; Type</code></pre>
 <div class="md-docstring" id="Bramble._dot_masked-Tuple{AbstractVector, AbstractVector, AbstractVector, BitVector}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._dot_masked</code> — <span class="md-docstring-sig">Tuple{AbstractVector, AbstractVector, AbstractVector, BitVector}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L829-L852" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L898-L921" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -324,7 +324,7 @@ eltype(::Type{&lt;:Backend{VT}}) -&gt; Type</code></pre>
 <div class="md-docstring" id="Bramble._dot_masked-Tuple{Bramble.DeviceLocality, Bramble.GpuPolicy, AbstractVector, AbstractVector, AbstractVector, BitVector}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._dot_masked</code> — <span class="md-docstring-sig">Tuple{Bramble.DeviceLocality, Bramble.GpuPolicy, AbstractVector, AbstractVector, AbstractVector, BitVector}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L1112-L1121" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L1229-L1238" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -342,7 +342,7 @@ eltype(::Type{&lt;:Backend{VT}}) -&gt; Type</code></pre>
 <div class="md-docstring" id="Bramble._dot_masked-Tuple{Bramble.DeviceLocality, Bramble.GpuPolicy, AbstractVector, AbstractVector, AbstractVector, Bramble.MarkedIndicesUnion}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._dot_masked</code> — <span class="md-docstring-sig">Tuple{Bramble.DeviceLocality, Bramble.GpuPolicy, AbstractVector, AbstractVector, AbstractVector, Bramble.MarkedIndicesUnion}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L1133-L1142" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L1250-L1259" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -360,7 +360,7 @@ eltype(::Type{&lt;:Backend{VT}}) -&gt; Type</code></pre>
 <div class="md-docstring" id="Bramble._dot_masked-Tuple{Bramble.ExecutionPolicy, Vararg{Any, 4}}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._dot_masked</code> — <span class="md-docstring-sig">Tuple{Bramble.ExecutionPolicy, Vararg{Any, 4}}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L1070-L1075" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L1160-L1165" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -373,7 +373,7 @@ eltype(::Type{&lt;:Backend{VT}}) -&gt; Type</code></pre>
 <div class="md-docstring" id="Bramble._dot_masked_band-Tuple{Any, Any, Any, Union{Bramble.MarkedIndicesUnion, BitVector}, Any, Int64, Int64}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._dot_masked_band</code> — <span class="md-docstring-sig">Tuple{Any, Any, Any, Union{Bramble.MarkedIndicesUnion, BitVector}, Any, Int64, Int64}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L989-L1000" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L1078-L1089" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -386,7 +386,7 @@ eltype(::Type{&lt;:Backend{VT}}) -&gt; Type</code></pre>
 <div class="md-docstring" id="Bramble._effective_parallel_policy-Tuple{Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._effective_parallel_policy</code> — <span class="md-docstring-sig">Tuple{Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L242-L254" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L253-L265" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -399,7 +399,7 @@ eltype(::Type{&lt;:Backend{VT}}) -&gt; Type</code></pre>
 <div class="md-docstring" id="Bramble._in_threaded_region-Tuple{}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._in_threaded_region</code> — <span class="md-docstring-sig">Tuple{}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L259-L270" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L270-L281" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -412,7 +412,7 @@ eltype(::Type{&lt;:Backend{VT}}) -&gt; Type</code></pre>
 <div class="md-docstring" id="Bramble._is_static_nesting_error-Tuple{Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._is_static_nesting_error</code> — <span class="md-docstring-sig">Tuple{Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L273-L279" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L284-L290" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -425,7 +425,7 @@ eltype(::Type{&lt;:Backend{VT}}) -&gt; Type</code></pre>
 <div class="md-docstring" id="Bramble._last_axis_chunks-Union{Tuple{D}, Tuple{CartesianIndices{D, R} where R&lt;:NTuple{D, OrdinalRange{Int64, Int64}}, Integer}} where D">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._last_axis_chunks</code> — <span class="md-docstring-sig">Union{Tuple{D}, Tuple{CartesianIndices{D, R} where R&lt;:NTuple{D, OrdinalRange{Int64, Int64}}, Integer}} where D</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L469-L474" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L535-L540" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -438,7 +438,7 @@ eltype(::Type{&lt;:Backend{VT}}) -&gt; Type</code></pre>
 <div class="md-docstring" id="Bramble._serial_for!-Tuple{Any, Any, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._serial_for!</code> — <span class="md-docstring-sig">Tuple{Any, Any, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L399-L408" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L465-L474" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -460,7 +460,7 @@ eltype(::Type{&lt;:Backend{VT}}) -&gt; Type</code></pre>
 <div class="md-docstring" id="Bramble._static_bands!-Union{Tuple{N}, Tuple{F}, Tuple{F, Int64, Vararg{Any, N}}} where {F, N}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._static_bands!</code> — <span class="md-docstring-sig">Union{Tuple{N}, Tuple{F}, Tuple{F, Int64, Vararg{Any, N}}} where {F, N}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L349-L356" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L360-L367" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -474,7 +474,7 @@ _serial_bands!(f, nbands::Int, args...) -&gt; Nothing</code></pre>
 <div class="md-docstring" id="Bramble._static_or_serial-Union{Tuple{N}, Tuple{G}, Tuple{F}, Tuple{F, G, Vararg{Any, N}}} where {F, G, N}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._static_or_serial</code> — <span class="md-docstring-sig">Union{Tuple{N}, Tuple{G}, Tuple{F}, Tuple{F, G, Vararg{Any, N}}} where {F, G, N}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L286-L309" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L297-L320" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -490,7 +490,7 @@ _serial_bands!(f, nbands::Int, args...) -&gt; Nothing</code></pre>
 <div class="md-docstring" id="Bramble._static_partials!-Union{Tuple{N}, Tuple{F}, Tuple{Any, Int64, F, Vararg{Any, N}}} where {F, N}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._static_partials!</code> — <span class="md-docstring-sig">Union{Tuple{N}, Tuple{F}, Tuple{Any, Int64, F, Vararg{Any, N}}} where {F, N}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L326-L334" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L337-L345" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -504,7 +504,7 @@ _serial_partials!(partials, n::Int, band, args...) -&gt; Nothing</code></pre>
 <div class="md-docstring" id="Bramble._sweep_for!-Union{Tuple{F}, Tuple{Bramble.HostLocality, Bramble.CpuSerial, Any, Any, F}} where F">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._sweep_for!</code> — <span class="md-docstring-sig">Union{Tuple{F}, Tuple{Bramble.HostLocality, Bramble.CpuSerial, Any, Any, F}} where F</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L17-L42" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L17-L43" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -513,13 +513,13 @@ _serial_partials!(partials, n::Int, band, args...) -&gt; Nothing</code></pre>
 _sweep_for!(policy::ExecutionPolicy, v::AbstractArray, idxs, f::Function) -&gt; Nothing</code></pre>
 </div>
 <p>Apply <code class="md-code-inline">f</code> across indices <code class="md-code-inline">idxs</code> and write the result into <code class="md-code-inline">v</code> in place.</p>
-<p>Legality first, strategy second (gpena/Bramble.jl#298): a <a href="../../api/utilities/#Bramble.HostLocality"><code class="md-code-inline">HostLocality</code></a> destination paired with a <a href="../../api/utilities/#Bramble.CpuPolicy"><code class="md-code-inline">CpuPolicy</code></a> dispatches to sequential iteration for <a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a> or static work partitioning across threads for <a href="../../api/utilities/#Bramble.CpuThreaded"><code class="md-code-inline">CpuThreaded</code></a>; a <a href="../../api/utilities/#Bramble.DeviceLocality"><code class="md-code-inline">DeviceLocality</code></a> destination paired with a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a> reaches <a href="../../internals/utils/#Bramble._gpu_for!-NTuple{4, Any}"><code class="md-code-inline">_gpu_for!</code></a>. Any other pairing – a host <code class="md-code-inline">v</code> under a <code class="md-code-inline">GpuPolicy</code>, or a device <code class="md-code-inline">v</code> under a <code class="md-code-inline">CpuPolicy</code> – throws via <a href="../../internals/utils/#Bramble._throw_locality_mismatch-Tuple{Bramble.HostLocality, Any}"><code class="md-code-inline">_throw_locality_mismatch</code></a> rather than indexing <code class="md-code-inline">v</code> element by element or reaching for a device sweep that does not exist.</p>
+<p>Legality first, strategy second (gpena/Bramble.jl#298): a <a href="../../api/utilities/#Bramble.HostLocality"><code class="md-code-inline">HostLocality</code></a> destination paired with a <a href="../../api/utilities/#Bramble.CpuPolicy"><code class="md-code-inline">CpuPolicy</code></a> dispatches to sequential iteration for <a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a> or static work partitioning across threads for <a href="../../api/utilities/#Bramble.CpuThreaded"><code class="md-code-inline">CpuThreaded</code></a> (on the ThreadTeams team for <a href="../../api/utilities/#Bramble.CpuThreadTeams"><code class="md-code-inline">CpuThreadTeams</code></a>); a <a href="../../api/utilities/#Bramble.DeviceLocality"><code class="md-code-inline">DeviceLocality</code></a> destination paired with a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a> reaches <a href="../../internals/utils/#Bramble._gpu_for!-NTuple{4, Any}"><code class="md-code-inline">_gpu_for!</code></a>. Any other pairing – a host <code class="md-code-inline">v</code> under a <code class="md-code-inline">GpuPolicy</code>, or a device <code class="md-code-inline">v</code> under a <code class="md-code-inline">CpuPolicy</code> – throws via <a href="../../internals/utils/#Bramble._throw_locality_mismatch-Tuple{Bramble.HostLocality, Any}"><code class="md-code-inline">_throw_locality_mismatch</code></a> rather than indexing <code class="md-code-inline">v</code> element by element or reaching for a device sweep that does not exist.</p>
 <p>The five-argument method is the seam; the four-argument method is the thin wrapper every caller actually uses, deriving <code class="md-code-inline">loc</code> from the destination array itself (<code class="md-code-inline">locality(typeof(v))</code>) so callers pass a policy alone and never compute a locality.</p>
 <p><strong>Arguments</strong></p>
 <ul class="md-list-tight">
 <li><p><code class="md-code-inline">loc</code>: <a href="../../api/utilities/#Bramble.Locality"><code class="md-code-inline">Locality</code></a> of the destination array (derived, not passed by callers).</p>
 </li>
-<li><p><code class="md-code-inline">policy</code>: Execution policy (<a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a>, <a href="../../api/utilities/#Bramble.CpuThreaded"><code class="md-code-inline">CpuThreaded</code></a>, <a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a> or a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a>).</p>
+<li><p><code class="md-code-inline">policy</code>: Execution policy (<a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a>, <a href="../../api/utilities/#Bramble.CpuThreaded"><code class="md-code-inline">CpuThreaded</code></a>, <a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a>, <a href="../../api/utilities/#Bramble.CpuThreadTeams"><code class="md-code-inline">CpuThreadTeams</code></a> or a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a>).</p>
 </li>
 <li><p><code class="md-code-inline">v</code>: Destination array mutated in place.</p>
 </li>
@@ -533,7 +533,7 @@ _sweep_for!(policy::ExecutionPolicy, v::AbstractArray, idxs, f::Function) -&gt; 
 <div class="md-docstring" id="Bramble._sweep_scatter_for!-Union{Tuple{G}, Tuple{Bramble.HostLocality, Bramble.CpuSerial, Tuple, Any, G}} where G">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._sweep_scatter_for!</code> — <span class="md-docstring-sig">Union{Tuple{G}, Tuple{Bramble.HostLocality, Bramble.CpuSerial, Tuple, Any, G}} where G</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L536-L559" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L602-L626" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -542,13 +542,13 @@ _sweep_for!(policy::ExecutionPolicy, v::AbstractArray, idxs, f::Function) -&gt; 
 _sweep_scatter_for!(policy::ExecutionPolicy, mats::Tuple, idxs, g::Function) -&gt; Nothing</code></pre>
 </div>
 <p>Evaluate tuple-valued kernel <code class="md-code-inline">g</code> across <code class="md-code-inline">idxs</code> and scatter results into destination arrays <code class="md-code-inline">mats</code>.</p>
-<p>Legality first, strategy second (gpena/Bramble.jl#298), the same shape as <a href="../../internals/utils/#Bramble._sweep_for!-Union{Tuple{F}, Tuple{Bramble.HostLocality, Bramble.CpuSerial, Any, Any, F}} where F"><code class="md-code-inline">_sweep_for!</code></a>: a <a href="../../api/utilities/#Bramble.HostLocality"><code class="md-code-inline">HostLocality</code></a> destination paired with a <a href="../../api/utilities/#Bramble.CpuPolicy"><code class="md-code-inline">CpuPolicy</code></a> dispatches to sequential execution for <a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a> or static multithreaded execution for <a href="../../api/utilities/#Bramble.CpuThreaded"><code class="md-code-inline">CpuThreaded</code></a>; a <a href="../../api/utilities/#Bramble.DeviceLocality"><code class="md-code-inline">DeviceLocality</code></a> destination paired with a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a> reaches <a href="../../internals/utils/#Bramble._gpu_scatter_for!-NTuple{4, Any}"><code class="md-code-inline">_gpu_scatter_for!</code></a>. Any other pairing throws via <a href="../../internals/utils/#Bramble._throw_locality_mismatch-Tuple{Bramble.HostLocality, Any}"><code class="md-code-inline">_throw_locality_mismatch</code></a>.</p>
+<p>Legality first, strategy second (gpena/Bramble.jl#298), the same shape as <a href="../../internals/utils/#Bramble._sweep_for!-Union{Tuple{F}, Tuple{Bramble.HostLocality, Bramble.CpuSerial, Any, Any, F}} where F"><code class="md-code-inline">_sweep_for!</code></a>: a <a href="../../api/utilities/#Bramble.HostLocality"><code class="md-code-inline">HostLocality</code></a> destination paired with a <a href="../../api/utilities/#Bramble.CpuPolicy"><code class="md-code-inline">CpuPolicy</code></a> dispatches to sequential execution for <a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a> or static multithreaded execution for <a href="../../api/utilities/#Bramble.CpuThreaded"><code class="md-code-inline">CpuThreaded</code></a> (on the ThreadTeams team for <a href="../../api/utilities/#Bramble.CpuThreadTeams"><code class="md-code-inline">CpuThreadTeams</code></a>); a <a href="../../api/utilities/#Bramble.DeviceLocality"><code class="md-code-inline">DeviceLocality</code></a> destination paired with a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a> reaches <a href="../../internals/utils/#Bramble._gpu_scatter_for!-NTuple{4, Any}"><code class="md-code-inline">_gpu_scatter_for!</code></a>. Any other pairing throws via <a href="../../internals/utils/#Bramble._throw_locality_mismatch-Tuple{Bramble.HostLocality, Any}"><code class="md-code-inline">_throw_locality_mismatch</code></a>.</p>
 <p>The five-argument method is the seam; the four-argument method is the thin wrapper every caller actually uses, deriving <code class="md-code-inline">loc</code> from the first destination array (<code class="md-code-inline">locality(typeof(mats[1]))</code>) so callers pass a policy alone and never compute a locality.</p>
 <p><strong>Arguments</strong></p>
 <ul class="md-list-tight">
 <li><p><code class="md-code-inline">loc</code>: <a href="../../api/utilities/#Bramble.Locality"><code class="md-code-inline">Locality</code></a> of the destination arrays (derived, not passed by callers).</p>
 </li>
-<li><p><code class="md-code-inline">policy</code>: Execution policy (<a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a>, <a href="../../api/utilities/#Bramble.CpuThreaded"><code class="md-code-inline">CpuThreaded</code></a>, <a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a> or a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a>).</p>
+<li><p><code class="md-code-inline">policy</code>: Execution policy (<a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a>, <a href="../../api/utilities/#Bramble.CpuThreaded"><code class="md-code-inline">CpuThreaded</code></a>, <a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a>, <a href="../../api/utilities/#Bramble.CpuThreadTeams"><code class="md-code-inline">CpuThreadTeams</code></a> or a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a>).</p>
 </li>
 <li><p><code class="md-code-inline">mats</code>: Tuple of destination arrays mutated in place.</p>
 </li>
@@ -562,7 +562,7 @@ _sweep_scatter_for!(policy::ExecutionPolicy, mats::Tuple, idxs, g::Function) -&g
 <div class="md-docstring" id="Bramble._threaded_axis_for!-Union{Tuple{F}, Tuple{Any, CartesianIndices, F}} where F">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._threaded_axis_for!</code> — <span class="md-docstring-sig">Union{Tuple{F}, Tuple{Any, CartesianIndices, F}} where F</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L491-L496" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L557-L562" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -575,7 +575,7 @@ _sweep_scatter_for!(policy::ExecutionPolicy, mats::Tuple, idxs, g::Function) -&g
 <div class="md-docstring" id="Bramble._threaded_dot-Tuple{AbstractVector, AbstractVector, AbstractVector}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._threaded_dot</code> — <span class="md-docstring-sig">Tuple{AbstractVector, AbstractVector, AbstractVector}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L895-L916" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L984-L1005" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -595,7 +595,7 @@ _sweep_scatter_for!(policy::ExecutionPolicy, mats::Tuple, idxs, g::Function) -&g
 <div class="md-docstring" id="Bramble._threaded_dot_masked-Tuple{AbstractVector, AbstractVector, AbstractVector, Union{Bramble.MarkedIndicesUnion, BitVector}}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._threaded_dot_masked</code> — <span class="md-docstring-sig">Tuple{AbstractVector, AbstractVector, AbstractVector, Union{Bramble.MarkedIndicesUnion, BitVector}}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L953-L973" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L1042-L1062" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -614,7 +614,7 @@ _sweep_scatter_for!(policy::ExecutionPolicy, mats::Tuple, idxs, g::Function) -&g
 <div class="md-docstring" id="Bramble._threaded_for!-Union{Tuple{F}, Tuple{Any, Any, F}} where F">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._threaded_for!</code> — <span class="md-docstring-sig">Union{Tuple{F}, Tuple{Any, Any, F}} where F</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L371-L382" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L437-L448" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -628,7 +628,7 @@ _sweep_scatter_for!(policy::ExecutionPolicy, mats::Tuple, idxs, g::Function) -&g
 <div class="md-docstring" id="Bramble._threaded_scatter_for!-Union{Tuple{G}, Tuple{Tuple, Any, G}} where G">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._threaded_scatter_for!</code> — <span class="md-docstring-sig">Union{Tuple{G}, Tuple{Tuple, Any, G}} where G</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L579-L588" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L648-L657" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -642,7 +642,7 @@ _sweep_scatter_for!(policy::ExecutionPolicy, mats::Tuple, idxs, g::Function) -&g
 <div class="md-docstring" id="Bramble._throw_locality_mismatch-Tuple{Bramble.HostLocality, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._throw_locality_mismatch</code> — <span class="md-docstring-sig">Tuple{Bramble.HostLocality, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L61-L82" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L72-L93" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -668,7 +668,7 @@ _sweep_scatter_for!(policy::ExecutionPolicy, mats::Tuple, idxs, g::Function) -&g
 <div class="md-docstring" id="Bramble._throw_no_device_sweep-Tuple{Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._throw_no_device_sweep</code> — <span class="md-docstring-sig">Tuple{Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L104-L116" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L115-L127" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -691,7 +691,7 @@ _sweep_scatter_for!(policy::ExecutionPolicy, mats::Tuple, idxs, g::Function) -&g
 <div class="md-docstring" id="Bramble._write_components!-Tuple{Tuple{}, Tuple, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._write_components!</code> — <span class="md-docstring-sig">Tuple{Tuple{}, Tuple, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L523-L529" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L589-L595" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -706,7 +706,7 @@ _sweep_scatter_for!(policy::ExecutionPolicy, mats::Tuple, idxs, g::Function) -&g
 <div class="md-docstring" id="Bramble._batch_axis_for!-Tuple{Any, CartesianIndices, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._batch_axis_for!</code> — <span class="md-docstring-sig">Tuple{Any, CartesianIndices, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L225-L231" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L236-L242" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -719,7 +719,7 @@ _sweep_scatter_for!(policy::ExecutionPolicy, mats::Tuple, idxs, g::Function) -&g
 <div class="md-docstring" id="Bramble._batch_dot-Tuple{Any, Any, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._batch_dot</code> — <span class="md-docstring-sig">Tuple{Any, Any, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L1019-L1025" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L1108-L1114" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -732,7 +732,7 @@ _sweep_scatter_for!(policy::ExecutionPolicy, mats::Tuple, idxs, g::Function) -&g
 <div class="md-docstring" id="Bramble._batch_dot_masked-NTuple{4, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._batch_dot_masked</code> — <span class="md-docstring-sig">NTuple{4, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L1030-L1036" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L1119-L1125" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -745,7 +745,7 @@ _sweep_scatter_for!(policy::ExecutionPolicy, mats::Tuple, idxs, g::Function) -&g
 <div class="md-docstring" id="Bramble._batch_for!-Tuple{Any, Any, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._batch_for!</code> — <span class="md-docstring-sig">Tuple{Any, Any, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L201-L207" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L212-L218" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -755,10 +755,23 @@ _sweep_scatter_for!(policy::ExecutionPolicy, mats::Tuple, idxs, g::Function) -&g
 <p><a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a>&#39;s counterpart of <a href="../../internals/utils/#Bramble._threaded_for!-Union{Tuple{F}, Tuple{Any, Any, F}} where F"><code class="md-code-inline">_threaded_for!</code></a>, filled by <code class="md-code-inline">BramblePolyesterExt</code> (gpena/Bramble.jl#190). Its <code class="md-code-inline">src/</code> method only throws, naming Polyester; <code class="md-code-inline">BramblePolyesterExt</code> defines the one that runs.</p>
 </div>
 </div>
+<div class="md-docstring" id="Bramble._batch_run_bands!-Union{Tuple{N}, Tuple{Any, Int64, Vararg{Any, N}}} where N">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble._batch_run_bands!</code> — <span class="md-docstring-sig">Union{Tuple{N}, Tuple{Any, Int64, Vararg{Any, N}}} where N</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L396-L403" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">_batch_run_bands!(f, nbands::Int, args...) -&gt; Nothing</code></pre>
+</div>
+<p><a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a>&#39;s <code class="md-code-inline">_run_bands!</code>, filled by <code class="md-code-inline">BramblePolyesterExt</code> (one <code class="md-code-inline">f(args..., nbands, b)</code> per band under <code class="md-code-inline">Polyester.@batch</code>). Its <code class="md-code-inline">src/</code> method only throws, naming Polyester; <code class="md-code-inline">BramblePolyesterExt</code> defines the one that runs.</p>
+</div>
+</div>
 <div class="md-docstring" id="Bramble._batch_scatter_for!-Tuple{Tuple, Any, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._batch_scatter_for!</code> — <span class="md-docstring-sig">Tuple{Tuple, Any, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L611-L617" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L680-L686" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -772,7 +785,7 @@ _sweep_scatter_for!(policy::ExecutionPolicy, mats::Tuple, idxs, g::Function) -&g
 <div class="md-docstring" id="Bramble._gpu_for!-NTuple{4, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._gpu_for!</code> — <span class="md-docstring-sig">NTuple{4, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L140-L157" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L151-L168" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -791,7 +804,7 @@ _sweep_scatter_for!(policy::ExecutionPolicy, mats::Tuple, idxs, g::Function) -&g
 <div class="md-docstring" id="Bramble._gpu_scatter_for!-NTuple{4, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._gpu_scatter_for!</code> — <span class="md-docstring-sig">NTuple{4, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L160-L170" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/linear_algebra.jl#L171-L181" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -886,7 +899,7 @@ _sweep_scatter_for!(policy::ExecutionPolicy, mats::Tuple, idxs, g::Function) -&g
 <div class="md-docstring" id="Bramble._crossover-Tuple{Bramble.BackendProfile, Integer}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._crossover</code> — <span class="md-docstring-sig">Tuple{Bramble.BackendProfile, Integer}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend_profile.jl#L118-L123" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend_profile.jl#L137-L142" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -962,41 +975,231 @@ _sweep_scatter_for!(policy::ExecutionPolicy, mats::Tuple, idxs, g::Function) -&g
 </ul>
 </div>
 </div>
-<h2 id="Macros" class="md-heading">Macros<a href="#Macros" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
-<div class="md-docstring" id="Bramble.@forward-Tuple{Any, Any}">
+<h2 id="Pretty-printing" class="md-heading">Pretty printing<a href="#Pretty-printing" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
+<div class="md-docstring" id="Bramble.PrettyPrinter">
 <div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.@forward</code> — <span class="md-docstring-sig">Tuple{Any, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/macros.jl#L1-L28" title="View source">source</a>
+<h4 class="md-docstring-binding"><code>Bramble.PrettyPrinter</code></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/pretty_print.jl#L3-L13" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">@forward T.field functions
-@forward T.field (f, g, ...)</code></pre>
+<pre><code class="language-julia">PrettyPrinter(io::I, indent_level::Int) where {I &lt;: IO}</code></pre>
 </div>
-<p>Generate delegating method definitions forwarding function calls on type <code class="md-code-inline">T</code> to <code class="md-code-inline">x.field</code>.</p>
-<p>For each supplied function <code class="md-code-inline">f</code>, generates an inlined method:</p>
+<p>Helper struct managing visual formatting, indentation, and styled console output.</p>
+<p>Carries no <code class="md-code-inline">compact</code> flag: compact versus detailed is decided by <em>which</em> <code class="md-code-inline">show</code> method the caller reached: two-argument <code class="md-code-inline">show</code> for the embeddable one-liner, <code class="md-code-inline">MIME&quot;text/plain&quot;</code> for the detailed block, rather than by a runtime flag every renderer had to branch on (gpena/Bramble.jl#45). A <code class="md-code-inline">PrettyPrinter</code> is therefore only ever built inside a detailed renderer.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.get_dimension_label-Tuple{Int64}">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.get_dimension_label</code> — <span class="md-docstring-sig">Tuple{Int64}</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/pretty_print.jl#L256-L260" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">@inline f(x::T, args...; kwargs...) = f(x.field, args...; kwargs...)</code></pre>
+<pre><code class="language-julia">get_dimension_label(i::Int) -&gt; String</code></pre>
 </div>
-<p><strong>Examples</strong></p>
+<p>Return the standard coordinate label for dimension index <code class="md-code-inline">i</code>.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.print_colored-Tuple{Bramble.PrettyPrinter, Any}">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.print_colored</code> — <span class="md-docstring-sig">Tuple{Bramble.PrettyPrinter, Any}</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/pretty_print.jl#L40-L44" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">using Bramble: @forward
-
-struct Container
-    data::Vector{Float64}
-end
-
-@forward Container.data (Base.length, Base.size)
-
-c = Container([1.0, 2.0, 3.0])
-length(c) == 3 &amp;&amp; size(c) == (3,)
-
-# output
-true</code></pre>
+<pre><code class="language-julia">print_colored(pp::PrettyPrinter, text; color = :default, bold = false)</code></pre>
 </div>
+<p>Print styled text according to current color settings.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.print_dimension_info-Tuple{Bramble.PrettyPrinter, String, Any, Any, Bool}">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.print_dimension_info</code> — <span class="md-docstring-sig">Tuple{Bramble.PrettyPrinter, String, Any, Any, Bool}</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/pretty_print.jl#L162-L166" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">print_dimension_info(pp::PrettyPrinter, label::String, min_val, max_val, collapsed::Bool)</code></pre>
+</div>
+<p>Print coordinate dimension bounds.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.print_empty_message">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.print_empty_message</code> — <span class="md-docstring-sig">Union{Tuple{Bramble.PrettyPrinter}, Tuple{Bramble.PrettyPrinter, String}}</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/pretty_print.jl#L177-L181" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">print_empty_message(pp::PrettyPrinter, message::String = &quot;(none)&quot;)</code></pre>
+</div>
+<p>Print an empty collection indicator in muted text.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.print_header-Tuple{Bramble.PrettyPrinter, String}">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.print_header</code> — <span class="md-docstring-sig">Tuple{Bramble.PrettyPrinter, String}</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/pretty_print.jl#L53-L57" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">print_header(pp::PrettyPrinter, title::String)</code></pre>
+</div>
+<p>Print a prominent header.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.print_indent-Tuple{Bramble.PrettyPrinter}">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.print_indent</code> — <span class="md-docstring-sig">Tuple{Bramble.PrettyPrinter}</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/pretty_print.jl#L28-L32" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">print_indent(pp::PrettyPrinter)</code></pre>
+</div>
+<p>Print leading spaces corresponding to the current indentation level.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.print_interval-Tuple{Bramble.PrettyPrinter, Any, Any}">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.print_interval</code> — <span class="md-docstring-sig">Tuple{Bramble.PrettyPrinter, Any, Any}</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/pretty_print.jl#L146-L150" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">print_interval(pp::PrettyPrinter, min_val, max_val; collapsed = false)</code></pre>
+</div>
+<p>Print formatted interval endpoints or a collapsed point marker.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.print_joined-Tuple{Any, Bramble.PrettyPrinter, Any}">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.print_joined</code> — <span class="md-docstring-sig">Tuple{Any, Bramble.PrettyPrinter, Any}</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/pretty_print.jl#L112-L126" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">print_joined(f, pp::PrettyPrinter, items; sep = &quot;, &quot;)</code></pre>
+</div>
+<p>Print each of <code class="md-code-inline">items</code> by calling <code class="md-code-inline">f(item)</code>, separating consecutive ones with <code class="md-code-inline">sep</code>.</p>
+<p>Replaces seven hand-rolled variants of the same loop across the geometry and mesh renderers (gpena/Bramble.jl#47): <code class="md-code-inline">i &lt; length(xs) &amp;&amp; print(io, &quot;, &quot;)</code> in five places and a <code class="md-code-inline">first</code> flag in <code class="md-code-inline">print_marker_summary</code>, which had to guard its optional groups. <code class="md-code-inline">f</code> is passed as a closure in the same style as <code class="md-code-inline">_each_marked</code> in <code class="md-code-inline">assembly/dirichlet_constraints.jl</code>, which measured at zero allocations, so the pattern costs nothing here.</p>
+<p><code class="md-code-inline">items</code> may be any iterable; the separator is written <em>before</em> each entry after the first, so an empty or single-element collection prints no separator at all and a caller with optional groups just filters them out rather than tracking whether anything came before.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.print_key_value-Tuple{Bramble.PrettyPrinter, String, String}">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.print_key_value</code> — <span class="md-docstring-sig">Tuple{Bramble.PrettyPrinter, String, String}</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/pretty_print.jl#L92-L96" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">print_key_value(pp::PrettyPrinter, key::String, value::String; key_color = :green, value_color = :blue, separator = &quot; =&gt; &quot;)</code></pre>
+</div>
+<p>Print a key-value pair formatted with distinct colors.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.print_labels_list-Tuple{Bramble.PrettyPrinter, Any}">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.print_labels_list</code> — <span class="md-docstring-sig">Tuple{Bramble.PrettyPrinter, Any}</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/pretty_print.jl#L212-L216" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">print_labels_list(pp::PrettyPrinter, labels; prefix = &quot;Labels: &quot;)</code></pre>
+</div>
+<p>Print a comma-separated list of symbols.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.print_marker_summary">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.print_marker_summary</code> — <span class="md-docstring-sig">Union{Tuple{Bramble.PrettyPrinter, Int64, Int64, Int64}, Tuple{Bramble.PrettyPrinter, Vararg{Int64, 4}}, Tuple{Bramble.PrettyPrinter, Vararg{Int64, 5}}}</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/pretty_print.jl#L188-L193" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">print_marker_summary(pp::PrettyPrinter, n_sym::Int, n_tup::Int, n_cond::Int, n_poly::Int = 0, n_ls::Int = 0)</code></pre>
+</div>
+<p>Print categorized counts of symbols, tuples, function condition markers, polygon markers and level-set markers without intermediate allocations.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.print_section_header-Tuple{Bramble.PrettyPrinter, String}">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.print_section_header</code> — <span class="md-docstring-sig">Tuple{Bramble.PrettyPrinter, String}</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/pretty_print.jl#L64-L68" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">print_section_header(pp::PrettyPrinter, title::String)</code></pre>
+</div>
+<p>Print a section header with accent color.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.print_type_header-Tuple{IO, AbstractString, Integer, Type}">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.print_type_header</code> — <span class="md-docstring-sig">Tuple{IO, AbstractString, Integer, Type}</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/pretty_print.jl#L75-L81" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">print_type_header(io::IO, name::AbstractString, D::Integer, T::Type) -&gt; Nothing</code></pre>
+</div>
+<p>Print the styled header <code class="md-code-inline">name {nD, T}</code> that opens a detailed <code class="md-code-inline">show</code> block: the name in bold cyan, then the dimension and element type in yellow. Writes no colon or newline, so the caller ends the line.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.print_value-Tuple{Bramble.PrettyPrinter, Any}">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.print_value</code> — <span class="md-docstring-sig">Tuple{Bramble.PrettyPrinter, Any}</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/pretty_print.jl#L137-L141" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">print_value(pp::PrettyPrinter, value)</code></pre>
+</div>
+<p>Print a colored value.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.show_block-Tuple{Any, IO}">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.show_block</code> — <span class="md-docstring-sig">Tuple{Any, IO}</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/pretty_print.jl#L226-L241" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">show_block(f, io::IO)</code></pre>
+</div>
+<p>Render a detailed (<code class="md-code-inline">MIME&quot;text/plain&quot;</code>) block and print it to <code class="md-code-inline">io</code> without its trailing newline.</p>
+<p><code class="md-code-inline">f(inner)</code> writes to <code class="md-code-inline">inner</code>, an <code class="md-code-inline">IO</code> carrying <code class="md-code-inline">io</code>&#39;s own <code class="md-code-inline">:color</code> and <code class="md-code-inline">:compact</code> settings, so <code class="md-code-inline">printstyled</code> still emits styling. The buffered text is printed with one trailing newline removed: <code class="md-code-inline">display</code> supplies the final newline itself, and a renderer emitting its own leaves a blank line behind (gpena/Bramble.jl#46).</p>
+<p>Replaces an earlier <code class="md-code-inline">remove_trailing_newline(io)</code> that rewrote the caller&#39;s stream in place and silently did nothing unless <code class="md-code-inline">io</code> happened to be a bare <code class="md-code-inline">IOBuffer</code>, which at the REPL, and inside array display, it never is. Buffering into a stream this function owns is what makes the trim actually happen.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.with_indent">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.with_indent</code> — <span class="md-docstring-sig">Union{Tuple{Bramble.PrettyPrinter}, Tuple{Bramble.PrettyPrinter, Int64}}</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/pretty_print.jl#L21-L25" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">with_indent(pp::PrettyPrinter, levels::Int = 1) -&gt; PrettyPrinter</code></pre>
+</div>
+<p>Return a new <code class="md-code-inline">PrettyPrinter</code> instance with indentation increased by <code class="md-code-inline">levels</code>.</p>
 </div>
 </div>
       </article>
@@ -1014,7 +1217,7 @@ true</code></pre>
           <a class="md-toc-link md-toc-h2" href="#The-@batch-split">The @batch split</a>
           <a class="md-toc-link md-toc-h2" href="#Backend-profiling">Backend profiling</a>
           <a class="md-toc-link md-toc-h2" href="#Device-kernels">Device kernels</a>
-          <a class="md-toc-link md-toc-h2" href="#Macros">Macros</a>
+          <a class="md-toc-link md-toc-h2" href="#Pretty-printing">Pretty printing</a>
       </div>
     </aside>
   </div>
@@ -1032,6 +1235,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=2d16913d"></script>
+  <script src="../../assets/materialdocs.js?v=42de714c"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Assemble on several threads — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=96ea5a96">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=c6fc2db7">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Assemble on several threads — Bramble.jl">
   <meta property="og:title" content="Assemble on several threads — Bramble.jl">
@@ -177,21 +177,42 @@ nnz(Aₚ), length(bₚ)</code></pre>
 </div>
 <p>The matrix has one row per node, <span class="md-math md-math-inline">\(65^2 = 4225\)</span>, and the five-point stencil gives it <span class="md-math md-math-inline">\(5 \cdot 65^2 - 4 \cdot 65 = 20865\)</span> stored entries. It is identical entry by entry under both policies. Reductions such as <code class="md-code-inline">innerₕ</code> add their terms in another order under a threaded policy, so compare vectors and scalars built from them with <code class="md-code-inline">≈</code>.</p>
 <h2 id="Use-the-Polyester-policy" class="md-heading">Use the Polyester policy<a href="#Use-the-Polyester-policy" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
-<p><a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a> is a third policy, built on <code class="md-code-inline">Polyester.jl</code>&#39;s <code class="md-code-inline">@batch</code>. The type ships with Bramble, but its sweeps live in an extension that loads with <code class="md-code-inline">using Polyester</code>. Without it, the first threaded call throws an error that names the package.</p>
+<p><a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a> is a threaded policy built on <code class="md-code-inline">Polyester.jl</code>&#39;s <code class="md-code-inline">@batch</code>. The type ships with Bramble, but its sweeps live in an extension that loads with <code class="md-code-inline">using Polyester</code>. Without it, the first threaded call throws an error that names the package.</p>
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
 <pre><code class="language-julia">using Bramble, Polyester
+using Bramble: CpuPolyester, execution_policy
 
 be = backend(policy = CpuPolyester())
 Ωₕ = mesh(domain(interval(0.0, 1.0)), 100_000; backend = be)
 execution_policy(gridspace(Ωₕ))   # CpuPolyester()</code></pre>
+</div>
+<h2 id="Use-the-ThreadTeams-policy" class="md-heading">Use the ThreadTeams policy<a href="#Use-the-ThreadTeams-policy" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
+<p><a href="../../api/utilities/#Bramble.CpuThreadTeams"><code class="md-code-inline">CpuThreadTeams</code></a> runs the same threaded operations on a worker team from <code class="md-code-inline">ThreadTeams.jl</code>. Like <code class="md-code-inline">CpuPolyester</code>, the type ships with Bramble and its sweeps live in an extension, here one that loads with <code class="md-code-inline">using ThreadTeams</code>. Without it, the first threaded call throws an error that names the package. Results match <code class="md-code-inline">CpuThreaded</code> bit for bit.</p>
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">using Bramble, ThreadTeams
+using Bramble: CpuThreadTeams, execution_policy
+
+be = backend(policy = CpuThreadTeams())
+Ωₕ = mesh(domain(interval(0.0, 1.0)), 100_000; backend = be)
+execution_policy(gridspace(Ωₕ))   # CpuThreadTeams()</code></pre>
+</div>
+<p>Idle workers spin for 100 µs after a call, then sleep. A call that comes after a longer gap pays a wake-up. <code class="md-code-inline">ThreadTeams.set_spin_time!(seconds)</code> lengthens the spin, which removes the wake-up at the price of busy cores between calls. Bramble leaves the default alone:</p>
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">ThreadTeams.set_spin_time!(0.002)   # spin for 2 ms before sleeping</code></pre>
 </div>
 <h2 id="Choose-between-the-policies" class="md-heading">Choose between the policies<a href="#Choose-between-the-policies" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
 <p>There is no size threshold. A <code class="md-code-inline">Parallel()</code> backend threads every call that can thread, small ones included, so starting threads can cost more than the work it saves.</p>
 <ul class="md-list-tight">
 <li><p>Keep <code class="md-code-inline">Serial()</code> for small calls that repeat, such as an operator inside a time loop.</p>
 </li>
-<li><p>Use <code class="md-code-inline">Parallel()</code> or <code class="md-code-inline">CpuPolyester()</code> when one call is large, such as assembling over a fine mesh. <code class="md-code-inline">CpuPolyester()</code> starts threads more cheaply and pays off on smaller problems.</p>
+<li><p>Use <code class="md-code-inline">Parallel()</code> when one call is large, such as assembling over a fine mesh, and you want no extra package. It spawns a task per thread on every call, so each call allocates a little.</p>
+</li>
+<li><p>Use <code class="md-code-inline">CpuPolyester()</code> or <code class="md-code-inline">CpuThreadTeams()</code> when allocations matter, as in a threaded call inside a loop. Both need their package. <code class="md-code-inline">CpuThreadTeams()</code> allocates nothing on a warm call, on every operation Bramble&#39;s zero-allocation tests cover. <code class="md-code-inline">CpuPolyester()</code> allocates nothing on nearly all of them.</p>
+</li>
+<li><p>Prefer <code class="md-code-inline">CpuThreadTeams()</code> to <code class="md-code-inline">CpuPolyester()</code> if you also use Metal. Loading <code class="md-code-inline">ThreadTeams</code> is light and leaves Metal&#39;s first launch alone, which <code class="md-code-inline">Polyester</code> slows.</p>
 </li>
 </ul>
 <p><a href="../../api/utilities/#Bramble.profile_backends"><code class="md-code-inline">Bramble.profile_backends</code></a> times a sweep kernel under each policy on your machine and lists the size from which each one stays ahead. It does not time assembly, so treat its answer as a first guess. Call it once per session, by hand.</p>
@@ -220,6 +241,7 @@ execution_policy(gridspace(Ωₕ))   # CpuPolyester()</code></pre>
           <a class="md-toc-link md-toc-h2" href="#Ask-for-threads">Ask for threads</a>
           <a class="md-toc-link md-toc-h2" href="#Check-that-threads-change-nothing">Check that threads change nothing</a>
           <a class="md-toc-link md-toc-h2" href="#Use-the-Polyester-policy">Use the Polyester policy</a>
+          <a class="md-toc-link md-toc-h2" href="#Use-the-ThreadTeams-policy">Use the ThreadTeams policy</a>
           <a class="md-toc-link md-toc-h2" href="#Choose-between-the-policies">Choose between the policies</a>
           <a class="md-toc-link md-toc-h2" href="#See-also">See also</a>
       </div>
@@ -239,6 +261,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=96ea5a96"></script>
+  <script src="../../assets/materialdocs.js?v=c6fc2db7"></script>
 </body>
 </html>

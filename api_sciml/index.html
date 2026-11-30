@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Scientific computing: SciML and time integration — Bramble.jl</title>
-  <link rel="stylesheet" href="../assets/materialdocs.css?v=53705544">
+  <link rel="stylesheet" href="../assets/materialdocs.css?v=a0776bbc">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Scientific computing: SciML and time integration — Bramble.jl">
   <meta property="og:title" content="Scientific computing: SciML and time integration — Bramble.jl">
@@ -262,7 +262,7 @@ sd = semidiscretize(build_diffusion_operator, l; dirichlet = bcs)</code></pre>
 <div class="md-docstring" id="Bramble.semidiscretize_rhs">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.semidiscretize_rhs</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/problems/semidiscrete_rhs.jl#L97-L136" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/problems/semidiscrete_rhs.jl#L98-L139" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -271,7 +271,7 @@ sd = semidiscretize(build_diffusion_operator, l; dirichlet = bcs)</code></pre>
 </div>
 <p>Build the matrix-free right-hand side of <code class="md-code-inline">uₕ&#39; = M⁻¹(F(t) - A uₕ)</code> from <code class="md-code-inline">sd</code>, folding <code class="md-code-inline">M</code>&#39;s diagonal into a precomputed scaling instead of leaving <code class="md-code-inline">M</code> for a solver to factorise at every step – valid only because <code class="md-code-inline">M</code> is diagonal and, here, invertible everywhere.</p>
 <p>Requires <code class="md-code-inline">sd</code> to have been built with <code class="md-code-inline">dirichlet = nothing</code>: any Dirichlet label makes the corresponding row of <code class="md-code-inline">M</code> zero by construction (see <a href="../api_sciml/#Bramble.semidiscretize"><code class="md-code-inline">semidiscretize</code></a>), which is an algebraic constraint on <code class="md-code-inline">uₕ</code>, not an equation for <code class="md-code-inline">uₕ&#39;</code> – there is no <code class="md-code-inline">uₕ&#39;</code> value that divides it away. Also requires <code class="md-code-inline">mass_matrix(sd)</code> to actually be diagonal: the default <code class="md-code-inline">mass</code> (the discrete <code class="md-code-inline">L²</code> inner product) always assembles diagonally, but a caller-supplied <code class="md-code-inline">mass</code> keyword to <a href="../api_sciml/#Bramble.semidiscretize"><code class="md-code-inline">semidiscretize</code></a> need not.</p>
-<p>When the space&#39;s execution policy is <a href="../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a> (<code class="md-code-inline">using Polyester</code> required), <code class="md-code-inline">sd</code> was built with <code class="md-code-inline">reassemble = false</code> and <code class="md-code-inline">A</code> is a <code class="md-code-inline">SparseMatrixCSC</code>, the product <code class="md-code-inline">A u</code> runs one row per <code class="md-code-inline">Polyester.@batch</code> iteration, each row writing its own entry of <code class="md-code-inline">du</code>. That needs <code class="md-code-inline">A</code>&#39;s pattern in compressed-row order, which is built here once. It takes two <code class="md-code-inline">Int</code> arrays of length <code class="md-code-inline">nnz(A)</code> (the column of each entry, and its position in <code class="md-code-inline">nonzeros(A)</code>) and one of length <code class="md-code-inline">size(A, 1) + 1</code>, and costs about three products to build. The values are not copied. They are read from <code class="md-code-inline">A</code> itself at every call, so editing <code class="md-code-inline">nonzeros(operator_matrix(sd))</code> afterwards is seen. A change to <code class="md-code-inline">A</code>&#39;s stored pattern is not seen, and if it changes <code class="md-code-inline">nnz(A)</code> the call falls back to the serial product. The row sums run in a different order than the serial column product, so the result agrees with <a href="../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a>&#39;s to rounding, not bit for bit. With <code class="md-code-inline">reassemble = true</code>, <code class="md-code-inline">A</code> changes at every step and a fresh copy would cost more than the threads save. That case, like every other policy, keeps the serial product.</p>
+<p>When the space&#39;s execution policy is <a href="../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a> (<code class="md-code-inline">using Polyester</code> required), <code class="md-code-inline">sd</code> was built with <code class="md-code-inline">reassemble = false</code> and <code class="md-code-inline">A</code> is a <code class="md-code-inline">SparseMatrixCSC</code>, the product <code class="md-code-inline">A u</code> runs one row per <code class="md-code-inline">Polyester.@batch</code> iteration, each row writing its own entry of <code class="md-code-inline">du</code>. Under <a href="../api/utilities/#Bramble.CpuThreadTeams"><code class="md-code-inline">CpuThreadTeams</code></a> (<code class="md-code-inline">using ThreadTeams</code> required) the same rows run on the team in <code class="md-code-inline">Threads.nthreads()</code> slabs, each summed in the same order, so <code class="md-code-inline">du</code> equals <code class="md-code-inline">CpuPolyester</code>&#39;s bit for bit. That needs <code class="md-code-inline">A</code>&#39;s pattern in compressed-row order, which is built here once. It takes two <code class="md-code-inline">Int</code> arrays of length <code class="md-code-inline">nnz(A)</code> (the column of each entry, and its position in <code class="md-code-inline">nonzeros(A)</code>) and one of length <code class="md-code-inline">size(A, 1) + 1</code>, and costs about three products to build. The values are not copied. They are read from <code class="md-code-inline">A</code> itself at every call, so editing <code class="md-code-inline">nonzeros(operator_matrix(sd))</code> afterwards is seen. A change to <code class="md-code-inline">A</code>&#39;s stored pattern is not seen, and if it changes <code class="md-code-inline">nnz(A)</code> the call falls back to the serial product. The row sums run in a different order than the serial column product, so the result agrees with <a href="../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a>&#39;s to rounding, not bit for bit. With <code class="md-code-inline">reassemble = true</code>, <code class="md-code-inline">A</code> changes at every step and a fresh copy would cost more than the threads save. That case, like every other policy, keeps the serial product.</p>
 <p><strong>Examples</strong></p>
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
@@ -287,7 +287,7 @@ sol = solve(prob, Tsit5())</code></pre>
 <div class="md-docstring" id="Bramble.SemidiscretizeRHS">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.SemidiscretizeRHS</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/problems/semidiscrete_rhs.jl#L24-L43" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/problems/semidiscrete_rhs.jl#L24-L44" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -296,7 +296,7 @@ sol = solve(prob, Tsit5())</code></pre>
 </div>
 <p>The right-hand side of <code class="md-code-inline">uₕ&#39; = M⁻¹(F(t) - A uₕ)</code>, <code class="md-code-inline">M</code> folded into a precomputed diagonal scaling rather than solved for – for a <a href="../api_sciml/#Bramble.Semidiscretization"><code class="md-code-inline">Semidiscretization</code></a> with no Dirichlet constraints, where that fold is valid. Built by <a href="../api_sciml/#Bramble.semidiscretize_rhs"><code class="md-code-inline">semidiscretize_rhs</code></a>; callable with the <code class="md-code-inline">(du, u, p, t)</code> signature a plain (non-mass-matrix) <code class="md-code-inline">SciMLBase.ODEProblem</code> expects.</p>
 <p>Named <code class="md-code-inline">SemidiscretizeRHS</code>/<a href="../api_sciml/#Bramble.semidiscretize_rhs"><code class="md-code-inline">semidiscretize_rhs</code></a> rather than the free function <code class="md-code-inline">semidiscretize_rhs!(du, u, p, t)</code> gpena/Bramble.jl#163 proposes: that signature is exactly <code class="md-code-inline">SciMLBase.ODEFunction</code>&#39;s own, which leaves no argument to pass a <a href="../api_sciml/#Bramble.Semidiscretization"><code class="md-code-inline">Semidiscretization</code></a> or the precomputed scaling through – both have to be closed over somehow, and a callable struct is what every other stateful callable in this package does instead of a closure (<code class="md-code-inline">Semidiscretization</code> itself, <code class="md-code-inline">TypeCachedOperator</code>).</p>
-<p>The <code class="md-code-inline">csr</code> field holds the compressed-row pattern of <code class="md-code-inline">A</code> that a <a href="../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a> space with <code class="md-code-inline">reassemble = false</code> multiplies by (see <a href="../api_sciml/#Bramble.semidiscretize_rhs"><code class="md-code-inline">semidiscretize_rhs</code></a>), and is <code class="md-code-inline">nothing</code> otherwise. The <code class="md-code-inline">twins</code> field caches, per element type of a <code class="md-code-inline">u</code> the state cannot hold (a <code class="md-code-inline">ForwardDiff.Dual</code>), the right-hand side of the residual&#39;s twin at that type.</p>
+<p>The <code class="md-code-inline">csr</code> field holds the compressed-row pattern of <code class="md-code-inline">A</code> that a <a href="../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a> or <a href="../api/utilities/#Bramble.CpuThreadTeams"><code class="md-code-inline">CpuThreadTeams</code></a> space with <code class="md-code-inline">reassemble = false</code> multiplies by (see <a href="../api_sciml/#Bramble.semidiscretize_rhs"><code class="md-code-inline">semidiscretize_rhs</code></a>), and is <code class="md-code-inline">nothing</code> otherwise. The <code class="md-code-inline">twins</code> field caches, per element type of a <code class="md-code-inline">u</code> the state cannot hold (a <code class="md-code-inline">ForwardDiff.Dual</code>), the right-hand side of the residual&#39;s twin at that type.</p>
 </div>
 </div>
 <div class="md-docstring" id="Bramble.mass_matrix">
@@ -328,7 +328,7 @@ sol = solve(prob, Tsit5())</code></pre>
 <div class="md-docstring" id="Bramble.jacobian!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.jacobian!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/problems/semidiscrete.jl#L836-L856" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/problems/semidiscrete.jl#L806-L826" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -344,7 +344,7 @@ sol = solve(prob, Tsit5())</code></pre>
 <div class="md-docstring" id="Bramble.jacobian_prototype">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.jacobian_prototype</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/problems/semidiscrete.jl#L899-L912" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/problems/semidiscrete.jl#L869-L882" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -359,16 +359,17 @@ sol = solve(prob, Tsit5())</code></pre>
 <div class="md-docstring" id="Bramble.ode_function">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.ode_function</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/problems/semidiscrete_problems.jl#L14-L51" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/problems/semidiscrete_problems.jl#L14-L52" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
 <pre><code class="language-julia">ode_function(sd::Semidiscretization; kwargs...) -&gt; ODEFunction
-ode_function(a::BilinearForm, l::LinearForm; kwargs...) -&gt; ODEFunction</code></pre>
+ode_function(a::BilinearForm, l::LinearForm; kwargs...) -&gt; ODEFunction
+ode_function(a::Bramble.GhostBilinearForm, l::Bramble.GhostLinearForm; kwargs...) -&gt; ODEFunction</code></pre>
 </div>
 <p>Wrap a semidiscretisation as an <code class="md-code-inline">ODEFunction</code> carrying its mass matrix, Jacobian and sparsity, ready for <code class="md-code-inline">OrdinaryDiffEq</code>. On a <code class="md-code-inline">csr_backend()</code> the solver receives <code class="md-code-inline">SparseMatrixCSC</code> copies of the mass matrix and of the Jacobian prototype, since no solver factorizes a <code class="md-code-inline">SparseMatrixCSR</code>.</p>
-<p>The two-form method builds the <a href="../api_sciml/#Bramble.Semidiscretization"><code class="md-code-inline">Semidiscretization</code></a> first, forwarding every keyword to <a href="../api_sciml/#Bramble.semidiscretize"><code class="md-code-inline">semidiscretize</code></a>.</p>
+<p>The two-form method builds the <a href="../api_sciml/#Bramble.Semidiscretization"><code class="md-code-inline">Semidiscretization</code></a> first, forwarding every keyword to <a href="../api_sciml/#Bramble.semidiscretize"><code class="md-code-inline">semidiscretize</code></a>. It takes a ghost pair like <a href="../api_sciml/#Bramble.ode_problem"><code class="md-code-inline">ode_problem</code></a> does.</p>
 <p><strong>Keywords</strong></p>
 <ul class="md-list-tight">
 <li><p><code class="md-code-inline">jacobian</code>: <code class="md-code-inline">jacobian!</code> (the default) to hand the solver the exact <code class="md-code-inline">-A</code>, or <code class="md-code-inline">nothing</code> to let it build one by automatic differentiation from <code class="md-code-inline">jac_prototype</code>.</p>
@@ -392,7 +393,7 @@ ode_function(a::BilinearForm, l::LinearForm; kwargs...) -&gt; ODEFunction</code>
 <div class="md-docstring" id="Bramble.ode_problem">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.ode_problem</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/problems/semidiscrete_problems.jl#L73-L111" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/problems/semidiscrete_problems.jl#L74-L112" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -450,7 +451,7 @@ sol = solve(prob, Tsit5())</code></pre>
 <div class="md-docstring" id="Bramble.linear_problem">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.linear_problem</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/problems/semidiscrete_problems.jl#L180-L209" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/problems/semidiscrete_problems.jl#L181-L210" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -523,7 +524,7 @@ sol = solve(prob, NewtonRaphson())</code></pre>
 <div class="md-docstring" id="Bramble.type_cached_assemble!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.type_cached_assemble!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/type_cached_assemble.jl#L25-L85" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/type_cached_assemble.jl#L25-L91" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -554,6 +555,7 @@ diffusion_matrix(uₕ) = type_cached_assemble!(
 </div>
 <p><code class="md-code-inline">refill!</code> reaches for <code class="md-code-inline">Mₓ!</code> rather than the non-mutating <code class="md-code-inline">Mₓ</code>/<code class="md-code-inline">Mₕ</code> deliberately: the latter allocates a fresh result every call (the same <code class="md-code-inline">similar</code>-based cost every allocating stencil operator has), which would silently reintroduce an O(n) allocation this function&#39;s whole point is to stop paying repeatedly. <code class="md-code-inline">Mₓ!</code> alone covers the 1D case above; a D-dimensional coefficient needs one scratch buffer and one <code class="md-code-inline">Mₓ!</code>/<code class="md-code-inline">Mᵧ!</code>/<code class="md-code-inline">M₂!</code> call per direction, the same way <code class="md-code-inline">poisson_nonlinear.jl</code>&#39;s own <code class="md-code-inline">nonlinear_series</code> builds a D-dimensional coefficient tuple.</p>
 <p><code class="md-code-inline">cache</code> is shared across an entire Newton (or Picard) loop, one <code class="md-code-inline">Dict</code> per residual. The first call at a given type pays for <code class="md-code-inline">build</code> and <a href="../api/forms/#Bramble.allocate_system_matrix"><code class="md-code-inline">allocate_system_matrix</code></a>. After that, a call at the same type looks the entry up, runs <code class="md-code-inline">refill!</code> and refills the cached matrix in place with <a href="../api/forms/#Bramble.assemble!"><code class="md-code-inline">assemble!</code></a>. If it passes the same kinds of <code class="md-code-inline">dirichlet</code> arguments as the call before, it allocates nothing beyond what those two do: with the <code class="md-code-inline">build</code> above, 0 bytes. The entry holds on to the last <code class="md-code-inline">uₕ</code> and Dirichlet arguments, which stay reachable while <code class="md-code-inline">cache</code> is.</p>
+<p>The returned matrix comes out of <code class="md-code-inline">cache</code>, so its type infers as <code class="md-code-inline">Any</code>; only the form <code class="md-code-inline">build</code> returns decides it. A caller that uses the matrix in more than one call should assert its type first, or each of those calls dispatches at run time. On a CPU backend it is a <code class="md-code-inline">SparseMatrixCSC{S, Int}</code>, <code class="md-code-inline">S</code> the form&#39;s element type: <code class="md-code-inline">Float64</code> for a <code class="md-code-inline">Float32</code> <code class="md-code-inline">uₕ</code> on a <code class="md-code-inline">Float64</code> mesh, the <code class="md-code-inline">Dual</code> itself for a <code class="md-code-inline">ForwardDiff.Dual</code> one.</p>
 <p>Not thread-safe. <code class="md-code-inline">cache</code> is a bare <code class="md-code-inline">Dict</code> with no lock, one per residual. Assembling from more than one task needs a lock or one cache per task.</p>
 </div>
 </div>
@@ -584,6 +586,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../siteinfo.js"></script>
   <script src="../../versions.js"></script>
-  <script src="../assets/materialdocs.js?v=53705544"></script>
+  <script src="../assets/materialdocs.js?v=a0776bbc"></script>
 </body>
 </html>
