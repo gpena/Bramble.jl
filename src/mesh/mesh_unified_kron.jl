@@ -2,8 +2,8 @@
 #
 # The Kronecker projection (`assembly/kronecker_projection.jl`) on a unified `Mesh`
 # (gpena/Bramble.jl#787): the methods `is_separable` and `kronecker_operator` reach, typed
-# on `MeshnD` there, with the same bodies on `Mesh`. Each axis factor is assembled on a
-# `Mesh{1}` built from the axis data (`_kron_axis_mesh`), so the 1D assembly path runs
+# on `MeshnD` there, with the same bodies on `Mesh`. Each axis factor is assembled on the
+# axis mesh the `Mesh` keeps, as on a submesh of a `MeshnD`, so the 1D assembly path runs
 # unchanged. The ghost Kronecker path (`_ghost_kron_project`) is not covered.
 #
 # See also: `mesh_unified.jl`, `_kron_project`
@@ -60,52 +60,22 @@ function _kron_inners(w::InnerGamma, Ωₕ::Mesh{D}) where {D}
             for d in 1:D for s in 1:2 if mask[d][s]]
 end
 
-# The axis markers are those of the `Mesh{1}` each factor is assembled on.
+# The axis markers are those of the axis mesh each factor is assembled on.
 function _kron_interior_is_tensor(Ωₕ::Mesh{D}) where {D}
     m = markers(Ωₕ)
     haskey(m, :interior) || return false
-    axes_m = ntuple(d -> markers(mesh(_kron_axis_space(Ωₕ, d))), Val(D))
+    axes_m = ntuple(d -> markers(_axis_mesh(Ωₕ, d)), Val(D))
     all(md -> haskey(md, :interior), axes_m) || return false
     return m[:interior] == foldl(kron, reverse(map(md -> Vector(md[:interior]), axes_m)))
 end
 
-# A `Mesh{1}` over axis `d` of `Ωₕ`, sharing its arrays, with the geometric markers and an
-# identity of its own: the submesh a `MeshnD` keeps per axis. The view `Ωₕ(d)` will not do:
-# it shares the parent's backend, so it cannot assemble serially under a threaded `Ωₕ`, and
-# the assembly walk has no methods for it. The backend is serial on the host when `Ωₕ` runs
-# another policy, as `_kron_axis_space` on a `MeshnD` arranges.
-function _kron_axis_mesh(Ωₕ::Mesh, d::Int)
-    s = _st(Ωₕ)
-    be = execution_policy(s.backend) isa CpuSerial ? s.backend : backend(eltype(Ωₕ))
-    ax = s.axes[d]
-    st = MeshState(projection(s.set, d), be, (ax,), _no_marker_words(length(ax.pts)),
-        s.version, _next_mesh_uid())
-    m = Mesh(st, MeshMarkers(), Dict{Symbol, Int}())
-    mm = MeshMarkers()
-    _ensure_geometric_markers!(mm, m)
-    _store_markers!(m, mm)
-    return m
-end
-
-_kron_axis_spaces(Ωₕ::Mesh{D}) where {D} = ntuple(
-    d -> gridspace(_kron_axis_mesh(Ωₕ, d)), Val(D))
-
-# The axis spaces of each mesh, with the state they were built from. A `MeshnD` stores its
-# submeshes; a `Mesh` has no field for them, and building them afresh at every call cost
-# `is_separable` a third more bytes than the old layout. The keys are weak, so an entry
-# lives as long as its mesh, and any point or marker change stores a new state, which the
-# `===` test sees, so a stale entry is rebuilt rather than read.
-const _KRON_AXIS_SPACES = WeakKeyDict{Mesh, Any}()
-
+# The space of the axis mesh `d` of `Ωₕ`, as `_kron_axis_space` of a `MeshnD` gives the
+# space of a submesh. Under a policy other than `CpuSerial` it is built on a serial host axis
+# mesh sharing the arrays, since a threaded 1D assembly rounds differently.
 function _kron_axis_space(Ωₕ::Mesh, d::Int)
-    s = _st(Ωₕ)
-    E = Tuple{typeof(s), Base.promote_op(_kron_axis_spaces, typeof(Ωₕ))}
-    entry = get(_KRON_AXIS_SPACES, Ωₕ, nothing)
-    if !(entry isa E && entry[1] === s)
-        entry = (s, _kron_axis_spaces(Ωₕ))
-        _KRON_AXIS_SPACES[Ωₕ] = entry
-    end
-    return (entry::E)[2][d]
+    m = _axis_mesh(Ωₕ, d)
+    execution_policy(backend(m)) isa CpuSerial && return gridspace(m)
+    return gridspace(_new_axis_mesh(_st(Ωₕ), d, backend(eltype(Ωₕ))))
 end
 
 function _kron_project(term::BilinearProduct{D}, Ωₕ::Mesh{D}) where {D}

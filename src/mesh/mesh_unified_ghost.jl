@@ -9,7 +9,7 @@
 # The ghost mesh stays the wrapper of `ghost_mesh.jl`: its accessors, facet queries, ghost
 # numbering and `_walk_mesh` are written on `GhostMesh{D}` and are untouched. The state types
 # are parameters of `Mesh`, so `_batch_state_type(GhostMesh{D, M, P})` needs no method of its
-# own (`mesh_unified_consumers.jl` gives `Mesh` its state).
+# own once `Mesh` has one (below).
 #
 # See also: `mesh_unified.jl`, `ghost_mesh.jl`, `GhostMesh`
 
@@ -66,6 +66,10 @@ function GhostMesh(Ωₕ::Mesh{D}; ghosts = :boundary) where {D}
     return G
 end
 
+# The walk state of a `Mesh` is a parameter of its type (`mesh_unified_consumers.jl` names
+# the two-parameter form, which no concrete `Mesh` matches since it keeps its axis meshes).
+_batch_state_type(::Type{Mesh{D, S, A}}) where {D, S, A} = S
+
 #------------------------------------------------------------------------------------------#
 # Staleness
 #------------------------------------------------------------------------------------------#
@@ -103,27 +107,12 @@ end
 const _UnifiedGhost{D} = Union{GhostMesh{D, <:Mesh, <:Mesh},
     GhostMeshState{D, <:MeshState, <:MeshState}}
 
-# The generic 1D `is_uniform` (`queries.jl`) reads `_walk_mesh(Ωₕ(1))`, the axis state of a
-# `Mesh1D`; the axis of a padded `Mesh` is a view with no state of its own. The answer is the
-# padded axis's, as for the old layout: the stored flag, or a rescan with an explicit `tol`.
+# The generic 1D `is_uniform` (`queries.jl`) reads the `uniform` field of
+# `_walk_mesh(Ωₕ(1))`, the axis state of a `Mesh1D`; that of a padded `Mesh` is a
+# `MeshState`, which keeps the flag on its axis. The answer is the padded axis's, as for the
+# old layout: the stored flag, or a rescan with an explicit `tol`.
 function is_uniform(G::GhostMesh{1, <:Mesh, <:Mesh}; tol = nothing)
     return is_uniform(_padded(G)(1); tol)
-end
-
-# What the old layout's padded `Mesh1D` answers and a padded `Mesh` does not: the host copies
-# of the spacings, the one-sided derivative spacings, and `G[i]` for a point. Written on the
-# accessors a `Mesh` has, so a walk state answers them too.
-@inline host_spacings(G::_UnifiedGhost{1}) = _host_array(spacings(G))
-@inline host_half_spacings(G::_UnifiedGhost{1}) = _host_array(half_spacings(G))
-
-@inline function spacing_for_derivative(G::_UnifiedGhost{1}, idx)
-    i = idx isa CartesianIndex{1} ? _extract_linear_index(idx) : idx
-    return i == 1 ? zero(eltype(G)) : spacing(G, i)
-end
-
-@inline function forward_spacing_for_derivative(G::_UnifiedGhost{1}, idx)
-    i = idx isa CartesianIndex{1} ? _extract_linear_index(idx) : idx
-    return i == npoints(G) ? zero(eltype(G)) : forward_spacing(G, i)
 end
 
 # The cell of axis `pts` holding `x`, in the physical numbering: `searchsortedlast` clamped to
@@ -146,6 +135,8 @@ end
 @inline locate_cell(G::_UnifiedGhost{D}, x::NTuple{D, Real}) where {D} = CartesianIndex(
     _locate_unified(G, x))
 
+# `G[i]` for a point, which the old layout's padded `Mesh1D` answers and a padded `Mesh` does
+# not. Written on `point`, so a walk state answers it too.
 @inline Base.getindex(G::_UnifiedGhost, idx::CartesianIndex) = point(G, idx)
 @inline Base.getindex(G::_UnifiedGhost, idx...) = point(G, idx)
 @inline Base.getindex(G::_UnifiedGhost{1}, i::Int) = point(G, i)

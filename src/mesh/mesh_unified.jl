@@ -68,7 +68,7 @@ struct MeshState{D, BT <: Backend, T, AX <: NTuple{D, _Axis}, WT <: AbstractMatr
 end
 
 """
-    Mesh{D, S <: MeshState{D}} <: AbstractMeshType{D}
+    Mesh{D, S <: MeshState{D}, A} <: AbstractMeshType{D}
 
 Structured tensor-product mesh of dimension `D`, one type for 1D, 2D and 3D.
 
@@ -79,6 +79,12 @@ marker give the same type (gpena/Bramble.jl#762). The geometry version counts po
 changes only, as that of a `Mesh1D` does: a marker store rebuilds the marker words and
 redraws `marker_stamp` and leaves the version alone.
 
+From 2D on the mesh keeps one internal `Mesh{1}` per axis, built with the mesh and sharing
+its axis arrays, as a `MeshnD` keeps its submeshes. A mutator refreshes in place the axis
+meshes of the axes it moves, so no move builds one. The view `Ωₕ(d)` and the Kronecker
+factors read them. Their points move with the parent's alone, since they refuse the public
+mutators.
+
 # Fields
 
   - `state`: the `MeshState`.
@@ -88,20 +94,64 @@ redraws `marker_stamp` and leaves the version alone.
     replacement, so a cached marker read can tell the markers changed.
   - `predicate_labels`: the labels defined by a predicate of position, whose sets a point
     change leaves stale (see [`change_points!`](@ref)).
+  - `axis_meshes`: the `D` axis meshes from 2D on; `()` on a 1D mesh, which is its own
+    axis, and `nothing` on an axis mesh.
 """
-mutable struct Mesh{D, S <: MeshState{D}} <: AbstractMeshType{D}
+mutable struct Mesh{D, S <: MeshState{D}, A <: Union{Nothing, Tuple}} <: AbstractMeshType{D}
     state::S
     markers::MeshMarkers
     marker_ids::Dict{Symbol, Int}
     marker_stamp::UInt64
     predicate_labels::Vector{Symbol}
+    axis_meshes::A
 end
 
-# The mesh over `state` with a fresh marker stamp.
+# An axis mesh of a `Mesh`: internal, refreshed by its parent's mutators only.
+const _AxisMesh = Mesh{1, <:MeshState{1}, Nothing}
+
+# The mesh over `state` with a fresh marker stamp, and from 2D on its axis meshes.
 function Mesh(state::MeshState{D}, markers::MeshMarkers, marker_ids::Dict{Symbol, Int},
         predicate_labels::Vector{Symbol} = Symbol[]) where {D}
-    return Mesh{D, typeof(state)}(state, markers, marker_ids, _next_mesh_uid(),
-        predicate_labels)
+    ms = D == 1 ? () : ntuple(d -> _new_axis_mesh(state, d, state.backend), Val(D))
+    return Mesh{D, typeof(state), typeof(ms)}(state, markers, marker_ids, _next_mesh_uid(),
+        predicate_labels, ms)
+end
+
+# The geometric markers of the axis mesh `m`, for its current point count.
+function _store_axis_markers!(m::_AxisMesh)
+    mm = MeshMarkers()
+    _ensure_geometric_markers!(mm, m)
+    _store_markers!(m, mm)
+    return nothing
+end
+
+# An axis mesh over axis `d` of the state `s`, sharing its arrays, on the backend `be`, with
+# the geometric markers and an identity of its own.
+function _new_axis_mesh(s::MeshState, d::Int, be::Backend)
+    ax = s.axes[d]
+    st = MeshState(projection(s.set, d), be, (ax,), _no_marker_words(length(ax.pts)), 0,
+        _next_mesh_uid())
+    m = Mesh{1, typeof(st), Nothing}(st, MeshMarkers(), Dict{Symbol, Int}(), _next_mesh_uid(),
+        Symbol[], nothing)
+    _store_axis_markers!(m)
+    return m
+end
+
+# The mesh axis `d` of `Ωₕ` is read from: a 1D mesh is its own.
+@inline _axis_mesh(Ωₕ::Mesh{1}, ::Integer) = Ωₕ
+@inline _axis_mesh(Ωₕ::Mesh, d::Integer) = getfield(Ωₕ, :axis_meshes)[d]
+
+# Brings the axis mesh of axis `d` to the parent's axis, one version on; a new point count
+# rebuilds its geometric markers, which redraws its marker stamp. A 1D mesh has none.
+_refresh_axis_mesh!(::Mesh{1}, ::Integer) = nothing
+function _refresh_axis_mesh!(Ωₕ::Mesh, d::Integer)
+    m = _axis_mesh(Ωₕ, d)
+    s = _st(m)
+    ax = _axes(Ωₕ)[d]
+    recount = length(ax.pts) != npoints(m)
+    _set_state!(m, _updated(s; axes = (ax,), version = s.version + 1))
+    recount && _store_axis_markers!(m)
+    return nothing
 end
 
 # Both a `Mesh` and its state answer the geometric accessors below.
@@ -481,6 +531,30 @@ is_uniform(ax::_Axis; tol = nothing) = _axis_is_uniform(ax, tol)
 is_uniform(Ωₕ::_MeshLike{1}; tol = nothing) = _axis_is_uniform(_axes(Ωₕ)[1], tol)
 is_uniform(Ωₕ::_MeshLike; tol = nothing) = all(a -> _axis_is_uniform(a, tol), _axes(Ωₕ))
 
+# The 1D queries of a `Mesh1D` that a stencil reads, on a 1D mesh, its state, and through
+# them on the axis view and the ghost mesh. The first point has no backward stencil and the
+# last no forward one, which the scalar forms answer with a zero and the vector forms leave
+# to the stencil to skip.
+@inline host_spacings(Ωₕ::_MeshLike{1}) = _host_array(spacings(Ωₕ))
+@inline host_half_spacings(Ωₕ::_MeshLike{1}) = _host_array(half_spacings(Ωₕ))
+
+@inline function spacing_for_derivative(Ωₕ::_MeshLike{1}, idx)
+    i = _extract_linear_index(idx)
+    return i == 1 ? zero(eltype(Ωₕ)) : spacing(Ωₕ, i)
+end
+
+@inline function forward_spacing_for_derivative(Ωₕ::_MeshLike{1}, idx)
+    i = _extract_linear_index(idx)
+    return i == npoints(Ωₕ) ? zero(eltype(Ωₕ)) : forward_spacing(Ωₕ, i)
+end
+
+@inline backward_spacings_for_derivative(Ωₕ::_MeshLike{1}) = spacings(Ωₕ)
+
+@inline function forward_spacings_for_derivative(Ωₕ::_MeshLike{1})
+    h = spacings(Ωₕ)
+    return @inbounds @view h[min(2, length(h)):end]
+end
+
 # The geometry of an axis, as the accessors answer a state or a mesh.
 @inline points(ax::_Axis) = ax.pts
 @inline half_points(ax::_Axis) = ax.half_pts
@@ -520,6 +594,9 @@ function _change_points!(Ωₕ::Mesh{D}, pts) where {D}
     map(_check_axis_count, s.axes, p)
     map(_check_axis_points, s.axes, p)
     _set_state!(Ωₕ, _updated(s; axes = map(_store_axis!, s.axes, p), version = s.version + 1))
+    for d in 1:D
+        _refresh_axis_mesh!(Ωₕ, d)
+    end
     return nothing
 end
 
@@ -543,6 +620,7 @@ function set_points!(Ωₕ::Mesh{D}, d::Integer, pts) where {D}
             "change_points!(Ωₕ, markers(Ω), pts)")
         axes = _with_axis(s.axes, _store_axis!(ax, pts), d)
         _set_state!(Ωₕ, _updated(s; axes, version = s.version + 1))
+        _refresh_axis_mesh!(Ωₕ, d)
         return nothing
     end
 
@@ -553,6 +631,7 @@ function set_points!(Ωₕ::Mesh{D}, d::Integer, pts) where {D}
     x .= pts
     axes = _with_axis(s.axes, _build_axis(x, ax.collapsed), d)
     _set_state!(Ωₕ, _updated(s; axes, version = s.version + 1))
+    _refresh_axis_mesh!(Ωₕ, d)
     fresh_markers = MeshMarkers()
     _ensure_geometric_markers!(fresh_markers, Ωₕ)
     markers!(Ωₕ, fresh_markers)
@@ -569,11 +648,12 @@ end
 What `Ωₕ(d)` returns on a [`Mesh`](@ref): a read-only view of the axis `d` of `Ωₕ`, as a 1D
 mesh answers its accessors.
 
-The view holds the parent and the axis number and reads the parent's current state at every
-call, so a view taken before [`set_points!`](@ref)`(Ωₕ, d, pts)` sees the new points: a
-snapshot would bring back the staleness a unified mesh removes. A mutator called on it throws
-an `ArgumentError` that names the parent call. `_walk_mesh(Ωₕ)(d)` gives the immutable
-`_Axis` instead, which is what a loop reads.
+The view holds the parent and the axis number and reads, at every call, the axis mesh the
+parent keeps for axis `d` (itself in 1D), which every mutator of the parent refreshes. So a
+view taken before [`set_points!`](@ref)`(Ωₕ, d, pts)` sees the new points: a snapshot would
+bring back the staleness a unified mesh removes. A mutator called on it throws an
+`ArgumentError` that names the parent call. `_walk_mesh(Ωₕ(d))` is the state of the axis
+mesh, and `_walk_mesh(Ωₕ)(d)` the immutable `_Axis`, which is what a loop reads.
 
 Its `markers` are `:boundary` and `:interior` of the axis, derived from the point count on
 every call, so what it returns is a copy that no edit reaches the parent through.
@@ -601,9 +681,11 @@ end
     return v
 end
 
-# The axis as the parent holds it now.
-@inline _ax(v::_AxisView) = @inbounds _axes(v.parent)[v.axis]
+# The axis mesh the view reads, refreshed by every mutator of the parent.
+@inline _axis_mesh(v::_AxisView) = _axis_mesh(v.parent, v.axis)
+@inline _ax(v::_AxisView) = @inbounds _axes(_axis_mesh(v))[1]
 @inline _axes(v::_AxisView) = (_ax(v),)
+@inline _walk_mesh(v::_AxisView) = _walk_mesh(_axis_mesh(v))
 
 @inline set(v::_AxisView) = projection(set(v.parent), v.axis)
 @inline backend(v::_AxisView) = backend(v.parent)
@@ -620,51 +702,20 @@ function markers(v::_AxisView)
     return mm
 end
 
-# The 1D shapes: a bare vector per quantity.
-@inline points(v::_AxisView) = _ax(v).pts
-@inline half_points(v::_AxisView) = _ax(v).half_pts
-@inline half_spacings(v::_AxisView) = _ax(v).half_spacings
-@inline spacings(v::_AxisView) = _ax(v).spacings
-@inline host_points(v::_AxisView) = _host_array(_ax(v).pts)
-@inline host_spacings(v::_AxisView) = _host_array(_ax(v).spacings)
-@inline host_half_spacings(v::_AxisView) = _host_array(_ax(v).half_spacings)
-@inline cell_measures(v::_AxisView) = _axis_cell_measures(_ax(v))
-
-@inline npoints(v::_AxisView) = length(_ax(v).pts)
+# The 1D geometry, as the axis mesh answers it.
+for f in (:points, :half_points, :half_spacings, :spacings, :host_points, :host_spacings,
+    :host_half_spacings, :cell_measures, :npoints, :is_collapsed, :topo_dim, :hₘₐₓ, :hₘᵢₙ,
+    :backward_spacings_for_derivative, :forward_spacings_for_derivative)
+    @eval @inline $f(v::_AxisView) = $f(_axis_mesh(v))
+end
+for f in (:point, :half_point, :spacing, :forward_spacing, :half_spacing, :cell_measure,
+    :spacing_for_derivative, :forward_spacing_for_derivative)
+    @eval @inline $f(v::_AxisView, idx) = $f(_axis_mesh(v), idx)
+end
 @inline npoints(v::_AxisView, ::Type{Tuple}) = (npoints(v),)
-@inline is_collapsed(v::_AxisView) = _ax(v).collapsed
-@inline topo_dim(v::_AxisView) = Int(npoints(v) > 1)
-@inline hₘₐₓ(v::_AxisView) = maximum(_ax(v).spacings)
-@inline hₘᵢₙ(v::_AxisView) = minimum(_ax(v).spacings)
-is_uniform(v::_AxisView; tol = nothing) = _axis_is_uniform(_ax(v), tol)
-
-@inline point(v::_AxisView, idx) = _peraxis_at(point, _axes(v), idx)
-@inline half_point(v::_AxisView, idx) = _peraxis_at(half_point, _axes(v), idx)
-@inline spacing(v::_AxisView, idx) = _peraxis_at(spacing, _axes(v), idx)
-@inline forward_spacing(v::_AxisView, idx) = _peraxis_at(forward_spacing, _axes(v), idx)
-@inline half_spacing(v::_AxisView, idx) = _peraxis_at(half_spacing, _axes(v), idx)
 @inline spacing(v::_AxisView, idx, ::Int) = spacing(v, idx)
 @inline forward_spacing(v::_AxisView, idx, ::Int) = forward_spacing(v, idx)
-@inline cell_measure(v::_AxisView, idx) = _apply_hs_logic(half_spacing(v, idx))
-
-# The first point has no backward stencil and the last no forward one, which the scalar
-# forms answer with a zero and the vector forms leave to the stencil to skip.
-@inline function spacing_for_derivative(v::_AxisView, idx)
-    i = _extract_linear_index(idx)
-    return i == 1 ? zero(eltype(v)) : spacing(v, i)
-end
-
-@inline function forward_spacing_for_derivative(v::_AxisView, idx)
-    i = _extract_linear_index(idx)
-    return i == npoints(v) ? zero(eltype(v)) : forward_spacing(v, i)
-end
-
-@inline backward_spacings_for_derivative(v::_AxisView) = _ax(v).spacings
-
-@inline function forward_spacings_for_derivative(v::_AxisView)
-    h = _ax(v).spacings
-    return @inbounds @view h[min(2, length(h)):end]
-end
+is_uniform(v::_AxisView; tol = nothing) = is_uniform(_axis_mesh(v); tol)
 
 # Every mutator refuses and says which call on the parent does the job.
 @noinline function _throw_axis_view_mutation(called::String, remedy::String)
@@ -695,6 +746,22 @@ end
 markers!(::_AxisView, mesh_markers) = _throw_axis_view_mutation("markers!(Ωₕ(d), mesh_markers)",
     _LABEL_FROM_PARENT)
 function set_markers!(::_AxisView, domain_markers; warn_marker_mismatch::Bool = true)
+    return _throw_axis_view_mutation("set_markers!(Ωₕ(d), domain_markers)", _LABEL_FROM_PARENT)
+end
+
+# An axis mesh is internal, but a space built on it hands it out through `mesh`: it refuses
+# as the view does, so its points and labels move only with its parent's.
+set_points!(::_AxisMesh, ::Integer, pts) = _throw_axis_view_mutation(
+    "set_points!(Ωₕ(d), 1, pts)", _MOVE_FROM_PARENT)
+change_points!(::_AxisMesh, pts) = _throw_axis_view_mutation("change_points!(Ωₕ(d), pts)",
+    _MOVE_FROM_PARENT)
+function change_points!(::_AxisMesh, ::DomainMarkers, pts; warn_marker_mismatch::Bool = true)
+    return _throw_axis_view_mutation("change_points!(Ωₕ(d), domain_markers, pts)",
+        _MOVE_FROM_PARENT)
+end
+markers!(::_AxisMesh, mesh_markers) = _throw_axis_view_mutation(
+    "markers!(Ωₕ(d), mesh_markers)", _LABEL_FROM_PARENT)
+function set_markers!(::_AxisMesh, domain_markers; warn_marker_mismatch::Bool = true)
     return _throw_axis_view_mutation("set_markers!(Ωₕ(d), domain_markers)", _LABEL_FROM_PARENT)
 end
 
