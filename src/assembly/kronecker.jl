@@ -961,11 +961,13 @@ end
 
 # Under `CpuThreaded` the lines are cut into one contiguous chunk per thread, run in one
 # `Threads.@threads :static` loop through `_run_bands!`, so a call nested in a user's
-# threaded loop runs the same chunks in order on the calling task. Each line writes only its
+# threaded loop runs the same chunks in order on the calling task; `CpuThreadTeams` runs the
+# same chunks on the ThreadTeams team through its own `_run_bands!`. Each line writes only its
 # own slice of `y` and reads `x`, so the result is bitwise the serial loop's.
 @noinline function _kron_fused!(
-        ::HostLocality, y, K::KroneckerLinearOperator{<:Any, <:Any, <:Tuple, CpuThreaded}, x,
-        cs::Tuple, β
+        ::HostLocality, y,
+        K::KroneckerLinearOperator{<:Any, <:Any, <:Tuple, <:Union{CpuThreaded, CpuThreadTeams}},
+        x, cs::Tuple, β
 )
     dims = K.dims
     ss = Base.front(cumprod(dims))::Tuple{Vararg{Int}}
@@ -982,19 +984,6 @@ end
         _kron_line_terms!(y, terms, cs, x, Tuple(@inbounds lines[o]), ss, off, m)
     end
     return nothing
-end
-
-# Under `CpuThreadTeams` the same bands run on the ThreadTeams team (`_team_bands!`), in
-# order on the caller when nested in a threaded loop; the result is bitwise the serial loop's.
-@noinline function _kron_fused!(
-        ::HostLocality, y, K::KroneckerLinearOperator{<:Any, <:Any, <:Tuple, CpuThreadTeams},
-        x, cs::Tuple, β
-)
-    dims = K.dims
-    ss = Base.front(cumprod(dims))::Tuple{Vararg{Int}}
-    lines = CartesianIndices(Base.tail(dims))
-    _team_bands!(_kron_line_band!, Threads.nthreads(), y, K.terms, cs, x, β, ss, lines, dims[1])
-    return y
 end
 
 # Under `CpuPolyester` the lines run as `Polyester.@batch` tasks (`_batch_kron_lines!`,
