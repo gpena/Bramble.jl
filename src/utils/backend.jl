@@ -165,8 +165,9 @@ does not depend on the grid size. It scales with the number of threaded regions:
 `Threads.@threads` loop creates one `Task` per thread, so the count grows with the thread
 count (about 0.9 kB for a stencil at two threads). A multigrid V-cycle also grows with its
 number of levels. Zero bytes is out of reach under this policy, since a `Task` is a heap
-object. For a threaded policy that allocates nothing, use [`CpuPolyester`](@ref) or
-[`CpuThreadTeams`](@ref): each allocates 0 B on the operations it covers.
+object. For a threaded policy that allocates nothing, use [`CpuThreadTeams`](@ref), which
+allocates 0 B on every operation in the zero-allocation table, or [`CpuPolyester`](@ref),
+which allocates 0 B on most of them.
 
 See also: [`CpuSerial`](@ref), [`CpuPolyester`](@ref), [`CpuThreadTeams`](@ref),
 [`ExecutionPolicy`](@ref).
@@ -247,7 +248,7 @@ Idle workers spin for 100 µs after a region, then sleep. A call that follows a 
 pays a wake-up: in one measurement, a 65 × 65 stencil after a 1 ms gap took 7 to 20 µs
 longer. `ThreadTeams.set_spin_time!(seconds)` lengthens the spin and removes that cost, at
 the price of busy cores between calls: a 2 ms spin kept three cores busy. Bramble leaves
-the default alone, so the choice stays with the caller.
+the default alone, so each caller decides.
 
 See also: [`CpuThreaded`](@ref), [`CpuPolyester`](@ref), [`CpuSerial`](@ref),
 [`ExecutionPolicy`](@ref).
