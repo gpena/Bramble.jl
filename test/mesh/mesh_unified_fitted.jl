@@ -63,7 +63,7 @@ function agree_system(a, b, label)
     @test isapprox(G, F; atol = 1.0e-12, rtol = 1.0e-12)
 end
 
-@testset "Unified fitted grid: polygon" begin
+@testset "Unified fitted: polygon" begin
     Ω = domain(FIG1_BOX, :P => polygon(FIG1))
     for seed in 1:3
         a, b = seeded_pair(Ω, (24, 22), seed)
@@ -75,7 +75,7 @@ end
     end
 end
 
-@testset "Unified fitted grid: level set" begin
+@testset "Unified fitted: level set" begin
     for (name, φ) in (("disk", disk), ("ellipse 30°", ellipse(π / 6))), seed in 1:2
 
         Ω = domain(BOX_DISK, :D => levelset(φ))
@@ -87,12 +87,13 @@ end
     end
 end
 
-@testset "Unified fitted grid: refusals" begin
+@testset "Unified fitted: refusals" begin
     # A level-set marker takes no second region beside it, on either layout.
     Ω = domain(BOX_DISK, :D => levelset(disk), :Q => polygon([(-0.5, -0.5), (0.5, -0.5),
         (0.5, 0.5), (-0.5, 0.5)]))
     @test_throws ArgumentError _unified_mesh(Ω, (20, 20), (false, false))
     @test_throws "one level-set marker" _unified_mesh(Ω, (20, 20), (false, false))
+    @test_throws ArgumentError mesh(Ω, (20, 20), (false, false))
     @test_throws "one level-set marker" mesh(Ω, (20, 20), (false, false))
 
     # And a level-set mesh refuses `change_points!` before it moves.
@@ -100,11 +101,12 @@ end
     _, b = seeded_pair(Ωl, (20, 20), 1)
     p0 = map(copy, points(b))
     pts = map(n -> collect(range(-1.25, 1.25; length = n)), npoints(b, Tuple))
+    @test_throws ArgumentError change_points!(b, markers(Ωl), pts)
     @test_throws "level-set marker :D" change_points!(b, markers(Ωl), pts)
     @test points(b) == p0
 end
 
-@testset "Unified fitted grid: unfitted after a move" begin
+@testset "Unified fitted: unfitted after a move" begin
     Ω = domain(FIG1_BOX, :P => polygon(FIG1))
 
     # Every line moved to a uniform grid the closure would not give, labels re-evaluated.
@@ -114,6 +116,7 @@ end
     change_points!(a, markers(Ω), pts)
     change_points!(b, markers(Ω), pts)
     @test markers(b)[:P] == markers(a)[:P]
+    @test_throws ArgumentError polygon_spaces(a, :P, datum)
     @test_throws "does not fit the region :P" polygon_spaces(a, :P, datum)
     @test_throws ArgumentError polygon_spaces(b, :P, datum)
     @test_throws "does not fit the region :P" polygon_spaces(b, :P, datum)
@@ -127,6 +130,7 @@ end
     v = Bramble._mesh_version(b)
     @test_throws ArgumentError set_points!(b(1), x)
     @test_throws "set_points!(Ωₕ, d, pts)" set_points!(b(1), x)
+    @test_throws ArgumentError set_points!(b, 1, x)
     @test_throws "change_points!(Ωₕ, markers(Ω), pts)" set_points!(b, 1, x)
     @test points(b) == p0
     @test Bramble._mesh_version(b) == v
@@ -134,6 +138,7 @@ end
     change_points!(b, markers(Ω), (x, y))
     @test points(b) == (x, y)
     @test Bramble._mesh_version(b) == v + 1
+    @test_throws ArgumentError polygon_spaces(b, :P, datum)
     @test_throws "does not fit the region :P" polygon_spaces(b, :P, datum)
 end
 
