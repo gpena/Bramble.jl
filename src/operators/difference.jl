@@ -425,6 +425,7 @@ end
 # which is safe because only the writes need to be disjoint, and each boundary slice falls
 # in exactly one band. `CpuPolyester` reaches `_batch_run_bands!`, which
 # `BramblePolyesterExt` fills by running the same `_difference_band!` per band.
+# `CpuThreadTeams` runs `CpuThreaded`'s bands on the team (`_team_bands!`, utils/team.jl).
 #------------------------------------------------------------------------------------------#
 
 # `ranges` with its last axis cut down to `band`. Built from `first`/`last` rather than
@@ -768,6 +769,9 @@ end
     pol, _difference_band!, out, in_ref, h, dims, dir, dim_val)
 @noinline _difference_engine!(
     pol::CpuPolyester, out, in_ref, h::H, dims, dir, dim_val) where {H} = _run_bands!(
+    pol, _difference_band!, out, in_ref, h, dims, dir, dim_val)
+@noinline _difference_engine!(
+    pol::CpuThreadTeams, out, in_ref, h::H, dims, dir, dim_val) where {H} = _run_bands!(
     pol, _difference_band!, out, in_ref, h, dims, dir, dim_val)
 
 #------------------------------------------------------------------------------------------#
