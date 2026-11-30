@@ -917,15 +917,33 @@ for (F, task, shape) in ((_StaticFor, _for_task, Val(:for)),
 end
 
 # `_partials(T)`, the buffer a team reduction sums into, looks it up in task-local storage, an
-# `IdDict` read Enzyme cannot differentiate in forward mode (`jl_eqtable_get`). Forward gets
+# `IdDict` read Enzyme cannot differentiate in forward mode (`jl_eqtable_get`). Both modes get
 # the primal's buffer with a zeroed shadow for each lane, which the `_team_partials!` rule
-# then fills. Reverse differentiates the lookup itself.
-function EnzymeRules.forward(config::FwdConfig, func::Const{typeof(Bramble._partials)},
-        ::Type{RT}, T::Const) where {RT}
-    p = func.val(T.val)
+# then fills. Differentiated in reverse, a warm lookup returns a buffer allocated outside the
+# call, whose shadow is the buffer itself under runtime activity: the gradient was zero.
+function _partials_shadow(config, T)
+    p = Bramble._partials(T)
     W = EnzymeRules.width(config)
     shadows = ntuple(_ -> zero(p), Val(W))
-    return _kron_return(config, (; val = p, dval = W == 1 ? only(shadows) : shadows))
+    return (; val = p, dval = W == 1 ? only(shadows) : shadows)
+end
+
+function EnzymeRules.forward(config::FwdConfig, func::Const{typeof(Bramble._partials)},
+        ::Type{RT}, T::Const) where {RT}
+    return _kron_return(config, _partials_shadow(config, T.val))
+end
+
+function EnzymeRules.augmented_primal(config::RevConfig,
+        func::Const{typeof(Bramble._partials)}, ::Type{RT}, T::Const) where {RT}
+    y = _partials_shadow(config, T.val)
+    p = EnzymeRules.needs_primal(config) ? y.val : nothing
+    s = EnzymeRules.needs_shadow(config) ? y.dval : nothing
+    return AugmentedReturn(p, s, nothing)
+end
+
+function EnzymeRules.reverse(config::RevConfig, func::Const{typeof(Bramble._partials)},
+        ::Type{RT}, tape, T::Const) where {RT}
+    return (nothing,)
 end
 
 # `_static_partials!(partials, n, band, args...)`: `partials[k] = band(args..., k)`, one `k`
