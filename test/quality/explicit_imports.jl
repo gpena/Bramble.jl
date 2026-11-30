@@ -6,15 +6,16 @@ using ExplicitImports
 using Polyester: Polyester
 using Kronecker: Kronecker
 using SparseMatricesCSR: SparseMatricesCSR
+using ThreadTeams: ThreadTeams
 
 # What Bramble and its extensions take from other modules, and how.
 #
 # The package already writes every import as `using X: a, b` rather than bare `using X`, and
 # already has none unused -- so this file is a ratchet, not a cleanup: it fails when a new
 # import drifts from that, not today. Coverage depends on which extensions are loaded when
-# this runs. `BramblePolyesterExt`, `BrambleKroneckerExt` and
-# `BrambleSparseMatricesCSRExt` are always checked: this file loads `Polyester`, `Kronecker`
-# and `SparseMatricesCSR` itself, then asserts the three extensions are there.
+# this runs. `BramblePolyesterExt`, `BrambleKroneckerExt`, `BrambleSparseMatricesCSRExt`
+# and `BrambleThreadTeamsExt` are always checked: this file loads `Polyester`, `Kronecker`,
+# `SparseMatricesCSR` and `ThreadTeams` itself, then asserts the four extensions are there.
 # `test/utils/backends.jl` loads Metal incidentally on Apple Silicon even in the unit group,
 # so `BrambleMetalExt` is usually checked too; the rest are reached only when the "ext"/"full" group has loaded
 # their triggers earlier in the same process. Every ignore entry below was verified against
@@ -33,6 +34,7 @@ using SparseMatricesCSR: SparseMatricesCSR
     @testset "Extension triggers are loaded" begin
         @test Base.get_extension(Bramble, :BramblePolyesterExt) !== nothing
         @test Base.get_extension(Bramble, :BrambleKroneckerExt) !== nothing
+        @test Base.get_extension(Bramble, :BrambleThreadTeamsExt) !== nothing
         @test Base.get_extension(Bramble, :BrambleSparseMatricesCSRExt) !== nothing
     end
 
@@ -197,6 +199,9 @@ using SparseMatricesCSR: SparseMatricesCSR
                 # the `CpuThreaded` reduction, which the unmasked `_batch_dot` hooks return at
                 # one thread, so the three CPU policies agree bitwise there.
                 :_threaded_dot,
+                # `_partials` (src/utils/linear_algebra.jl): a task's reused partial-sum
+                # buffer, shared with `CpuThreadTeams` so a warm reduction allocates nothing.
+                :_partials,
                 # `BlasInt`, `@blasfunc`, `libblastrampoline` (BrambleKroneckerExt): the `ccall`
                 # vocabulary of its direct LAPACK bindings (`sygvd`, `potrf`, `gges3`, which
                 # `LinearAlgebra.LAPACK` does not wrap for the shapes the fast diagonalisation
@@ -463,6 +468,9 @@ using SparseMatricesCSR: SparseMatricesCSR
                 :_batch_csr_spmv!,
                 :_batch_kron_lines!,
                 :_batch_mf_bands!,
+                # `_team_chunks!` (BrambleThreadTeamsExt): the one hook `src/utils/team.jl`
+                # hands the team its chunks through, extended here rather than called.
+                :_team_chunks!,
                 # `semidiscretize_rhs` (the precompile workload): called as
                 # `Bramble.semidiscretize_rhs` to warm the right-hand-side closure; not public.
                 :semidiscretize_rhs,

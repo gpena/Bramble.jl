@@ -42,6 +42,7 @@ SuiteSparse = "4607b0f0-06f3-5cda-b6b1-a6196a1729e9"
 Supposition = "5a0628fe-1738-4658-9b6d-0b7605a9755b"
 TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+ThreadTeams = "100744f9-5cbb-42a9-938e-f15a20f71997"
 WriteVTK = "64499a7a-5c06-52f2-abe2-ccb03c286192"
 
 [sources]
@@ -82,4 +83,5 @@ Sparspak = "0.3"
 StaticArrays = "1"
 SuiteSparse = "1"
 Supposition = "0.3"
+ThreadTeams = "2"
 WriteVTK = "1"

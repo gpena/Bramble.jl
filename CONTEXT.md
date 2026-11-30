@@ -116,8 +116,8 @@ flattens: `W × W × W` is one level of three leaves.)
 
 **Backend**:
 Where a space's arrays live and how they are iterated, with the execution policy
-(`CpuSerial()`/`Serial()`, `CpuThreaded()`/`Parallel()`, `CpuPolyester()`, `GpuKernel()`, ...)
-as a trait.
+(`CpuSerial()`/`Serial()`, `CpuThreaded()`/`Parallel()`, `CpuPolyester()`,
+`CpuThreadTeams()`, `GpuKernel()`, ...) as a trait.
 _Avoid_: device, mode
 
 **DOF order**:

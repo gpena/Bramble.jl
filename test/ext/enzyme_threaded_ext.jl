@@ -18,6 +18,8 @@ using Bramble: CpuSerial, CpuThreaded, Star, Forward, Backward, Centered,
                CrossWeighted, _difference_engine!, _sweep_for!, _sweep_scatter_for!
 using ForwardDiff
 using Random
+using ThreadTeams
+using Base.ScopedValues: @with
 using ..TestUtils: _have
 
 const RUN_ENZYME = _have(:Enzyme) && Threads.nthreads() >= 2
@@ -207,8 +209,8 @@ end
 # (`run_isolated`) and checks every mode: the child exited cleanly, reported the mode,
 # matched ForwardDiff and entered the rule the case names.
 function _check_children(hook, modes; separate = (), policy = :CpuThreaded,
-        check_bounds = nothing)
-    codes, results = EnzymePolicyCases.run_isolated(hook, modes; policy, separate,
+        check_bounds = nothing, rule = get(EnzymePolicyCases.case(hook), :rule, hook))
+    codes, results = EnzymePolicyCases.run_isolated(hook, modes; policy, separate, rule,
         check_bounds)
     @test all(==(0), codes)
     for m in modes
@@ -340,6 +342,10 @@ end
         # 10 GB cap.
         @testset "Reproducers in child processes" begin
             for c in EnzymePolicyCases.THREADED_CASES
+                # Enzyme aborts on its spawn region: gpena/Bramble.jl#1345.
+                c.hook == "_threaded_ghost_mf" && continue
+                # `CpuThreaded` runs this product serially; the team loop below covers it.
+                c.hook == "_team_csr_spmv" && continue
                 # The two nested cases differentiate inside a user's `Threads.@threads` loop,
                 # where the rules above `_static_or_serial` run their tasks in order.
                 modes = startswith(c.hook, "_threaded_nested_") ?
@@ -371,14 +377,58 @@ end
     end
 end
 
-# Reverse through an assembly of three summands under both threaded policies, in child
-# processes: each must match ForwardDiff and enter its policy's bilinear rule.
+# The derivative loop `_each_task` runs its tasks on the team only where the primal did: a
+# task there finds the team's region held (`runs_serially`), one of a `Threads.@threads` loop
+# does not.
+@testset "Derivative loop on the team" begin
+    if RUN_ENZYME
+        ext = Base.get_extension(Bramble, :BrambleEnzymeExt)
+        sched = ThreadTeams.StaticSchedule(; busy = :serial)
+        function held(team::Bool)
+            seen = zeros(Bool, 4)
+            @with ext._ON_TEAM => team ext._each_task(4) do b
+                seen[b] = ThreadTeams.runs_serially(sched)
+            end
+            return seen
+        end
+        @test all(held(true))
+        @test !any(held(false))
+    end
+end
+
+# `CpuThreadTeams` shares those rules (gpena/Bramble.jl#1293): each `THREADED` and
+# `THREADED_CASES` entry again under the team, in every mode, each in a child process of its
+# own and entering the team's rule (`team_rule`). A mode must match ForwardDiff under the
+# same policy to 1e-10, and `:di_gap` DifferentiationInterface's reverse gradient must equal
+# direct Enzyme's to 1e-13. The cut-walk entry is left out as under `CpuThreaded`: its
+# case's rectangle never takes the cut walk, so the batch modes would report `bypassed`.
+@testset "Enzyme rules under CpuThreadTeams" begin
+    if RUN_ENZYME
+        modes = (EnzymePolicyCases.MODES..., EnzymePolicyCases.BATCH_MODES...,
+            EnzymePolicyCases.NESTED_MODES..., EnzymePolicyCases.DI_GAP...)
+        for c in (EnzymePolicyCases.THREADED..., EnzymePolicyCases.THREADED_CASES...)
+            c.hook == "_static_cut_band_colour!" && continue
+            @testset "$(c.hook)" begin
+                _check_children(c.hook, modes; policy = :CpuThreadTeams,
+                    rule = EnzymePolicyCases.team_rule(c),
+                    separate = ("_static_band_colour!", "_static_colour!",
+                        "_threaded_ghost_mf"))
+            end
+        end
+    end
+end
+
+# Reverse through an assembly of three summands under each threaded policy, in child
+# processes: each must match ForwardDiff and enter its policy's bilinear rule. The team's
+# also runs the batch, nested and DI-equals-Enzyme modes.
 @testset "Three-summand assembly reverse" begin
     if RUN_ENZYME
         for c in EnzymePolicyCases.ASSEMBLY_REVERSE_CASES
+            modes = c.policy === :CpuThreadTeams ?
+                    (:reverse, :di_reverse, :di_gap, :batch_reverse, :nested_reverse) :
+                    (:reverse, :di_reverse)
             @testset "$(c.hook)" begin
-                _check_children(c.hook, (:reverse, :di_reverse); policy = c.policy,
-                    separate = (c.hook,))
+                _check_children(c.hook, modes; policy = c.policy, separate = (c.hook,))
             end
         end
     end
