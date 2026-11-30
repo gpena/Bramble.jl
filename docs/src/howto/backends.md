@@ -87,16 +87,41 @@ another order under a threaded policy, so compare vectors and scalars built from
 
 ## Use the Polyester policy
 
-[`CpuPolyester`](@ref) is a third policy, built on `Polyester.jl`'s `@batch`. The type
+[`CpuPolyester`](@ref) is a threaded policy built on `Polyester.jl`'s `@batch`. The type
 ships with Bramble, but its sweeps live in an extension that loads with `using Polyester`.
 Without it, the first threaded call throws an error that names the package.
 
 ```julia
 using Bramble, Polyester
+using Bramble: CpuPolyester, execution_policy
 
 be = backend(policy = CpuPolyester())
 Ωₕ = mesh(domain(interval(0.0, 1.0)), 100_000; backend = be)
 execution_policy(gridspace(Ωₕ))   # CpuPolyester()
+```
+
+## Use the ThreadTeams policy
+
+[`CpuThreadTeams`](@ref) runs the same threaded operations on a worker team from
+`ThreadTeams.jl`. Like `CpuPolyester`, the type ships with Bramble and its sweeps live in an
+extension, here one that loads with `using ThreadTeams`. Without it, the first threaded call
+throws an error that names the package. Results match `CpuThreaded` bit for bit.
+
+```julia
+using Bramble, ThreadTeams
+using Bramble: CpuThreadTeams, execution_policy
+
+be = backend(policy = CpuThreadTeams())
+Ωₕ = mesh(domain(interval(0.0, 1.0)), 100_000; backend = be)
+execution_policy(gridspace(Ωₕ))   # CpuThreadTeams()
+```
+
+Idle workers spin for 100 µs after a call, then sleep. A call that comes after a longer gap
+pays a wake-up. `ThreadTeams.set_spin_time!(seconds)` lengthens the spin, which removes
+the wake-up at the price of busy cores between calls. Bramble leaves the default alone:
+
+```julia
+ThreadTeams.set_spin_time!(0.002)   # spin for 2 ms before sleeping
 ```
 
 ## Choose between the policies
@@ -105,8 +130,15 @@ There is no size threshold. A `Parallel()` backend threads every call that can t
 ones included, so starting threads can cost more than the work it saves.
 
 - Keep `Serial()` for small calls that repeat, such as an operator inside a time loop.
-- Use `Parallel()` or `CpuPolyester()` when one call is large, such as assembling over a
-  fine mesh. `CpuPolyester()` starts threads more cheaply and pays off on smaller problems.
+- Use `Parallel()` when one call is large, such as assembling over a fine mesh, and you
+  want no extra package. It spawns a task per thread on every call, so each call
+  allocates a little.
+- Use `CpuPolyester()` or `CpuThreadTeams()` when allocations matter, as in a threaded
+  call inside a loop. Both need their package. `CpuThreadTeams()` allocates nothing on a
+  warm call, on every operation Bramble's zero-allocation tests cover. `CpuPolyester()`
+  allocates nothing on nearly all of them.
+- Prefer `CpuThreadTeams()` to `CpuPolyester()` if you also use Metal. Loading
+  `ThreadTeams` is light and leaves Metal's first launch alone, which `Polyester` slows.
 
 [`Bramble.profile_backends`](@ref) times a sweep kernel under each policy on your machine
 and lists the size from which each one stays ahead. It does not time assembly, so treat

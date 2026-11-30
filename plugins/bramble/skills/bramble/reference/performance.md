@@ -56,6 +56,9 @@ arguments there (`@code_warntype f(::Vector{Float64})`).
   slowest core.
 - `backend(; policy = Parallel())` threads assembly and the operators with `Threads.@threads`;
   `Bramble.CpuPolyester()` uses Polyester (`using Polyester`) for lower overhead on small loops.
+  `Bramble.CpuThreadTeams()` runs on a ThreadTeams team (`using ThreadTeams`) and allocates
+  0 B on a warm call; `CpuPolyester` does on nearly every operation, `CpuThreaded` spawns a task per thread.
+  Idle team workers spin 100 µs, then sleep; `ThreadTeams.set_spin_time!(seconds)` changes it.
   `Bramble.profile_backends()` shows which policy wins at which size on this machine.
 - Never index per-thread buffers by `Threads.threadid()`: tasks migrate. Size them with
   `Threads.maxthreadid()` or give each chunk of work its own buffer.

@@ -1345,6 +1345,14 @@ reaches only its own point cannot collide at all, and then `bidx` is every band 
 end
 
 @noinline function _sweep_linear_band_colour!(
+        ::CpuThreadTeams, b::AbstractVector, sp, term::TERM, ax, bidx, nbands::Int, rest,
+        lin_indices, mesh_markers, offset::Int, α = true
+) where {TERM}
+    point = _LinearPoint(b, sp, term, lin_indices, mesh_markers, offset, α)
+    return _team_bands_colour!(point, ax, bidx, nbands, rest)
+end
+
+@noinline function _sweep_linear_band_colour!(
         ::CpuPolyester,
         b::AbstractVector,
         sp,
@@ -1391,15 +1399,23 @@ end
 end
 
 # Dispatches on the *effective* execution policy (`_sweep_parallel!` computes it):
-# `CpuThreaded` runs the shared `Threads.@threads` loop; `CpuPolyester` reaches its own hook
-# instead, so it never silently threads with the wrong mechanism.
-# `CpuSerial` never reaches this function -- `_effective_parallel_policy` only ever hands it
-# `CpuThreaded` or `CpuPolyester`.
+# `CpuThreaded` runs the shared `Threads.@threads` loop, `CpuThreadTeams` the same loop on
+# its team; `CpuPolyester` reaches its own hook instead, so it never silently threads with
+# the wrong mechanism. `CpuSerial` never reaches this function --
+# `_effective_parallel_policy` hands it any policy but `CpuSerial`.
 @noinline function _sweep_colour!(
         ::CpuThreaded, b::AbstractVector, sp, term::TERM, idxs, lin_indices, mesh_markers, offset::Int, α = true
 ) where {TERM}
     point = _LinearPoint(b, sp, term, lin_indices, mesh_markers, offset, α)
     return _threaded_colour!(point, idxs)
+end
+
+@noinline function _sweep_colour!(
+        ::CpuThreadTeams, b::AbstractVector, sp, term::TERM, idxs, lin_indices, mesh_markers,
+        offset::Int, α = true
+) where {TERM}
+    point = _LinearPoint(b, sp, term, lin_indices, mesh_markers, offset, α)
+    return _team_colour!(Ref(point), idxs)
 end
 
 @noinline function _sweep_colour!(
@@ -1434,8 +1450,8 @@ end
 # coerced to `CpuThreaded` since every call into this function is already on the
 # forced-threaded path (`_assemble_linear_parallel_core!`, entered from a non-`CpuSerial`
 # branch, or from `assemble_parallel!`'s own "regardless of policy" contract);
-# `CpuPolyester` passes through unchanged so the colour/band sweeps reach their own hook
-# instead of `Threads.@threads`.
+# `CpuPolyester` and `CpuThreadTeams` pass through unchanged so the colour/band sweeps reach
+# their own runners instead of `Threads.@threads`.
 function _sweep_parallel!(
         b::AbstractVector, sp, term::TERM, grid_inds, strides, offset::Int, α = true
 ) where {TERM}

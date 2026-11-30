@@ -165,11 +165,12 @@ does not depend on the grid size. It scales with the number of threaded regions:
 `Threads.@threads` loop creates one `Task` per thread, so the count grows with the thread
 count (about 0.9 kB for a stencil at two threads). A multigrid V-cycle also grows with its
 number of levels. Zero bytes is out of reach under this policy, since a `Task` is a heap
-object. For a threaded policy that allocates nothing, use [`CpuPolyester`](@ref): it
-allocates 0 B on the operations it covers when the storage is a `Vector` or a contiguous
-view of one.
+object. For a threaded policy that allocates nothing, use [`CpuThreadTeams`](@ref), which
+allocates 0 B on every operation in the zero-allocation table, or [`CpuPolyester`](@ref),
+which allocates 0 B on most of them.
 
-See also: [`CpuSerial`](@ref), [`CpuPolyester`](@ref), [`ExecutionPolicy`](@ref).
+See also: [`CpuSerial`](@ref), [`CpuPolyester`](@ref), [`CpuThreadTeams`](@ref),
+[`ExecutionPolicy`](@ref).
 """
 struct CpuThreaded <: CpuPolicy end
 
@@ -223,9 +224,36 @@ interrupted call, for the session), and data the split cannot take apart, such a
 per call that does not grow with the grid, and never changes the result. A task that throws
 rethrows on the caller with the exception type and text [`CpuSerial`](@ref) gives.
 
-See also: [`CpuThreaded`](@ref), [`CpuSerial`](@ref), [`ExecutionPolicy`](@ref).
+See also: [`CpuThreaded`](@ref), [`CpuSerial`](@ref), [`CpuThreadTeams`](@ref),
+[`ExecutionPolicy`](@ref).
 """
 struct CpuPolyester <: CpuPolicy end
+
+"""
+    CpuThreadTeams() <: CpuPolicy
+
+ThreadTeams-backed execution policy.
+
+Runs the operations [`CpuThreaded`](@ref) threads on a worker team from `ThreadTeams.jl`,
+and returns [`CpuThreaded`](@ref)'s results bitwise. The sweeps live in the
+`BrambleThreadTeamsExt` package extension, so `using ThreadTeams` must be loaded before
+this policy reaches one of them. Without it the call errors naming the package.
+
+A warm call allocates 0 B on every operation in Bramble's zero-allocation test table:
+stencils, vector operators, assembly, matrix-free and Kronecker products, multigrid, and
+semidiscrete right-hand sides with coefficients. This holds on 1D, 2D and 3D grids, with
+ghost cells and long stencils, and no storage type is excluded.
+
+Idle workers spin for 100 µs after a region, then sleep. A call that follows a longer gap
+pays a wake-up: in one measurement, a 65 × 65 stencil after a 1 ms gap took 7 to 20 µs
+longer. `ThreadTeams.set_spin_time!(seconds)` lengthens the spin and removes that cost, at
+the price of busy cores between calls: a 2 ms spin kept three cores busy. Bramble leaves
+the default alone, so each caller decides.
+
+See also: [`CpuThreaded`](@ref), [`CpuPolyester`](@ref), [`CpuSerial`](@ref),
+[`ExecutionPolicy`](@ref).
+"""
+struct CpuThreadTeams <: CpuPolicy end
 
 """
     GpuPolicy <: ExecutionPolicy
@@ -337,7 +365,7 @@ Compile-time descriptor specifying vector type `VT`, matrix type `MT`, and execu
 - `VT<:DenseVector`: Concrete dense vector type (for CPU or GPU).
 - `MT<:AbstractMatrix`: Concrete matrix type (e.g. `SparseMatrixCSC{Float64, Int}` or `Matrix{Float64}`).
 - `EP<:ExecutionPolicy`: An [`ExecutionPolicy`](@ref), for example [`Serial`](@ref), [`Parallel`](@ref),
-  [`CpuPolyester`](@ref) or [`GpuKernel`](@ref).
+  [`CpuPolyester`](@ref), [`CpuThreadTeams`](@ref) or [`GpuKernel`](@ref).
 
 All three parameters must agree on [`locality`](@ref): a backend is meant to be wholly host --
 a `Vector` alongside a CPU sparse or dense matrix, run under a [`CpuPolicy`](@ref) -- or wholly

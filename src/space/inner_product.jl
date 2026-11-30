@@ -311,6 +311,7 @@ end
 @inline _surface_sum(::HostLocality, ::CpuSerial, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
 @inline _surface_sum(::HostLocality, ::CpuThreaded, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
 @inline _surface_sum(::HostLocality, ::CpuPolyester, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
+@inline _surface_sum(::HostLocality, ::CpuThreadTeams, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
 
 @noinline _surface_sum(loc::Locality, policy, Ωₕ, mask, u, v) = _throw_locality_mismatch(loc, policy)
 
@@ -582,7 +583,9 @@ end
 # the per-axis factors directly instead of dividing by each axis length in turn.
 #
 # `CpuSerial` and `CpuThreaded` reach these methods by dispatch on the weight type;
-# `CpuPolyester` goes to `_batch_dot`/`_batch_dot_masked` before the weight is consulted.
+# `CpuPolyester` goes to `_batch_dot`/`_batch_dot_masked` before the weight is consulted, and
+# `CpuThreadTeams` to its own `_dot`/`_dot_masked` methods (`src/utils/linear_algebra.jl`
+# and below).
 @inline function _dot(
         u::AbstractVector, w::SeparableWeights{D, <:Any, VT}, v::AbstractVector
 ) where {D, VT}
@@ -725,6 +728,35 @@ end
         s = _band_madd(s, c, line_sum)
     end
     return s
+end
+
+# `CpuThreadTeams`' dense `SeparableWeights` reduction: `_threaded_dot` above with its bands
+# on the team (`_team_partials!`) and its sums in `_partials(T)` (src/utils/linear_algebra.jl).
+# `_last_axis_chunks` can return fewer blocks than threads, so the surplus sums are zeroed
+# first, as `CpuThreaded`'s fresh buffer has them.
+@noinline function _dot(
+        ::HostLocality, ::CpuThreadTeams, u::AbstractVector, w::SeparableWeights{D, <:Any, VT},
+        v::AbstractVector
+) where {D, VT}
+    locality(VT) isa DeviceLocality && _throw_device_scalar_weights()
+    n = length(w)
+    (length(u) == n == length(v)) || _throw_dot_dim_error(length(u), n, length(v))
+    T = promote_type(eltype(u), eltype(w), eltype(v))
+    n₁ = first(w.dims)
+    nchunks = Threads.nthreads()
+    nchunks == 1 && return _dot(u, w, v)
+    partials = _partials(T)
+
+    if D == 1
+        _team_partials!(partials, nchunks, _separable_line_band, u, w, v, 1:n₁, nchunks)
+    else
+        tail_dims = Base.tail(w.dims)
+        lin = LinearIndices(tail_dims)
+        blocks = _last_axis_chunks(CartesianIndices(tail_dims), nchunks)
+        fill!(partials, zero(T))
+        _team_partials!(partials, length(blocks), _separable_block_band, u, w, v, lin, blocks)
+    end
+    return sum(partials)
 end
 
 # The masked `SeparableWeights` reduction is `_threaded_dot_masked` itself

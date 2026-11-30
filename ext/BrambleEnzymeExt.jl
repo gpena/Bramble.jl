@@ -1,7 +1,8 @@
 module BrambleEnzymeExt
 
-using Bramble: Bramble, pde_solve, CpuThreaded, KroneckerLinearOperator, _band_range,
-               _difference_band_adjoint!, _difference_spacing_adjoint!,
+using Base.ScopedValues: ScopedValue, @with
+using Bramble: Bramble, pde_solve, CpuThreaded, CpuThreadTeams, KroneckerLinearOperator,
+               _band_range, _difference_band_adjoint!, _difference_spacing_adjoint!,
                _difference_band_spacing_tangent!
 using Enzyme: Enzyme, Const, Annotation, Active, Duplicated, DuplicatedNoNeed,
               BatchDuplicated, BatchDuplicatedNoNeed, MixedDuplicated, BatchMixedDuplicated
@@ -205,7 +206,7 @@ EnzymeRules.inactive(::typeof(Bramble._refresh!), args...) = nothing
 # inactive: the points `copy` takes keep their derivatives.
 EnzymeRules.inactive(::typeof(Bramble._copy_markers), args...) = nothing
 
-# The `CpuThreaded` engine entries' rules.
+# The `CpuThreaded` engine entries' rules, which `CpuThreadTeams`'s runners share.
 include("BrambleEnzymeExt/threaded.jl")
 
 # The rules for `constrained`'s relations: their forms, the ghost blocks' dense solves and

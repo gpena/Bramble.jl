@@ -139,18 +139,20 @@ coefficient updated in place (`Rₕ!`, a `Ref`) is seen by the next product. Bui
 policy, except on a form with a region restriction (`restrict_to`), whose stencil
 evaluation allocates as it does in `assemble!`.
 
-On a [`CpuThreaded`](@ref) or [`CpuPolyester`](@ref) policy the grid is cut into one band
-per thread along its last axis, and each thread walks every term over its band and adds only
-into the rows of its band's points, so no two threads add into the same entry of `y` and the
-result does not depend on scheduling. A product is one parallel region however many terms
-the form has; the terms' reach, which widens each band by the points writing into it, is
-computed when the operator is built. Each row receives its entries in the serial order, so
-the threaded product is bitwise the serial one (up to rounding when a term runs serially,
-see below). The threads are those of the leaves' own mechanism: `Polyester.@batch` on a
-`CpuPolyester` leaf, one `Threads.@spawn`ed task per band otherwise. A
-term with a test-side interpolation runs serially. A form whose leaves walk grids of
-different sizes, or carry different policies, is swept one term at a time instead, each in
-the colour bands the threaded [`assemble!`](@ref) uses. A threaded product allocates its task
+On a [`CpuThreaded`](@ref), [`CpuPolyester`](@ref) or [`CpuThreadTeams`](@ref) policy the
+grid is cut into one band per thread along its last axis, and each thread walks every term
+over its band and adds only into the rows of its band's points, so no two threads add into
+the same entry of `y` and the result does not depend on scheduling. A product is one
+parallel region however many terms the form has; the terms' reach, which widens each band
+by the points writing into it, is computed when the operator is built. Each row receives its
+entries in the serial order, so the threaded product is bitwise the serial one (up to
+rounding when a term runs serially, see below). The threads are those of the leaves' own
+mechanism: `Polyester.@batch` on a `CpuPolyester` leaf, one team chunk per band on a
+`CpuThreadTeams` one, one `Threads.@spawn`ed task per band otherwise; an operator built with
+`CpuPolyester` or `CpuThreadTeams` uses its own for every leaf. A term with a
+test-side interpolation runs serially. A form whose leaves walk grids of different sizes, or
+carry different policies, is swept one term at a time instead, each in the colour bands the
+threaded [`assemble!`](@ref) uses. A `CpuThreaded` product allocates its task
 launches, a fixed cost that does not grow with the grid.
 
 Dirichlet rows follow [`dirichlet_bc!`](@ref): a row in Γ_D is the identity row, so
@@ -225,8 +227,9 @@ operator per task. `dirichlet` there takes what `assemble(a; dirichlet)` takes.
   (default: `nothing`).
 
 - `policy`: The [`ExecutionPolicy`](@ref) of `mul!` (default: the trial space's).
-  [`CpuSerial`](@ref) walks the form on the calling task; any other CPU policy threads it,
-  with each leaf's own mechanism (see [`MatrixFreeOperator`](@ref)).
+  [`CpuSerial`](@ref) walks the form on the calling task; [`CpuPolyester`](@ref) and
+  [`CpuThreadTeams`](@ref) thread it with their own mechanism, any other CPU policy with
+  each leaf's own (see [`MatrixFreeOperator`](@ref)).
 
 # Returns
 - [`MatrixFreeOperator`](@ref): of size `(ndofs(test_space(a)), ndofs(trial_space(a)))` and
@@ -598,10 +601,11 @@ end
 # target: two points swept at once never add into the same `y[row]`, because each colour
 # keeps them farther apart than their rows reach. `_sweep_bilinear!` takes its mechanism from
 # the walked leaf, as assembly does: `Threads.@threads` for a `CpuSerial` or `CpuThreaded`
-# leaf, the Polyester hooks for a `CpuPolyester` one. An operator whose own policy is
-# `CpuPolyester` takes the Polyester hooks for every leaf (`_mf_target`). A unit whose rows
-# are not a fixed reach from the point (a test-side interpolation, which names rows through
-# `locate_cell`) walks serially, as the threaded assembly's does (`_sweep_bilinear_serial!`).
+# leaf, the Polyester hooks for a `CpuPolyester` one, the team for a `CpuThreadTeams` one.
+# An operator whose own policy is `CpuPolyester` or `CpuThreadTeams` takes its runners for
+# every leaf (`_mf_target`). A unit whose rows are not a fixed reach from the point (a
+# test-side interpolation, which names rows through `locate_cell`) walks serially, as the
+# threaded assembly's does (`_sweep_bilinear_serial!`).
 #
 # The colours are assembly's own, `_term_colour_strides(term)` (`_colour_strides` over the
 # term's row reach, computed without a heap vector, linear.jl), and a pair's take both terms'
@@ -609,28 +613,30 @@ end
 
 const _ActionTarget = Union{ActionSink, _PairActionSink}
 
-# An action target the sweep walks with the Polyester hooks whatever its leaf's backend:
+# An action target the sweep walks with `policy`'s runners whatever its leaf's backend:
 # `_sweep_bilinear!` picks the mechanism from the leaf, and the two colour methods below hand
-# the unwrapped target to the `CpuPolyester` ones instead. Built only by `_mf_target`.
-struct _BatchedAction{S <: _ActionTarget}
+# the unwrapped target to `policy`'s ones instead. Built only by `_mf_target`.
+struct _BatchedAction{P <: Union{CpuPolyester, CpuThreadTeams}, S <: _ActionTarget}
+    policy::P
     s::S
 end
 
 # The target a unit's threaded sweep writes through under the operator's policy.
 @inline _mf_target(::CpuPolicy, s) = s
-@inline _mf_target(::CpuPolyester, s::_ActionTarget) = _BatchedAction(s)
+@inline _mf_target(p::Union{CpuPolyester, CpuThreadTeams}, s::_ActionTarget) = _BatchedAction(
+    p, s)
 
-for P in (CpuThreaded, CpuPolyester)
+for P in (CpuThreaded, CpuPolyester, CpuThreadTeams)
     @eval begin
         @inline _sweep_band_colour!(
             ::$P, t::_BatchedAction, sp, term, ax, bidx, nbands::Int, rest, lin_indices,
             mesh_markers, row_offset::Int, col_offset::Int, α) = _sweep_band_colour!(
-            CpuPolyester(), t.s, sp, term, ax, bidx, nbands, rest, lin_indices, mesh_markers,
+            t.policy, t.s, sp, term, ax, bidx, nbands, rest, lin_indices, mesh_markers,
             row_offset, col_offset, α)
         @inline _sweep_bilinear_colour!(
             ::$P, t::_BatchedAction, sp, term, idxs, lin_indices, mesh_markers,
             row_offset::Int, col_offset::Int, α) = _sweep_bilinear_colour!(
-            CpuPolyester(), t.s, sp, term, idxs, lin_indices, mesh_markers, row_offset,
+            t.policy, t.s, sp, term, idxs, lin_indices, mesh_markers, row_offset,
             col_offset, α)
     end
 end
@@ -1288,9 +1294,10 @@ end
 The fused threaded sweep's plan, fixed when a [`MatrixFreeOperator`](@ref) is built: the
 grid size `dims` every fused unit walks, the least and greatest row offset `omin`, `omax`
 of any fused unit along the last axis, the effective parallel policy `policy` every fused
-unit's leaf carries (or the operator's own, when that is [`CpuPolyester`](@ref)), whether
-some unit walks serially (`interp`, a test-side interpolation), the operator's own form
-`form` and its cached geometry `geom` (`_MFGeometry` or `nothing`).
+unit's leaf carries (or the operator's own, when that is [`CpuPolyester`](@ref) or
+[`CpuThreadTeams`](@ref)), whether some unit walks serially (`interp`, a test-side
+interpolation), the operator's own form `form` and its cached geometry `geom`
+(`_MFGeometry` or `nothing`).
 
 No band task captures the plan whole under `CpuPolyester`: `Polyester.@batch` copies its
 arguments into a box, and one GC reference (the form's spaces, its mutable cache) puts that
@@ -1311,7 +1318,8 @@ end
 # What the build-time walk collects: every fused unit's row offsets, the grid size and
 # effective policy of the first fused unit's leaf, whether every other one agrees, and
 # whether some unit walks serially. `forced`, when not `nothing`, is the effective policy of
-# every leaf instead (the operator's `CpuPolyester`). Build time only, so untyped.
+# every leaf instead (the operator's `CpuPolyester` or `CpuThreadTeams`). Build time only,
+# so untyped.
 mutable struct _MFCollected
     offsets::Vector{Any}
     dims::Any
@@ -1345,11 +1353,11 @@ const _MF_NO_COLLECT = _MFCollected()
 
 # The plan for `a` under `policy`: `nothing` for a serial policy, or a form the fused sweep
 # cannot take (no fused unit, or units that disagree on the grid or policy). Under
-# `CpuPolyester` every leaf's effective policy is `CpuPolyester`, whatever its backend, so the
-# bands reach `_run_bands!(::CpuPolyester)`; any other policy takes each leaf's own.
+# `CpuPolyester` or `CpuThreadTeams` every leaf's effective policy is the operator's, whatever
+# its backend, so the bands reach that policy's runner; any other takes each leaf's own.
 _mf_plan(::CpuSerial, ::BilinearForm, _ = nothing) = nothing
 function _mf_plan(policy::CpuPolicy, a::BilinearForm, geom = _mf_geometry(a))
-    acc = _MFCollected(policy isa CpuPolyester ? policy : nothing)
+    acc = _MFCollected(policy isa Union{CpuPolyester, CpuThreadTeams} ? policy : nothing)
     T = _matrix_eltype(a, a.ast)
     _mf_apply!(_MFPass(_MF_COLLECT, 1:0, 0, 0, acc), ActionSink(T[], T[], true, nothing), a)
     (acc.agree && acc.dims !== nothing) || return nothing
@@ -1756,9 +1764,10 @@ end
 # A band task's sink with the plan's geometry, which the sink did not carry across.
 @inline _mf_with_geom(s::ActionSink, geom) = ActionSink(s.y, s.x, s.α, s.mask, geom)
 
-# The region's mechanism. `CpuPolyester` takes `_batch_mf_bands!`, any other CPU policy
-# `_run_bands!`, as the engines do. `CpuThreaded` spawns one task per band and walks the
-# first band on the calling task, rather than `_run_bands!`'s `Threads.@threads :static`. On this host a
+# The region's mechanism. `CpuPolyester` takes `_batch_mf_bands!`, `CpuThreadTeams`
+# `_team_bands!`, any other CPU policy `_run_bands!`, as the engines do. `CpuThreaded`
+# spawns one task per band and walks the first band on the calling task, rather than
+# `_run_bands!`'s `Threads.@threads :static`. On this host a
 # `:static` region costs 25-30 us when it follows another closely (a product repeated in a
 # solver), `:dynamic` about 20 us with the walk, a spawn about 5 us, and at 4096 unknowns the
 # whole serial product is 30 us (2D 64²: 32 us `:static`, 20 us `:dynamic`, 11 us spawned).
@@ -1812,13 +1821,24 @@ end
 # wrote into the parts' `Ref` for a scalar the AST holds by value (zero for `c` in
 # `c * inner₊(∇ₕ(u), ∇ₕ(v))`, gpena/Bramble.jl#1168). The method below inlines into it, so
 # the primal walks the plan's form in `_mf_spawn_bands!`, as before.
-@noinline _mf_run_bands!(p::CpuThreaded, s, a, plan, nbands::Int, walk = nothing) = _mf_run_bands!(
+# `CpuThreadTeams` takes the same `Ref`s and runs the bands on the team.
+@noinline _mf_run_bands!(p::Union{CpuThreaded, CpuThreadTeams}, s, a, plan, nbands::Int,
+    walk = nothing) = _mf_run_bands!(
     p, Ref(s), Ref((plan, walk)), Ref((trial_space(a), test_space(a), a.ast)), nbands)
 
 @inline function _mf_run_bands!(::CpuThreaded, sink::Base.RefValue, parts::Base.RefValue,
         ::Base.RefValue, nbands::Int)
     plan, walk = parts[]
     return _mf_spawn_bands!(sink[], plan, walk, nbands)
+end
+
+# One team chunk per band. The `Ref`s are unwrapped before the region, so none reaches the
+# closure the team runs.
+@inline function _mf_run_bands!(::CpuThreadTeams, sink::Base.RefValue,
+        parts::Base.RefValue, ::Base.RefValue, nbands::Int)
+    plan, walk = parts[]
+    s = sink[]
+    return _team_bands!(_mf_band_task!, nbands, s.y, s, walk, plan, nbands)
 end
 
 # The spawned tasks share one `Ref` to the sink and the plan.
