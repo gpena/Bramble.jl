@@ -462,11 +462,13 @@ end
 @inline function _broadcast_copyto!(::HostLocality, ::CpuPolyester, v, bc)
     return _polyester_broadcast!(v, _lift_refs(bc))
 end
-# `CpuThreadTeams` runs `CpuThreaded`'s `_broadcast_band!` on the team, its `literal_pow`
-# `Ref`s lifted as `CpuPolyester`'s are.
+# `CpuThreadTeams` runs `CpuThreaded`'s `_broadcast_band!` on the team. The `Broadcasted`
+# crosses `_team_bands!` behind a `Ref`, for the reason `_static_broadcast_ref!` gives (pinned
+# by the `_team_broadcast_scalar` Enzyme case), and its `literal_pow` `Ref`s are lifted as
+# `CpuPolyester`'s are.
 @inline function _broadcast_copyto!(::HostLocality, ::CpuThreadTeams, v, bc)
     bc′ = _prepared_broadcast(v, _lift_refs(bc))
-    _team_bands!(_broadcast_band!, Threads.nthreads(), v, bc′, axes(v, 1))
+    _team_bands!(_broadcast_band!, Threads.nthreads(), v, Ref(bc′), axes(v, 1))
     return nothing
 end
 @inline function _broadcast_copyto!(::Locality, ::ExecutionPolicy, v, bc)
@@ -509,6 +511,13 @@ end
         v[i] = bc[i]
     end
     return nothing
+end
+
+# Unwraps the `Ref` before the region, as `_team_for!` does, so it never reaches the
+# closure `_team_bands!` hands the hook (where it would escape and allocate).
+@inline function _team_bands!(
+        f::typeof(_broadcast_band!), nbands::Int, v, r::Base.RefValue, ax)
+    return _team_bands!(f, nbands, v, r[], ax)
 end
 
 # `CpuPolyester`'s counterpart of `_threaded_broadcast!`: the same `_broadcast_band!` per
