@@ -936,22 +936,28 @@ function run_isolated(hook::AbstractString, modes; policy::Symbol, separate = ()
         file = _cache_file(policy, hook, g, check_bounds)
         cached = file === nothing ? nothing : _read_cached(file, g)
         if cached !== nothing
-            println(stderr, "enzyme child: $policy $hook $(join(g, ',')) passed earlier, skipped")
+            println(stderr, "    – $policy $hook  $(join(g, ", "))  (passed earlier)")
             push!(codes, 0)
             merge!(results, cached)
             continue
         end
-        # One line per child on stderr, so a long run's log shows how far it has got.
-        println(stderr, "enzyme child: $policy $hook $(join(g, ',')) started")
+        # A line when each child starts and one when it ends, on stderr, so a long run's log
+        # shows how far it has got: `⋯` started, `✓` passed, `✗` failed with each mode's status.
+        println(stderr, "    ⋯ $policy $hook  $(join(g, ", "))")
         flush(stderr)
         t = time()
         code, got = run_child(hook, g; policy, rule, check_bounds)
         push!(codes, code)
         merge!(results, got)
-        status = join(("$m=$(haskey(got, m) ? got[m].status : :missing)" for m in g), ' ')
-        println(stderr, "enzyme child: $policy $hook $status exit=$code $(round(Int, time() - t)) s")
-        flush(stderr)
+        secs = round(Int, time() - t)
         ok = code == 0 && all(m -> haskey(got, m) && got[m].status == :ok && got[m].entered, g)
+        if ok
+            println(stderr, "    ✓ $policy $hook  $(join(g, ", "))  $secs s")
+        else
+            status = join(("$m=$(haskey(got, m) ? got[m].status : :missing)" for m in g), ", ")
+            println(stderr, "    ✗ $policy $hook  $status  exit $code  $secs s")
+        end
+        flush(stderr)
         ok && file !== nothing && write(file,
             join(("$m $(got[m].relerr) $(got[m].entered)" for m in g), '\n'))
     end
