@@ -1,0 +1,92 @@
+module ExtEnzymeThreadTeamsExtTests
+
+# BrambleEnzymeExt's rules under `CpuThreadTeams` (gpena/Bramble.jl#1293): the `CpuThreaded`
+# rules, widened to the team's runners, run again on the team. Split out of
+# test/ext/enzyme_threaded_ext.jl so the two run on separate `ad-*` shards: together they
+# took Weekly's `ad-3` past 3.5 hours. Enzyme is not in test/Project.toml: load it first,
+# through a temporary environment (test/ext/enzyme_policy_cases.jl says how), with at least
+# 2 threads. Without it the file runs nothing.
+
+using Test
+using Bramble
+using ThreadTeams
+using Base.ScopedValues: @with
+using ..TestUtils: _have
+
+const RUN_ENZYME = _have(:Enzyme) && Threads.nthreads() >= 2
+RUN_ENZYME && @eval using Enzyme
+RUN_ENZYME && include(joinpath(@__DIR__, "enzyme_policy_cases.jl"))
+
+# Runs `hook`'s case of enzyme_policy_cases.jl under `policy` in child processes
+# (`run_isolated`) and checks every mode: the child exited cleanly, reported the mode,
+# matched ForwardDiff and entered the rule the case names.
+function _check_children(hook, modes; separate = (), policy = :CpuThreadTeams,
+        rule = get(EnzymePolicyCases.case(hook), :rule, hook))
+    codes, results = EnzymePolicyCases.run_isolated(hook, modes; policy, separate, rule)
+    @test all(==(0), codes)
+    for m in modes
+        @test haskey(results, m)
+        haskey(results, m) || continue
+        @test results[m].status == :ok
+        @test results[m].entered
+    end
+    return nothing
+end
+
+# The derivative loop `_each_task` runs its tasks on the team only where the primal did: a
+# task there finds the team's region held (`runs_serially`), one of a `Threads.@threads` loop
+# does not.
+@testset "Derivative loop on the team" begin
+    if RUN_ENZYME
+        ext = Base.get_extension(Bramble, :BrambleEnzymeExt)
+        sched = ThreadTeams.StaticSchedule(; busy = :serial)
+        function held(team::Bool)
+            seen = zeros(Bool, 4)
+            @with ext._ON_TEAM => team ext._each_task(4) do b
+                seen[b] = ThreadTeams.runs_serially(sched)
+            end
+            return seen
+        end
+        @test all(held(true))
+        @test !any(held(false))
+    end
+end
+
+# `CpuThreadTeams` shares those rules (gpena/Bramble.jl#1293): each `THREADED` and
+# `THREADED_CASES` entry again under the team, in every mode, each in a child process of its
+# own and entering the team's rule (`team_rule`). A mode must match ForwardDiff under the
+# same policy to 1e-10, and `:di_gap` DifferentiationInterface's reverse gradient must equal
+# direct Enzyme's to 1e-13. The cut-walk entry is left out as under `CpuThreaded`: its
+# case's rectangle never takes the cut walk, so the batch modes would report `bypassed`.
+@testset "Enzyme rules under CpuThreadTeams" begin
+    if RUN_ENZYME
+        modes = (EnzymePolicyCases.MODES..., EnzymePolicyCases.BATCH_MODES...,
+            EnzymePolicyCases.NESTED_MODES..., EnzymePolicyCases.DI_GAP...)
+        for c in (EnzymePolicyCases.THREADED..., EnzymePolicyCases.THREADED_CASES...)
+            c.hook == "_static_cut_band_colour!" && continue
+            @testset "$(c.hook)" begin
+                _check_children(c.hook, modes; policy = :CpuThreadTeams,
+                    rule = EnzymePolicyCases.team_rule(c),
+                    separate = ("_static_band_colour!", "_static_colour!",
+                        "_threaded_ghost_mf"))
+            end
+        end
+    end
+end
+
+# Reverse through an assembly of three summands on the team, in child processes, with the
+# batch, nested and DI-equals-Enzyme modes besides reverse.
+@testset "Three-summand assembly reverse, team" begin
+    if RUN_ENZYME
+        for c in EnzymePolicyCases.ASSEMBLY_REVERSE_CASES
+            c.policy === :CpuThreadTeams || continue
+            @testset "$(c.hook)" begin
+                _check_children(c.hook,
+                    (:reverse, :di_reverse, :di_gap, :batch_reverse, :nested_reverse);
+                    policy = c.policy, separate = (c.hook,))
+            end
+        end
+    end
+end
+
+end # module

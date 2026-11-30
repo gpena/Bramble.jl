@@ -120,7 +120,7 @@ jobs:
         version: ["1.13"]
         # `BRAMBLE_TEST_SHARD`, test/TestUtils.jl: the plotting, solver and Kronecker files, the
         # Polyester files, and the AD files in six parts.
-        shard: [ext-solvers, ext-polyester, ad-1, ad-2, ad-3, ad-4, ad-5, ad-6]
+        shard: [ext-solvers, ext-polyester, ad-1, ad-2, ad-3, ad-4, ad-5, ad-6, ad-7]
     steps:
       - uses: actions/checkout@v7
 
