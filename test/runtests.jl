@@ -342,6 +342,7 @@ if __bramble_with_ext_backends
             include("ext/ghost_vector_polyester.jl")
             include("ext/ghost_semidiscrete_polyester.jl")
             include("ext/zero_allocations_polyester.jl")
+            include("ext/zero_allocations_threadteams.jl")
             include("ext/threadteams_ext.jl")
         end
     end
