@@ -139,7 +139,7 @@ end
 
 # The mesh axis `d` of `Ωₕ` is read from: a 1D mesh is its own.
 @inline _axis_mesh(Ωₕ::Mesh{1}, ::Integer) = Ωₕ
-@inline _axis_mesh(Ωₕ::Mesh, d::Integer) = getfield(Ωₕ, :axis_meshes)[d]
+@inline _axis_mesh(Ωₕ::Mesh, d::Integer) = (getfield(Ωₕ, :axis_meshes)::Tuple)[d]
 
 # Brings the axis mesh of axis `d` to the parent's axis, one version on; a new point count
 # rebuilds its geometric markers, which redraws its marker stamp. A 1D mesh has none.
