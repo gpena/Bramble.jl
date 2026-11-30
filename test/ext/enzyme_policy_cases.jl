@@ -372,6 +372,19 @@ end
 _build_const_capture(policy) = _capture(policy, p -> 2.0)
 _build_mixed_capture(policy) = _capture(policy, p -> p[1]^2)
 
+# `_capture`'s shape for the scatter sweep: a tuple-valued kernel over an array and a
+# `Float64` computed from the parameters.
+function _build_scatter_capture(policy)
+    function f(p)
+        a, b = zeros(eltype(p), N), zeros(eltype(p), N)
+        c = p[1]^2
+        Bramble._sweep_scatter_for!(policy, (a, b), 1:N,
+            i -> (c * p[mod1(i, NPARAM)] * sin(i), c * cos(i)))
+        return sum(abs2, a) + sum(abs2, b)
+    end
+    return f, _start()
+end
+
 # A closure that reads the vector `_batch_for!` writes, nonlinearly and times a parameter: the
 # reverse pass must see `v` as it was before the call.
 function _build_reads_v(policy)
@@ -638,7 +651,20 @@ const THREADED_CASES = (
     # A `Float64` beside an array in the `Broadcasted`: by value, the team's call fails
     # Enzyme's calling convention, so it crosses behind a `Ref` as `CpuThreaded`'s does.
     (hook = "_team_broadcast_scalar", kind = "fixed", build = _build_broadcast,
-        rule = "_static_bands!", team = "_team_bands!")
+        rule = "_static_bands!", team = "_team_bands!"),
+    # Sweep kernels capturing an array and a `Float64`, constant or from the parameters: the
+    # team's runners take them behind a `Ref`, as `CpuThreaded`'s do.
+    (hook = "_team_for_const_capture", kind = "closure", build = _build_const_capture,
+        rule = "_static_for!", team = "_team_for!"),
+    (hook = "_team_for_mixed_capture", kind = "closure", build = _build_mixed_capture,
+        rule = "_static_for!", team = "_team_for!"),
+    (hook = "_team_scatter_capture", kind = "closure", build = _build_scatter_capture,
+        rule = "_static_scatter_for!", team = "_team_scatter_for!"),
+    # The rows of `semidiscretize_rhs`'s CSR product, a closure of the same shape, called
+    # directly: the nested modes would share one `SemidiscretizeRHS`'s buffers between
+    # threads. Team only: `CpuThreaded` keeps that product serial (`_rhs_csr`).
+    (hook = "_team_csr_spmv", kind = "closure", build = _build_csr_values,
+        rule = "_team_for!", team = "_team_for!")
 )
 
 # Three summands assembled into one matrix on a 9 x 9 non-uniform mesh, the coefficient from
