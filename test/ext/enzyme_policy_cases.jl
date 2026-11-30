@@ -634,7 +634,11 @@ const THREADED_CASES = (
     (hook = "_threaded_dot_line", kind = "fixed", build = _build_dot_line,
         rule = "_static_partials!", team = "_team_partials!"),
     (hook = "_threaded_dot_masked", kind = "fixed", build = _build_dot_masked,
-        rule = "_static_partials!", team = "_team_partials!")
+        rule = "_static_partials!", team = "_team_partials!"),
+    # A `Float64` beside an array in the `Broadcasted`: by value, the team's call fails
+    # Enzyme's calling convention, so it crosses behind a `Ref` as `CpuThreaded`'s does.
+    (hook = "_team_broadcast_scalar", kind = "fixed", build = _build_broadcast,
+        rule = "_static_bands!", team = "_team_bands!")
 )
 
 # Three summands assembled into one matrix on a 9 x 9 non-uniform mesh, the coefficient from
