@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Grid spaces — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=ad293ca6">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=769dbca1">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Grid spaces — Bramble.jl">
   <meta property="og:title" content="Grid spaces — Bramble.jl">
@@ -309,7 +309,7 @@ ndofs(Wₕ::AbstractSpaceType, ::Type{Tuple}) -&gt; NTuple{N, Int}</code></pre>
 <div class="md-docstring" id="Bramble.weights">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.weights</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/scalar_gridspace.jl#L374-L451" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/scalar_gridspace.jl#L360-L437" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -456,7 +456,7 @@ VectorElement{S, T, VT}(data::VT, space::S)</code></pre>
 <div class="md-docstring" id="Bramble.element">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.element</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vectorelement.jl#L183-L189" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vectorelement.jl#L163-L169" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -496,9 +496,9 @@ element(Wₕ::AbstractSpaceType, α::Number) -&gt; VectorElement</code></pre>
 <p>Returns the coefficient vector containing the degrees of freedom of <a href="../../api/spaces/#Bramble.VectorElement"><code class="md-code-inline">VectorElement</code></a> <code class="md-code-inline">uₕ</code>.</p>
 </div>
 </div>
-<div class="md-docstring" id="Base.reshape-Tuple{Bramble.VectorElement{var&quot;#s34&quot;, T} where {var&quot;#s34&quot;&lt;:Bramble.ScalarGridSpace, T}}">
+<div class="md-docstring" id="Base.reshape-Tuple{Bramble.VectorElement{var&quot;#s26&quot;, T} where {var&quot;#s26&quot;&lt;:Bramble.ScalarGridSpace, T}}">
 <div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Base.reshape</code> — <span class="md-docstring-sig">Tuple{Bramble.VectorElement{var&quot;#s34&quot;, T} where {var&quot;#s34&quot;&lt;:Bramble.ScalarGridSpace, T}}</span></h4>
+<h4 class="md-docstring-binding"><code>Base.reshape</code> — <span class="md-docstring-sig">Tuple{Bramble.VectorElement{var&quot;#s26&quot;, T} where {var&quot;#s26&quot;&lt;:Bramble.ScalarGridSpace, T}}</span></h4>
 <a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vectorelement.jl#L17-L28" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
@@ -519,7 +519,7 @@ element(Wₕ::AbstractSpaceType, α::Number) -&gt; VectorElement</code></pre>
 <div class="md-docstring" id="Bramble.components">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.components</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vectorelement.jl#L168-L173" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vectorelement.jl#L148-L153" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -541,7 +541,7 @@ components(op::LazyOp, space::AbstractSpaceType) -&gt; Tuple</code></pre>
 <div class="md-docstring" id="Bramble.component_range">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.component_range</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vectorelement.jl#L101-L108" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vectorelement.jl#L84-L91" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -554,7 +554,7 @@ components(op::LazyOp, space::AbstractSpaceType) -&gt; Tuple</code></pre>
 <div class="md-docstring" id="Bramble.component_ranges">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.component_ranges</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vectorelement.jl#L116-L123" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vectorelement.jl#L99-L106" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -638,7 +638,7 @@ size(u_grid), u_scal[CartesianIndex(2, 3)], size.(reshape(element(V₂)))</code>
 <div class="md-docstring" id="Bramble.Rₕ">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.Rₕ</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/restriction.jl#L357-L395" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/restriction.jl#L403-L441" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -828,7 +828,7 @@ avgₕ!(uₕ::VectorElement, f, quad_points::Val) -&gt; VectorElement</code></pr
 <div class="md-docstring" id="Bramble.πₕ!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.πₕ!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/interpolation.jl#L406-L435" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/interpolation.jl#L399-L428" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -862,7 +862,7 @@ end</code></pre>
 <div class="md-docstring" id="Bramble.πₕ">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.πₕ</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/interpolation.jl#L516-L525" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/interpolation.jl#L509-L518" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -896,7 +896,7 @@ end</code></pre>
 <div class="md-docstring" id="Bramble.interpolation_matrix">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.interpolation_matrix</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/interpolation.jl#L589-L615" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/interpolation.jl#L582-L608" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -905,7 +905,7 @@ end</code></pre>
 </div>
 <p>The piecewise (multi)linear interpolant of <a href="../../api/spaces/#Bramble.πₕ"><code class="md-code-inline">πₕ</code></a>/<a href="../../api/spaces/#Bramble.interpolate_at"><code class="md-code-inline">interpolate_at</code></a> as a sparse matrix <code class="md-code-inline">P</code> rather than applied pointwise: <code class="md-code-inline">P * parent(src) ≈ parent(πₕ(Wdest, src))</code> for any <code class="md-code-inline">src::VectorElement</code> over <code class="md-code-inline">Wsrc</code>. <code class="md-code-inline">P</code> is <code class="md-code-inline">ndofs(Wdest) × ndofs(Wsrc)</code>, generally rectangular (since <code class="md-code-inline">Wdest</code> and <code class="md-code-inline">Wsrc</code> are built over different meshes), with at most <span class="md-math md-math-inline">\(2^D\)</span> nonzero entries per row: the corner weights of the source cell <a href="../../internals/mesh/#Bramble.locate_cell"><code class="md-code-inline">locate_cell</code></a> places that destination point in.</p>
 <p><code class="md-code-inline">outside</code> accepts only <code class="md-code-inline">:error</code> (the default), <code class="md-code-inline">:clamp</code>, and <code class="md-code-inline">:extrapolate</code> – not a fill value, unlike <a href="../../api/spaces/#Bramble.interpolate_at"><code class="md-code-inline">interpolate_at</code></a>: <code class="md-code-inline">P</code> is a linear map, and a row that returns a constant regardless of <code class="md-code-inline">src</code> cannot be written as a weighted combination of <code class="md-code-inline">src</code>&#39;s own entries unless that constant is exactly zero. Passing a <code class="md-code-inline">Number</code> throws, naming this. Agrees entry-for-entry with pointwise <code class="md-code-inline">interpolate_at</code> under each of the three policies it does accept, except far outside the domain under <code class="md-code-inline">:extrapolate</code>: once a cell fraction <code class="md-code-inline">t</code> passes <code class="md-code-inline">1/eps</code>, <code class="md-code-inline">1 - t</code> rounds to <code class="md-code-inline">-t</code> and <code class="md-code-inline">P</code>&#39;s corner weights cancel, while <code class="md-code-inline">interpolate_at</code> blends differences there and keeps a constant constant.</p>
-<p>Unlike <a href="../../api/operators/#Bramble.D₋ₓ"><code class="md-code-inline">D₋ₓ</code></a><code class="md-code-inline">(Wₕ)</code> and the other operator matrices, this is always a <code class="md-code-inline">SparseMatrixCSC</code>, regardless of either space&#39;s own backend <code class="md-code-inline">matrix_type</code>. Those matrices are built from <a href="../../internals/space/#Bramble.shift-Union{Tuple{i}, Tuple{SHIFT_DIM}, Tuple{Bramble.AbstractMeshType, Val{SHIFT_DIM}, Val{i}}} where {SHIFT_DIM, i}"><code class="md-code-inline">shift</code></a> (a fixed diagonal offset generalized via Kronecker products), but which source cell a destination point falls in has no such regular structure across two independent meshes: it is genuinely sparse and irregular, assembled directly from <code class="md-code-inline">locate_cell</code> rather than composed from a handful of shifts. Converting the result to another matrix type, where that is meaningful, is left to the caller.</p>
+<p>Unlike <a href="../../api/operators/#Bramble.D₋ₓ"><code class="md-code-inline">D₋ₓ</code></a><code class="md-code-inline">(Wₕ)</code> and the other operator matrices, this is always a <code class="md-code-inline">SparseMatrixCSC</code>, regardless of either space&#39;s own backend <code class="md-code-inline">matrix_type</code>. Those matrices are built by <a href="../../internals/space/#Bramble.stencil_matrix-Union{Tuple{Dim}, Tuple{Bramble.AbstractMeshType, Bramble.StencilOp{Dim}}} where Dim"><code class="md-code-inline">stencil_matrix</code></a> from a fixed stencil of diagonal offsets, but which source cell a destination point falls in has no such regular structure across two independent meshes: it is genuinely sparse and irregular, assembled directly from <code class="md-code-inline">locate_cell</code> rather than read off a fixed stencil. Converting the result to another matrix type, where that is meaningful, is left to the caller.</p>
 </div>
 </div>
 <h2 id="Ghost-spaces" class="md-heading">Ghost spaces<a href="#Ghost-spaces" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
@@ -1007,7 +1007,7 @@ Tₕ = constrained(Wₕ × Wₕ, u -&gt; (:xmin =&gt; t(u, 1) =&gt; 1.0, :xmin =
 <div class="md-docstring" id="Bramble.lift">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.lift</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/ghost_gridspace.jl#L489-L537" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/ghost_gridspace.jl#L486-L534" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1052,7 +1052,7 @@ lift(Vₕ::CompositeGridSpace, u::AbstractVector, t::Number) -&gt; VectorElement
 <div class="md-docstring" id="Bramble.lift!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.lift!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/ghost_gridspace.jl#L560-L590" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/ghost_gridspace.jl#L557-L587" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1160,7 +1160,7 @@ Bramble.ghost_values(v)         # the ghosts at xmin and xmax at t = 0.5</code><
 <div class="md-docstring" id="Bramble.assemble!-Tuple{AbstractMatrix, AbstractVector, Bramble.GhostBilinearForm, Bramble.GhostLinearForm}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.assemble!</code> — <span class="md-docstring-sig">Tuple{AbstractMatrix, AbstractVector, Bramble.GhostBilinearForm, Bramble.GhostLinearForm}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/ghost_assembly.jl#L1046-L1067" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/ghost_assembly.jl#L1038-L1059" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1242,6 +1242,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=ad293ca6"></script>
+  <script src="../../assets/materialdocs.js?v=769dbca1"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Utilities — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=b8065e38">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=e253fb42">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Utilities — Bramble.jl">
   <meta property="og:title" content="Utilities — Bramble.jl">
@@ -123,7 +123,7 @@
 <div class="md-docstring" id="Bramble.Backend">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.Backend</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L333-L358" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L359-L384" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -137,7 +137,7 @@
 </li>
 <li><p><code class="md-code-inline">MT&lt;:AbstractMatrix</code>: Concrete matrix type (e.g. <code class="md-code-inline">SparseMatrixCSC{Float64, Int}</code> or <code class="md-code-inline">Matrix{Float64}</code>).</p>
 </li>
-<li><p><code class="md-code-inline">EP&lt;:ExecutionPolicy</code>: An <a href="../../api/utilities/#Bramble.ExecutionPolicy"><code class="md-code-inline">ExecutionPolicy</code></a>, for example <a href="../../api/utilities/#Bramble.Serial"><code class="md-code-inline">Serial</code></a>, <a href="../../api/utilities/#Bramble.Parallel"><code class="md-code-inline">Parallel</code></a>, <a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a> or <a href="../../api/utilities/#Bramble.GpuKernel"><code class="md-code-inline">GpuKernel</code></a>.</p>
+<li><p><code class="md-code-inline">EP&lt;:ExecutionPolicy</code>: An <a href="../../api/utilities/#Bramble.ExecutionPolicy"><code class="md-code-inline">ExecutionPolicy</code></a>, for example <a href="../../api/utilities/#Bramble.Serial"><code class="md-code-inline">Serial</code></a>, <a href="../../api/utilities/#Bramble.Parallel"><code class="md-code-inline">Parallel</code></a>, <a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a>, <a href="../../api/utilities/#Bramble.CpuThreadTeams"><code class="md-code-inline">CpuThreadTeams</code></a> or <a href="../../api/utilities/#Bramble.GpuKernel"><code class="md-code-inline">GpuKernel</code></a>.</p>
 </li>
 </ul>
 <p>All three parameters must agree on <a href="../../api/utilities/#Bramble.locality"><code class="md-code-inline">locality</code></a>: a backend is meant to be wholly host – a <code class="md-code-inline">Vector</code> alongside a CPU sparse or dense matrix, run under a <a href="../../api/utilities/#Bramble.CpuPolicy"><code class="md-code-inline">CpuPolicy</code></a> – or wholly device – once a vendor is chosen, <code class="md-code-inline">VT</code>, <code class="md-code-inline">MT</code> and the policy are all that vendor&#39;s. Any other combination (a device <code class="md-code-inline">VT</code> with a host <code class="md-code-inline">MT</code>, a device <code class="md-code-inline">VT</code> with a <code class="md-code-inline">CpuPolicy</code>, or a host <code class="md-code-inline">VT</code> with a <code class="md-code-inline">GpuPolicy</code>) is rejected at construction rather than accepted and left to fail on first use.</p>
@@ -199,7 +199,7 @@
 <div class="md-docstring" id="Bramble.locality">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.locality</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L38-L76" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L38-L75" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -207,7 +207,7 @@
 <pre><code class="language-julia">locality(x) -&gt; Locality</code></pre>
 </div>
 <p>Return the <a href="../../api/utilities/#Bramble.Locality"><code class="md-code-inline">Locality</code></a> of <code class="md-code-inline">x</code> – an array type, an <a href="../../api/utilities/#Bramble.ExecutionPolicy"><code class="md-code-inline">ExecutionPolicy</code></a>, or a <a href="../../api/utilities/#Bramble.Backend"><code class="md-code-inline">Backend</code></a>.</p>
-<p>Locality is derived from storage, never declared. The fallback method, <code class="md-code-inline">locality(::Type{&lt;:AbstractArray}) = HostLocality()</code>, treats any array type this package has not been taught otherwise about as host memory. Any array type subtyping <code class="md-code-inline">GPUArraysCore.AbstractGPUArray</code> answers <code class="md-code-inline">DeviceLocality()</code> generically, so a GPU package extension need not add its own method for that to hold – Metal&#39;s <code class="md-code-inline">MtlVector</code>/<code class="md-code-inline">MtlMatrix</code> already subtype it, and any future CUDA/ROCm/oneAPI array type gets the right answer the same way, for free. <code class="md-code-inline">BrambleMetalExt</code> keeps its own <code class="md-code-inline">MtlVector</code>/<code class="md-code-inline">MtlMatrix</code>/sparse-matrix methods regardless: Julia dispatches to the more specific method, and those predate this generic one – the same idiom as <a href="../../api/utilities/#Bramble.ka_device"><code class="md-code-inline">ka_device</code></a>: a method a package extension supplies for its own type, picked up automatically once loaded.</p>
+<p>Locality is derived from storage, never declared. The fallback method, <code class="md-code-inline">locality(::Type{&lt;:AbstractArray}) = HostLocality()</code>, treats any array type this package has not been taught otherwise about as host memory. Any array type subtyping <code class="md-code-inline">GPUArraysCore.AbstractGPUArray</code> answers <code class="md-code-inline">DeviceLocality()</code> generically, so a GPU package extension need not add its own method for that to hold – Metal&#39;s <code class="md-code-inline">MtlVector</code>/<code class="md-code-inline">MtlMatrix</code> already subtype it, and any future CUDA/ROCm/oneAPI array type gets the right answer the same way, for free. <code class="md-code-inline">BrambleMetalExt</code> adds methods only for its sparse matrix types, which are not <code class="md-code-inline">AbstractGPUArray</code> – the same idiom as <a href="../../api/utilities/#Bramble.ka_device"><code class="md-code-inline">ka_device</code></a>: a method a package extension supplies for its own type, picked up automatically once loaded.</p>
 <p>For an <a href="../../api/utilities/#Bramble.ExecutionPolicy"><code class="md-code-inline">ExecutionPolicy</code></a>, <code class="md-code-inline">locality</code> answers what the policy claims. A <a href="../../api/utilities/#Bramble.CpuPolicy"><code class="md-code-inline">CpuPolicy</code></a> claims <a href="../../api/utilities/#Bramble.HostLocality"><code class="md-code-inline">HostLocality</code></a> and a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a> claims <a href="../../api/utilities/#Bramble.DeviceLocality"><code class="md-code-inline">DeviceLocality</code></a>. For a <a href="../../api/utilities/#Bramble.Backend"><code class="md-code-inline">Backend</code></a>, it answers the locality of the backend&#39;s vector type <code class="md-code-inline">VT</code> alone, because <code class="md-code-inline">VT</code> is the storage a sweep actually indexes. The matrix type <code class="md-code-inline">MT</code> is not consulted here, since <code class="md-code-inline">Backend</code>&#39;s constructor checks <code class="md-code-inline">MT</code> against <code class="md-code-inline">VT</code> separately.</p>
 <p><strong>Examples</strong></p>
 <div class="md-code-block">
@@ -227,7 +227,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.ExecutionPolicy">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.ExecutionPolicy</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L91-L99" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L89-L97" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -241,7 +241,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.CpuPolicy">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.CpuPolicy</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L102-L110" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L100-L108" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -255,7 +255,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.CpuSerial">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.CpuSerial</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L117-L131" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L115-L129" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -272,7 +272,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.CpuThreaded">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.CpuThreaded</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L134-L175" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L132-L174" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -285,14 +285,14 @@ true</code></pre>
 <p>A call made from inside another threaded region, such as the body of a user&#39;s own <code class="md-code-inline">Threads.@threads</code> loop, or from a spawned task while another task&#39;s threaded region runs, executes serially on the calling task instead of throwing, and returns exactly what the same call returns at top level.</p>
 <p><code class="md-code-inline">Base.Threads.@threads</code> is the primitive, and naming it that way leaves room for the others that are not this one – Polyester&#39;s <code class="md-code-inline">@batch</code> and MPI. <a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a> is that Polyester-backed sibling: the policy type ships here, but the sweeps it selects live in the <code class="md-code-inline">BramblePolyesterExt</code> package extension, and requesting one without <code class="md-code-inline">using Polyester</code> errors the way <a href="../../api/utilities/#Bramble.metal_backend"><code class="md-code-inline">metal_backend</code></a> does without <code class="md-code-inline">using Metal</code>.</p>
 <p>Where &quot;small&quot; ends differs widely between workloads (restriction, cell averaging, the <code class="md-code-inline">innerₕ</code>/<code class="md-code-inline">normₕ</code> reductions, <code class="md-code-inline">D₋ₓ!</code>, broadcasts), so a size from one does not transfer to another, and it depends on the machine. <code class="md-code-inline">benchmark/policy_crossover.jl</code> measures it per workload. <code class="md-code-inline">innerₕ</code>/<code class="md-code-inline">normₕ</code> (<code class="md-code-inline">_dot</code>/<code class="md-code-inline">_dot_masked</code>, <code class="md-code-inline">src/utils/linear_algebra.jl</code>), <code class="md-code-inline">D₋ₓ!</code> and the warmed broadcast axpy <code class="md-code-inline">vₕ .= a .* uₕ .+ wₕ</code> into a <code class="md-code-inline">VectorElement</code> thread under this policy.</p>
-<p>A warm call allocates a fixed number of bytes per call. At four threads (Julia 1.13.4, Apple M2), a stencil such as <code class="md-code-inline">D₋ₓ!</code> takes about 1.6 kB, a vector operator such as <code class="md-code-inline">divₕ!</code> about 3.2 kB, and <code class="md-code-inline">assemble!</code> of a bilinear form about 8.2 kB. The count does not depend on the grid size. It scales with the number of threaded regions: each <code class="md-code-inline">Threads.@threads</code> loop creates one <code class="md-code-inline">Task</code> per thread, so the count grows with the thread count (about 0.9 kB for a stencil at two threads). A multigrid V-cycle also grows with its number of levels. Zero bytes is out of reach under this policy, since a <code class="md-code-inline">Task</code> is a heap object. For a threaded policy that allocates nothing, use <a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a>: it allocates 0 B on the operations it covers when the storage is a <code class="md-code-inline">Vector</code> or a contiguous view of one.</p>
-<p>See also: <a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a>, <a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a>, <a href="../../api/utilities/#Bramble.ExecutionPolicy"><code class="md-code-inline">ExecutionPolicy</code></a>.</p>
+<p>A warm call allocates a fixed number of bytes per call. At four threads (Julia 1.13.4, Apple M2), a stencil such as <code class="md-code-inline">D₋ₓ!</code> takes about 1.6 kB, a vector operator such as <code class="md-code-inline">divₕ!</code> about 3.2 kB, and <code class="md-code-inline">assemble!</code> of a bilinear form about 8.2 kB. The count does not depend on the grid size. It scales with the number of threaded regions: each <code class="md-code-inline">Threads.@threads</code> loop creates one <code class="md-code-inline">Task</code> per thread, so the count grows with the thread count (about 0.9 kB for a stencil at two threads). A multigrid V-cycle also grows with its number of levels. Zero bytes is out of reach under this policy, since a <code class="md-code-inline">Task</code> is a heap object. For a threaded policy that allocates nothing, use <a href="../../api/utilities/#Bramble.CpuThreadTeams"><code class="md-code-inline">CpuThreadTeams</code></a>, which allocates 0 B on every operation in the zero-allocation table, or <a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a>, which allocates 0 B on most of them.</p>
+<p>See also: <a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a>, <a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a>, <a href="../../api/utilities/#Bramble.CpuThreadTeams"><code class="md-code-inline">CpuThreadTeams</code></a>, <a href="../../api/utilities/#Bramble.ExecutionPolicy"><code class="md-code-inline">ExecutionPolicy</code></a>.</p>
 </div>
 </div>
 <div class="md-docstring" id="Bramble.CpuPolyester">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.CpuPolyester</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L178-L229" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L177-L229" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -306,13 +306,30 @@ true</code></pre>
 <p>Its reductions, <code class="md-code-inline">innerₕ</code>, <code class="md-code-inline">normₕ</code> and <code class="md-code-inline">inner₊</code> with or without <code class="md-code-inline">markers</code>, split the sum into <code class="md-code-inline">Threads.nthreads()</code> fixed bands and add the band sums with <code class="md-code-inline">sum</code>, exactly as <a href="../../api/utilities/#Bramble.CpuThreaded"><code class="md-code-inline">CpuThreaded</code></a> does, and return <a href="../../api/utilities/#Bramble.CpuThreaded"><code class="md-code-inline">CpuThreaded</code></a>&#39;s value bitwise. The value depends only on the data and <code class="md-code-inline">Threads.nthreads()</code>, never on how many threads are free, so a reduction nested in another sweep, as in <code class="md-code-inline">Rₕ!(uₕ, x -&gt; innerₕ(vₕ, vₕ) * x[1])</code>, returns exactly the top-level value. It agrees with <a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a> to rounding, since the bands add the terms in another order, and on one thread it is <a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a>&#39;s value bitwise. A task&#39;s first reduction allocates its band sums once.</p>
 <p>A warm call under this policy allocates 0 bytes, on any grid, when the storage is a <code class="md-code-inline">Vector</code> or a contiguous view of one; storage that is not, such as a strided view, allocates on every call. Differences, shifts, averages, divergence, curl, <code class="md-code-inline">εₕ!</code>, <code class="md-code-inline">Rₕ!</code>, <code class="md-code-inline">avgₕ!</code> (masked and composite too), <code class="md-code-inline">innerₕ</code>, <code class="md-code-inline">inner₊</code>, the broadcasts (a 0-dimensional array leaf too), the weight build, linear and bilinear assembly and refill, the matrix-free product, a multigrid V-cycle, the explicit right-hand side (<a href="../../api_sciml/#Bramble.SemidiscretizeRHS"><code class="md-code-inline">SemidiscretizeRHS</code></a>) and the <a href="../../api/forms/#Bramble.KroneckerLinearOperator"><code class="md-code-inline">KroneckerLinearOperator</code></a> product all allocate 0 B. Polyester copies what a loop captures into an argument box, and the box stays on the stack when it holds only plain arrays and isbits values. So the loops never capture a form, a space or a mesh: Bramble splits them into an isbits skeleton and their arrays, and each task rebuilds them. No call reaches <code class="md-code-inline">Threads.@threads</code> or <code class="md-code-inline">Threads.@spawn</code>.</p>
 <p>A function you supply that captures an array, as in an <code class="md-code-inline">avgₕ!</code> whose source is a closure over a <code class="md-code-inline">Vector</code>, allocates nothing either, and sees its own objects: the loop holds a handle to a slot that stores the function, not the function. Only a function of a type beyond the 256 that have slots, a call that finds all 64 slots of its type taken (or retired by an interrupted call, for the session), and data the split cannot take apart, such as a <code class="md-code-inline">BigFloat</code> coefficient or a <code class="md-code-inline">Dict</code>, fall back to a heap-allocated box. That costs an amount per call that does not grow with the grid, and never changes the result. A task that throws rethrows on the caller with the exception type and text <a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a> gives.</p>
-<p>See also: <a href="../../api/utilities/#Bramble.CpuThreaded"><code class="md-code-inline">CpuThreaded</code></a>, <a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a>, <a href="../../api/utilities/#Bramble.ExecutionPolicy"><code class="md-code-inline">ExecutionPolicy</code></a>.</p>
+<p>See also: <a href="../../api/utilities/#Bramble.CpuThreaded"><code class="md-code-inline">CpuThreaded</code></a>, <a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a>, <a href="../../api/utilities/#Bramble.CpuThreadTeams"><code class="md-code-inline">CpuThreadTeams</code></a>, <a href="../../api/utilities/#Bramble.ExecutionPolicy"><code class="md-code-inline">ExecutionPolicy</code></a>.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.CpuThreadTeams">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.CpuThreadTeams</code></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L232-L255" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">CpuThreadTeams() &lt;: CpuPolicy</code></pre>
+</div>
+<p>ThreadTeams-backed execution policy.</p>
+<p>Runs the operations <a href="../../api/utilities/#Bramble.CpuThreaded"><code class="md-code-inline">CpuThreaded</code></a> threads on a worker team from <code class="md-code-inline">ThreadTeams.jl</code>, and returns <a href="../../api/utilities/#Bramble.CpuThreaded"><code class="md-code-inline">CpuThreaded</code></a>&#39;s results bitwise. The sweeps live in the <code class="md-code-inline">BrambleThreadTeamsExt</code> package extension, so <code class="md-code-inline">using ThreadTeams</code> must be loaded before this policy reaches one of them. Without it the call errors naming the package.</p>
+<p>A warm call allocates 0 B on every operation in Bramble&#39;s zero-allocation test table: stencils, vector operators, assembly, matrix-free and Kronecker products, multigrid, and semidiscrete right-hand sides with coefficients. This holds on 1D, 2D and 3D grids, with ghost cells and long stencils, and no storage type is excluded.</p>
+<p>Idle workers spin for 100 µs after a region, then sleep. A call that follows a longer gap pays a wake-up: in one measurement, a 65 × 65 stencil after a 1 ms gap took 7 to 20 µs longer. <code class="md-code-inline">ThreadTeams.set_spin_time!(seconds)</code> lengthens the spin and removes that cost, at the price of busy cores between calls: a 2 ms spin kept three cores busy. Bramble leaves the default alone, so each caller decides.</p>
+<p>See also: <a href="../../api/utilities/#Bramble.CpuThreaded"><code class="md-code-inline">CpuThreaded</code></a>, <a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a>, <a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a>, <a href="../../api/utilities/#Bramble.ExecutionPolicy"><code class="md-code-inline">ExecutionPolicy</code></a>.</p>
 </div>
 </div>
 <div class="md-docstring" id="Bramble.GpuOffload">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.GpuOffload</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L465-L492" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L491-L518" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -335,7 +352,7 @@ GpuOffload(device_backend::Backend, inner::CpuPolicy = CpuSerial()) -&gt; GpuOff
 <div class="md-docstring" id="Bramble.GpuPolicy">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.GpuPolicy</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L232-L238" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L258-L264" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -349,7 +366,7 @@ GpuOffload(device_backend::Backend, inner::CpuPolicy = CpuSerial()) -&gt; GpuOff
 <div class="md-docstring" id="Bramble.GpuKernel">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.GpuKernel</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L245-L262" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L271-L288" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -365,7 +382,7 @@ GpuOffload(device_backend::Backend, inner::CpuPolicy = CpuSerial()) -&gt; GpuOff
 <div class="md-docstring" id="Bramble.Serial">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.Serial</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L265-L270" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L291-L296" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -378,7 +395,7 @@ GpuOffload(device_backend::Backend, inner::CpuPolicy = CpuSerial()) -&gt; GpuOff
 <div class="md-docstring" id="Bramble.Parallel">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.Parallel</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L273-L277" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L299-L303" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -391,7 +408,7 @@ GpuOffload(device_backend::Backend, inner::CpuPolicy = CpuSerial()) -&gt; GpuOff
 <div class="md-docstring" id="Bramble.execution_policy">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.execution_policy</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L393-L401" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L419-L427" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -413,7 +430,7 @@ execution_policy(::Type{&lt;:Backend{&lt;:Any, &lt;:Any, EP}}) -&gt; EP</code></
 <div class="md-docstring" id="Bramble.vector">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.vector</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L598-L612" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L610-L624" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -439,7 +456,7 @@ execution_policy(::Type{&lt;:Backend{&lt;:Any, &lt;:Any, EP}}) -&gt; EP</code></
 <div class="md-docstring" id="Bramble.matrix">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.matrix</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L620-L638" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L632-L650" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -468,7 +485,7 @@ execution_policy(::Type{&lt;:Backend{&lt;:Any, &lt;:Any, EP}}) -&gt; EP</code></
 <div class="md-docstring" id="Bramble.vector_type">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.vector_type</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L369-L374" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L395-L400" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -482,7 +499,7 @@ vector_type(::Type{&lt;:Backend{VT}}) -&gt; Type{VT}</code></pre>
 <div class="md-docstring" id="Bramble.matrix_type">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.matrix_type</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L384-L389" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L410-L415" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -496,7 +513,7 @@ matrix_type(::Type{&lt;:Backend{&lt;:Any, MT}}) -&gt; Type{MT}</code></pre>
 <div class="md-docstring" id="Bramble.backend_types">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.backend_types</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L529-L534" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L555-L560" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -510,7 +527,7 @@ backend_types(::Type{&lt;:Backend{VT, MT, EP}}) -&gt; Tuple{Type, Type{VT}, Type
 <div class="md-docstring" id="Bramble.supports_undef_construction">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.supports_undef_construction</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L538-L557" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L564-L583" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -529,7 +546,7 @@ backend_types(::Type{&lt;:Backend{VT, MT, EP}}) -&gt; Tuple{Type, Type{VT}, Type
 <div class="md-docstring" id="Bramble.backend_eye">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.backend_eye</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L653-L657" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L665-L669" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -542,7 +559,7 @@ backend_types(::Type{&lt;:Backend{VT, MT, EP}}) -&gt; Tuple{Type, Type{VT}, Type
 <div class="md-docstring" id="Bramble.backend_zeros">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.backend_zeros</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L670-L674" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L681-L685" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -602,7 +619,7 @@ backend_types(::Type{&lt;:Backend{VT, MT, EP}}) -&gt; Tuple{Type, Type{VT}, Type
 <div class="md-docstring" id="Bramble.metal_sparse_csr">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.metal_sparse_csr</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L737-L751" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L747-L761" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -626,7 +643,7 @@ backend_types(::Type{&lt;:Backend{VT, MT, EP}}) -&gt; Tuple{Type, Type{VT}, Type
 <div class="md-docstring" id="Bramble.metal_sparse_csc">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.metal_sparse_csc</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L758-L772" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L768-L782" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -650,7 +667,7 @@ backend_types(::Type{&lt;:Backend{VT, MT, EP}}) -&gt; Tuple{Type, Type{VT}, Type
 <div class="md-docstring" id="Bramble.gpu_backend">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.gpu_backend</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L808-L835" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L815-L842" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -680,7 +697,7 @@ backend_types(::Type{&lt;:Backend{VT, MT, EP}}) -&gt; Tuple{Type, Type{VT}, Type
 <div class="md-docstring" id="Bramble.metal_backend">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.metal_backend</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L698-L727" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L708-L737" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -712,7 +729,7 @@ backend_types(::Type{&lt;:Backend{VT, MT, EP}}) -&gt; Tuple{Type, Type{VT}, Type
 <div class="md-docstring" id="Bramble.csr_backend">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.csr_backend</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L880-L897" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend.jl#L889-L906" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -741,7 +758,7 @@ backend_types(::Type{&lt;:Backend{VT, MT, EP}}) -&gt; Tuple{Type, Type{VT}, Type
 <div class="md-docstring" id="Bramble.profile_backends">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.profile_backends</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend_profile.jl#L170-L230" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend_profile.jl#L189-L250" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -749,7 +766,7 @@ backend_types(::Type{&lt;:Backend{VT, MT, EP}}) -&gt; Tuple{Type, Type{VT}, Type
 <pre><code class="language-julia">profile_backends() -&gt; BackendProfile</code></pre>
 </div>
 <p>Time one sweep kernel under each execution policy this session can run on the host, for sizes <code class="md-code-inline">2^10, 2^12, ..., 2^22</code>, and report where each policy overtakes <code class="md-code-inline">Serial()</code>.</p>
-<p>Each policy sweeps a vector through the same loop the package&#39;s own weight and scatter builds use, with an <code class="md-code-inline">isbits</code> kernel (<code class="md-code-inline">i -&gt; sqrt(i) * a + b</code>): one warm run, then the best of three runs. The candidates are <code class="md-code-inline">Serial()</code>, <code class="md-code-inline">Parallel()</code>, and <code class="md-code-inline">CpuPolyester()</code> once <code class="md-code-inline">using Polyester</code> has loaded its extension. With <code class="md-code-inline">using Metal</code> on a functional device a <code class="md-code-inline">GpuKernel()</code> row is added, timed with a device synchronisation. Every row is timed on the same element type, so the rows compare: <code class="md-code-inline">Float64</code>, or <code class="md-code-inline">Float32</code> for all of them once the Metal row is present (the only element type Metal offers), in which case the figures are not drop-in figures for a <code class="md-code-inline">Float64</code> problem. The header of the table names the type. The host policies take well under a second including compilation. With Metal loaded, the first call is slow because it is often the session&#39;s first GPU operation, which compiles Metal&#39;s own code as well as the sweep kernel; loading Polyester before Metal makes that first GPU operation markedly slower (an upstream interaction), and loading it after Metal reduces it. Later calls take well under a second. It is meant to be called by hand, once per session, and is not run by <a href="../../api/utilities/#Bramble.backend"><code class="md-code-inline">backend</code></a> or <code class="md-code-inline">gridspace</code>.</p>
+<p>Each policy sweeps a vector through the same loop the package&#39;s own weight and scatter builds use, with an <code class="md-code-inline">isbits</code> kernel (<code class="md-code-inline">i -&gt; sqrt(i) * a + b</code>): one warm run, then the best of three runs. The candidates are <code class="md-code-inline">Serial()</code>, <code class="md-code-inline">Parallel()</code>, and <code class="md-code-inline">CpuPolyester()</code> once <code class="md-code-inline">using Polyester</code> has loaded its extension, and <code class="md-code-inline">CpuThreadTeams()</code> once <code class="md-code-inline">using ThreadTeams</code> has. With <code class="md-code-inline">using Metal</code> on a functional device a <code class="md-code-inline">GpuKernel()</code> row is added, timed with a device synchronisation. Every row is timed on the same element type, so the rows compare: <code class="md-code-inline">Float64</code>, or <code class="md-code-inline">Float32</code> for all of them once the Metal row is present (the only element type Metal offers), in which case the figures are not drop-in figures for a <code class="md-code-inline">Float64</code> problem. The header of the table names the type. The host policies take well under a second including compilation. With Metal loaded, the first call is slow because it is often the session&#39;s first GPU operation, which compiles Metal&#39;s own code as well as the sweep kernel; loading Polyester before Metal makes that first GPU operation markedly slower (an upstream interaction), and loading it after Metal reduces it. Later calls take well under a second. It is meant to be called by hand, once per session, and is not run by <a href="../../api/utilities/#Bramble.backend"><code class="md-code-inline">backend</code></a> or <code class="md-code-inline">gridspace</code>.</p>
 <p>The result prints as a table of times, the crossover of each policy against <code class="md-code-inline">Serial()</code> (the first size from which it stays at least 1.2 times faster to the end of the sweep, or <code class="md-code-inline">never</code>) and the <code class="md-code-inline">backend(policy = ...)</code> spelling to use. The table times one sweep kernel, not assembly: a policy that wins here is a good first choice, not a guarantee for your form. The times are plain data in the <code class="md-code-inline">eltype</code>, <code class="md-code-inline">sizes</code>, <code class="md-code-inline">labels</code> and <code class="md-code-inline">times</code> fields.</p>
 <p><strong>Returns</strong></p>
 <ul class="md-list-tight">
@@ -783,7 +800,7 @@ end</code></pre>
 <div class="md-docstring" id="Bramble.BackendProfile">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.BackendProfile</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend_profile.jl#L97-L109" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/utils/backend_profile.jl#L116-L128" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -852,6 +869,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=b8065e38"></script>
+  <script src="../../assets/materialdocs.js?v=e253fb42"></script>
 </body>
 </html>
