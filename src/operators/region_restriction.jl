@@ -233,8 +233,10 @@ end
     end
     sub = local_stencil(inner_op.inner_op, space, I, markers, lins[I])
     shifted = shifted_inner_stencil(inner_op.inner_op, sub, space, I, markers, Val(Dim), delta)
-    T = eltype(space)
-    return scale_stencil(shifted, _in_region(inner_op, markers, lins[Ishift]) ? one(T) : zero(T))
+    # Off the region the entries are zeroed, not scaled by zero: a coefficient infinite
+    # there would give `Inf * 0 = NaN`. The scale by a float one keeps the entry types.
+    s = scale_stencil(shifted, one(eltype(space)))
+    return _in_region(inner_op, markers, lins[Ishift]) ? s : _zero_entries(s)
 end
 
 # A constant scale over a restriction, directly or through further scales and restrictions,

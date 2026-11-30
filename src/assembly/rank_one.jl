@@ -755,8 +755,10 @@ function _functional_vector!(w::AbstractVector, l::GhostLinearForm)
     return _closure_transpose_mul!(w, l, l.F_pad)
 end
 
+# Sized by the type `E` gives it, as `assemble(l)` sizes a load: a complex or `Dual` Robin
+# coefficient makes `w` complex or `Dual` while `F_pad` stays real.
 _functional_vector(l::GhostLinearForm) = _functional_vector!(
-    similar(l.F_pad, ndofs(l.test_space)), l)
+    similar(l.F_pad, _load_eltype(l), ndofs(l.test_space)), l)
 
 """
     assemble(a::RankOneForm, l::GhostLinearForm; dirichlet = nothing, dirichlet_components = nothing, symmetrize::Bool = false) -> (K, F)
@@ -777,8 +779,10 @@ function assemble(a::_GhostRankOneForm, l::GhostLinearForm; dirichlet = nothing,
     _check_pair(a.bilinear, l, labels, symmetrize)
     K = RankOneUpdate(_reduced_matrix(a.bilinear.A_pad, a.bilinear),
         _rank_scale_value(a.scale),
-        similar(a.test_functional.F_pad, ndofs(test_space(a))),
-        similar(a.trial_functional.F_pad, ndofs(trial_space(a))))
+        similar(a.test_functional.F_pad, _load_eltype(a.test_functional),
+            ndofs(test_space(a))),
+        similar(a.trial_functional.F_pad, _load_eltype(a.trial_functional),
+            ndofs(trial_space(a))))
     F = similar(l.F_pad, _pair_load_eltype(a.bilinear, l, K), ndofs(l.test_space))
     return _assemble_rank_one_pair!(K, F, a, l, dirichlet, dirichlet_components, symmetrize)
 end

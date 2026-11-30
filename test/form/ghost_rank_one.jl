@@ -13,8 +13,9 @@ module FormGhostRankOneTests
 using Test
 using Bramble
 import Bramble
-using Bramble: RankOneUpdate, padded_space, closure, D₋ₓ
-using LinearAlgebra: norm, dot, I
+using Bramble: RankOneUpdate, padded_space, closure, D₋ₓ, D₊ₓ
+using LinearAlgebra: norm, dot, I, transpose
+using ForwardDiff: Dual, value, partials
 using SparseArrays: SparseMatrixCSC, nonzeros, nnz
 using Random: seed!
 using ..TestUtils: WITH_3D_TESTS, _Const, _x1, _x2, _one_plus_x1
@@ -42,17 +43,21 @@ msg(f) =
     end
 
 # The parts of the reference on the padded spaces of the trial space `Cu` and test space `Cv`.
-function reference(Cu, Cv, σ; f = lap, g = gt, h = hs, load = fl)
+# The functionals default to `innerₕ(g, u)` and `innerₕ(h, v)`; `tf` and `sf` replace them.
+# The closures are transposed, never conjugated, as the library reduces a complex `E`.
+function reference(Cu, Cv, σ; f = lap, g = gt, h = hs, load = fl,
+        tf = v -> innerₕ(g, v), sf = v -> innerₕ(h, v))
     Pu, Pv = padded_space(Cu), padded_space(Cv)
     Ap = Matrix(assemble(form(Pu, Pv, f)))
-    wsp = assemble(form(Pv, v -> innerₕ(h, v)))
-    wtp = assemble(form(Pu, v -> innerₕ(g, v)))
+    wsp = assemble(form(Pv, sf))
+    wtp = assemble(form(Pu, tf))
     Fp = assemble(form(Pv, v -> innerₕ(load, v)))
     Eu, du = closure(Cu)
     Ev, _ = closure(Cv)
+    Eut, Evt = transpose(Eu), transpose(Ev)
     Ar = Ap + σ * wsp * wtp'
-    return (; K = Ev' * Ar * Eu, F = Ev' * (Fp - Ar * du), ws = Ev' * wsp, wt = Eu' * wtp,
-        A = Ev' * Ap * Eu, Fplain = Ev' * (Fp - Ap * du), du, wtp)
+    return (; K = Evt * Ar * Eu, F = Evt * (Fp - Ar * du), ws = Evt * wsp, wt = Eut * wtp,
+        A = Evt * Ap * Eu, Fplain = Evt * (Fp - Ap * du), du, wtp)
 end
 
 rank_form(Cu, Cv, σ; f = lap, g = gt, h = hs) = form(Cu, Cv, (u, v) -> f(u, v) + σ * innerₕ(g, u) * innerₕ(h, v))
@@ -311,6 +316,79 @@ end
         assemble!(K, F, a, l; dirichlet = :xmax => _Const(7.0))
         @test all(==(7.0), F[mask])
         @test relerr(F[.!mask], Fr[.!mask]) <= 1e-12
+    end
+end
+
+# gpena/Bramble.jl#1306: a complex or `Dual` Robin coefficient gives the closure `E` its
+# type, which the padded functionals lack, so `wₛ = E_vᵀ wₛ_pad` and `wₜ` take it. Both
+# functionals read the `:xmax` ghost through `D₊ₓ`, so β reaches them, not only `A`.
+@testset "Dual and complex Robin coefficients" begin
+    robin(β) = u -> (:xmin => ∂ₙ(u) => 1.0, :xmax => β * u + ∂ₙ(u) => 0.5)
+    tf = u -> innerₕ(gt, D₊ₓ(u))
+    sf = v -> innerₕ(hs, D₊ₓ(v))
+    pair(C) = (form(C, C, (u, v) -> lap(u, v) + 3.0 * tf(u) * sf(v)),
+        form(C, v -> innerₕ(fl, v)))
+    δ = 1e-4
+    for D in (1, 2)
+        W = gridspace(rmesh(D, Float64; seed = 1306); ghosts = (:xmin, :xmax))
+        sys(β) = (C = constrained(W, robin(β)); (a, l) = pair(C);
+            (K, F) = assemble(a, l); (Matrix(K), K.ws, K.wt, F))
+        @testset "$(D)D Dual" begin
+            a, l = pair(constrained(W, robin(Dual(2.0, 1.0))))
+            # The derivative against a central difference of two Float64 assemblies. β moves
+            # the entries at `:xmax` only, about 1e-5 of the matrix's norm and 1e-6 of the
+            # load's, so the step is 1e-4: at 1e-6 the quotient's rounding reaches 1e-6.
+            hi, lo, s0 = sys(2.0 + δ), sys(2.0 - δ), sys(2.0)
+            dq = map((p, m) -> (p - m) / 2δ, hi, lo)
+            function check(M, ws, wt, F = nothing)
+                outs = F === nothing ? (M, ws, wt) : (M, ws, wt, F)
+                for (k, X) in enumerate(outs)
+                    @test eltype(X) <: Dual
+                    @test relerr(value.(X), s0[k]) <= 1e-12
+                    dX = map(x -> partials(x, 1), X)
+                    @test norm(dX) > 1e-7 * norm(s0[k])
+                    @test relerr(dX, dq[k]) <= 1e-5
+                end
+            end
+            K = assemble(a)
+            @test K isa RankOneUpdate && eltype(K) <: Dual
+            check(Matrix(K), K.ws, K.wt)
+            K2, F = assemble(a, l)
+            check(Matrix(K2), K2.ws, K2.wt, F)
+            poison!(K)
+            @test refill(K, a) == 0
+            check(Matrix(K), K.ws, K.wt)
+            poison!(K2, F)
+            @test refill(K2, F, a, l) == 0
+            check(Matrix(K2), K2.ws, K2.wt, F)
+        end
+        @testset "$(D)D complex" begin
+            C = constrained(W, robin(2.0 + 1.0im))
+            a, l = pair(C)
+            ref = reference(C, C, 3.0; tf, sf)
+            @test norm(imag(ref.ws)) > 1e-6 * norm(ref.ws)    # the imaginary part reaches wₛ
+            @test norm(imag(ref.wt)) > 1e-6 * norm(ref.wt)
+            function check(K, F = nothing)
+                @test eltype(K.ws) === ComplexF64 && eltype(K.wt) === ComplexF64
+                @test K isa RankOneUpdate{ComplexF64}
+                @test relerr(K.ws, ref.ws) <= 1e-12
+                @test relerr(K.wt, ref.wt) <= 1e-12
+                @test relerr(Matrix(K), ref.K) <= 1e-12
+                F === nothing && return
+                @test eltype(F) === ComplexF64
+                @test relerr(F, ref.F) <= 1e-12
+            end
+            K = assemble(a)
+            check(K)
+            K2, F = assemble(a, l)
+            check(K2, F)
+            poison!(K)
+            @test refill(K, a) == 0
+            check(K)
+            poison!(K2, F)
+            @test refill(K2, F, a, l) == 0
+            check(K2, F)
+        end
     end
 end
 
