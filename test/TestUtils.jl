@@ -244,8 +244,9 @@ end
 
 # The machine's memory and the `--heap-size-hint` the test process got, once at the top of
 # the trace, so a high run can be checked against the runner it got. A hint of 0 means none
-# was passed.
-if TRACE_TESTS
+# was passed. The Enzyme children of runtests.jl (`BRAMBLE_TEST_CHILD`) inherit the parent's
+# flags, so the parent's line covers them.
+if TRACE_TESTS && !haskey(ENV, "BRAMBLE_TEST_CHILD")
     let total_gb = Sys.total_memory() / 1024^3
         hint_gb = Base.JLOptions().heap_size_hint / 1024^3
         budget = MAXRSS_BUDGET_GB === nothing ? "none" : "$(MAXRSS_BUDGET_GB) GB"
