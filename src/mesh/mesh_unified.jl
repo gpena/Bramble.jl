@@ -308,7 +308,9 @@ keywords of [`mesh`](@ref). The points of each axis are drawn by the routine a `
 in axis order, so a seeded non-uniform mesh has the points `mesh` gives, and the derived
 quantities are computed by the same arithmetic on plain vectors.
 
-The prototype stores host arrays and takes a domain without polygon or level-set markers.
+The prototype stores host arrays. On a domain with polygon or level-set markers the seed
+points are closed (or fitted to the curve) as plain vectors first, as `mesh` closes them, and
+the axes are built from the closed lines, so the point counts can differ from `npts`.
 
 # Throws
 
@@ -343,6 +345,8 @@ function _build_mesh(Ω::Domain, npts::NTuple{D, Int}, unif::NTuple{D, Bool}, be
         warn_marker_mismatch::Bool) where {D}
     dim(Ω) == D || _throw_domain_dim_mismatch(dim(Ω), D)
     _set = set(Ω)
+    D == 2 && _has_levelset(regions(markers(Ω))) &&
+        _levelset_box_bounds(_set(1)..., _set(2)...)
     intervals = ntuple(d -> projection(_set, d), Val(D))
 
     # A collapsed axis (a degenerate interval) is a single point, judged in the storage
