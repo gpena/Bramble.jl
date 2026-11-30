@@ -60,12 +60,11 @@ function _kron_inners(w::InnerGamma, Ωₕ::Mesh{D}) where {D}
             for d in 1:D for s in 1:2 if mask[d][s]]
 end
 
-# The axis views answer `:interior` from their point counts, as the `Mesh{1}` each factor is
-# assembled on does (`_kron_axis_mesh`).
+# The axis markers are those of the `Mesh{1}` each factor is assembled on.
 function _kron_interior_is_tensor(Ωₕ::Mesh{D}) where {D}
     m = markers(Ωₕ)
     haskey(m, :interior) || return false
-    axes_m = ntuple(d -> markers(Ωₕ(d)), Val(D))
+    axes_m = ntuple(d -> markers(mesh(_kron_axis_space(Ωₕ, d))), Val(D))
     all(md -> haskey(md, :interior), axes_m) || return false
     return m[:interior] == foldl(kron, reverse(map(md -> Vector(md[:interior]), axes_m)))
 end
@@ -88,7 +87,26 @@ function _kron_axis_mesh(Ωₕ::Mesh, d::Int)
     return m
 end
 
-_kron_axis_space(Ωₕ::Mesh, d::Int) = gridspace(_kron_axis_mesh(Ωₕ, d))
+_kron_axis_spaces(Ωₕ::Mesh{D}) where {D} = ntuple(
+    d -> gridspace(_kron_axis_mesh(Ωₕ, d)), Val(D))
+
+# The axis spaces of each mesh, with the state they were built from. A `MeshnD` stores its
+# submeshes; a `Mesh` has no field for them, and building them afresh at every call cost
+# `is_separable` a third more bytes than the old layout. The keys are weak, so an entry
+# lives as long as its mesh, and any point or marker change stores a new state, which the
+# `===` test sees, so a stale entry is rebuilt rather than read.
+const _KRON_AXIS_SPACES = WeakKeyDict{Mesh, Any}()
+
+function _kron_axis_space(Ωₕ::Mesh, d::Int)
+    s = _st(Ωₕ)
+    E = Tuple{typeof(s), Base.promote_op(_kron_axis_spaces, typeof(Ωₕ))}
+    entry = get(_KRON_AXIS_SPACES, Ωₕ, nothing)
+    if !(entry isa E && entry[1] === s)
+        entry = (s, _kron_axis_spaces(Ωₕ))
+        _KRON_AXIS_SPACES[Ωₕ] = entry
+    end
+    return (entry::E)[2][d]
+end
 
 function _kron_project(term::BilinearProduct{D}, Ωₕ::Mesh{D}) where {D}
     inners = _kron_inners(term.inner, Ωₕ)

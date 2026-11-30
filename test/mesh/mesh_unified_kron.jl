@@ -88,6 +88,23 @@ function check_layouts(n)
     @test ub == ua
     @test isapprox(assemble(Fb) * ub, F; rtol = 1e-9)
     @test fdm_solve(Fb, F; dirichlet = :boundary) == fdm_solve(Fa, F; dirichlet = :boundary)
+    # The unified mesh builds and solves in no more bytes than the old layout (O18).
+    @test least_bytes(is_separable, Fb) <= least_bytes(is_separable, Fa)
+    @test least_bytes(kronecker_operator, Fb) <= least_bytes(kronecker_operator, Fa)
+    @test least_bytes(fdm_solve, Fb, F) <= least_bytes(fdm_solve, Fa, F)
+    # A point move after the axis spaces were built: the factors follow the new points.
+    pts = ntuple(d -> nonuniform(n[d], d + 1), length(n))
+    change_points!(a, pts)
+    change_points!(b, pts)
+    Wa, Wb = gridspace(a), gridspace(b)
+    Fa, Fb = form(Wa, Wa, lap), form(Wb, Wb, lap)
+    check_operators(Fa, Fb, collect(range(-1.0, 2.0; length = prod(n))) .^ 2)
+end
+
+# The fewest bytes `f(args...)` allocates over five warm calls.
+function least_bytes(f, args...)
+    f(args...)
+    return minimum(_ -> alloc_test(f, args...), 1:5)
 end
 
 # A threaded mesh builds its factors on a serial host copy of each axis, as `MeshnD` does.
