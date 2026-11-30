@@ -2,10 +2,10 @@ module FormCoefficientShiftTests
 
 using Test
 using Bramble
-using LinearAlgebra: Diagonal, I
+using LinearAlgebra: Diagonal, I, diag
 using Random
 # Internal since v3.0 (gpena/Bramble.jl#211): defined and documented, not exported.
-import Bramble: M₊ᵧ
+import Bramble: M₊ᵧ, D₊ₓ, D₊ᵧ
 # S3 (gpena/Bramble.jl#271, O5): the AST accessor and stencil-level entry point needed to
 # assert the point-dependent path infers concretely -- neither is exported.
 import Bramble: local_stencil, resolve_form_ast
@@ -64,6 +64,34 @@ using Bramble: D₋ᵧ, D₋ₓ, Mᵧ, indices
                 @test !isapprox(base * C, C * base; atol = 1e-12)
             end
         end
+    end
+
+    @testset "Coefficient between operators, bitwise" begin
+        # The two forms gpena/Bramble.jl#975 names, against matrices written from the
+        # operator matrices (stencil_matrix.jl, no stencil shift) and the diagonal mass
+        # matrix `H`, with every product rounded as the assembly rounds it: `H` times each
+        # tap's weight, summed over the taps. `H * (Mx₋ * (C * Mx₊))` sums before it scales
+        # and misses the assembly by an ulp on a dozen entries.
+        grading(n, a) = collect(range(0.0, 1.0; length = n)) .^ (1.2 + 0.2 * a)
+        n = (8, 7)
+        Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), n, (false, false))
+        Bramble.change_points!(Ωₕ, ntuple(d -> grading(n[d], d), 2))
+        Wₕ = gridspace(Ωₕ)
+        cₕ = Rₕ(Wₕ, x -> 1 + x[1] + 2 * x[2]^2)
+        C = Diagonal(collect(parent(cₕ)))
+        asm(f) = Matrix(assemble(form(Wₕ, Wₕ, f)))
+        H = Diagonal(diag(asm((u, v) -> innerₕ(u, v))))
+        Mx₋, Mx₊, My₊ = Matrix(D₋ₓ(Ωₕ)), Matrix(D₊ₓ(Ωₕ)), Matrix(D₊ᵧ(Ωₕ))
+        # the first operator's column `j` times the rest's row `j`, so `H` scales each tap
+        taps(A, B) = sum(j -> H * (A[:, j] * B[j:j, :]), axes(A, 2))
+
+        got = asm((u, v) -> innerₕ(D₋ₓ(cₕ * D₊ₓ(u)), v))
+        @test got == taps(Mx₋, C * Mx₊)
+        @test !isapprox(got, taps(Mx₋, Mx₊ * C); rtol = 1e-8)   # the pre-#271 reading
+
+        got = asm((u, v) -> innerₕ(D₋ₓ(cₕ * u + D₊ᵧ(u)), v))
+        @test got == taps(Mx₋, Matrix(C)) + taps(Mx₋, My₊)
+        @test !isapprox(got, H * ((C + My₊) * Mx₋); rtol = 1e-8)
     end
 
     # gpena/Bramble.jl#271, O5: the fix makes `D₋ₓ(cₕ * u)` take the point-dependent path

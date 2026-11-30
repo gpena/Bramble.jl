@@ -1,6 +1,6 @@
 # ext/BramblePolyesterExt.jl: the Polyester-batched sweeps behind `CpuPolyester`.
 #
-# Seventeen hooks in `src/` are `@noinline` methods that error naming Polyester. This file
+# Fourteen hooks in `src/` are `@noinline` methods that error naming Polyester. This file
 # defines each of them, as the `Polyester.@batch` counterpart of an existing
 # `Threads.@threads` body, called from the identical call site once `execution_policy`
 # resolves to `CpuPolyester()` instead of `CpuThreaded()`. The colouring, the band splitting
@@ -16,15 +16,11 @@
 #
 # `src/assembly/linear.jl`: `_batch_linear_colour_sweep!` and `_batch_linear_band_sweep!`.
 #
-# `src/operators/difference.jl` and `src/operators/average.jl`: `_batch_difference_engine!`,
-# `_batch_average_engine!` and `_batch_centered_average_engine!`, each the `@batch`
-# counterpart of `_threaded_difference_engine!`/`_threaded_average_engine!`/
-# `_threaded_centered_average_engine!`, running one
-# `_difference_band!`/`_average_band!`/`_centered_average_band!` per band.
-#
-# `src/operators/vector_calculus.jl`: `_batch_run_bands!`, the `@batch` counterpart of
-# `_run_bands!`'s `CpuThreaded` arm, reached by the divergence, curl and strain-average
-# engines. Unlike the three engine hooks, it stays generic over the band function `f`.
+# `src/utils/linear_algebra.jl`: `_batch_run_bands!`, the `@batch` counterpart of
+# `_run_bands!`'s `CpuThreaded` arm, generic over the band function `f`. The difference and
+# average engines (`src/operators/difference.jl`, `src/operators/average.jl`) reach it as
+# the divergence, curl, shift and multigrid engines do, with `_difference_band!`,
+# `_average_band!` or `_centered_average_band!` as `f`.
 #
 # `src/assembly/matrix_free.jl`: `_batch_mf_bands!`, the fused matrix-free product, one band
 # per `@batch` task.
@@ -63,9 +59,9 @@
 # arguments go through `_batch_split` (`src/utils/batch_split.jl`): the arrays cross as
 # top-level loop arguments, the rest as an isbits skeleton, and each task calls
 # `_batch_rebuild` on them (`_batch_for!`, the replay, linear and bilinear sweeps,
-# `_batch_mf_bands!`). The engines, `_batch_run_bands!` and `_batch_csr_spmv!` capture
-# only arrays and isbits values: a `StarSpacings` spacing (`Dcₓ!`, `D̃ₓ!`, `divcₕ!`)
-# crosses as its array and a tag, rebuilt in each band (`_band_cross` below), the jacobian
+# `_batch_mf_bands!`). `_batch_run_bands!` and `_batch_csr_spmv!` capture only
+# arrays and isbits values: `Dcₓ!`, `D̃ₓ!` and `divcₕ!` hand `_batch_run_bands!` the mesh's
+# own spacings array and average it per point (gpena/Bramble.jl#998, #1062), the jacobian
 # refill's space and stencils cross as one `_batch_split` (`_jf_values!`), and
 # `_batch_broadcast!`, `_batch_kron_lines!` and `_batch_dot` rebuild their light structs
 # inside each task (`_bc_host_rebuild`, `_kron_host_rebuild`, `_weights`). The test file's
@@ -96,15 +92,15 @@ using Bramble
 using Bramble: MarkedIndicesUnion, SeparableWeights, _throw_dot_dim_error,
                _mask_word, _mask_nwords, _mask_length,
                _write_components!, _band_range, _scatter_linear_point!,
-               CpuPolyester, _ReplayTarget, _ActionTarget, _replay_point!, _difference_band!,
-               _average_band!, _centered_average_band!, _broadcast_band!, _kron_line_init!,
+               CpuPolyester, _ReplayTarget, _ActionTarget, _replay_point!,
+               _broadcast_band!, _kron_line_init!,
                _kron_line_terms!, _kron_host_raw, _kron_host_rebuild, _bc_host_raw,
                _bc_host_rebuild, _MaskedKernel, __prod, _RₕKernel, _AvgKernel,
                ReplaySink, _PairReplaySink, _DiagonalReplayTarget, ActionSink,
                _PairActionSink, _batch_split, _batch_rebuild, _MFFusedPlan, _MFPass,
                _MF_BAND, _MF_NO_COLLECT, _mf_apply_parts!, _mf_host_ast, _batch_splittable,
                _dot_band, _threaded_dot, _last_axis_chunks, _partials,
-               _separable_line_band, _separable_block_band, StarSpacings, _StarTag, _in_band
+               _separable_line_band, _separable_block_band
 using Polyester: Polyester, @batch
 using LinearAlgebra: mul!
 using PrecompileTools: @setup_workload, @compile_workload
@@ -1135,67 +1131,22 @@ function Bramble._batch_linear_band_sweep!(
         offset, α, ax, bidx, nbands, rest)
 end
 
-# --- _batch_difference_engine!/_batch_average_engine!/_batch_centered_average_engine! ---- #
-# (src/operators/difference.jl, src/operators/average.jl)
+# --- _batch_run_bands! (src/utils/linear_algebra.jl) -------------------- #
 #
-# `CpuPolyester`'s counterpart of `_threaded_difference_engine!`/`_threaded_average_engine!`/
-# `_threaded_centered_average_engine!`: one `_difference_band!`/`_average_band!`/
-# `_centered_average_band!` per band under `@batch`, exactly the shape of the sweeps above.
-# `out::AbstractVector` (matching the `CpuThreaded` reference bodies), the same reasoning as
-# the sweep hooks above, so this is a genuine specialisation of the `src/` stub rather than a
-# redefinition of its fully unconstrained signature.
-
-#
-# A `StarSpacings` would box the loop's arguments on the heap, being a struct around an
-# array, so its array crosses `@batch` alone with an isbits tag, and each band rebuilds it
-# (`_band_cross`, `_cross_tag`, then `_in_band`), as the ghost path does
-# (`src/operators/ghost_vector_operators.jl`). Any other spacing crosses unchanged.
-@inline _band_cross(h::StarSpacings) = h.h
-@inline _band_cross(a) = a
-@inline _cross_tag(::StarSpacings) = _StarTag()
-@inline _cross_tag(a) = nothing
-
-function Bramble._batch_difference_engine!(out::AbstractVector, in_ref, h, dims, dir, dim_val)
-    n = Threads.nthreads()
-    hx, tag = _band_cross(h), _cross_tag(h)
-    @batch for b in 1:n
-        _difference_band!(out, in_ref, _in_band(tag, hx), dims, dir, dim_val, n, b)
-    end
-    return nothing
-end
-
-function Bramble._batch_average_engine!(out::AbstractVector, in_ref, dims, dir, dim_val)
-    n = Threads.nthreads()
-    @batch for b in 1:n
-        _average_band!(out, in_ref, dims, dir, dim_val, n, b)
-    end
-    return nothing
-end
-
-function Bramble._batch_centered_average_engine!(out::AbstractVector, in_ref, dims, dim_val)
-    n = Threads.nthreads()
-    @batch for b in 1:n
-        _centered_average_band!(out, in_ref, dims, dim_val, n, b)
-    end
-    return nothing
-end
-
-# --- _batch_run_bands! (src/operators/vector_calculus.jl) -------------------- #
-#
-# `CpuPolyester`'s `_run_bands!`: unlike the three engine-specific hooks above, `f` here is
-# whichever accumulating engine (`_accumulate_backward!`, `_accumulate_centered!`,
-# `_avg_backward_inplace!`, ...) the caller passed to `_run_bands!` itself, so this stays
-# generic over `f` rather than naming one. `out::AbstractVector` is always the first of
-# `args...` at every `_run_bands!` call site (vector_calculus.jl), the same constraint that
+# `CpuPolyester`'s `_run_bands!`: `f` is whichever band engine (`_difference_band!`, with its
+# `_AddScaled` writer for the divergences and curls or without one for the difference
+# engine, `_average_band!`, `_avg_backward_inplace!`, ...) the caller passed to
+# `_run_bands!` itself, so this stays generic over `f` rather than naming one. The writer is
+# isbits and crosses `@batch` by value. `out::AbstractVector` is always the first of
+# `args...` at every `_run_bands!` call site (difference.jl, average.jl, kronecker.jl,
+# vector_calculus.jl, the ghost operators), the same constraint that
 # makes this a genuine specialisation of the `src/` stub rather than a redefinition of its
-# fully unconstrained signature. A `StarSpacings` in `rest` (`divcₕ!`, `curlcₕ!`, `diṽₕ!`)
-# crosses as its array and a tag, as in `_batch_difference_engine!` above. The jacobian
+# fully unconstrained signature. The jacobian
 # refill (`_jf_values!`, `_jf_betas!`) splits its space and stencils itself. Its `f` comes
 # in a 1-tuple, because a bare function in `rest` is not specialised on.
 function Bramble._batch_run_bands!(f::F, nbands::Int, out::AbstractVector, rest::Vararg{Any, N}) where {F, N}
-    xs, tags = map(_band_cross, rest), map(_cross_tag, rest)
     @batch for b in 1:nbands
-        f(out, map(_in_band, tags, xs)..., nbands, b)
+        f(out, rest..., nbands, b)
     end
     return nothing
 end
@@ -1385,9 +1336,7 @@ if Bramble.PRECOMPILE_WORKLOAD
                 op = matrix_free_operator(_pw_form(Wp); dirichlet = :boundary)
                 mul!(y, op, x)
                 mul!(y, op, x, 0.5, 2.0)
-                # The other paths whose first call paid 100 ms or more. Cheaper paths
-                # stay out: each precompiled `@batch` signature adds about four binding-edge
-                # invalidations.
+                # The other paths whose first call paid 100 ms or more.
                 g(x) = sum(x)
                 u = Rₕ(Wp, g)
                 w = Rₕ(Wp, x -> x[1])

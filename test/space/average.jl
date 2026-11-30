@@ -1,3 +1,8 @@
+# `test_operator_matrix_equivalence` comes from difference.jl, which the space group includes
+# first; the guards let this file run alone too (as `verify_subplan.sh` lists it).
+isdefined(Main, :SpaceVectorElementsTests) || include("vector_elements.jl")
+isdefined(Main, :SpaceDifferenceTests) || include("difference.jl")
+
 module SpaceAverageTests
 
 using Test
@@ -197,6 +202,35 @@ end
     @test Bramble._wraps_leaf(M₊ₓ(u))
     @test Bramble._wraps_leaf(Mcᵧ(v))
     @test !Bramble._wraps_leaf(M₊ₓ(D₋ᵧ(u)))
+
+    # a component leaf `u(i)` is a leaf too, so its averages relabel inline (#995)
+    r = Ref{Any}()
+    V = Wₕ^Val(2)
+    form(V, V, (u, v) -> (r[] = (u, v); innerₕ(u, v)))
+    u1, v2 = r[][1](1), r[][2](2)
+    @test u1 isa Bramble.IndexedTrialFunction
+    @test v2 isa Bramble.IndexedTestFunction
+    @test Bramble._wraps_leaf(M₊ₓ(u1))
+    @test Bramble._wraps_leaf(Mcᵧ(v2))
+    @test Bramble._wraps_leaf(Mₓ(u1))
+    @test !Bramble._wraps_leaf(M₊ₓ(D₋ᵧ(u1)))
+    @test Bramble._wraps_leaf(Bramble.D₋ₓ(u1))
+    # a scaled component leaf too, by a scalar or a grid function
+    c = Rₕ(Wₕ, x -> 1.0 + x[1])
+    @test 2.0 * u1 isa Bramble.OperatorScale
+    @test c * v2 isa Bramble.GridFunctionScale
+    @test Bramble._wraps_leaf(2.0 * u1)
+    @test Bramble._wraps_leaf(2.0 * v2)
+    @test Bramble._wraps_leaf(c * u1)
+    @test Bramble._wraps_leaf(c * v2)
+    # and a shift of one reads the scalar leaf's stencil at every point, the last included
+    lin = LinearIndices(Bramble.indices(Ωₕ))
+    for s in (Bramble.forward_shift, Bramble.backward_shift), I in (first(lin), last(lin))
+
+        J = CartesianIndices(lin)[I]
+        st(w) = Bramble.local_stencil(s(w, Val(1)), Wₕ, J, nothing, I)
+        @test st(u1) === st(u)
+    end
 end
 
 end # module SpaceAverageTests

@@ -149,8 +149,8 @@ end
         end
     end
 
-    # The fused loops read their own spacing vectors (`_accumulate_backward!`,
-    # `_accumulate_forward!`), so the meshes are non-uniform: on a uniform one an off-by-one
+    # The fused loops read their own spacing vectors (`_accumulate_one!` with `Backward`
+    # or `Forward`), so the meshes are non-uniform: on a uniform one an off-by-one
     # spacing index, or forward spacings where backward ones belong, gives the same numbers.
     @testset "divₕ sums the directional differences" begin
         Ωₕ = mesh(Ω2, (9, 8), (false, false))

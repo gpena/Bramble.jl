@@ -305,9 +305,9 @@ expression(op::DiracSource) = "dirac($(string(op.points)), $(string(op.strengths
 # `constrained`). An `Int` `-1` stored in the node is collapsed by value
 # (gpena/Bramble.jl#240) and makes `form` a `Union` there. Not a `Number`, so Base never
 # promotes it and it adds no method that would invalidate Base code on load. `simplify_ast`
-# folds it (`_fold_mul`) and `form` lowers what is left to the `Int` `-1` (`_lower_signs`);
-# the readers of a raw tree (`expression`, `scale_stencil`, the rank-one split) take it as
-# `-1`.
+# folds it (`_fold_mul`) and `form` lowers what is left to the `Int` `-1`
+# (`_lower_scalars`); the readers of a raw tree (`expression`, `scale_stencil`, the
+# rank-one split) take it as `-1`.
 struct _MinusOne end
 Base.show(io::IO, ::_MinusOne) = print(io, -1)
 

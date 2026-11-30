@@ -960,7 +960,7 @@ function _kron_fused!(::HostLocality, y, K::KroneckerLinearOperator, x, cs::Tupl
 end
 
 # Under `CpuThreaded` the lines are cut into one contiguous chunk per thread, run in one
-# `Threads.@threads :static` loop through `_static_or_serial`, so a call nested in a user's
+# `Threads.@threads :static` loop through `_run_bands!`, so a call nested in a user's
 # threaded loop runs the same chunks in order on the calling task. Each line writes only its
 # own slice of `y` and reads `x`, so the result is bitwise the serial loop's.
 @noinline function _kron_fused!(
@@ -970,8 +970,7 @@ end
     dims = K.dims
     ss = Base.front(cumprod(dims))::Tuple{Vararg{Int}}
     lines = CartesianIndices(Base.tail(dims))
-    _static_or_serial(_static_bands!, _serial_bands!, _kron_line_band!, Threads.nthreads(),
-        y, K.terms, cs, x, β, ss, lines, dims[1])
+    _run_bands!(K.policy, _kron_line_band!, y, K.terms, cs, x, β, ss, lines, dims[1])
     return y
 end
 

@@ -285,57 +285,6 @@ nothing). Only the band owning `j` writes `d_in[j]`; `d_out` is read, never clea
     return nothing
 end
 
-"""
-    _threaded_average_engine!(out, in_ref, dims::Tuple, dir::GridDirection, dim_val::Val) -> Nothing
-
-[`CpuThreaded`](@ref)'s `_average_engine!`: one [`_average_band!`](@ref) per thread under
-`Threads.@threads :static` (every band in turn where a `:static` loop cannot start, see
-[`_static_or_serial`](@ref)), isolated so the closure is never built on a serial path.
-"""
-@noinline function _threaded_average_engine!(
-        out, in_ref, dims::NTuple{D, Int}, dir::GridDirection, dim_val::Val
-) where {D}
-    return _static_or_serial(_static_bands!, _serial_bands!, _average_band!,
-        Threads.nthreads(), out, in_ref, dims, dir, dim_val)
-end
-
-"""
-    _threaded_centered_average_engine!(out, in_ref, dims::Tuple, dim_val::Val) -> Nothing
-
-[`CpuThreaded`](@ref)'s `_centered_average_engine!`: one [`_centered_average_band!`](@ref)
-per thread under `Threads.@threads :static`, serially where a `:static` loop cannot start.
-"""
-@noinline function _threaded_centered_average_engine!(
-        out, in_ref, dims::NTuple{D, Int}, dim_val::Val
-) where {D}
-    return _static_or_serial(_static_bands!, _serial_bands!, _centered_average_band!,
-        Threads.nthreads(), out, in_ref, dims, dim_val)
-end
-
-"""
-    _batch_average_engine!(out, in_ref, dims::Tuple, dir::GridDirection, dim_val::Val) -> Nothing
-
-[`CpuPolyester`](@ref)'s `_average_engine!`, filled by `BramblePolyesterExt` (one
-[`_average_band!`](@ref) per band).
-Its `src/` method only throws, naming Polyester; `BramblePolyesterExt` defines the one that
-runs.
-"""
-@noinline function _batch_average_engine!(out, in_ref, dims, dir, dim_val)
-    return _throw_cpubatch_without_polyester(:_batch_average_engine!)
-end
-
-"""
-    _batch_centered_average_engine!(out, in_ref, dims::Tuple, dim_val::Val) -> Nothing
-
-[`CpuPolyester`](@ref)'s `_centered_average_engine!`, filled by `BramblePolyesterExt` (one
-[`_centered_average_band!`](@ref) per band).
-Its `src/` method only throws, naming Polyester; `BramblePolyesterExt` defines the one that
-runs.
-"""
-@noinline function _batch_centered_average_engine!(out, in_ref, dims, dim_val)
-    return _throw_cpubatch_without_polyester(:_batch_centered_average_engine!)
-end
-
 # The serial forward/backward engine: the band engine above over the single band `1, 1`,
 # the whole grid.
 @inline _average_engine!(out, in_ref, dims, dir, dim_val) = _average_band!(
@@ -343,21 +292,20 @@ end
 
 @inline _average_engine!(::CpuSerial, out, in_ref, dims, dir, dim_val) = _average_engine!(
     out, in_ref, dims, dir, dim_val)
-@inline _average_engine!(::CpuThreaded, out, in_ref, dims, dir, dim_val) = _threaded_average_engine!(
-    out, in_ref, dims, dir, dim_val)
-@noinline _average_engine!(::CpuPolyester, out, in_ref, dims, dir, dim_val) = _late(_batch_average_engine!,
-    out, in_ref, dims, dir, dim_val)
-@noinline _average_engine!(::CpuThreadTeams, out, in_ref, dims, dir, dim_val) = _team_bands!(
-    _average_band!, Threads.nthreads(), out, in_ref, dims, dir, dim_val)
+@inline _average_engine!(pol::CpuThreaded, out, in_ref, dims, dir, dim_val) = _run_bands!(
+    pol, _average_band!, out, in_ref, dims, dir, dim_val)
+@noinline _average_engine!(pol::CpuPolyester, out, in_ref, dims, dir, dim_val) = _run_bands!(
+    pol, _average_band!, out, in_ref, dims, dir, dim_val)
+@noinline _average_engine!(pol::CpuThreadTeams, out, in_ref, dims, dir, dim_val) = _run_bands!(
+    pol, _average_band!, out, in_ref, dims, dir, dim_val)
 
 @inline _centered_average_engine!(::CpuSerial, out, in_ref, dims, dim_val) = _centered_average_engine!(out, in_ref, dims, dim_val)
-@inline _centered_average_engine!(::CpuThreaded, out, in_ref, dims, dim_val) = _threaded_centered_average_engine!(
-    out, in_ref, dims, dim_val)
-@noinline _centered_average_engine!(::CpuPolyester, out, in_ref, dims, dim_val) = _late(
-    _batch_centered_average_engine!,
-    out, in_ref, dims, dim_val)
-@noinline _centered_average_engine!(::CpuThreadTeams, out, in_ref, dims, dim_val) = _team_bands!(
-    _centered_average_band!, Threads.nthreads(), out, in_ref, dims, dim_val)
+@inline _centered_average_engine!(pol::CpuThreaded, out, in_ref, dims, dim_val) = _run_bands!(
+    pol, _centered_average_band!, out, in_ref, dims, dim_val)
+@noinline _centered_average_engine!(pol::CpuPolyester, out, in_ref, dims, dim_val) = _run_bands!(
+    pol, _centered_average_band!, out, in_ref, dims, dim_val)
+@noinline _centered_average_engine!(pol::CpuThreadTeams, out, in_ref, dims, dim_val) = _run_bands!(
+    pol, _centered_average_band!, out, in_ref, dims, dim_val)
 
 @inline function _apply_averaged!(
         vₕ::VectorElement{<:ScalarGridSpace},
@@ -428,7 +376,7 @@ end
 #
 # An average divides by nothing the direction does not already say, so unlike the
 # differences it needs no spacing function and no precondition: `_apply_averaged!` takes the
-# direction alone, and `extra_args` is left out.
+# direction alone, and the family passes no spacing or precheck.
 #
 # `dispatch_alias` is the one place these two differ from every other family
 # (gpena/Bramble.jl#74). Elsewhere the dimensional entry point takes the family's stem --
@@ -440,6 +388,7 @@ end
 # still the tuple, `Mₕ(uₕ, 2)` is the `y` average, and no new name enters the surface.
 @operator_family(base=forward_average,
     stem=M₊,
+    node=ForwardAverage,
     apply_fn=_apply_averaged!,
     direction=Forward(),
     dir_string="forward",
@@ -450,6 +399,7 @@ end
 
 @operator_family(base=backward_average,
     stem=M,
+    node=BackwardAverage,
     apply_fn=_apply_averaged!,
     direction=Backward(),
     dir_string="backward",
@@ -462,6 +412,7 @@ end
 # dimensional entry point (gpena/Bramble.jl#287).
 @operator_family(base=centered_average,
     stem=Mc,
+    node=CenteredAverage,
     apply_fn=_apply_averaged!,
     direction=Centered(),
     dir_string="centered",
@@ -488,7 +439,7 @@ end
 
 An AST node representing a backward spatial averaging operator acting in dimension `Dim`.
 """
-struct BackwardAverage{D, Dim, OpType <: LazyOp{D}} <: StencilNode{D, Dim, OpType}
+struct BackwardAverage{D, Dim, OpType <: LazyOp{D}} <: _AverageJumpNode{D, Dim, OpType}
     inner_op::OpType
 end
 
@@ -497,7 +448,7 @@ end
 
 An AST node representing a forward spatial averaging operator acting in dimension `Dim`.
 """
-struct ForwardAverage{D, Dim, OpType <: LazyOp{D}} <: StencilNode{D, Dim, OpType}
+struct ForwardAverage{D, Dim, OpType <: LazyOp{D}} <: _AverageJumpNode{D, Dim, OpType}
     inner_op::OpType
 end
 
@@ -507,7 +458,7 @@ end
 An AST node representing the centered spatial averaging operator acting in dimension `Dim`,
 ``(u_{i-1} + 2 u_{i} + u_{i+1})/4``, zero on both end slices of `Dim`.
 """
-struct CenteredAverage{D, Dim, OpType <: LazyOp{D}} <: StencilNode{D, Dim, OpType}
+struct CenteredAverage{D, Dim, OpType <: LazyOp{D}} <: _AverageJumpNode{D, Dim, OpType}
     inner_op::OpType
 end
 
@@ -525,30 +476,33 @@ end
 # `dispatch_alias` puts the direction argument on `Mₕ`/`M₊ₕ` rather than minting a bare `M`,
 # for the reason `operators/average.jl` records: `M` is what finite-element code calls
 # its mass matrix, and `using Bramble` would take the name away. `Mₕ(U)` is still the tuple;
-# `Mₕ(U, Val(2))` is the `y` node.
+# `Mₕ(U, Val(2))` is the `y` node. Both, and `Mₓ(U)`, reach the constructor `base=` puts on
+# `backward_average` (gpena/Bramble.jl#1065).
 
 @node_family(node=BackwardAverage,
+    base=backward_average,
     stem=M,
     what="backward spatial average",
-    dispatch_alias=Mₕ,
-    vectorial_alias=Mₕ)
+    dispatch_alias=Mₕ)
 
 @node_family(node=ForwardAverage,
+    base=forward_average,
     stem=M₊,
     what="forward spatial average",
-    dispatch_alias=M₊ₕ,
-    vectorial_alias=M₊ₕ)
+    dispatch_alias=M₊ₕ)
 
 @node_family(node=CenteredAverage,
+    base=centered_average,
     stem=Mc,
     what="centered spatial average",
-    dispatch_alias=Mcₕ,
-    vectorial_alias=Mcₕ)
+    dispatch_alias=Mcₕ)
 
 # The space-layer `Mcₕ(uₕ, d)` takes the direction as an `Int`, and the forms in
 # gpena/Bramble.jl#287 are written the same way, so the node takes one too. The `Val` it
-# builds is decided at runtime; this runs once per form construction, not per entry.
-@inline Mcₕ(op::LazyOp{D}, d::Int) where {D} = Mcₕ(op, Val(d))
+# builds is decided at runtime; this runs once per form construction, not per entry. It
+# calls the base function, which builds the node, rather than the widened `Mcₕ(op, ::Val)`
+# that would only forward there (gpena/Bramble.jl#1065).
+@inline Mcₕ(op::LazyOp{D}, d::Int) where {D} = centered_average(op, Val(d))
 
 # ==============================================================================
 # Zero-Allocation Stencil Evaluators
@@ -559,33 +513,39 @@ end
 @inline _stencil_taps(::ForwardAverage) = (Val(1), Val(0))
 @inline _stencil_taps(::CenteredAverage) = (Val(1), Val(0), Val(-1))
 
+# The three nodes are the AST face of the operators `stencil_matrix.jl` assembles, so their
+# weights are those operators' weights, read off the space's mesh as the differences read
+# theirs. The taps above stay the nodes' own (`CenteredAverage` runs them in reverse, which
+# the symmetric weights allow). The op answers in `eltype(mesh)`, while the public
+# `ScalarGridSpace(mesh, weights)` accepts weights of another element type, so the weights
+# are converted to `eltype(space)`: a no-op for every space `gridspace` builds.
 @inline function _stencil_weights(
-        op::BackwardAverage{D, Dim}, space, I::CartesianIndex{D}
+        ::BackwardAverage{D, Dim}, space, I::CartesianIndex{D}
 ) where {D, Dim}
-    T = eltype(space)
-    mask = I[Dim] == 1 ? zero(T) : T(1) / 2
-    return (mask, mask)
+    S = eltype(space)
+    a, b = _stencil_weights(BackwardAvgOp{Dim}(), mesh(space), I)
+    return (S(a), S(b))
 end
 
 @inline function _stencil_weights(
-        op::ForwardAverage{D, Dim}, space, I::CartesianIndex{D}
+        ::ForwardAverage{D, Dim}, space, I::CartesianIndex{D}
 ) where {D, Dim}
-    T = eltype(space)
-    mask = I[Dim] == npoints(mesh(space), Tuple)[Dim] ? zero(T) : T(1) / 2
-    return (mask, mask)
+    S = eltype(space)
+    a, b = _stencil_weights(ForwardAvgOp{Dim}(), mesh(space), I)
+    return (S(a), S(b))
 end
 
 @inline function _stencil_weights(
-        op::CenteredAverage{D, Dim}, space, I::CartesianIndex{D}
+        ::CenteredAverage{D, Dim}, space, I::CartesianIndex{D}
 ) where {D, Dim}
-    T = eltype(space)
-    edge = I[Dim] == 1 || I[Dim] == npoints(mesh(space), Tuple)[Dim]
-    q = edge ? zero(T) : T(1) / 4
-    return (q, 2q, q)
+    S = eltype(space)
+    a, b, c = _stencil_weights(CenteredAvgOp{Dim}(), mesh(space), I)
+    return (S(a), S(b), S(c))
 end
 
-# The wrappers whose operand is a bare trial or test leaf (see `_wraps_leaf`, ast/common.jl).
-@inline _wraps_leaf(::StencilNode{D, Dim, <:_BareLeaf}) where {D, Dim} = true
+# The wrappers whose operand is a trial or test leaf, a component one (`u(i)`) included (see
+# `_wraps_leaf`, ast/common.jl).
+@inline _wraps_leaf(::StencilNode{D, Dim, <:_AnyLeaf}) where {D, Dim} = true
 
 # ==============================================================================
 # Expression rendering (gpena/Bramble.jl#274)

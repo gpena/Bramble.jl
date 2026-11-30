@@ -76,20 +76,11 @@ end
 # `BackwardDifference{D,Dim,TestFunction{D}}` (different `OpType`, so `typeof(a) ==
 # typeof(b)` is false for the one case this trait exists to recognise). Each method below
 # fixes every type parameter except the wrapped operator's own type, and recurses into it
-# instead of requiring it to match structurally.
-for W in (
-    :BackwardDifference,
-    :ForwardDifference,
-    :CenteredDifference,
-    :StarDifference,
-    :CrossWeightedDifference,
-    :SecondDifference,
-    :BackwardAverage,
-    :ForwardAverage,
-    :CenteredAverage,
-    :JumpNode
-)
-    @eval _same_operator_shape(a::$W{D, Dim}, b::$W{D, Dim}, m) where {D, Dim} = _same_operator_shape(a.inner_op, b.inner_op, m)
+# instead of requiring it to match structurally. The ten tapped nodes are one method: `D` and
+# `Dim` come from the signature and the node's family from its type name, which ignores `Op`.
+function _same_operator_shape(a::TappedNode{D, Dim}, b::TappedNode{D, Dim}, m) where {D, Dim}
+    Base.typename(typeof(a)) === Base.typename(typeof(b)) || return false
+    return _same_operator_shape(a.inner_op, b.inner_op, m)
 end
 
 # `shift_amount` is a field, not a type parameter, so, like `RegionRestriction.region` and

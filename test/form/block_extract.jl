@@ -16,6 +16,12 @@ using Bramble:
                test_component_or_nothing,
                block_of,
                restrict_to,
+               _may_restrict,
+               _resimplify_moves,
+               _may_hold_sum,
+               _reads_meshes,
+               _factored_type,
+               _interp_free_type,
                Dcₓ,
                D̃ₓ,
                D̽ₓ,
@@ -247,6 +253,45 @@ end
             @test alloc_test(assemble!, A, a) == 0
         end
     end
+end
+
+# The type predicates all walk a form's type through `_type_any` and are read at compile
+# time, so a caller of one on a form type compiles a constant `Bool`, not a walk. A walk that
+# stopped folding would compile per node type again (gpena/Bramble.jl#806). The expected
+# answers are what each predicate says of the form: a restriction only in the restricted
+# form, a centered difference (`Dcₓ`) read as a mesh read.
+@testset "Type predicates fold (#806)" begin
+    preds = (_may_restrict, _resimplify_moves, _may_hold_sum, _reads_meshes,
+        _factored_type, _interp_free_type)
+    Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (6, 7), (false, false))
+    Wₕ = gridspace(Ωₕ)
+    Vₕ = gridspace(Ωₕ, Val(2))
+    plain = form(Wₕ, Wₕ, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)) + 2 * innerₕ(u, v))
+    restricted = form(Wₕ, Wₕ,
+        (u, v) -> innerₕ(u, v) + innerₕ(u, restrict_to(:boundary, v)))
+    centered = form(Wₕ, Wₕ, (u, v) -> innerₕ(Dcₓ(u), v))
+    composite = form(Vₕ, Vₕ, (u, v) -> inner₊(εₕ(u), εₕ(v)) + inner₊(divₘₕ(u), divₘₕ(v)))
+    forms = (plain, restricted, centered, composite)
+    for a in forms
+        T = typeof(a.ast)
+        for p in preds
+            g = Base.eval(@__MODULE__, :(() -> $p($T)))
+            # A coverage run (CI) adds `code_coverage_effect`s and a bare `nothing`
+            code = filter(s -> !(Meta.isexpr(s, :code_coverage_effect) || s === nothing),
+                only(code_typed(g, ()))[1].code)
+            @test length(code) == 1 && code[1] isa Core.ReturnNode &&
+                  code[1].val isa Bool
+        end
+    end
+    @test _may_restrict(typeof(restricted.ast))
+    @test !_may_restrict(typeof(plain.ast))
+    @test !_may_restrict(typeof(composite.ast))
+    @test _reads_meshes(typeof(centered.ast))
+    @test !_reads_meshes(typeof(plain.ast))
+    @test _may_hold_sum(typeof(plain.ast))
+    @test !_may_hold_sum(typeof(centered.ast))
+    @test _interp_free_type(typeof(plain.ast))
+    @test _factored_type(typeof(composite.ast))
 end
 
 end # module FormBlockExtractTests

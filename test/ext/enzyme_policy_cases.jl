@@ -217,7 +217,8 @@ function _build_linear_colour(policy)
     return f, _start()
 end
 
-# `_batch_difference_engine!`, through `D₋ₓ`.
+# The difference engine (a fixed-kernel method of the `_batch_run_bands!` rule, counted
+# under `_batch_difference_engine!`), through `D₋ₓ`.
 function _build_difference(policy)
     W = gridspace(_mesh(policy))
     B = _basis(W)
@@ -225,8 +226,9 @@ function _build_difference(policy)
     return f, _start()
 end
 
-# `_batch_average_engine!`, through `Mₓ` and `Mᵧ`: the averaged axis across the bands and
-# along them (the last axis, which the bands cut), whose adjoints differ.
+# The average engine (counted under `_batch_average_engine!`), through `Mₓ` and `Mᵧ`: the
+# averaged axis across the bands and along them (the last axis, which the bands cut), whose
+# adjoints differ.
 function _build_average(policy)
     W = gridspace(_mesh(policy))
     B = _basis(W)
@@ -237,7 +239,8 @@ function _build_average(policy)
     return f, _start()
 end
 
-# `_batch_centered_average_engine!`, through `Mcₓ` and `Mcᵧ`, both axes as above.
+# The centered average engine (counted under `_batch_centered_average_engine!`), through
+# `Mcₓ` and `Mcᵧ`, both axes as above.
 function _build_centered(policy)
     W = gridspace(_mesh(policy))
     B = _basis(W)
@@ -338,8 +341,8 @@ const CASES = (
 # whose call reaches it. `team` names the rule the same case enters under `CpuThreadTeams`,
 # where the entry differs from `rule` or `hook` (`team_rule`).
 const THREADED = (
-    (hook = "_static_bands!", kind = "fixed", build = _build_difference,
-        team = "_team_bands!"),
+    (hook = "_run_bands!", kind = "fixed", build = _build_difference,
+        rule = "_run_bands_fixed"),
     (hook = "_static_for!", kind = "closure", build = _build_for, team = "_team_for!"),
     (hook = "_static_scatter_for!", kind = "closure", build = _build_scatter_for,
         team = "_team_scatter_for!"),

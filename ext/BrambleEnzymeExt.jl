@@ -2,9 +2,8 @@ module BrambleEnzymeExt
 
 using Base.ScopedValues: ScopedValue, @with
 using Bramble: Bramble, pde_solve, CpuThreaded, CpuThreadTeams, KroneckerLinearOperator,
-               StarSpacings, _band_range, _difference_band_adjoint!,
-               _difference_spacing_adjoint!, _difference_band_spacing_tangent!,
-               _star_spacings_adjoint!
+               _band_range, _difference_band_adjoint!, _difference_spacing_adjoint!,
+               _difference_band_spacing_tangent!
 using Enzyme: Enzyme, Const, Annotation, Active, Duplicated, DuplicatedNoNeed,
               BatchDuplicated, BatchDuplicatedNoNeed, MixedDuplicated, BatchMixedDuplicated
 using Enzyme.EnzymeRules: EnzymeRules, RevConfig, FwdConfig, AugmentedReturn

@@ -45,6 +45,8 @@ const ENZYME_UUID = "7da242da-08ed-463a-9acd-ee780be4f1d9"
 const VERSIONED = ("Julia", "Enzyme", "Polyester", "ForwardDiff", "DifferentiationInterface",
     "Kronecker", "Bramble")
 
+# The `_batch_*_engine!` entries are counter keys, not functions: the fixed-kernel
+# methods of the `_batch_run_bands!` rule count under the key of the hook they replaced.
 const HOOKS = (
     "_batch_dot", "_batch_dot_masked", "_batch_for!", "_batch_axis_for!",
     "_batch_scatter_for!", "_batch_bilinear_band_replay!", "_batch_bilinear_colour_replay!",
