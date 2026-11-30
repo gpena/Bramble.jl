@@ -72,11 +72,18 @@ function _build(::Val{:assemble}, Ωₕ)
     return f
 end
 
-# A runtime operator applied to the parameters' field.
+# The squared entries of a grid function, or of every component of a tuple of them.
+_sumsq(u) = sum(abs2, parent(u))
+_sumsq(u::Tuple) = sum(_sumsq, u)
+
+# A runtime operator applied to the parameters' field: `∇ₕ`, one element in 1D, a tuple of
+# them otherwise. Its differences run on the threaded engine under `CpuPolyester`, so the
+# cell checks that the unified layout keeps the threaded rule; `Δₕ` would not, it is a plain
+# loop under every policy.
 function _build(::Val{:operator}, Ωₕ)
     W = gridspace(Ωₕ)
     B = _basis(W)
-    f(p) = sum(abs2, parent(Δₕ(_load(W, B, p))))
+    f(p) = _sumsq(∇ₕ(_load(W, B, p)))
     return f
 end
 
@@ -128,6 +135,10 @@ against `ForwardDiff.gradient` on the same layout, `norm` of the Enzyme gradient
 the relative gap to the old layout's Enzyme gradient in the same cell (0 for the old layout
 itself), `entered`, how many Enzyme rule entries the gradient made, and the `error` a cell
 that throws raised (its numbers are then `NaN`).
+
+The `:operator` path is `∇ₕ`, not `Δₕ`: `Δₕ` has no threaded kernel, so under `CpuPolyester`
+it enters no rule and could not tell a serial fallback of the unified layout. A threaded
+cell must have `entered > 0`, equal to the old layout's.
 """
 function check_all()
     R = NamedTuple[]
