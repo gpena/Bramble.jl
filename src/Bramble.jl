@@ -148,6 +148,7 @@ include("mesh/mesh_unified_consumers.jl")
 include("mesh/mesh_unified_ghost.jl")
 include("mesh/mesh_unified_fitted.jl")
 include("mesh/mesh_unified_kron.jl")
+include("mesh/mesh_unified_locate.jl")
 
 include("precompile.jl")
 end
