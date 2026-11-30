@@ -108,6 +108,21 @@ function _build_dot(policy)
     return f, _start()
 end
 
+# The separable reduction's 1D line bands, `u` and `v` both from the parameters; `_build_dot`
+# reaches its 2D block bands.
+function _build_dot_line(policy)
+    Bramble._seed_mesh1d_rng!(SEED)
+    Ω = try
+        mesh(domain(interval(0.0, 1.0)), N, false; backend = backend(policy = policy))
+    finally
+        Bramble._unseed_mesh1d_rng!()
+    end
+    W = gridspace(Ω)
+    B, C = _basis(W), randn(MersenneTwister(SEED + 1), ndofs(W), NPARAM)
+    f(p) = innerₕ(_load(W, B, p), _load(W, C, p))
+    return f, _start()
+end
+
 # `_batch_dot_masked`, through the positional `_dot_masked` that `innerₕ(…; markers)` lowers
 # to. The keyword call aborts Enzyme's compiler even under `CpuSerial`
 # (`needsCacheWholeAllocation`, the kwcall of `inner` with `__markers__`), so the mask and the
@@ -596,7 +611,7 @@ end
 # The cases test/ext/enzyme_threaded_ext.jl runs under `CpuThreaded` besides `THREADED`, each
 # naming the `CpuThreaded` rule it must enter: the critic's reproducers of S2.2 (an operand
 # overwritten after the call, `Active` scalars, the ghost operators' tuples, a scalar in a
-# matrix-free form).
+# matrix-free form), and the reductions `_team_partials!` sums besides `_build_dot`'s.
 const THREADED_CASES = (
     (hook = "_threaded_broadcast_overwrite", kind = "fixed",
         build = _build_broadcast_overwrite, rule = "_static_bands!", team = "_team_bands!"),
@@ -615,7 +630,11 @@ const THREADED_CASES = (
     (hook = "_threaded_nested_kron", kind = "fixed", build = _build_kron_scaled,
         rule = "_kron_fused!"),
     (hook = "_threaded_ghost_mf", kind = "fixed", build = _build_ghost_mf,
-        rule = "_ghost_mf_walk_band!", team = "_team_bands!")
+        rule = "_ghost_mf_walk_band!", team = "_team_bands!"),
+    (hook = "_threaded_dot_line", kind = "fixed", build = _build_dot_line,
+        rule = "_static_partials!", team = "_team_partials!"),
+    (hook = "_threaded_dot_masked", kind = "fixed", build = _build_dot_masked,
+        rule = "_static_partials!", team = "_team_partials!")
 )
 
 # Three summands assembled into one matrix on a 9 x 9 non-uniform mesh, the coefficient from
