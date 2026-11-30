@@ -32,6 +32,17 @@ function thrown(f)
     return nothing
 end
 
+# `build()` with the mesh draw seeded: a non-uniform axis draws random points, so two builds
+# agree only when both start from the same stream.
+function seeded(build, seed = 7)
+    Bramble._seed_mesh1d_rng!(seed)
+    try
+        return build()
+    finally
+        Bramble._unseed_mesh1d_rng!()
+    end
+end
+
 # A mesh of each layout under `policy`, moved to the non-uniform points of `n`, and the
 # ghost mesh over each.
 function ghost_pair(n, policy; ghosts = :boundary, s = 0)
@@ -179,7 +190,9 @@ end
     @testset "Labels name physical nodes" begin
         Ω = domain(interval(0.0, 1.0) × interval(0.0, 2.0), :left => :xmin,
             :disk => x -> (x[1] - 0.5)^2 + (x[2] - 1.0)^2 < 0.3)
-        a, b = mesh(Ω, (6, 7), (false, true)), _unified_mesh(Ω, (6, 7), (false, true))
+        a = seeded(() -> mesh(Ω, (6, 7), (false, true)))
+        b = seeded(() -> _unified_mesh(Ω, (6, 7), (false, true)))
+        @test points(a) == points(b) # the seed gives both layouts the same draw
         Ga, Gb = GhostMesh(a), GhostMesh(b)
         @test sort(collect(keys(markers(Gb)))) == sort(collect(keys(markers(Ga))))
         for label in (:xmin, :left, :boundary, :interior, :disk)
