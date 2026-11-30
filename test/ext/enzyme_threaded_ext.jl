@@ -15,8 +15,10 @@ module ExtEnzymeThreadedExtTests
 using Test
 using Bramble
 using Bramble: CpuSerial, CpuThreaded, Star, Forward, Backward, Centered,
-               CrossWeighted, _difference_engine!, _sweep_for!, _sweep_scatter_for!
+               CrossWeighted, _difference_engine!, _sweep_for!, _sweep_scatter_for!, D₋ₓ,
+               restrict_to
 using ForwardDiff
+using SparseArrays: nonzeros
 using Random
 using ThreadTeams
 using Base.ScopedValues: @with
@@ -205,6 +207,35 @@ function _complex_case(p, policy, spaces)
     return real(sum(COMPLEX_W .* v)) + sum(abs2, parent(u))
 end
 
+# A coefficient from `p` inside the interior and infinite on the boundary, under a backward
+# difference of its restriction to the interior, on a seeded 7 x 6 non-uniform mesh per
+# policy. The tap off the region is zeroed: scaled by zero, `Inf * 0` made the matrix, and
+# the gradient, NaN (gpena/Bramble.jl#1307).
+const RESTRICT_DIMS = (7, 6)
+const RESTRICT_B = randn(MersenneTwister(7), prod(RESTRICT_DIMS), 2)
+
+function _restrict_spaces()
+    Ω = domain(interval(0.0, 1.0) × interval(0.0, 1.0))
+    return map((Serial(), Parallel())) do policy
+        Bramble._seed_mesh1d_rng!(1)
+        try
+            gridspace(mesh(Ω, RESTRICT_DIMS, (false, false); backend = backend(; policy)))
+        finally
+            Bramble._unseed_mesh1d_rng!()
+        end
+    end
+end
+
+function _restrict_case(p, policy, spaces)
+    W = policy isa CpuThreaded ? spaces[2] : spaces[1]
+    nx, ny = RESTRICT_DIMS
+    inside = vec([1 < i < nx && 1 < j < ny for i in 1:nx, j in 1:ny])
+    κ = element(W, eltype(p))
+    parent(κ) .= ifelse.(inside, 2.0 .+ RESTRICT_B * p, Inf)
+    a = form(W, W, (u, v) -> innerₕ(D₋ₓ(restrict_to(:interior, κ * u)), v))
+    return sum(abs2, nonzeros(assemble(a)))
+end
+
 # Runs `hook`'s case of enzyme_policy_cases.jl under `policy` in child processes
 # (`run_isolated`) and checks every mode: the child exited cleanly, reported the mode,
 # matched ForwardDiff and entered the rule the case names.
@@ -322,6 +353,15 @@ end
             n = _entries(:_static_for!)
             @test all(<=(TOL), _gradients(case, p))
             @test _entries(:_static_for!) > n
+        end
+
+        @testset "Inf coefficient, shifted restriction" begin
+            p = [0.6, -0.9]
+            spaces = _restrict_spaces()
+            case = (q, pol) -> _restrict_case(q, pol, spaces)
+            ref = ForwardDiff.gradient(q -> case(q, CpuSerial()), p)
+            @test all(isfinite, ref) && all(>(1e-3), abs.(ref))
+            @test all(<=(TOL), _gradients(case, p))
         end
 
         @testset "Closure capture shapes" begin
