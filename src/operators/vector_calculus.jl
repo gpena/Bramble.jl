@@ -84,6 +84,12 @@ end
 # `_AddScaled(s)`: each term is exactly the value the difference writes, and the boundary
 # slices, where every family but `CrossWeighted` reads zero, receive nothing
 # (`_writes_boundary`). The Laplacian below is fused and keeps an engine of its own.
+#
+# `CpuThreadTeams`'s `_run_bands!` (the others are in utils/linear_algebra.jl) runs
+# `CpuThreaded`'s bands on the team, one per chunk (`_team_bands!`, utils/team.jl).
+@noinline function _run_bands!(::CpuThreadTeams, f::F, args::Vararg{Any, N}) where {F, N}
+    return _team_bands!(f, Threads.nthreads(), args...)
+end
 
 # One direction of the conservative Laplacian, fused: `D̃(D₋(u))` without the intermediate
 # grid function. Reading the composition off the two engines rather than re-deriving it is
