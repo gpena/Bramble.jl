@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Geometry — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=18b36974">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=d1349c07">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Geometry — Bramble.jl">
   <meta property="og:title" content="Geometry — Bramble.jl">
@@ -201,6 +201,7 @@ box(a::Tuple{Vararg{Number, D}}, b::Tuple{Vararg{Number, D}}) -&gt; CartesianPro
 </div>
 <p>Construct the Cartesian product space of <code class="md-code-inline">W₁</code> and <code class="md-code-inline">W₂</code>.</p>
 <p>Chaining products associatively flattens them into a flat <code class="md-code-inline">CompositeGridSpace{N}</code>, matching mathematical product space conventions (e.g. <code class="md-code-inline">W₁ × W₂ × W₃ -&gt; CompositeGridSpace{3}</code>). To explicitly construct hierarchical (nested) composite spaces, call <a href="../../api/spaces/#Bramble.CompositeGridSpace"><code class="md-code-inline">CompositeGridSpace</code></a> directly (e.g. <code class="md-code-inline">CompositeGridSpace(Vh, Qh)</code>).</p>
+<p><code class="md-code-inline">W₁</code> and <code class="md-code-inline">W₂</code> may differ in element type. The product&#39;s <code class="md-code-inline">eltype</code> is the first leaf&#39;s, and <a href="../../api/spaces/#Bramble.element"><code class="md-code-inline">element</code></a>, <a href="../../api/spaces/#Bramble.Rₕ"><code class="md-code-inline">Rₕ</code></a> and <a href="../../api/spaces/#Bramble.avgₕ"><code class="md-code-inline">avgₕ</code></a> store coefficients in the promoted type.</p>
 <p>Ghost spaces (<code class="md-code-inline">GhostGridSpace</code>) combine with ghost spaces only, <code class="md-code-inline">C₁ × C₂</code>, into a flat composite whose closure is block diagonal over the components; a product with a plain space refuses with an <code class="md-code-inline">ArgumentError</code>, and a nested composite with a ghost component is refused where it is used (assembly/ghost_composite.jl).</p>
 </div>
 <div class="md-docstring-content">
@@ -532,7 +533,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.labels">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.labels</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/geometry/marker.jl#L676-L687" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/geometry/marker.jl#L672-L683" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -647,6 +648,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=18b36974"></script>
+  <script src="../../assets/materialdocs.js?v=d1349c07"></script>
 </body>
 </html>
