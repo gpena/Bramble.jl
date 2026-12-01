@@ -35,10 +35,7 @@ end
 # nothing else: an integer or `BigFloat` system goes to the next route (`A \ F` or `lu`),
 # which converts an integer one to `Float64` and refuses a type it cannot factor. `T` is the
 # matrix's element type and `S` the solution's.
-_accelerate_eltype(::Type{T}) where {T} = T <: Union{Float32, Float64, ComplexF32, ComplexF64}
-function _default_accelerate_eltypes(::Type{T}, ::Type{S}) where {T, S}
-    return _accelerate_eltype(T) && _accelerate_eltype(S)
-end
+_default_accelerate_eltypes(::Type{T}, ::Type{S}) where {T, S} = T <: _BLASFloat && S <: _BLASFloat
 
 """
     pde_solve(A::SparseMatrixCSC, F::AbstractVector; solver = :default, sym = :auto, mean_zero = nothing, gauge = nothing, kwargs...) -> Vector
@@ -215,11 +212,7 @@ end
 # A `Float64` solve reaches the routing below unchanged. `BrambleForwardDiffExt` adds the
 # `ForwardDiff.Dual` method, which factors the values of `A` once and solves every partial
 # against that factor (`_primal_factorize`).
-function _solve_promoted(::Type, A, F; solver::Symbol, sym, kwargs...)
-    _solve_routed(A, F; solver = solver, sym = sym, kwargs...)
-end
-
-function _solve_routed(A::SparseMatrixCSC, F::AbstractVector; solver::Symbol, sym, kwargs...)
+function _solve_promoted(::Type, A::SparseMatrixCSC, F::AbstractVector; solver::Symbol, sym, kwargs...)
     if solver === :default
         _reject_unknown_kwargs(:pde_solve, "solver = :default", kwargs, (:kind,))
         if Sys.isapple() && _ext_loaded(:BrambleAppleAccelerateExt) &&
@@ -250,7 +243,7 @@ end
 
 # SparseArrays' `A \ F` infers `Union{Vector{Float32}, Vector{Float64}}` for a `Float32`
 # matrix and a `Float64` load, and likewise for the other pairs of mixed precision. Every
-# branch of `_solve_routed` feeds its return type, so the `Union` reached `:suitesparse`
+# branch of `_solve_promoted` feeds its return type, so the `Union` reached `:suitesparse`
 # too, and Enzyme rejects it. For a `Vector` load whose element type and the matrix's are
 # both among `Float32`, `Float64` and their complex types, a square `A` returns
 # `Vector{promote_type(TA, TF)}` whatever its structure, and the assertion says so without

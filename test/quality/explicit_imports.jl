@@ -815,6 +815,19 @@ using ThreadTeams: ThreadTeams
                 :_static_partials!,
                 :_static_scatter_for!,
                 :_threaded_bands_ref!,
+                # `_team_bands!`, `_team_for!`, `_team_scatter_for!`, `_team_partials!`,
+                # `_team_band_colour!`, `_team_colour!`, `_team_cut_band_colour!`: the
+                # `CpuThreadTeams` namesakes of the `_static_*` runners above, which the
+                # same Enzyme rules cover (gpena/Bramble.jl#1293). `_partials`: the
+                # per-type partials buffer `_partials_shadow` pairs with a zeroed shadow.
+                :_team_bands!,
+                :_team_for!,
+                :_team_scatter_for!,
+                :_team_partials!,
+                :_team_band_colour!,
+                :_team_colour!,
+                :_team_cut_band_colour!,
+                :_partials,
                 # `EnzymeRules.forward`/`inactive`/`inactive_kwarg`/`inactive_type`,
                 # `Enzyme.guess_activity`: more of the custom-rule interface, extended the
                 # same way as `augmented_primal` above.

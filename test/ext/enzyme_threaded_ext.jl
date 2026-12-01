@@ -79,6 +79,42 @@ function _engine_case(p, policy, dir, kind, ::Val{D}, data) where {D}
     return first_sum + sum(out .* c)
 end
 
+# A spacing and a field built from `p`, each a plain vector or a view into a longer one,
+# and two differences into one buffer with the vector or the view's parent changed in place
+# between them. `EnzymeRules.overwritten` misses a write to a view's parent, so a rule that
+# trusted it alone would read the changed values in the reverse pass.
+_view_part(::Val{:view}, full) = view(full, 2:length(full))
+_view_part(::Val{:vector}, full) = full[2:end]
+_view_owner(::Val{:view}, full, v) = full
+_view_owner(::Val{:vector}, full, v) = v
+
+function _view_data()
+    rng = MersenneTwister(1)
+    n, len = DIMS[1], prod(DIMS)
+    return (0.1 .+ rand(rng, n + 1), randn(rng, len + 1), randn(rng, len + 1),
+        randn(rng, len))
+end
+
+function _view_case(p, policy, hk::Val, xk::Val, data)
+    s0, x0, x1, c = data
+    sfull = s0 .* (1 .+ 0.1 .* p[2])
+    h = _view_part(hk, sfull)
+    xfull = x0 .+ p[3] .* x1
+    x = _view_part(xk, xfull)
+    out = zeros(eltype(p), length(c))
+    _difference_engine!(policy, out, x, h, DIMS, Backward(), Val(1))
+    r = sum(abs2, out)
+    xp = _view_owner(xk, xfull, x)
+    xp .= xp .^ 2 .* p[3]
+    _view_owner(hk, sfull, h) .*= (1 + p[1]^2)
+    _difference_engine!(policy, out, x, h, DIMS, Backward(), Val(1))
+    return r + sum(out .* c)
+end
+
+# Spacing and field kinds: both vectors, a view spacing, a view field.
+const _VIEW_KINDS = ((Val(:vector), Val(:vector)), (Val(:view), Val(:vector)),
+    (Val(:vector), Val(:view)))
+
 # `D̃` and `Dc` as functions of the mesh points `x` of axis `D` (gpena/Bramble.jl#1062): the
 # engines take the raw spacings, `h₁ = x₂ - x₁` as the mesh caches it, and average them
 # per point. Both routes of `_run_bands!`'s rule: the difference engine (the fixed route)
@@ -326,6 +362,16 @@ end
             case = (q, pol) -> _overwritten_case(q, pol, data)
             @test all(<=(TOL), _gradients(case, [0.3, -0.6]))
             @test _entries(:_run_bands_fixed) > n
+        end
+
+        @testset "Views changed between calls" begin
+            data = _view_data()
+            for (hk, xk) in _VIEW_KINDS
+                n = _entries(:_run_bands_fixed)
+                case = (q, pol) -> _view_case(q, pol, hk, xk, data)
+                @test all(<=(TOL), _gradients(case, [0.3, -0.2, 0.7]))
+                @test _entries(:_run_bands_fixed) > n
+            end
         end
 
         @testset "Closure sweep reading its output" begin

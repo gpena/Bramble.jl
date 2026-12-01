@@ -656,7 +656,8 @@ function assemble(
     F = assemble(l; dirichlet = dirichlet, dirichlet_components = dirichlet_components)
     if symmetrize
         labels, _ = _normalize_dirichlet(dirichlet)
-        labels === nothing && _throw_symmetrize_without_dirichlet()
+        (labels === nothing || labels isa Tuple{}) &&
+            _throw_symmetrize_without_dirichlet()
         # A real load takes a complex or `Dual` `K`'s Dirichlet columns: widen it first.
         T = promote_type(eltype(F), eltype(K))
         T === eltype(F) || (F = copyto!(similar(F, T), F))

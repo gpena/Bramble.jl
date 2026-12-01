@@ -212,7 +212,8 @@ end
 
 # `form` with a grid-function coefficient, and a linear form whose grid source meets a
 # scaled two-component sum, allocate as on main (160 B and 0 B, at `-O1` up): the sign
-# test `_sign_clash` (simplifier.jl) once took them to 672 B and 1216 B (#978).
+# test `_sign_clash_types` (called from `_folds`, simplifier.jl) once took them to 672 B and
+# 1216 B (#978).
 grid_coefficient_form(W, c) = form(W, W, (u, v) -> innerₕ(c * u, v))
 grid_source_form(V, g) = form(V, v -> innerₕ(g, 3.0 * (v(1) + v(2))))
 least_allocs(f, args...) = minimum(alloc_test(f, args...) for _ in 1:5)

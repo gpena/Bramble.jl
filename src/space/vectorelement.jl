@@ -33,12 +33,20 @@ result for this type specifically, in favor of the shape a grid function actuall
     length(parent(uₕ)) == prod(dims) || _throw_reshape_length(uₕ, dims)
     return Base.ReshapedArray(parent(uₕ), dims, ())
 end
-@inline Base.reshape(uₕ::VectorElement{<:CompositeGridSpace}) = _map_entries(
-    reshape, components(uₕ))
+@inline function Base.reshape(uₕ::VectorElement{<:CompositeGridSpace})
+    # A composite on leaves of different sizes has no single grid shape to report.
+    length(parent(uₕ)) == ndofs(space(uₕ)) || _throw_reshape_composite_length(uₕ)
+    return _map_entries(reshape, components(uₕ))
+end
 
 @noinline function _throw_reshape_length(uₕ::VectorElement, dims::Tuple)
     n = length(parent(uₕ))
     throw(DimensionMismatch(lazy"cannot reshape a VectorElement of length $n to the grid shape $dims"))
+end
+
+@noinline function _throw_reshape_composite_length(uₕ::VectorElement)
+    n = length(parent(uₕ))
+    throw(DimensionMismatch(lazy"cannot reshape a composite VectorElement of length $n: its space has $(ndofs(space(uₕ))) degrees of freedom"))
 end
 
 """
