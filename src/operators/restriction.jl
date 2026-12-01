@@ -154,7 +154,7 @@ end
 function _no_device_kernel_error(::Val{:shift}, fname)
     return ArgumentError(
         "the index shifts (S₊ₓ, S₊ᵧ, S₊₂, S₋ₓ, S₋ᵧ, S₋₂, S₊ₕ, S₋ₕ) have no device kernel: " *
-        "one is tracked on milestone v4.7.0. Apply them to a host-backed VectorElement.",
+        "one is tracked at https://github.com/gpena/Bramble.jl/milestone/38. Apply them to a host-backed VectorElement.",
     )
 end
 
