@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Grid spaces — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=94662bca">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=6f97da7d">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Grid spaces — Bramble.jl">
   <meta property="og:title" content="Grid spaces — Bramble.jl">
@@ -189,7 +189,7 @@ ScalarGridSpace{D, T, VT, MType, WS}(mesh::MType, weights::WS)</code></pre>
 <div class="md-docstring" id="Bramble.CompositeGridSpace">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.CompositeGridSpace</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vector_gridspace.jl#L9-L20" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vector_gridspace.jl#L9-L24" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -199,6 +199,7 @@ CompositeGridSpace{N}(spaces::Spaces) where {N, Spaces &lt;: Tuple}
 CompositeGridSpace{N, Spaces}(spaces::Spaces) where {N, Spaces &lt;: Tuple}</code></pre>
 </div>
 <p>A <code class="md-code-inline">CompositeGridSpace</code> represents a grid space formed by composing <code class="md-code-inline">N</code> individual sub-spaces. It is immutable and stack-allocatable, wrapping a tuple of spaces.</p>
+<p>The sub-spaces may differ in element type, say a Float32 leaf beside a Float64 one. <code class="md-code-inline">eltype</code> reports the first leaf&#39;s type, while <a href="../../api/spaces/#Bramble.element"><code class="md-code-inline">element</code></a>, <a href="../../api/spaces/#Bramble.Rₕ"><code class="md-code-inline">Rₕ</code></a> and <a href="../../api/spaces/#Bramble.avgₕ"><code class="md-code-inline">avgₕ</code></a> store coefficients in the promoted type, so no leaf is rounded.</p>
 <p><strong>Fields</strong></p>
 <ul class="md-list-tight">
 <li><p><code class="md-code-inline">spaces::Spaces</code>: the tuple of constituent sub-spaces.</p>
@@ -209,7 +210,7 @@ CompositeGridSpace{N, Spaces}(spaces::Spaces) where {N, Spaces &lt;: Tuple}</cod
 <div class="md-docstring" id="Bramble.VectorGridSpace">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.VectorGridSpace</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vector_gridspace.jl#L34-L38" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vector_gridspace.jl#L38-L42" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -260,7 +261,7 @@ gridspace(Ωₕ::AbstractMeshType, N::Int) -&gt; CompositeGridSpace{N}</code></p
 <div class="md-docstring" id="Bramble.vector_gridspace">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.vector_gridspace</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vector_gridspace.jl#L75-L80" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vector_gridspace.jl#L79-L84" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -456,7 +457,7 @@ VectorElement{S, T, VT}(data::VT, space::S)</code></pre>
 <div class="md-docstring" id="Bramble.element">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.element</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vectorelement.jl#L163-L169" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vectorelement.jl#L171-L177" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -472,7 +473,7 @@ element(Wₕ::AbstractSpaceType, α::Number) -&gt; VectorElement</code></pre>
 <pre><code class="language-julia">element(Wₕ::AbstractSpaceType, ::Type{T}) -&gt; VectorElement</code></pre>
 </div>
 <p>Returns a <a href="../../api/spaces/#Bramble.VectorElement"><code class="md-code-inline">VectorElement</code></a> for grid space <code class="md-code-inline">Wₕ</code> holding coefficients of type <code class="md-code-inline">T</code>, with uninitialized components.</p>
-<p>The coefficients of a grid function and the coordinates of the mesh under it are two different things, and this is where they part company. <code class="md-code-inline">element(Wₕ)</code> takes its type from the backend, which is the mesh&#39;s own; this takes whatever is asked for, and the container follows through <code class="md-code-inline">similar</code>, so a <code class="md-code-inline">Vector</code> backend gives a <code class="md-code-inline">Vector{T}</code> and a device array gives a device array of <code class="md-code-inline">T</code>.</p>
+<p>The coefficients of a grid function and the coordinates of the mesh under it are two different things, and this is where they part company. <code class="md-code-inline">element(Wₕ)</code> takes its type from the backend, which is the mesh&#39;s own (on a composite, the promoted type of its leaves); this takes whatever is asked for, and the container follows through <code class="md-code-inline">similar</code>, so a <code class="md-code-inline">Vector</code> backend gives a <code class="md-code-inline">Vector{T}</code> and a device array gives a device array of <code class="md-code-inline">T</code>.</p>
 <p>The case this exists for is automatic differentiation: a <code class="md-code-inline">ForwardDiff.Dual</code> grid function over an ordinary <code class="md-code-inline">Float64</code> mesh, so that the geometry is not differentiated along with the field. See <a href="../../api/spaces/#Bramble.Rₕ"><code class="md-code-inline">Rₕ</code></a>, which uses it to give back an element of whatever type the restricted function returns.</p>
 </div>
 <div class="md-docstring-content">
@@ -519,7 +520,7 @@ element(Wₕ::AbstractSpaceType, α::Number) -&gt; VectorElement</code></pre>
 <div class="md-docstring" id="Bramble.components">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.components</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vectorelement.jl#L148-L153" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vectorelement.jl#L156-L161" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -541,7 +542,7 @@ components(op::LazyOp, space::AbstractSpaceType) -&gt; Tuple</code></pre>
 <div class="md-docstring" id="Bramble.component_range">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.component_range</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vectorelement.jl#L84-L91" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vectorelement.jl#L92-L99" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -554,7 +555,7 @@ components(op::LazyOp, space::AbstractSpaceType) -&gt; Tuple</code></pre>
 <div class="md-docstring" id="Bramble.component_ranges">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.component_ranges</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vectorelement.jl#L99-L106" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/vectorelement.jl#L107-L114" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1160,7 +1161,7 @@ Bramble.ghost_values(v)         # the ghosts at xmin and xmax at t = 0.5</code><
 <div class="md-docstring" id="Bramble.assemble!-Tuple{AbstractMatrix, AbstractVector, Bramble.GhostBilinearForm, Bramble.GhostLinearForm}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.assemble!</code> — <span class="md-docstring-sig">Tuple{AbstractMatrix, AbstractVector, Bramble.GhostBilinearForm, Bramble.GhostLinearForm}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/ghost_assembly.jl#L1038-L1059" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/ghost_assembly.jl#L1040-L1061" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1242,6 +1243,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=94662bca"></script>
+  <script src="../../assets/materialdocs.js?v=6f97da7d"></script>
 </body>
 </html>

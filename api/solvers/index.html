@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Solvers and preconditioners — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=5e0d8e27">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=b16ac9ac">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Solvers and preconditioners — Bramble.jl">
   <meta property="og:title" content="Solvers and preconditioners — Bramble.jl">
@@ -112,7 +112,7 @@
 <div class="md-docstring" id="Bramble.pde_solve">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.pde_solve</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/pde_solve.jl#L43-L204" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/pde_solve.jl#L40-L201" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -420,7 +420,7 @@ jacobi_preconditioner(op::Bramble.GhostMatrixFreeOperator) -&gt; JacobiPrecondit
 </ul>
 <p><strong>Throws</strong></p>
 <ul class="md-list-tight">
-<li><p><code class="md-code-inline">ArgumentError</code>: <code class="md-code-inline">policy</code> is a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a>; device execution is tracked on milestone v4.7.0.</p>
+<li><p><code class="md-code-inline">ArgumentError</code>: <code class="md-code-inline">policy</code> is a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a>; device execution is tracked on <a href="https://github.com/gpena/Bramble.jl/milestone/38">milestone 38</a>.</p>
 </li>
 <li><p><code class="md-code-inline">ArgumentError</code>: <code class="md-code-inline">dirichlet_components</code> names a leaf the test space does not have.</p>
 </li>
@@ -508,7 +508,7 @@ chebyshev_preconditioner(op::Bramble.GhostMatrixFreeOperator; degree = 4, λmax 
 <ul class="md-list-tight">
 <li><p><code class="md-code-inline">ArgumentError</code>: <code class="md-code-inline">degree &lt; 1</code>, <code class="md-code-inline">ratio &lt;= 1</code>, or <code class="md-code-inline">λmax</code> (given or estimated) not finite and positive.</p>
 </li>
-<li><p><code class="md-code-inline">ArgumentError</code>: <code class="md-code-inline">policy</code> is a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a>; device execution is tracked on milestone v4.7.0.</p>
+<li><p><code class="md-code-inline">ArgumentError</code>: <code class="md-code-inline">policy</code> is a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a>; device execution is tracked on <a href="https://github.com/gpena/Bramble.jl/milestone/38">milestone 38</a>.</p>
 </li>
 <li><p><code class="md-code-inline">ArgumentError</code>: <code class="md-code-inline">dirichlet_components</code> names a leaf the test space does not have.</p>
 </li>
@@ -730,7 +730,7 @@ true</code></pre>
 </li>
 <li><p><code class="md-code-inline">ArgumentError</code>: <code class="md-code-inline">xf</code> or <code class="md-code-inline">xc</code> is not 1-based, or the two may alias.</p>
 </li>
-<li><p><code class="md-code-inline">ArgumentError</code>: the backend&#39;s policy is a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a>; device transfers are tracked on milestone v4.7.0.</p>
+<li><p><code class="md-code-inline">ArgumentError</code>: the backend&#39;s policy is a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a>; device transfers are tracked on <a href="https://github.com/gpena/Bramble.jl/milestone/38">milestone 38</a>.</p>
 </li>
 </ul>
 <p><strong>Examples</strong></p>
@@ -785,7 +785,7 @@ true</code></pre>
 </li>
 <li><p><code class="md-code-inline">ArgumentError</code>: <code class="md-code-inline">xf</code> or <code class="md-code-inline">xc</code> is not 1-based, or the two may alias.</p>
 </li>
-<li><p><code class="md-code-inline">ArgumentError</code>: the backend&#39;s policy is a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a>; device transfers are tracked on milestone v4.7.0.</p>
+<li><p><code class="md-code-inline">ArgumentError</code>: the backend&#39;s policy is a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a>; device transfers are tracked on <a href="https://github.com/gpena/Bramble.jl/milestone/38">milestone 38</a>.</p>
 </li>
 </ul>
 <p><strong>Examples</strong></p>
@@ -936,7 +936,7 @@ jacobi_smoother(op::Bramble.GhostMatrixFreeOperator; ω = nothing, sweeps = 1) -
 <ul class="md-list-tight">
 <li><p><code class="md-code-inline">ArgumentError</code>: <code class="md-code-inline">sweeps &lt; 1</code>, or <code class="md-code-inline">ω</code> not finite and positive.</p>
 </li>
-<li><p><code class="md-code-inline">ArgumentError</code>: <code class="md-code-inline">policy</code> is a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a>; device execution is tracked on milestone v4.7.0.</p>
+<li><p><code class="md-code-inline">ArgumentError</code>: <code class="md-code-inline">policy</code> is a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a>; device execution is tracked on <a href="https://github.com/gpena/Bramble.jl/milestone/38">milestone 38</a>.</p>
 </li>
 <li><p><code class="md-code-inline">ArgumentError</code>: <code class="md-code-inline">dirichlet_components</code> names a leaf the test space does not have.</p>
 </li>
@@ -1002,7 +1002,7 @@ chebyshev_smoother(op::Bramble.GhostMatrixFreeOperator; degree = 2, λmax = noth
 <ul class="md-list-tight">
 <li><p><code class="md-code-inline">ArgumentError</code>: <code class="md-code-inline">degree &lt; 1</code>, or <code class="md-code-inline">λmax</code> (given or estimated) not finite and positive.</p>
 </li>
-<li><p><code class="md-code-inline">ArgumentError</code>: <code class="md-code-inline">policy</code> is a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a>; device execution is tracked on milestone v4.7.0.</p>
+<li><p><code class="md-code-inline">ArgumentError</code>: <code class="md-code-inline">policy</code> is a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a>; device execution is tracked on <a href="https://github.com/gpena/Bramble.jl/milestone/38">milestone 38</a>.</p>
 </li>
 <li><p><code class="md-code-inline">ArgumentError</code>: <code class="md-code-inline">dirichlet_components</code> names a leaf the test space does not have.</p>
 </li>
@@ -1067,7 +1067,7 @@ red_black_gauss_seidel(op::MatrixFreeOperator; sweeps = 1) -&gt; RedBlackGaussSe
 </li>
 <li><p><code class="md-code-inline">ArgumentError</code>: <code class="md-code-inline">a</code> is a form on ghost spaces, or <code class="md-code-inline">op</code> its operator, whose closure couples a facet node to nodes of its own colour; use <a href="../../api/solvers/#Bramble.jacobi_smoother"><code class="md-code-inline">jacobi_smoother</code></a> or <a href="../../api/solvers/#Bramble.chebyshev_smoother"><code class="md-code-inline">chebyshev_smoother</code></a>.</p>
 </li>
-<li><p><code class="md-code-inline">ArgumentError</code>: <code class="md-code-inline">policy</code> is a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a>; device execution is tracked on milestone v4.7.0.</p>
+<li><p><code class="md-code-inline">ArgumentError</code>: <code class="md-code-inline">policy</code> is a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a>; device execution is tracked on <a href="https://github.com/gpena/Bramble.jl/milestone/38">milestone 38</a>.</p>
 </li>
 <li><p><code class="md-code-inline">DimensionMismatch</code>: <code class="md-code-inline">A</code> is not square.</p>
 </li>
@@ -1201,7 +1201,7 @@ true</code></pre>
 </li>
 <li><p><code class="md-code-inline">ArgumentError</code>: the coarsest level has more than 4096 points: <code class="md-code-inline">Ωₕ</code>&#39;s point counts minus one need a larger power of two as a factor.</p>
 </li>
-<li><p><code class="md-code-inline">ArgumentError</code>: the backend&#39;s policy is a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a>; device execution is tracked on milestone v4.7.0.</p>
+<li><p><code class="md-code-inline">ArgumentError</code>: the backend&#39;s policy is a <a href="../../api/utilities/#Bramble.GpuPolicy"><code class="md-code-inline">GpuPolicy</code></a>; device execution is tracked on <a href="https://github.com/gpena/Bramble.jl/milestone/38">milestone 38</a>.</p>
 </li>
 </ul>
 <p><strong>Examples</strong></p>
@@ -2077,6 +2077,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=5e0d8e27"></script>
+  <script src="../../assets/materialdocs.js?v=b16ac9ac"></script>
 </body>
 </html>
