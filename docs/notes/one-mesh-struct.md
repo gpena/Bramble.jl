@@ -111,6 +111,9 @@ Steps, in an order that keeps `main` green at each:
 6. Update the prose the census lists (`docs/src/api/meshes.md`, the mesh tutorial, the docstrings
    named in section 6 of the census).
 
+The steps are filed as #1386, #1387, #1388, #1389, #1390 and #1391, in that order, under
+milestone v4.6.0.
+
 Two pieces of the prototype copy code that the implementation must not keep twice:
 
 - `polygon_spaces(::Mesh{2})` repeats a 10-line prologue of `polygon_space.jl`, token for token. It
