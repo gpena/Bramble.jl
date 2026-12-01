@@ -101,15 +101,18 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         # CHOLMOD's `perm`: a user-supplied fill-reducing permutation. A permutation of the
         # right length still solves correctly; a wrong-length one must error, which is only
         # true if the keyword actually reaches CHOLMOD instead of being silently dropped.
+        # On 1.14 the SparseArrays wrapper rejects the length before CHOLMOD sees it.
         fact_perm = suitesparse_factorize(A; sym = :spd, perm = collect(n:-1:1))
         @test isapprox(fact_perm \ F, p.u_ref; atol = 1.0e-12)
-        @test_throws BoundsError suitesparse_factorize(A; sym = :spd, perm = [1])
+        bad_perm_exc = VERSION >= v"1.14-" ? DimensionMismatch : BoundsError
+        @test_throws bad_perm_exc suitesparse_factorize(A; sym = :spd, perm = [1])
 
         # UMFPACK's `q`: same check on the unsymmetric path.
         A_unsym, F_unsym = assemble(a, p.l; dirichlet = ZERO_BC, symmetrize = false)
         fact_q = suitesparse_factorize(A_unsym; sym = :unsymmetric, q = collect(n:-1:1))
         @test isapprox(fact_q \ F_unsym, A_unsym \ F_unsym; atol = 1.0e-12)
-        @test_throws ArgumentError suitesparse_factorize(A_unsym; sym = :unsymmetric, q = [1])
+        bad_q_exc = VERSION >= v"1.14-" ? DimensionMismatch : ArgumentError
+        @test_throws bad_q_exc suitesparse_factorize(A_unsym; sym = :unsymmetric, q = [1])
 
         # UMFPACK's `control`, as `SparseArrays.UMFPACK.get_umfpack_control` returns it: an
         # edited vector must reach the factorization, which keeps its own copy of it.
