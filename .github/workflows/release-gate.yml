@@ -7,7 +7,7 @@ name: Release gate
 # finding that out the next morning is too late: the tag goes on the merge commit.
 #
 # Only PRs from a `release/*` branch run it, so everyday PRs stay as cheap as CI.yml makes
-# them. The jobs repeat nightly.yml's `quality` and `format` and docs-on-demand.yml's build;
+# them. The jobs repeat nightly.yml's `quality`, `jetls` and `format` and docs-on-demand.yml's build;
 # keep them in step when either moves.
 #
 # The docs job builds and never deploys: it gets no token, and Documenter's `deploydocs`
@@ -90,6 +90,22 @@ jobs:
         env:
           BRAMBLE_TEST_GROUP: quality
 
+  # As nightly.yml's `jetls` job; bump the tag and `version` there and here together.
+  jetls:
+    name: JETLS check
+    if: startsWith(github.head_ref, 'release/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: aviatesk/JETLS.jl/.github/actions/check@2026-11-23
+        with:
+          files: src/Bramble.jl
+          version: "2026-11-23"
+
   docs:
     name: Documentation build
     if: startsWith(github.head_ref, 'release/')
@@ -132,7 +148,7 @@ jobs:
   result:
     name: Release gate result
     if: always()
-    needs: [format, quality, docs]
+    needs: [format, quality, jetls, docs]
     runs-on: ubuntu-latest
     steps:
       - run: |
