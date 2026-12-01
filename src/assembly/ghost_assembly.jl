@@ -103,6 +103,8 @@ end
 @inline mesh(Vₕ::ConstrainedCompositeSpace) = mesh(Vₕ.padded)
 @inline mesh_type(Vₕ::ConstrainedCompositeSpace) = mesh_type(typeof(Vₕ))
 @inline mesh_type(::Type{<:ConstrainedCompositeSpace{N, S, P}}) where {N, S, P} = mesh_type(P)
+# Its elements are stored as its padded composite's, whose backend it reports.
+@inline _storage_eltype(Vₕ::ConstrainedCompositeSpace) = _storage_eltype(Vₕ.padded)
 
 """
     _CompositeClosure

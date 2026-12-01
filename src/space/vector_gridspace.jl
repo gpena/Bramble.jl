@@ -14,6 +14,10 @@ to be constructed and queried with zero overhead.
 A `CompositeGridSpace` represents a grid space formed by composing `N` individual sub-spaces.
 It is immutable and stack-allocatable, wrapping a tuple of spaces.
 
+The sub-spaces may differ in element type, say a Float32 leaf beside a Float64 one.
+`eltype` reports the first leaf's type, while [`element`](@ref), [`Rₕ`](@ref) and
+[`avgₕ`](@ref) store coefficients in the promoted type, so no leaf is rounded.
+
 # Fields
 
   - `spaces::Spaces`: the tuple of constituent sub-spaces.
@@ -149,6 +153,19 @@ end
 
 @inline spaces(Wₕ::CompositeGridSpace) = Wₕ.spaces
 
+# The type an element of `Wₕ` stores its coefficients in: the backend's on a scalar space,
+# the promoted type of the leaves on a composite (nested ones included). `eltype` stays the
+# first leaf's, since assembly reads it and a form that reaches only the Float32 leaf of
+# `W32 × W64` assembles in Float32 (gpena/Bramble.jl#370). The fold peels one leaf per call
+# with `Base.tail`, so it infers at any length and depth: a `map` splatted into
+# `promote_type` stops inferring at 32 leaves and through some nested composites.
+@inline _storage_eltype(Wₕ::AbstractSpaceType) = eltype(backend(Wₕ))
+@inline _storage_eltype(Wₕ::CompositeGridSpace) = _storage_eltype(spaces(Wₕ))
+@inline _storage_eltype(s::Tuple{Any}) = _storage_eltype(first(s))
+@inline function _storage_eltype(s::Tuple)
+    return promote_type(_storage_eltype(first(s)), _storage_eltype(Base.tail(s)))
+end
+
 """
     _shares_one_mesh(comps::Tuple) -> Bool
 
@@ -205,6 +222,9 @@ Chaining products associatively flattens them into a flat `CompositeGridSpace{N}
 matching mathematical product space conventions (e.g. `W₁ × W₂ × W₃ -> CompositeGridSpace{3}`).
 To explicitly construct hierarchical (nested) composite spaces, call [`CompositeGridSpace`](@ref)
 directly (e.g. `CompositeGridSpace(Vh, Qh)`).
+
+`W₁` and `W₂` may differ in element type. The product's `eltype` is the first leaf's, and
+[`element`](@ref), [`Rₕ`](@ref) and [`avgₕ`](@ref) store coefficients in the promoted type.
 
 Ghost spaces (`GhostGridSpace`) combine with ghost spaces only, `C₁ × C₂`, into a flat
 composite whose closure is block diagonal over the components; a product with a plain space
