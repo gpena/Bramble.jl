@@ -548,12 +548,23 @@ end
     return i == npoints(Ωₕ) ? zero(eltype(Ωₕ)) : forward_spacing(Ωₕ, i)
 end
 
+# `Mesh1D` has `star_spacings` on the mesh, not on its state; the axis view's is in
+# `mesh_unified_consumers.jl`.
+@inline star_spacings(Ωₕ::Mesh{1}) = StarSpacings(spacings(Ωₕ))
+
 @inline backward_spacings_for_derivative(Ωₕ::_MeshLike{1}) = spacings(Ωₕ)
 
 @inline function forward_spacings_for_derivative(Ωₕ::_MeshLike{1})
     h = spacings(Ωₕ)
     return @inbounds @view h[min(2, length(h)):end]
 end
+
+# `Ωₕ[i]` is the point at `i`: an `Int` or `CartesianIndex{1}` in 1D, an index tuple or a
+# `CartesianIndex` from 2D on, as `Mesh1D` and `MeshnD` answer. Written on `point`, so a walk
+# state answers it too.
+@inline Base.getindex(Ωₕ::_MeshLike, idx::CartesianIndex) = point(Ωₕ, idx)
+@inline Base.getindex(Ωₕ::_MeshLike, idx...) = point(Ωₕ, idx)
+@inline Base.getindex(Ωₕ::_MeshLike{1}, i::Int) = point(Ωₕ, i)
 
 # The geometry of an axis, as the accessors answer a state or a mesh.
 @inline points(ax::_Axis) = ax.pts
@@ -716,6 +727,8 @@ end
 @inline spacing(v::_AxisView, idx, ::Int) = spacing(v, idx)
 @inline forward_spacing(v::_AxisView, idx, ::Int) = forward_spacing(v, idx)
 is_uniform(v::_AxisView; tol = nothing) = is_uniform(_axis_mesh(v); tol)
+@inline Base.getindex(v::_AxisView, i::Int) = point(v, i)
+@inline Base.getindex(v::_AxisView, i::CartesianIndex{1}) = point(v, i)
 
 # Every mutator refuses and says which call on the parent does the job.
 @noinline function _throw_axis_view_mutation(called::String, remedy::String)
