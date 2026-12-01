@@ -15,8 +15,8 @@ using SparseArrays: nonzeros, sparse
 using SparseConnectivityTracer: TracerSparsityDetector
 using SparseMatrixColorings: GreedyColoringAlgorithm
 using SuiteSparse: SuiteSparse
-using ..TestUtils: _fd, _have, ghost_mesh, AD_COVERAGE_POLICIES, TEST_FILE, TEST_SHARD,
-                   WITH_3D_TESTS
+using ..TestUtils: _fd, _have, ghost_mesh, AD_COVERAGE_SHARDS, AD_COVERAGE_B_GROUPS, TEST_FILE,
+                   TEST_SHARD, WITH_3D_TESTS
 
 # The AD coverage matrix of docs/notes/internals/ad_coverage.md: each public feature's
 # smallest differentiable call, through DifferentiationInterface with ForwardDiff and with
@@ -1261,7 +1261,16 @@ function check_cell(got, expected::Symbol, err::AbstractString, label)
     return nothing
 end
 
-if CHILD == ""
+# A Weekly `ad-*` shard runs one policy's half of the Enzyme cells (`AD_COVERAGE_SHARDS`), and
+# the ForwardDiff half of the file only on the CpuSerial `:a` shard. No shard, or another
+# one (the unit suite's `rest` runs the ForwardDiff half), runs everything. `_half` is the
+# half of a group; the sparse Jacobians and the DI settings are in `:a`.
+_half(group) = Symbol(group) in AD_COVERAGE_B_GROUPS ? :b : :a
+function in_this_shard(pname, half)
+    return !haskey(AD_COVERAGE_SHARDS, TEST_SHARD) || AD_COVERAGE_SHARDS[TEST_SHARD] == (pname, half)
+end
+
+if CHILD == "" && in_this_shard(:CpuSerial, :a)
     @testset "AD coverage, ForwardDiff" begin
         for c in CELLS, (pname, policy) in pairs(POLICIES), kind in c.kinds
             c.fd === :ok || continue
@@ -1317,7 +1326,9 @@ if CHILD == ""
             end
         end
     end
+end
 
+if CHILD == ""
     @testset "AD coverage, Enzyme" begin
         if !RUN_ENZYME
             @test_skip "Enzyme is not in this environment"
@@ -1328,17 +1339,19 @@ if CHILD == ""
                 :factor_kept, :rank_one, :fdm, :gmg_load, :gmg_coefficient, :chebyshev)
             WITH_3D_TESTS && (groups = (groups..., :threed))
             SLOW && (groups = (groups..., unique(c.group for c in CELLS if c.slow)...))
-            # A Weekly shard runs only its policies (`AD_COVERAGE_POLICIES`).
-            in_this_shard(pname) = isempty(TEST_SHARD) || pname in AD_COVERAGE_POLICIES[TEST_SHARD]
-            for pname in keys(POLICIES)
+            for pname in keys(POLICIES), half in (:a, :b)
+
                 pname === :CpuSerial || THREADED || continue
-                in_this_shard(pname) || continue
-                @testset "$pname" begin
-                    batches = [[[string(g) for g in groups if !solo(g)]; "sparse"],
-                        ([string(g)] for g in groups if solo(g))...]
+                in_this_shard(pname, half) || continue
+                hgroups = filter(g -> _half(g) === half, groups)
+                @testset "$pname, half $half" begin
+                    shared = [string(g) for g in hgroups if !solo(g)]
+                    half === :a && push!(shared, "sparse")
+                    batches = [filter(!isempty, [shared])...,
+                        ([string(g)] for g in hgroups if solo(g))...]
                     res, failed, clean = run_batches(pname, batches)
                     @test clean
-                    for group in groups
+                    for group in hgroups
                         @test !(string(group) in failed)
                         for c in CELLS
                             c.group === group || continue
@@ -1355,7 +1368,7 @@ if CHILD == ""
                     end
                     # An abort ends the child, so each call has a child of its own.
                     for c in CELLS
-                        (c.group === :threed && !WITH_3D_TESTS) && continue
+                        c.group in hgroups || continue
                         for (mode, want, err) in ((:reverse, _want(c.rev, pname), _want(c.rev_err, pname)),
                             (:forward, _want(c.fwd, pname), _want(c.fwd_err, pname)))
                             want === :aborts || continue
@@ -1365,15 +1378,15 @@ if CHILD == ""
                             @test occursin(err, text)
                         end
                     end
-                    @test !("sparse" in failed)
-                    for kind in MESHES, mode in (:forward, :reverse)
+                    half === :a && @test !("sparse" in failed)
+                    half === :a && for kind in MESHES, mode in (:forward, :reverse)
 
                         check_cell(get(res, (:sparse_jacobian, kind, mode), nothing), :ok, "",
                             "sparse $kind $mode")
                     end
                 end
             end
-            in_this_shard(:CpuSerial) && @testset "DI settings" begin
+            in_this_shard(:CpuSerial, :a) && @testset "DI settings" begin
                 ok, res, _ = run_child("CpuSerial:settings")
                 @test ok
                 for (name, _, mode, _, _) in SETTINGS
