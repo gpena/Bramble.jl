@@ -1204,7 +1204,9 @@ function _fdm_operator(a::BilinearForm, dirichlet; precond::Bool = false,
      Bramble.test_space(a) isa Bramble.CompositeGridSpace) &&
         _throw_fdm_composite(; precond = precond)
     is_separable(a) || _throw_fdm_not_separable(a; precond = precond)
-    return kronecker_operator(a), dirichlet
+    # Not `kronecker_operator`: its warning about a grid-function coefficient read once is
+    # for a user who keeps the operator, and the solvers here do not (`_kron_operator`).
+    return first(Bramble._kron_operator(a)), dirichlet
 end
 
 """
@@ -1739,7 +1741,7 @@ function _fdm_operator(a::Bramble.GhostBilinearForm{D}, dirichlet;
     Bramble._ghost_kron_polygon(a) && Bramble._throw_ghost_kron_polygon(caller)
     dirichlet === nothing || _throw_fdm_ghost_dirichlet(dirichlet; precond = precond)
     D == 1 && _throw_fdm_not_separable(a; precond = precond)
-    return kronecker_operator(a), nothing
+    return first(Bramble._kron_operator(a)), nothing   # quiet, as the method above
 end
 
 @noinline function _throw_fdm_ghost_dirichlet(dirichlet; precond::Bool = false)
