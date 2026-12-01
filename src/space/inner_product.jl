@@ -537,8 +537,7 @@ end
 
 # A flat composite of ghost spaces, `Cₕ × Cₕ` or `Cₕ^N`: its norms go component by component,
 # since the generic composite methods would read the ghosts of the concatenated vector.
-@inline norminf(uₕ::VectorElement{<:_GhostCompositeSpace}) =
-    maximum(norminf, components(_checked_length(:norminf, uₕ)))
+@inline norminf(uₕ::VectorElement{<:_GhostCompositeSpace}) = maximum(norminf, components(_checked_length(:norminf, uₕ)))
 
 @inline norminf(uₕ::NTuple{<:Any, VectorElement}) = maximum(norminf, uₕ)
 
