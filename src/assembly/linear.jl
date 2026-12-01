@@ -529,7 +529,7 @@ _type_mixed_scales(T::Type{<:LinearProduct}, E) = T isa DataType &&
                                                   _type_scales_differ(T.parameters[4], E)
 
 function _split_restricted_products(op::LinearProduct{D, W}, ::Type{E}) where {D, W, E}
-    _needs_rewrite(op, E) || return op
+    _needs_rewrite(op, Val(E)) || return op
     _holds_restriction(op.right_op) || return _widened_product(op, E)
     r = _uniform_scales(op.right_op, E)
     rs = _operand_groups(_expanded_summands(r), Val(2))
@@ -1005,7 +1005,7 @@ end
 # only lists the types: `promote_type` runs in the caller's world, where the promotion
 # rules of packages loaded after Bramble (`ForwardDiff.Dual`) are seen.
 # The stencil type comes as a `Val`, so 1.14 runs the generator in inference (bilinear.jl,
-# `_normalisable`).
+# before `_needs_rewrite`).
 @inline _stencil_type_eltype(T, ::Type{S}) where {S} = _stencil_type_eltype(T, Val(S))
 @generated function _stencil_type_eltype(::Type{T}, ::Val{S}) where {T, S}
     Cs = Any[]
@@ -1154,20 +1154,18 @@ end
 end
 @inline function _fold_walk_units(f::F, ast, acc, ::Type{E}) where {F, E}
     _unit_bits(ast) > 2 && return _foldl_summands(f, _walk_summands(ast), acc)
-    _values_differ(_walk_summands(ast), E) &&
-        return _foldl_summands(f, _value_groups(_walk_summands(ast), E), acc)
+    _values_differ(_walk_summands(ast), Val(E)) &&
+        return _foldl_summands(f, _value_groups(_walk_summands(ast), Val(E)), acc)
     return f(ast, acc)
 end
 
-# Whether the terms `ts` have weights of more than one type, each known. Both take `E` as a
-# `Val`, so 1.14 runs the generators in inference (bilinear.jl, `_normalisable`).
-@inline _values_differ(ts::Tuple, ::Type{E}) where {E} = _values_differ(ts, Val(E))
+# Whether the terms `ts` have weights of more than one type, each known. `E` comes as a
+# `Val` here and below (bilinear.jl, before `_needs_rewrite`).
 @generated function _values_differ(ts::Tuple, ::Val{E}) where {E}
     values = Any[_type_weight(T, E) for T in fieldtypes(ts)]
     return all(isconcretetype, values) && !allequal(values)
 end
 # The terms `ts` summed in groups of one weight type, in the order each type first comes.
-@inline _value_groups(ts::Tuple, ::Type{E}) where {E} = _value_groups(ts, Val(E))
 @generated function _value_groups(ts::Tuple, ::Val{E}) where {E}
     values = Any[_type_weight(T, E) for T in fieldtypes(ts)]
     groups = Expr(:tuple)
