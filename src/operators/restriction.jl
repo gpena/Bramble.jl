@@ -396,7 +396,7 @@ end
 ) where {N}
     Ωₕ = mesh(Wₕ)
     return promote_type(
-        eltype(backend(Wₕ)), _restricted_value_type(f, _probe_point(Ωₕ, markers))
+        _storage_eltype(Wₕ), _restricted_value_type(f, _probe_point(Ωₕ, markers))
     )
 end
 

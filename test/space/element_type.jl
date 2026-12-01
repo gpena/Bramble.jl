@@ -35,6 +35,9 @@ const F32_BACKEND = backend(;
     vector_type = Vector{Float32}, matrix_type = SparseMatrixCSC{Float32, Int}
 )
 
+# Bytes the second of two calls allocates, behind a function barrier.
+storage_allocs(f::F, args...) where {F} = (f(args...); @allocated f(args...))
+
 @testset "Element type preservation" begin
     @testset "Meshes & spaces" begin
         @test eltype(F32_BACKEND) === Float32
@@ -155,6 +158,78 @@ const F32_BACKEND = backend(;
         @test norminf(gₕ) isa Float32
         @test inner₊ₓ(uₕ, uₕ) isa Float32
         @test inner₊ᵧ(uₕ, uₕ) isa Float32
+    end
+
+    # Leaves that differ in element type (gpena/Bramble.jl#1304): elements are stored in the
+    # promoted type, whichever leaf comes first, and the Float64 leaf keeps the values `Rₕ`
+    # gives on its own scalar space. `eltype` stays the first leaf's.
+    @testset "Mixed-type composites" begin
+        Ω32 = domain(interval(0.0f0, 1.0f0))
+        W32 = gridspace(mesh(Ω32, 11, false; backend = F32_BACKEND))
+        W64 = gridspace(mesh(domain(interval(0.0, 1.0)), 11, false))
+        third(x) = x / 3
+        r64 = parent(Rₕ(W64, third))
+        @test eltype(r64) === Float64
+
+        for (V, k, T1) in ((W32 × W64, 2, Float32), (W64 × W32, 1, Float64),
+            (W32 × W64 × W32, 2, Float32))
+            nl = length(Bramble.leaf_spaces_offsets(V))
+            fs = ntuple(_ -> third, nl)
+            @test eltype(V) === T1
+            @test eltype(typeof(V)) === T1
+            @test eltype(parent(element(V))) === Float64
+            @test eltype(parent(element(V, 1))) === Float64
+            @test eltype(parent(element(V, ones(Float32, ndofs(V))))) === Float64
+            u = Rₕ(V, fs)
+            @test eltype(parent(u)) === Float64
+            @test eltype(parent(Rₕ(V, x -> ntuple(_ -> x[1] / 3, nl)))) === Float64
+            @test eltype(parent(avgₕ(V, fs))) === Float64
+            @test collect(parent(Bramble.components(u)[k])) == r64
+        end
+
+        # Nested: the promotion recurses through an inner composite.
+        N = Bramble.CompositeGridSpace(W32 × W32, W64)
+        @test eltype(N) === Float32
+        @test eltype(parent(element(N))) === Float64
+
+        V32 = W32 × W32
+        @test eltype(V32) === Float32
+        @test eltype(parent(element(V32))) === Float32
+        @test eltype(parent(Rₕ(V32, (third, third)))) === Float32
+
+        # The storage type folds over any number of leaves and any nesting: `element` infers
+        # and allocates what `element(V, T)` with the type spelled out does, the vector alone.
+        # A `map` splatted into `promote_type` failed both from 32 leaves and on these nests.
+        W6 = gridspace(mesh(domain(interval(0.0, 1.0)), 6, false))
+        W6f = gridspace(mesh(domain(interval(0.0f0, 1.0f0)), 6, false; backend = F32_BACKEND))
+        for (V, T) in ((W6^Val(31), Float64), (W6^Val(32), Float64), (W6^Val(40), Float64),
+            (Bramble.CompositeGridSpace(W6, Bramble.CompositeGridSpace(W6, W6 × W6)), Float64),
+            (Bramble.CompositeGridSpace(W6f × W6f, W6f), Float32),
+            (Bramble.CompositeGridSpace(W6f^Val(3), W6f^Val(2)), Float32),
+            (Bramble.CompositeGridSpace(Bramble.CompositeGridSpace(W6f × W6f, W6f), W6f),
+                Float32))
+            @test eltype(parent(@inferred(element(V)))) === T
+            @test eltype(parent(@inferred(element(V, 0.0f0)))) === T
+            @test storage_allocs(element, V) == storage_allocs(element, V, T)
+        end
+
+        # A scalar space stores as its backend does, and a composite of it agrees, even when
+        # its weights are of another type.
+        m32 = mesh(domain(interval(0.0, 1.0)), 6, false; backend = F32_BACKEND)
+        Ww = Bramble.ScalarGridSpace(mesh(W6), Bramble.space_weights(m32))
+        @test eltype(parent(element(Ww))) === Float64
+        @test eltype(parent(element(Ww × Ww))) === Float64
+
+        # A constrained ghost composite stores as the composite it wraps and its padded one.
+        S32 = gridspace(mesh(domain(interval(0.0f0, 1.0f0)), 6, false; backend = F32_BACKEND);
+            ghosts = :boundary)
+        S64 = gridspace(mesh(domain(interval(0.0, 1.0)), 6, false); ghosts = :boundary)
+        C = constrained(S32 × S64,
+            u -> (:left => ∂ₙ(u(1)) => 0.0, :right => ∂ₙ(u(1)) => 0.0,
+                :left => ∂ₙ(u(2)) => 0.0, :right => ∂ₙ(u(2)) => 0.0))
+        @test eltype(parent(element(C))) === Float64
+        @test eltype(parent(element(C.space))) === Float64
+        @test eltype(parent(element(Bramble.padded_space(C)))) === Float64
     end
 
     # A `Dual` domain under a policy-only backend (gpena/Bramble.jl#1131): the mesh rebuilds
