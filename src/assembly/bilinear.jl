@@ -1243,8 +1243,12 @@ end
 function _dirichlet_union!(A::AbstractMatrix, Wₕ::CompositeGridSpace, cache, labels::Tuple,
         components)
     leaves = leaf_spaces_offsets(Wₕ)
-    _validate_dirichlet_components(components, length(leaves))
-    _dirichlet_bc_rows!(A, _union_entries(leaves, cache, labels, components, length(leaves), 1))
+    nleaves = length(leaves)
+    _validate_dirichlet_components(components, nleaves)
+    mask_of = (sp, i) -> _combined_mask!(
+        _dirichlet_scratch(cache, i, nleaves, length(index_in_marker(mesh(sp), first(labels)))),
+        mesh(sp), labels)
+    _dirichlet_bc_rows!(A, _leaf_entries_impl(leaves, mask_of, components, 1))
     return A
 end
 
@@ -1256,17 +1260,6 @@ end
 function _dirichlet_union!(A::AbstractMatrix, Wₕ, cache, labels::Tuple, components)
     dirichlet_bc!(
         A, Wₕ, labels...; components = components)
-end
-
-@inline _union_entries(::Tuple{}, cache, labels, components, nleaves, i) = ()
-@inline function _union_entries(leaves::Tuple, cache, labels, components, nleaves, i)
-    sp, offset = first(leaves)
-    Ωₕ = mesh(sp)
-    n = length(index_in_marker(Ωₕ, first(labels)))
-    mask = _combined_mask!(_dirichlet_scratch(cache, i, nleaves, n), Ωₕ, labels)
-    entry = (mask, offset, ndofs(sp), _leaf_selected(components, i))
-    return (entry,
-        _union_entries(Base.tail(leaves), cache, labels, components, nleaves, i + 1)...)
 end
 
 # Leaf `i`'s scratch, of `n` bits: built by the first call, handed back by every later
