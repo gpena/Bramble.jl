@@ -116,7 +116,7 @@ of the threaded cut, which is why the diagonal is the same bits under each.
 
 # Throws
 - `ArgumentError`: `policy` is a [`GpuPolicy`](@ref); device execution is tracked on
-  milestone v4.7.0.
+  [milestone 38](https://github.com/gpena/Bramble.jl/milestone/38).
 - `ArgumentError`: `dirichlet_components` names a leaf the test space does not have.
 - `DimensionMismatch`: `A` is not square.
 

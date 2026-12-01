@@ -22,7 +22,7 @@ name: Weekly
 # test leg here; the jobs that stay on ubuntu-latest (`changed`, `coverage-floor`,
 # `security-audit`) run no Julia tests.
 #
-# GPU tests are switched off in every group until v4.7.0 (test/TestUtils.jl, `WITH_GPU_TESTS`,
+# GPU tests are switched off in every group until milestone 38 closes (test/TestUtils.jl, `WITH_GPU_TESTS`,
 # and the `gpu` group). The AD tests run: ForwardDiff and DifferentiationInterface in the unit
 # group, Enzyme in the `backends` group's `ad-*` shards. Enzyme is not in test/Project.toml,
 # so those shards install it at run time (the "Add Enzyme" step) and no other test run resolves it.

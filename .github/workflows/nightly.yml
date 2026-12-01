@@ -14,7 +14,7 @@ name: Nightly
 # test/TestUtils.jl's `WITH_SLOW_TESTS` for the list and the measurement. The `convergence`
 # job runs the convergence studies (test/convergence/), as CI.yml's `convergence` leg does
 # on every PR. The worked-example pages are not in `slow` any more: they are the `examples` group, which docs-on-demand.yml
-# runs before every docs build. GPU tests are off in every group until v4.7.0
+# runs before every docs build. GPU tests are off in every group until milestone 38 closes
 # (test/TestUtils.jl, `WITH_GPU_TESTS`); they come back by setting `BRAMBLE_TEST_GPU` in a
 # job's env here and adding their packages. The Enzyme tests run in Weekly.yml, not here;
 # the ForwardDiff and DifferentiationInterface ones are in `unit`. Julia nightly
