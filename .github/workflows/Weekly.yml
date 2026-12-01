@@ -270,9 +270,12 @@ jobs:
   # The `unit` group with every direct dependency at the lowest version its [compat] entry
   # allows. Nothing else tests the lower bounds, and a release that starts using a newer
   # dependency API without raising the bound breaks users who resolve older versions.
-  # `mode: deps` floors the direct dependencies only; the extensions' weak dependencies
-  # stay at their newest, since the `backends` shards above test those. `allow_reresolve:
-  # false` keeps Pkg.test from undoing the downgrade.
+  # `projects: .,test` resolves Bramble and test/Project.toml together, at the lowest versions
+  # they agree on. With `.` alone the shared workspace manifest lacked the test deps
+  # (ThreadTeams first), and resolving them around Bramble's floors fails: QuadGK 2.2 holds
+  # DataStructures at 0.17, which leaves no MathTeXEngine for Makie 0.24. So the test deps
+  # (weak deps included) are floored too, and a floor can sit above its bound when the
+  # joint graph needs it. `allow_reresolve: false` keeps Pkg.test from undoing the downgrade.
   downgrade:
     name: Lower compat bounds (Julia 1.13, macOS-latest)
     needs: changed
@@ -294,6 +297,7 @@ jobs:
         with:
           mode: deps
           skip: LinearAlgebra,Random,SparseArrays
+          projects: .,test
 
       - uses: julia-actions/julia-buildpkg@v1
 

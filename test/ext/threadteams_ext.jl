@@ -275,16 +275,17 @@ end
 # runs first for every closure `team.jl` hands over and `invoke`s the extension's, which
 # stays in place; deleting it afterwards leaves the extension as it was.
 # ThreadTeams lets the caller run a chunk whose worker has not taken it yet, so a short
-# region can stay on one thread. The wrapper holds chunk 1 (the caller's) for 2 ms, long
-# enough for the worker of chunk 2 to take it.
+# region can stay on one thread. The wrapper holds chunk 1 (the caller's) until another
+# thread has marked a chunk, or for 1 s at most; on a busy CI runner a fixed 2 ms let the
+# caller take every chunk. A team that never threads still fails once the second runs out.
 const _REGIONS = Ref(0)
 @eval Bramble function _team_chunks!(g::Function, n::Int)
     $(_REGIONS)[] += 1
     h = c -> begin
         Threads.atomic_or!($(_SEEN), UInt64(1) << ((Threads.threadid() - 1) % 64))
-        if c == 1
+        if c == 1 && n > 1
             t = time_ns()
-            while time_ns() - t < 2_000_000
+            while count_ones($(_SEEN)[]) < 2 && time_ns() - t < 1_000_000_000
             end
         end
         return g(c)

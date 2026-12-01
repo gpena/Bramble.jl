@@ -39,7 +39,7 @@ function _report_images()
         k.name in ("Bramble", "$_EXT") || continue
         io = open(v.cachepath)
         Base.isvalid_cache_header(io)
-        flags = Base.parse_cache_header(io, v.cachepath)[end]
+        flags = Base.parse_cache_header(io, v.cachepath)[7]   # 1.14 appends a syntax version
         close(io)
         println("IMAGE ", k.name, " ", Base.CacheFlags(flags).opt_level, " ", v.cachepath)
     end
@@ -168,7 +168,7 @@ function run(n::Integer)
         _child("""
             using Bramble, Polyester
             k = only(k for k in keys(Base.pkgorigins) if k.name == "$_EXT")
-            Base.compilecache(k, Base.pkgorigins[k].path)
+            Base.compilecache(k)
             """, depot, 1, 1)
         out = _child(_REDUCE, depot, 1, Threads.nthreads(), string(n))
         img = _images(out)
