@@ -104,8 +104,10 @@ jobs:
     # of precompilation against 22) it passed 180 minutes unfinished, so the limit is 300,
     # under GitHub's 360. On 2026-11-16 ad_coverage.jl ran 3 h without finishing, so its
     # Enzyme cells are split by policy: CpuSerial on `ad-2`, CpuPolyester on `ad-5` (2 h 46
-    # min that day) and CpuThreaded on `ad-6` (`AD_COVERAGE_POLICIES`). CpuSerial and
-    # CpuThreaded together had passed 4.5 h.
+    # min that day) and CpuThreaded on `ad-6`. CpuSerial and CpuThreaded together had passed
+    # 4.5 h. On 2026-12-01 the seven shards took 74 to 171 minutes and, with at most five
+    # macOS jobs running at a time, the run 5.7 h; they are now eleven of about 75 to 95
+    # minutes (`ENZYME_FILE_SHARDS`, `AD_COVERAGE_SHARDS`).
     timeout-minutes: ${{ startsWith(matrix.shard, 'ad-') && 300 || 90 }}
     # Nothing here gates a merge, but a red run should still mean something specific.
     # Julia nightly is not in this matrix (see below), so a failure here is Bramble's own —
@@ -131,8 +133,11 @@ jobs:
         # red leg here noise rather than signal.
         version: ["${{ inputs.julia || '1.13' }}"]
         # `BRAMBLE_TEST_SHARD`, test/TestUtils.jl: the plotting, solver and Kronecker files, the
-        # Polyester files, and the AD files in six parts.
-        shard: [ext-solvers, ext-polyester, ad-1, ad-2, ad-3, ad-4, ad-5, ad-6, ad-7]
+        # Polyester files, and the AD files in eleven parts. Longest first, by the 2026-12-01
+        # times: GitHub starts a matrix's jobs in order and runs five macOS jobs at a time, so
+        # the short ones fill the gaps at the end.
+        shard: [ad-11, ad-7, ad-1, ad-8, ad-10, ad-9, ad-3, ad-5, ad-2, ad-6, ext-polyester, ad-4,
+          ext-solvers]
     steps:
       - uses: actions/checkout@v7
 
@@ -150,7 +155,7 @@ jobs:
       # half as long) is the price of keeping CI, Nightly and the docs warm. Weekly runs once a
       # week and on demand.
       #
-      # One entry for the six shards and the `grids` job: the same `cache-name`, and
+      # One entry for the shards and the `grids` job: the same `cache-name`, and
       # `include-matrix: "false"` so the shard stays out of the key. Each of the seven used to
       # save its own, about 230 MB apiece and 1.5 GB a run, which with Nightly's entries took
       # the repository over the quota (.github/scripts/delete_superseded_cache.sh). The first
@@ -309,7 +314,7 @@ jobs:
         env:
           BRAMBLE_TEST_GROUP: unit
 
-  # Per-file coverage floor over the two coverage halves merged: the eight
+  # Per-file coverage floor over the two coverage halves merged: the thirteen
   # `lcov-backends-<shard>` parts from this run, and the five `lcov-suite-<part>` parts (the
   # four `slow` shards and the `convergence` job) from the newest nightly.yml run on this
   # run's commit. The halves
@@ -377,8 +382,9 @@ jobs:
             exit 0
           fi
           # One part per backends shard; with one missing the floor would fail the files
-          # that shard covers.
-          if [ "$(find lcov -path 'lcov/lcov-backends-*/lcov.info' | wc -l)" -ne 8 ]; then
+          # that shard covers. The count is the `full` job's `shard` list: it read 8 while
+          # that list had 9 entries, so the floor was skipped every run.
+          if [ "$(find lcov -path 'lcov/lcov-backends-*/lcov.info' | wc -l)" -ne 13 ]; then
             echo "::warning::A backends shard uploaded no lcov part; skipping the coverage floor."
             echo "A \`lcov-backends\` part is missing; floor not computed." >> "$GITHUB_STEP_SUMMARY"
             exit 0
