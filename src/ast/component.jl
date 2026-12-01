@@ -181,7 +181,7 @@ end
     )
 end
 
-for (f, W) in (
+for (f, _) in (
     (:innerₕ, :InnerH),
     (:inner₊, :(InnerPlus{1})),
     (:inner₊ₓ, :(InnerPlus{1})),

@@ -22,7 +22,8 @@ Apply `f` across indices `idxs` and write the result into `v` in place.
 
 Legality first, strategy second (gpena/Bramble.jl#298): a [`HostLocality`](@ref) destination
 paired with a [`CpuPolicy`](@ref) dispatches to sequential iteration for [`CpuSerial`](@ref)
-or static work partitioning across threads for [`CpuThreaded`](@ref); a
+or static work partitioning across threads for [`CpuThreaded`](@ref) (on the ThreadTeams team
+for [`CpuThreadTeams`](@ref)); a
 [`DeviceLocality`](@ref) destination paired with a [`GpuPolicy`](@ref) reaches
 [`_gpu_for!`](@ref). Any other pairing -- a host `v` under a `GpuPolicy`, or a device `v`
 under a `CpuPolicy` -- throws via [`_throw_locality_mismatch`](@ref) rather than indexing `v`
@@ -34,8 +35,8 @@ caller actually uses, deriving `loc` from the destination array itself
 
 # Arguments
 - `loc`: [`Locality`](@ref) of the destination array (derived, not passed by callers).
-- `policy`: Execution policy ([`CpuSerial`](@ref), [`CpuThreaded`](@ref), [`CpuPolyester`](@ref)
-  or a [`GpuPolicy`](@ref)).
+- `policy`: Execution policy ([`CpuSerial`](@ref), [`CpuThreaded`](@ref), [`CpuPolyester`](@ref),
+  [`CpuThreadTeams`](@ref) or a [`GpuPolicy`](@ref)).
 - `v`: Destination array mutated in place.
 - `idxs`: Iterable collection of linear or Cartesian indices.
 - `f`: Kernel mapping each index `idx` to the scalar value stored in `v[idx]`.
@@ -44,6 +45,12 @@ caller actually uses, deriving `loc` from the destination array itself
 @inline _sweep_for!(::HostLocality, ::CpuThreaded, v, idxs, f::F) where {F} = _threaded_for!(v, idxs, f)
 @inline _sweep_for!(::HostLocality, ::CpuPolyester, v, idxs, f::F) where {F} = _late(
     _batch_for!, v, idxs, Ref(f))
+# The team's kernels cross the runner behind a `Ref`, as `CpuThreaded`'s `_static_for_ref!`
+# and `_static_scatter_ref!` do: by value, a closure that captures an array and a plain value
+# fails Enzyme's calling convention at the widened rule. `_team_for!` and `_team_scatter_for!`
+# unwrap it before the region.
+@inline _sweep_for!(::HostLocality, ::CpuThreadTeams, v, idxs, f::F) where {F} = _team_for!(
+    v, idxs, Ref(f))
 @noinline _sweep_for!(::DeviceLocality, policy::GpuPolicy, v, idxs, f::F) where {F} = _gpu_for!(policy, v, idxs, f)
 @noinline _sweep_for!(loc::Locality, policy, v, idxs, f::F) where {F} = _throw_locality_mismatch(loc, policy)
 
@@ -57,6 +64,10 @@ caller actually uses, deriving `loc` from the destination array itself
     v, idxs, f)
 @inline _sweep_for!(::HostLocality, ::CpuPolyester, v, idxs::CartesianIndices, f::F) where {F} = _late(
     _batch_axis_for!, v, idxs, Ref(f))
+@inline function _sweep_for!(::HostLocality, ::CpuThreadTeams, v, idxs::CartesianIndices, f::F) where {F}
+    blocks = _last_axis_chunks(idxs, Threads.nthreads())
+    return _team_bands!(_FillBlock(v, blocks, f), length(blocks))
+end
 
 """
     _throw_locality_mismatch(loc::Locality, policy)
@@ -86,7 +97,7 @@ this message may point to.
         "the destination array has host locality, but execution policy $(typeof(policy)) " *
         "claims device locality: a sweep cannot mix the two. Reach for a kernel that runs " *
         "on the device, or pass a policy whose locality matches the destination -- " *
-        "CpuSerial(), CpuThreaded() or CpuPolyester().",
+        "CpuSerial(), CpuThreaded(), CpuPolyester() or CpuThreadTeams().",
     ),
     )
 end
@@ -371,8 +382,9 @@ end
 # `_run_bands!` picks how the bands run from the execution policy:
 # `CpuThreaded` runs one band per thread under `Threads.@threads :static` (every band in turn
 # where a `:static` loop cannot start, `_static_or_serial`), `CpuPolyester` one band per
-# `Polyester.@batch` task (`_batch_run_bands!`, filled by `BramblePolyesterExt`), every other
-# CPU policy the single band serially. Each engine writes `out[idx]` only at its own point and
+# `Polyester.@batch` task (`_batch_run_bands!`, filled by `BramblePolyesterExt`),
+# `CpuThreadTeams` `CpuThreaded`'s bands on the ThreadTeams team (`_team_bands!`; its method
+# is in src/operators/vector_calculus.jl), every other CPU policy the single band serially. Each engine writes `out[idx]` only at its own point and
 # reads `out` nowhere else, so the bands' writes are disjoint whatever the differencing axis,
 # and each point receives the very same sum, in the same order of directions, as serially.
 @inline _run_bands!(::CpuPolicy, f::F, args::Vararg{Any, N}) where {F, N} = f(args..., 1, 1)
@@ -595,7 +607,8 @@ Evaluate tuple-valued kernel `g` across `idxs` and scatter results into destinat
 
 Legality first, strategy second (gpena/Bramble.jl#298), the same shape as [`_sweep_for!`](@ref):
 a [`HostLocality`](@ref) destination paired with a [`CpuPolicy`](@ref) dispatches to sequential
-execution for [`CpuSerial`](@ref) or static multithreaded execution for [`CpuThreaded`](@ref);
+execution for [`CpuSerial`](@ref) or static multithreaded execution for [`CpuThreaded`](@ref)
+(on the ThreadTeams team for [`CpuThreadTeams`](@ref));
 a [`DeviceLocality`](@ref) destination paired with a [`GpuPolicy`](@ref) reaches
 [`_gpu_scatter_for!`](@ref). Any other pairing throws via [`_throw_locality_mismatch`](@ref).
 
@@ -605,8 +618,8 @@ so callers pass a policy alone and never compute a locality.
 
 # Arguments
 - `loc`: [`Locality`](@ref) of the destination arrays (derived, not passed by callers).
-- `policy`: Execution policy ([`CpuSerial`](@ref), [`CpuThreaded`](@ref), [`CpuPolyester`](@ref)
-  or a [`GpuPolicy`](@ref)).
+- `policy`: Execution policy ([`CpuSerial`](@ref), [`CpuThreaded`](@ref), [`CpuPolyester`](@ref),
+  [`CpuThreadTeams`](@ref) or a [`GpuPolicy`](@ref)).
 - `mats`: Tuple of destination arrays mutated in place.
 - `idxs`: Iterable collection of indices.
 - `g`: Kernel mapping each index to a tuple of values matching `length(mats)`.
@@ -621,6 +634,8 @@ end
     mats, idxs, g)
 @inline _sweep_scatter_for!(::HostLocality, ::CpuPolyester, mats::Tuple, idxs, g::G) where {G} = _late(
     _batch_scatter_for!, mats, idxs, Ref(g))
+@inline _sweep_scatter_for!(::HostLocality, ::CpuThreadTeams, mats::Tuple, idxs, g::G) where {G} = _team_scatter_for!(
+    mats, idxs, Ref(g))
 @noinline _sweep_scatter_for!(
     ::DeviceLocality, policy::GpuPolicy, mats::Tuple, idxs, g::G) where {G} = _gpu_scatter_for!(
     policy, mats, idxs, g)
@@ -943,8 +958,28 @@ end
 # `CpuSerial` runs the single vectorised serial kernel. `CpuThreaded` reduces over
 # `Threads.nthreads()` static chunks (`_threaded_dot`, `_threaded_dot_masked`) into a buffer
 # sized by the thread count and sums it serially. `CpuPolyester` reaches the
-# `_batch_dot`/`_batch_dot_masked` hooks below, which `BramblePolyesterExt` supplies, and
+# `_batch_dot`/`_batch_dot_masked` hooks below, which `BramblePolyesterExt` supplies,
+# `CpuThreadTeams` runs `CpuThreaded`'s bands on the team (`_team_partials!`), and
 # `GpuPolicy` the device methods further down.
+#
+# `CpuPolyester` and `CpuThreadTeams` sum into `_partials(T)`: this task's own `Vector{T}` of
+# `Threads.nthreads()` entries, built on the task's first reduction of eltype `T` and reused
+# after, so a warm call allocates nothing. It is task-local, never shared: two tasks reducing
+# at once (a nested call on every worker of an outer sweep) each write their own, and one
+# task never runs two reductions at once, since a band body calls no user code.
+struct _PartialsKey{T} end
+
+@inline function _partials(::Type{T}) where {T}
+    p = get(task_local_storage(), _PartialsKey{T}(), nothing)
+    p === nothing && return _new_partials(T)
+    return p::Vector{T}
+end
+
+@noinline function _new_partials(::Type{T}) where {T}
+    p = Vector{T}(undef, Threads.nthreads())
+    task_local_storage(_PartialsKey{T}(), p)
+    return p
+end
 
 """
     _threaded_dot(u::AbstractVector, w::AbstractVector, v::AbstractVector) -> Number
@@ -1116,8 +1151,9 @@ end
 
 Policy-dispatched [`_dot`](@ref): derives the locality from `policy` and dispatches on the
 pair. On the host, [`CpuSerial`](@ref) reaches the plain three-vector method,
-[`CpuThreaded`](@ref) reaches [`_threaded_dot`](@ref) and [`CpuPolyester`](@ref) reaches
-[`_batch_dot`](@ref); a [`GpuPolicy`](@ref) reaches the device methods below.
+[`CpuThreaded`](@ref) reaches [`_threaded_dot`](@ref), [`CpuPolyester`](@ref) reaches
+[`_batch_dot`](@ref) and [`CpuThreadTeams`](@ref) runs `_threaded_dot`'s bands on the team; a
+[`GpuPolicy`](@ref) reaches the device methods below.
 """
 @inline _dot(policy::ExecutionPolicy, u, w, v) = _dot(locality(policy), policy, u, w, v)
 
@@ -1141,9 +1177,36 @@ masked method, [`_threaded_dot_masked`](@ref) and [`_batch_dot_masked`](@ref) on
 @inline _dot(::HostLocality, ::CpuThreaded, u, w, v) = _threaded_dot(u, w, v)
 @noinline _dot(::HostLocality, ::CpuPolyester, u, w, v) = _late(_batch_dot, u, w, v)
 
+# `_threaded_dot` with its bands on the team. The `SeparableWeights` method is in
+# space/inner_product.jl.
+@noinline function _dot(::HostLocality, ::CpuThreadTeams, u, w, v)
+    (length(u) == length(w) == length(v)) ||
+        _throw_dot_dim_error(length(u), length(w), length(v))
+    T = promote_type(eltype(u), eltype(w), eltype(v))
+    nchunks = Threads.nthreads()
+    # `_threaded_dot`, not `_dot`: the serial body inlined there contracts its own muladds,
+    # and only that copy matches `CpuThreaded` bitwise (a complex `u` differs otherwise).
+    nchunks == 1 && return _threaded_dot(u, w, v)
+    partials = _partials(T)
+    _team_partials!(partials, nchunks, _dot_band, u, w, v, 1:length(u), nchunks)
+    return sum(partials)
+end
+
 @inline _dot_masked(::HostLocality, ::CpuSerial, u, w, v, mask) = _dot_masked(u, w, v, mask)
 @inline _dot_masked(::HostLocality, ::CpuThreaded, u, w, v, mask) = _threaded_dot_masked(u, w, v, mask)
 @noinline _dot_masked(::HostLocality, ::CpuPolyester, u, w, v, mask) = _late(_batch_dot_masked, u, w, v, mask)
+
+# `_threaded_dot_masked` with its bands on the team, for a vector or `SeparableWeights` weight.
+@noinline function _dot_masked(::HostLocality, ::CpuThreadTeams, u, w, v, mask)
+    (length(u) == length(w) == length(v) == _mask_length(mask)) ||
+        _throw_dot_dim_error(length(u), length(w), length(v), _mask_length(mask))
+    T = promote_type(eltype(u), eltype(w), eltype(v))
+    nchunks = Threads.nthreads()
+    partials = _partials(T)
+    _team_partials!(partials, nchunks, _dot_masked_band, u, w, v, mask,
+        1:_mask_nwords(mask), nchunks)
+    return sum(partials)
+end
 
 """
     _dot(::DeviceLocality, ::GpuPolicy, u::AbstractVector, w::AbstractVector, v::AbstractVector) -> Number

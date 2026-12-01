@@ -102,11 +102,11 @@ end
 
 See also: [`assemble!`](@ref), [`assemble`](@ref).
 """
-# `A::AbstractMatrix`, not `A::SparseMatrixCSC` (the matrix-type seam, gpena/Bramble.jl#12):
-# `_assemble_bilinear_core_cached!`/`_assemble_bilinear_parallel_cached!` already dispatch
-# on the matrix type themselves, so widening this signature is all
-# that is needed for a dense-backend form.
 function assemble_add!(A::AbstractMatrix, a::BilinearForm)
+    # `A::AbstractMatrix`, not `A::SparseMatrixCSC` (the matrix-type seam, gpena/Bramble.jl#12):
+    # `_assemble_bilinear_core_cached!`/`_assemble_bilinear_parallel_cached!` already dispatch
+    # on the matrix type themselves, so widening this signature is all
+    # that is needed for a dense-backend form.
     _check_bilinear_size(A, a)
     if execution_policy(a.trial_space) isa CpuSerial
         _assemble_bilinear_core_cached!(A, a.trial_space, a.test_space, a.ast, a.cache)

@@ -139,8 +139,8 @@ end
 # The same split `_difference_engine!`'s policy methods make (operators/difference.jl):
 # `CpuSerial` runs the whole grid (the forward/backward average as the single band `1, 1`,
 # the centered one through its own engine above), `CpuThreaded` runs one band of the grid's
-# last axis per thread, and `CpuPolyester` reaches the `_batch_…` hooks
-# `BramblePolyesterExt` fills.
+# last axis per thread, `CpuPolyester` reaches the `_batch_…` hooks
+# `BramblePolyesterExt` fills, and `CpuThreadTeams` runs `CpuThreaded`'s bands on the team.
 #------------------------------------------------------------------------------------------#
 
 """
@@ -296,11 +296,15 @@ end
     pol, _average_band!, out, in_ref, dims, dir, dim_val)
 @noinline _average_engine!(pol::CpuPolyester, out, in_ref, dims, dir, dim_val) = _run_bands!(
     pol, _average_band!, out, in_ref, dims, dir, dim_val)
+@noinline _average_engine!(pol::CpuThreadTeams, out, in_ref, dims, dir, dim_val) = _run_bands!(
+    pol, _average_band!, out, in_ref, dims, dir, dim_val)
 
 @inline _centered_average_engine!(::CpuSerial, out, in_ref, dims, dim_val) = _centered_average_engine!(out, in_ref, dims, dim_val)
 @inline _centered_average_engine!(pol::CpuThreaded, out, in_ref, dims, dim_val) = _run_bands!(
     pol, _centered_average_band!, out, in_ref, dims, dim_val)
 @noinline _centered_average_engine!(pol::CpuPolyester, out, in_ref, dims, dim_val) = _run_bands!(
+    pol, _centered_average_band!, out, in_ref, dims, dim_val)
+@noinline _centered_average_engine!(pol::CpuThreadTeams, out, in_ref, dims, dim_val) = _run_bands!(
     pol, _centered_average_band!, out, in_ref, dims, dim_val)
 
 @inline function _apply_averaged!(

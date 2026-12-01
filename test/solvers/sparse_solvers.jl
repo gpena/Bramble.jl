@@ -9,7 +9,7 @@ using SuiteSparse
 import ForwardDiff
 using DifferentiationInterface: AutoForwardDiff
 import DifferentiationInterface as DI
-using ..TestUtils: WITH_SLOW_TESTS
+using ..TestUtils: WITH_SLOW_TESTS, WITH_ACCELERATE
 using Bramble: refactor!, sparse_factorize, sparse_refactor!, sparspak_factorize, sparspak_solve,
                sparspak_refactor!, mumps_factorize, mumps_solve, mumps_refactor!, suitesparse_factorize,
                suitesparse_solve, suitesparse_refactor!, suitesparse_qr_factorize, suitesparse_qr_solve,
@@ -289,6 +289,44 @@ end
     @test_throws DimensionMismatch pde_solve(spzeros(Float64, 2, 2), Vector{Union{}}(undef, 0))
 end
 
+@testset "qr_solve form, promoted type (#1321)" begin
+    # The form method hands `A` and `F` to the matrix method, so the solve runs in their
+    # promoted type. Oracle: dense LU of the assembled matrix, in that type.
+    function qr_form_case(T, bc)
+        J = interval(T(0), T(1))
+        be = backend(; vector_type = Vector{T}, matrix_type = SparseMatrixCSC{T, Int})
+        W = gridspace(mesh(domain(J, :boundary => boundary_symbols(J)), 12, false; backend = be))
+        a = form(W, W, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
+        l = form(W, v -> innerₕ(Rₕ(W, x -> sin(π * x)), v))
+        A, F = assemble(a, l; dirichlet = bc)
+        return a, l, A, F
+    end
+
+    # Float64 form, complex data: a pin, it solved in the complex type before the fix.
+    bc = :boundary => x -> 1.0 + 1.0im
+    a, l, A, F = qr_form_case(Float64, bc)
+    @test eltype(A) === Float64 && eltype(F) === ComplexF64
+    u = collect(suitesparse_qr_solve(a, l; dirichlet = bc))
+    @test eltype(u) === ComplexF64
+    @test u ≈ Matrix(A) \ F rtol = 1e-10
+
+    # Float32 form, Float64 data: the solve returned Float32 before the fix.
+    bc = :boundary => x -> 0.1
+    a, l, A, F = qr_form_case(Float32, bc)
+    @test eltype(A) === Float32 && eltype(F) === Float64
+    u = collect(suitesparse_qr_solve(a, l; dirichlet = bc))
+    @test eltype(u) === Float64
+    @test u ≈ Matrix{Float64}(A) \ F rtol = 1e-10
+
+    # Float32 form, ComplexF64 data: it threw an `InexactError` before the fix.
+    bc = :boundary => x -> 0.1 + 0.2im
+    a, l, A, F = qr_form_case(Float32, bc)
+    @test eltype(F) === ComplexF64
+    u = collect(suitesparse_qr_solve(a, l; dirichlet = bc))
+    @test eltype(u) === ComplexF64
+    @test u ≈ Matrix{ComplexF64}(A) \ F rtol = 1e-10
+end
+
 # `:default` reads `kind` and `sym` only when it takes the Accelerate route (macOS, the
 # extension loaded, a symmetric `A`). On `A \\ F` they are accepted and ignored, so the same
 # call throws or returns by platform: an unsymmetric `A` never takes the route.
@@ -311,7 +349,7 @@ end
 end
 
 @testset "pde_solve uses Accelerate when loaded" begin
-    if Sys.isapple()
+    if WITH_ACCELERATE
         # Slow group only: the child loads the whole test environment (about 90 s).
         if WITH_SLOW_TESTS
             # A child on the test project loads AppleAccelerate, which this process may not have.
@@ -339,7 +377,8 @@ end
             @test lines[4] == "true"
         end
     else
-        # The routing is macOS only; Linux and Windows fall through to `\`, bit for bit.
+        # Without AppleAccelerate (off macOS, or on Julia 1.14 for now) `:default` is `\`, bit
+        # for bit.
         I1 = interval(0.0, 1.0)
         W = gridspace(mesh(domain(I1, :boundary => boundary_symbols(I1)), 12, true))
         a = form(W, W, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))

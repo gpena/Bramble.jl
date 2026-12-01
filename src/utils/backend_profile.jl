@@ -91,6 +91,7 @@ end
 _profile_label(::CpuSerial) = "Serial()"
 _profile_label(::CpuThreaded) = "Parallel()"
 _profile_label(::CpuPolyester) = "CpuPolyester()"
+_profile_label(::CpuThreadTeams) = "CpuThreadTeams()"
 
 _profile_spelling(policy) = "backend(policy = $(_profile_label(policy)))"
 
@@ -98,13 +99,16 @@ _profile_spelling(policy) = "backend(policy = $(_profile_label(policy)))"
 _profile_available(::ExecutionPolicy) = false
 
 # `Serial()` is always the baseline, in the first column. `CpuPolyester()` is a candidate
-# only once `using Polyester` has loaded its extension; without it the sweep throws.
+# only once `using Polyester` has loaded its extension, `CpuThreadTeams()` once `using
+# ThreadTeams` has; without them the sweep throws.
 # The list is a `Vector{Any}` on purpose: its length depends on the loaded extensions, so a
 # tuple would not help, and it is built once per session. `_profile_time` is the barrier.
 function _profile_candidates()
     policies = Any[Serial(), Parallel()]
     Base.get_extension(@__MODULE__, :BramblePolyesterExt) !== nothing &&
         push!(policies, CpuPolyester())
+    Base.get_extension(@__MODULE__, :BrambleThreadTeamsExt) !== nothing &&
+        push!(policies, CpuThreadTeams())
     _profile_available(GpuKernel()) && push!(policies, GpuKernel())
     return policies
 end
@@ -191,17 +195,18 @@ sizes `2^10, 2^12, ..., 2^22`, and report where each policy overtakes `Serial()`
 Each policy sweeps a vector through the same loop the package's own weight and scatter
 builds use, with an `isbits` kernel (`i -> sqrt(i) * a + b`): one warm run, then the best of
 three runs. The candidates are `Serial()`, `Parallel()`, and `CpuPolyester()` once
-`using Polyester` has loaded its extension. With `using Metal` on a functional device a
-`GpuKernel()` row is added, timed with a device synchronisation. Every row is timed on the
-same element type, so the rows compare: `Float64`, or `Float32` for all of them once the
-Metal row is present (the only element type Metal offers), in which case the figures are
-not drop-in figures for a `Float64` problem. The header of the table names the type. The
-host policies take well under a second including compilation. With Metal loaded, the first
-call is slow because it is often the session's first GPU operation, which compiles Metal's
-own code as well as the sweep kernel; loading Polyester before Metal makes that first GPU
-operation markedly slower (an upstream interaction), and loading it after Metal reduces it.
-Later calls take well under a second. It is meant to be called by hand, once per session,
-and is not run by [`backend`](@ref) or `gridspace`.
+`using Polyester` has loaded its extension, and `CpuThreadTeams()` once `using ThreadTeams`
+has. With `using Metal` on a functional device a `GpuKernel()` row is added, timed with a
+device synchronisation. Every row is timed on the same element type, so the rows compare:
+`Float64`, or `Float32` for all of them once the Metal row is present (the only element type
+Metal offers), in which case the figures are not drop-in figures for a `Float64` problem.
+The header of the table names the type. The host policies take well under a second including
+compilation. With Metal loaded, the first call is slow because it is often the session's
+first GPU operation, which compiles Metal's own code as well as the sweep kernel; loading
+Polyester before Metal makes that first GPU operation markedly slower (an upstream
+interaction), and loading it after Metal reduces it. Later calls take well under a second.
+It is meant to be called by hand, once per session, and is not run by [`backend`](@ref) or
+`gridspace`.
 
 The result prints as a table of times, the crossover of each policy against `Serial()`
 (the first size from which it stays at least 1.2 times faster to the end of the sweep, or

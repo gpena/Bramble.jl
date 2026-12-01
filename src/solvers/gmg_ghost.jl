@@ -29,9 +29,9 @@
 # Where the degrees of freedom of each level live on the physical grid, and one work vector
 # per level of that grid's size.
 struct _GMGGhostTransfer{V <: AbstractVector}
-    "degree of freedom `k` of level `l` is the value of physical node `points[l][k]`."
+    # Degree of freedom `k` of level `l` is the value of physical node `points[l][k]`.
     points::Vector{Vector{Int}}
-    "a vector of `npoints(H[l])` entries per level."
+    # A vector of `npoints(H[l])` entries per level.
     phys::Vector{V}
 end
 

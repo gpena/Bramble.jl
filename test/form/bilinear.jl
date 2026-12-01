@@ -8,7 +8,7 @@ import Bramble: M₊ᵧ
 using ForwardDiff
 using DifferentiationInterface: AutoForwardDiff
 import DifferentiationInterface as DI
-using LinearAlgebra: Diagonal, I, diag, dot
+using LinearAlgebra: Diagonal, I, diag, dot, mul!
 import SparseArrays
 using SparseArrays: sparse, nnz, nonzeros, rowvals, SparseMatrixCSC
 using Random
@@ -2577,6 +2577,36 @@ end
     # the right size still assembles
     @test assemble!(Bramble.allocate_system_matrix(square), square) == assemble(square)
     @test assemble!(zeros(16, 8), rect) == Matrix(assemble(rect))
+end
+
+# A coefficient infinite outside a restriction, under a node that taps a neighbour of a
+# trial or test leaf. Off the region the tap is zeroed rather than scaled by zero, so
+# `Inf * 0` gives no NaN, and the matrix is the one a finite coefficient gives
+# (gpena/Bramble.jl#1307).
+@testset "Inf coefficient, shifted restriction" begin
+    taps = (Bramble.D₊ₓ, D₋ₓ, Bramble.D̽ₓ, Dcₓ, Bramble.Mcₓ, Bramble.jumpₓ, Bramble.S₊ₓ)
+    for uniform in (false, true)
+        m = 9
+        W = gridspace(mesh(domain(interval(0.0, 1.0)), m, uniform))
+        κ_inf = element(W)
+        κ_inf .= [1 < i < m ? 2.0 : Inf for i in 1:m]
+        κ_fin = element(W)
+        κ_fin .= 2.0
+        x = collect(1.0:m)
+        for op in taps
+            on_trial(κ) = form(W, W, (u, v) -> innerₕ(op(restrict_to(:interior, κ * u)), v))
+            on_test(κ) = form(W, W, (u, v) -> innerₕ(u, op(restrict_to(:interior, κ * v))))
+            for build in (on_trial, on_test)
+                fa, fb = build(κ_inf), build(κ_fin)
+                A, B = assemble(fa), assemble(fb)
+                @test isequal(A, B)
+                @test !iszero(B)
+                y = mul!(zeros(m), matrix_free_operator(fa), x)
+                @test isequal(y, mul!(zeros(m), matrix_free_operator(fb), x))
+                @test y ≈ B * x
+            end
+        end
+    end
 end
 
 end # module FormBilinearTests

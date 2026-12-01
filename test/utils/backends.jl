@@ -18,6 +18,7 @@ using Bramble:
                Parallel,
                CpuPolicy,
                CpuPolyester,
+               CpuThreadTeams,
                CpuSerial,
                CpuThreaded,
                ExecutionPolicy,
@@ -53,6 +54,15 @@ using ..TestUtils: alloc_test, @test_allocs, MockDeviceArray, MockDeviceMatrix, 
     @test CpuPolyester <: CpuPolicy <: ExecutionPolicy
     @test CpuPolyester() isa CpuPolicy
     @test isbitstype(CpuPolyester)
+
+    # CpuThreadTeams likewise: the type and its label are here, the sweeps live in the
+    # BrambleThreadTeamsExt package extension.
+    @test CpuThreadTeams <: CpuPolicy <: ExecutionPolicy
+    @test CpuThreadTeams() isa CpuPolicy
+    @test isbitstype(CpuThreadTeams)
+    @test Bramble._profile_label(CpuThreadTeams()) == "CpuThreadTeams()"
+    @test Base.ispublic(Bramble, :CpuThreadTeams)
+    @test execution_policy(backend(policy = CpuThreadTeams())) isa CpuThreadTeams
 end
 
 @testset "Backend locality enforcement" begin
@@ -69,6 +79,7 @@ end
         @test Bramble.locality(CpuSerial()) === Bramble.HostLocality()
         @test Bramble.locality(CpuThreaded()) === Bramble.HostLocality()
         @test Bramble.locality(CpuPolyester()) === Bramble.HostLocality()
+        @test Bramble.locality(CpuThreadTeams()) === Bramble.HostLocality()
         @test Bramble.locality(GpuKernel()) === Bramble.DeviceLocality()
 
         @test Bramble.HostLocality() isa Bramble.Locality
@@ -88,7 +99,7 @@ end
 
     @testset "mismatched Backend is rejected" begin
         # device VT + a CpuPolicy: a host loop cannot scalar-index device memory.
-        for cpu_policy in (CpuSerial(), CpuThreaded(), CpuPolyester())
+        for cpu_policy in (CpuSerial(), CpuThreaded(), CpuPolyester(), CpuThreadTeams())
             err = try
                 backend(
                     vector_type = MockDeviceVector{Float32},
