@@ -122,6 +122,13 @@ end
 # a property is not vacuously true has no job in a run where the property does not execute.
 const WITH_SLOW_TESTS = TEST_GROUP in ("all", "slow", "full", "grids")
 
+# Whether the tests load AppleAccelerate and call it: on macOS, and only before Julia 1.14.
+# On 1.14 every libSparse wrapper in AppleAccelerate 0.7.0 throws `UndefVarError: arg1`, a
+# macro hygiene bug (JuliaLinearAlgebra/AppleAccelerate.jl#234). Once a release with the
+# fix is out, raise the AppleAccelerate compat floor to it and drop the `VERSION` check.
+# `v"1.14-"` and not `v"1.14"`, so that the 1.14 prereleases count too.
+const WITH_ACCELERATE = Sys.isapple() && VERSION < v"1.14-"
+
 # Combinatorial grids (gpena/Bramble.jl#789). A test that checks every combination of a few
 # lists (operator pairs, taps over operands, form cases) compiles a form per combination, so
 # its cost grows with the product of the lists. `_grid_sample` runs such a grid at three
