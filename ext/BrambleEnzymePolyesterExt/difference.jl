@@ -148,10 +148,12 @@ function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_RunBands},
     _entered!(:_batch_difference_engine!)
     func.val(f.val, nbands.val, out.val, in_ref.val, h.val, dims.val, dir.val, dim_val.val)
     # `overwritten` counts `func` first, then `f`, `nbands` and `out`: `in_ref` is entry 5,
-    # `h` entry 6. `in_ref`'s values are read back only for the spacing cotangent.
+    # `h` entry 6. `in_ref`'s values are read back only for the spacing cotangent. The flag
+    # misses a write to a `SubArray`'s parent, so any array but a plain `Array` is copied.
     ow = EnzymeRules.overwritten(config)
-    in_tape = ow[5] && !(h isa Const) ? copy(in_ref.val) : nothing
-    h_tape = ow[6] ? _copy_spacing(_unboxed(h)) : nothing
+    in_tape = (ow[5] || !(in_ref.val isa Array)) && !(h isa Const) ? copy(in_ref.val) :
+              nothing
+    h_tape = (ow[6] || !(_unboxed(h) isa Array)) ? _copy_spacing(_unboxed(h)) : nothing
     return AugmentedReturn(nothing, nothing, (in_tape, h_tape))
 end
 

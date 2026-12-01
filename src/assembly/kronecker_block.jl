@@ -153,11 +153,11 @@ function _kron_operator(Wu::_KronBlockSpace, Wv::_KronBlockSpace, a::BilinearFor
         first_on_rows = all(b -> b.rows != ro .+ (1:ndofs(Ws)), blocks)
         push!(blocks, _KronBlock(K, ro .+ (1:ndofs(Ws)), co .+ (1:ndofs(Wt)), first_on_rows))
     end
-    reads_coef && _warn_kron_coefficient()
     idle = Tuple(o .+ (1:ndofs(W)) for (c, (W, o)) in enumerate(sl) if all(k -> k[1] != c, keys))
     T = promote_type(eltype(cache.mass[1]), map(b -> eltype(b.op), blocks)...)
     bs = Tuple(blocks)
-    return KroneckerBlockOperator{T, typeof(bs), typeof(idle)}(bs, idle, ndofs(Wv), ndofs(Wu))
+    K = KroneckerBlockOperator{T, typeof(bs), typeof(idle)}(bs, idle, ndofs(Wv), ndofs(Wu))
+    return K, reads_coef
 end
 
 Base.size(K::KroneckerBlockOperator) = (K.nrows, K.ncols)

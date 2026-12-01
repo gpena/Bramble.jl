@@ -256,16 +256,14 @@ function _validate_levelset_marker(
     res isa Real || _throw_levelset_marker_error(lbl,
         "φ must return a real number, but returned a $(typeof(res)) at the centre $c of " *
         "the set")
-    _is_plain_real(res) || _throw_levelset_marker_error(lbl,
+    # A plain real number: a float, a non-`Bool` integer, a rational or an irrational.
+    (res isa Union{AbstractFloat, Rational, AbstractIrrational} ||
+     (res isa Integer && !(res isa Bool))) || _throw_levelset_marker_error(lbl,
         "φ must return a plain real number, but returned a $(typeof(res)) at the centre " *
         "$c of the set; the level-set geometry is not differentiated, so a parameter of φ " *
         "takes no derivative through it")
     return nothing
 end
-
-# A plain real number: a float, an integer that is not a `Bool`, a rational or an irrational.
-_is_plain_real(x) = x isa Union{AbstractFloat, Rational, AbstractIrrational} ||
-                    (x isa Integer && !(x isa Bool))
 
 @noinline function _throw_levelset_marker_error(lbl::Symbol, msg)
     throw(ArgumentError("Level-set marker :$lbl: " * msg * "."))
@@ -497,22 +495,20 @@ end
 function _hides_typed_arity(f, ::Val{N}, xpos::Int = 1) where {N}
     _accepts(f, Val(N)) && return false
     ms = methods(f, NTuple{N, Any})
-    return !isempty(ms) && all(m -> _types_arg(m, xpos), ms)
+    # Is argument `xpos` of each method typed narrower than `Any`?
+    return !isempty(ms) && all(ms) do m
+        sig = Base.unwrap_unionall(m.sig)
+        # `fieldtype` reads a `Vararg` slot as its element type.
+        T = fieldtype(sig, min(xpos + 1, length(sig.parameters)))
+        T isa TypeVar && (T = T.ub)
+        return T !== Any
+    end
 end
 function _hides_typed_arity(c::ComposedFunction, ::Val{N}, xpos::Int = 1) where {N}
     return _hides_typed_arity(c.inner, Val(N), xpos)
 end
 function _hides_typed_arity(f::Base.Fix{K}, ::Val{N}, xpos::Int = 1) where {K, N}
     return N >= K - 1 && _hides_typed_arity(f.f, Val(N + 1), K <= xpos ? xpos + 1 : xpos)
-end
-
-# Is argument `i` of method `m` typed narrower than `Any`?
-function _types_arg(m::Method, i::Int)
-    sig = Base.unwrap_unionall(m.sig)
-    # `fieldtype` reads a `Vararg` slot as its element type.
-    T = fieldtype(sig, min(i + 1, length(sig.parameters)))
-    T isa TypeVar && (T = T.ub)
-    return T !== Any
 end
 
 # Refuses a condition with a hidden typed arity (see `_hides_typed_arity`). Called once per

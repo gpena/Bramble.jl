@@ -18,7 +18,9 @@ using Bramble
 #   Julia version. Only speed is at stake, and the file times show that.
 # This logger drops both and, when the process exits, prints one line with the counts and the
 # BLAS routines involved. The Enzyme child processes run this file too, so each file gets its
-# own line.
+# own line. Enzyme 0.13 sends the BLAS one through GPUCompiler's `@safe_warn`, which writes to
+# `Core.stderr` with a logger of its own, so this filter never sees it there:
+# `__bramble_run_enzyme_child` drops it from the child's stderr instead.
 struct __BrambleEnzymeWarningFilter{L <: Base.CoreLogging.AbstractLogger} <:
        Base.CoreLogging.AbstractLogger
     logger::L
@@ -320,10 +322,39 @@ function __bramble_run_enzyme_files()
             "BRAMBLE_TEST_SHARD" => (isempty(TestUtils.TEST_SHARD) ? nothing : TestUtils.TEST_SHARD),
             "BRAMBLE_TEST_FILE" => file)
         @testset "$file" begin
-            @test success(pipeline(cmd; stdout = stdout, stderr = stderr))
+            @test __bramble_run_enzyme_child(cmd)
         end
     end
     return nothing
+end
+
+# Runs one Enzyme child and forwards its stderr, less Enzyme's "Using fallback BLAS
+# replacements" warnings (two lines each: `┌ Warning: ...`, `└ @ Enzyme.Compiler ...`). One
+# line after the file counts them and names the routines, as the logger above does for the
+# warnings it sees. Returns whether the child succeeded.
+function __bramble_run_enzyme_child(cmd)
+    err = Pipe()
+    proc = run(pipeline(cmd; stdout = stdout, stderr = err); wait = false)
+    close(err.in)
+    count, routines, at = 0, Set{String}(), false
+    for line in eachline(err; keep = true)
+        plain = replace(line, r"\e\[[0-9;]*m" => "")
+        at && startswith(lstrip(plain), "└") && (at = false; continue)
+        m = match(r"Warning: Using fallback BLAS replacements for \((.*)\)", plain)
+        at = m !== nothing
+        if at
+            count += 1
+            for r in eachmatch(r"\"(\w+)\"", m[1])
+                push!(routines, replace(r[1], r"_?64_$" => ""))
+            end
+            continue
+        end
+        print(stderr, line)
+    end
+    wait(proc)
+    count > 0 && println("  hidden Enzyme BLAS fallbacks: ", count, " (",
+        join(sort!(collect(routines)), ", "), ")")
+    return success(proc)
 end
 
 if __bramble_with_ad_backends &&
@@ -424,14 +455,30 @@ if __bramble_with_examples
 end
 
 if __bramble_with_grids
+    # One testset per file, so the summary has a row per file, as the `ad-*` shards' have.
     @testset verbose=true "Full combinatorial grids" begin
-        include("form/nested_operators.jl")
-        include("form/operators.jl")
-        include("form/matrix_free.jl")
+        @testset "form/nested_operators.jl" begin
+            include("form/nested_operators.jl")
+        end
+        @testset "form/operators.jl" begin
+            include("form/operators.jl")
+        end
+        @testset "form/matrix_free.jl" begin
+            include("form/matrix_free.jl")
+        end
         # Each file below holds a grid whose non-cover rows run only here: the cover runs
         # in unit or slow (`_grid_sample`, TestUtils).
-        include("form/bilinear.jl")     # combinatorial tables, #759 caps per row
-        include("form/simplifier.jl")   # the #759 composition grid
-        include("ext/polyester_ext.jl") # stencil and D x shape grids; loads Polyester
+        # combinatorial tables, #759 caps per row
+        @testset "form/bilinear.jl" begin
+            include("form/bilinear.jl")
+        end
+        # the #759 composition grid
+        @testset "form/simplifier.jl" begin
+            include("form/simplifier.jl")
+        end
+        # stencil and D x shape grids; loads Polyester
+        @testset "ext/polyester_ext.jl" begin
+            include("ext/polyester_ext.jl")
+        end
     end
 end

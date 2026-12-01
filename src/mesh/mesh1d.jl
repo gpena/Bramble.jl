@@ -208,10 +208,6 @@ function _store_markers!(Ωₕ::Mesh1D, mesh_markers, predicate_labels = Symbol[
     return nothing
 end
 
-# Re-marks in place when the label set is unchanged (`_remark_markers!`, marker.jl).
-_remark_in_place!(Ωₕ::Mesh1D, domain_markers, fitted::Tuple) = _remark_markers!(
-    Ωₕ, domain_markers, fitted)
-
 @inline set(Ωₕ::Mesh1D) = _st(Ωₕ).set
 @inline indices(Ωₕ::Mesh1D) = _st(Ωₕ).indices
 @inline backend(Ωₕ::Mesh1D) = _st(Ωₕ).backend
