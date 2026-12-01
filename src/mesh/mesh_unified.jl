@@ -539,12 +539,12 @@ is_uniform(Ωₕ::_MeshLike; tol = nothing) = all(a -> _axis_is_uniform(a, tol),
 @inline host_half_spacings(Ωₕ::_MeshLike{1}) = _host_array(half_spacings(Ωₕ))
 
 @inline function spacing_for_derivative(Ωₕ::_MeshLike{1}, idx)
-    i = _extract_linear_index(idx)
+    i = idx isa CartesianIndex{1} ? _extract_linear_index(idx) : idx
     return i == 1 ? zero(eltype(Ωₕ)) : spacing(Ωₕ, i)
 end
 
 @inline function forward_spacing_for_derivative(Ωₕ::_MeshLike{1}, idx)
-    i = _extract_linear_index(idx)
+    i = idx isa CartesianIndex{1} ? _extract_linear_index(idx) : idx
     return i == npoints(Ωₕ) ? zero(eltype(Ωₕ)) : forward_spacing(Ωₕ, i)
 end
 
