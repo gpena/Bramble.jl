@@ -371,7 +371,9 @@ if __bramble_with_ext_backends
             include("ext/algebraicmultigrid_ext.jl")
             include("ext/iluzero_ext.jl")
             include("ext/suitesparse_ext.jl")
-            include("ext/appleaccelerate_ext.jl")
+            # Off macOS it checks the refusals; on macOS it needs a working AppleAccelerate.
+            (TestUtils.WITH_ACCELERATE || !Sys.isapple()) &&
+                include("ext/appleaccelerate_ext.jl")
             include("ext/mumps_ext.jl")
             include("ext/sparspak_ext.jl")
             # The `ForwardDiff.Dual` route of `pde_solve` (BrambleForwardDiffExt): the primal
