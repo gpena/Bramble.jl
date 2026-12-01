@@ -167,6 +167,26 @@ end
         check_line(a(2), b(2), 6)
     end
 
+    @testset "derivative spacings, other integers" begin
+        # At the end points the stencil has no neighbour and the answer is zero for any
+        # integer type; elsewhere a non-`Int` index fails in both layouts.
+        for D in (1, 2), how in (:uniform, :moved)
+
+            n = ntuple(_ -> 6, D)
+            a, b = layouts(n, how)
+            pairs = Tuple{Any, Any}[(a(d), b(d)) for d in 1:D]
+            D == 1 && push!(pairs, (a, b), (_walk_mesh(a), _walk_mesh(b)))
+            for (A, B) in pairs
+                for T in (Int32, UInt, UInt8, Bool)
+                    T === Bool || @test agree(m -> forward_spacing_for_derivative(m, T(6)), A, B)
+                    @test agree(m -> spacing_for_derivative(m, T(1)), A, B)
+                end
+                @test agree(m -> spacing_for_derivative(m, Int32(3)), A, B; fails = true)
+                @test agree(m -> forward_spacing_for_derivative(m, UInt8(3)), A, B; fails = true)
+            end
+        end
+    end
+
     @testset "getindex is a point" begin
         _, b = layouts((7, 6), :moved)
         @test b[3, 4] == point(b, (3, 4))
