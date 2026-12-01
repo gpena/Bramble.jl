@@ -1093,7 +1093,8 @@ function _check_pair(a::_AnyGhostBilinearForm, l::_AnyGhostLinearForm, labels,
         symmetrize::Bool, call::String = "assemble(a, l)", components = nothing)
     _is_time_dependent(a.trial_space) && _throw_ghost_time(call)
     _is_time_dependent(l.test_space) && _throw_ghost_time(call)
-    symmetrize && labels === nothing && _throw_symmetrize_without_dirichlet()
+    symmetrize && (labels === nothing || labels isa Tuple{}) &&
+        _throw_symmetrize_without_dirichlet()
     _check_rows(a, labels, components)
     _same_closure(a.test_space, l.test_space) || _throw_pair_spaces(a, l)
     return nothing

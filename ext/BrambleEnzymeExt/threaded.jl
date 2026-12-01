@@ -267,15 +267,17 @@ end
 
 # The difference tape: `in_ref`'s values when the spacing cotangent will read them, and the
 # spacing's, when later code overwrites them. `overwritten` counts `func` first, then
-# `policy` and `f`, so `in_ref` is entry 5 and `h` entry 6. The flag is enough here. Both
-# reach the rule as arrays, and Enzyme flags a later write to an array (pinned in
-# test/ext/enzyme_threaded_ext.jl). Data behind a `Ref` or inside a `Broadcasted` slips
-# past it, so the closure entries copy unconditionally.
+# `policy` and `f`, so `in_ref` is entry 5 and `h` entry 6. Enzyme flags a later write to
+# a plain `Array` (pinned in test/ext/enzyme_threaded_ext.jl), but not a write to the
+# parent of a `SubArray`, so any other array is copied regardless of the flag. A uniform
+# spacing is `nothing`, which `_copy_spacing` returns as it is. Data behind a `Ref` or
+# inside a `Broadcasted` slips past the flag too, so the closure entries copy always.
 function _fixed_tape(config, ::_DifferenceBand, args::NTuple{6, Any})
     _, in_ref, h = args
     ow = EnzymeRules.overwritten(config)
-    in_tape = ow[5] && !(h isa Const) ? copy(in_ref.val) : nothing
-    h_tape = ow[6] ? _copy_spacing(h.val) : nothing
+    in_tape = (ow[5] || !(in_ref.val isa Array)) && !(h isa Const) ? copy(in_ref.val) :
+              nothing
+    h_tape = (ow[6] || !(h.val isa Array)) ? _copy_spacing(h.val) : nothing
     return (in_tape, h_tape)
 end
 _fixed_tape(config, ::Union{_AverageBand, _CenteredBand}, args) = nothing

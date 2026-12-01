@@ -159,25 +159,14 @@ function _dterm(op::LazyOp, w::_JFWalk)
     throw(MissingJacobianRule(nameof(typeof(op)), "no derivative rule for this node"))
 end
 
-_jf_add(::Nothing, ::Nothing) = nothing
-_jf_add(a, ::Nothing) = a
-_jf_add(::Nothing, b) = b
-_jf_add(a, b) = OperatorAdd(a, b)
-
 function _dterm(op::OperatorAdd, w::_JFWalk)
-    return _jf_add(_dterm(op.left_op, w), _dterm(op.right_op, w))
+    return _add_rest(_dterm(op.left_op, w), _dterm(op.right_op, w))
 end
 
-function _dterm(op::OperatorScale, w::_JFWalk)
-    _check_other_fields(op, w, (:inner_op,), "a coefficient inside the scalar")
-    d = _dterm(op.inner_op, w)
-    return d === nothing ? nothing : OperatorScale(op.scalar, d)
-end
-
-# Differences, averages, jumps and shifts are linear: the rule rebuilds the node around the
-# derivative of its operand. A shifted coefficient is read at the shifted point and zeroed
-# off the grid by the node itself, and β is read there the same way (#352).
-function _dterm(op::Union{TappedNode, ShiftNode}, w::_JFWalk)
+# Scales, differences, averages, jumps and shifts are linear: the rule rebuilds the node
+# around the derivative of its operand. A shifted coefficient is read at the shifted point
+# and zeroed off the grid by the node itself, and β is read there the same way (#352).
+function _dterm(op::Union{OperatorScale, TappedNode, ShiftNode}, w::_JFWalk)
     _check_other_fields(op, w, (:inner_op,), "a coefficient in the node's own data")
     d = _dterm(op.inner_op, w)
     return d === nothing ? nothing : _rewrap_value(op, d)
@@ -251,7 +240,7 @@ function _dterm(op::GridFunctionScale{D}, w::_JFWalk) where {D}
     T, mT = _bind_walk(op.inner_op, sT)
     Lb, mL = _bind_walk(L, sL)
     push!(w.refills, _JFRefill(β, c.values, Lb, mL, T, mT, c.f, first_read, sL, oL, sT, oT))
-    return _jf_add(own, β * L)
+    return _add_rest(own, β * L)
 end
 
 # The leaf each of `T` and `L` reads and its offset into `u`: `(sT, oT, sL, oL)`. A scalar

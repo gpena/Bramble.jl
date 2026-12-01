@@ -1198,6 +1198,44 @@ end
     @test b_sym[.!marked] ≈ plain[.!marked]
 end
 
+@testset "Empty dirichlet tuple" begin
+    # `dirichlet = ()` names no labels, so it is no constraint (#1305): every entry point
+    # gives what it gives without the keyword, on a non-uniform mesh
+    Wg = gridspace(_graded_mesh((9, 7)))
+    ug = Rₕ(Wg, _x1_plus_x2)
+    lg = form(Wg, v -> innerₕ(ug, v + D₋ₓ(v)))
+    ag = form(Wg, Wg, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
+    plain = assemble(lg)
+    @test !iszero(plain)
+    @test assemble(lg; dirichlet = ()) == plain
+    bg = fill(NaN, ndofs(Wg))
+    @test assemble!(bg, lg; dirichlet = ()) === bg
+    @test bg == plain
+    A, F = assemble(ag, lg; dirichlet = ())
+    @test F == plain
+    @test A == assemble(ag)
+
+    # a label with no values still has nowhere to read them from
+    @test_throws ArgumentError assemble(lg; dirichlet = (:boundary,))
+
+    # nor is there anything to symmetrize against, on a plain space or a ghost one
+    @test_throws ArgumentError assemble(ag, lg; dirichlet = (), symmetrize = true)
+    # the same for a rank-one form, assembled by its own method
+    ar = form(Wg, Wg,
+        (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)) + 2.0 * innerₕ(1, u) * innerₕ(1, v))
+    Kr0, Fr0 = assemble(ar, lg)
+    Kr, Fr = assemble(ar, lg; dirichlet = ())
+    @test Matrix(Kr) == Matrix(Kr0)
+    @test Fr == Fr0 == plain
+    @test_throws ArgumentError assemble(ar, lg; dirichlet = (), symmetrize = true)
+    Wgh = gridspace(_graded_mesh((9, 7)); ghosts = :boundary)
+    Cg = constrained(Wgh, u -> :xmax => (u + ∂ₙ(u)) => 0.0)
+    acg = form(Cg, Cg, (u, v) -> innerₕ(-1.0 * Δₕ(u), v))
+    lcg = form(Cg, v -> innerₕ(_x1_plus_x2, v))
+    @test assemble(acg, lcg; dirichlet = ()) == assemble(acg, lcg)
+    @test_throws ArgumentError assemble(acg, lcg; dirichlet = (), symmetrize = true)
+end
+
 @testset "dirichlet_components restriction" begin
     bcs = dirichlet_constraints(Ωₕ, :bottom => _Const(5.0))
     marked = index_in_marker(Ωₕ, :bottom)
@@ -1749,6 +1787,11 @@ end
         Bramble._assemble_linear!(
             Bramble.HostLocality(), hb, hform, astm, nothing, nothing)
         @test hb ≈ assemble(lm)
+        # the device method, here over the identity mirror, passes an empty `dirichlet`
+        # on to the host method, which applies no constraint (#1305)
+        db = fill(NaN, ndofs(sp))
+        Bramble._assemble_linear!(Bramble.DeviceLocality(), db, lm, astm, (), nothing)
+        @test db == hb
     end
 
     v_plain = zeros(ndofs(Wm))

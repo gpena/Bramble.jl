@@ -260,15 +260,6 @@ function _reaction_residual(A::AbstractMatrix, F::AbstractVector, u::AbstractVec
     return r
 end
 
-# The entries only the sparse path reads are built for it alone.
-function _reaction_residual(
-        A::SparseMatrixCSC, F::AbstractVector, u::AbstractVector, leaves::Tuple, markers, components)
-    return _reaction_residual(A, F, u, _reaction_leaf_entries(leaves, markers, components))
-end
-function _reaction_residual(A::AbstractMatrix, F::AbstractVector, u::AbstractVector, ::Tuple, markers, components)
-    return _reaction_residual(A, F, u, ())
-end
-
 # --- In-place variants: caller-owned scratch, zero allocation (gpena/Bramble.jl#289 item 3) --
 #
 # `reaction!`/`reaction_density!` need literally zero bytes per call, steady state -- not just
@@ -424,7 +415,8 @@ function reaction(
     _validate_dirichlet_components(components, length(leaves))
 
     markers = _reaction_markers(marker)
-    r = _reaction_residual(A, F, parent(uₕ), leaves, markers, components)
+    r = _reaction_residual(
+        A, F, parent(uₕ), _reaction_leaf_entries(leaves, markers, components))
     return _reaction_over_leaves(leaves, r, markers, components, 1, zero(eltype(r)))
 end
 

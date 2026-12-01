@@ -220,12 +220,6 @@ along its last axis, as [`_difference_band!`](@ref) does for the difference.
     return nothing
 end
 
-# Whether the two-point average's output at index `i` of `n` along `DIM` reads `in_ref` at
-# all: the one boundary slice with no neighbour is zero. The outputs that read a point are
-# the difference's (`_difference_taps`, operators/difference.jl), the same two-point stencil.
-@inline _average_reads(::Forward, i::Int, n::Int) = i < n
-@inline _average_reads(::Backward, i::Int, n::Int) = i > 1
-
 """
     _average_band_adjoint!(d_in, d_out, dims::NTuple{D, Int}, dir::Union{Forward, Backward}, dim_val::Val, nbands::Int, b::Int) -> Nothing
 
@@ -249,7 +243,7 @@ read, never cleared.
         acc = zero(eltype(d_out))
         for t in _difference_taps(dir)
             i = k - t
-            1 <= i <= n && _average_reads(dir, i, n) || continue
+            1 <= i <= n && _has_neighbour(dir, i, n) || continue
             acc += d_out[li[J - t * step]]
         end
         d_in[li[J]] += acc / 2

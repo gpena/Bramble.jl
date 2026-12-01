@@ -152,7 +152,8 @@ Base.@constprop :aggressive function semidiscretize(
         _ghost_state(state, Cₕ),
         _wrap_update(update_coefficients!, hook_reads_state),
         Val(reassemble),
-        Dict{DataType, Any}()
+        Dict{DataType, Any}(),
+        nothing
     )
 end
 
