@@ -20,16 +20,18 @@
 const _AnyMatrixFreeOperator{T} = Union{MatrixFreeOperator{T}, GhostMatrixFreeOperator{T}}
 
 """
-    ChebyshevPreconditioner{T, Op, V <: AbstractVector{T}} <: AbstractMatrixFreePreconditioner{T}
+    ChebyshevPreconditioner{T, Op, V <: AbstractVector{T}, R <: Real} <: AbstractMatrixFreePreconditioner{T}
 
-The Chebyshev preconditioner of an SPD operator `A`, scaled by its diagonal `D`:
-`ldiv!(y, P, x)` sets `y = p(D⁻¹A) D⁻¹ x`, the result of `degree` steps of Jacobi-preconditioned
-Chebyshev iteration for `A y = x` from `y = 0` on the interval ``[λ_{\\min}, λ_{\\max}]``. The
-residual polynomial ``1 - λ p(λ)`` is the scaled Chebyshev polynomial
-``T_k((θ - λ) / δ) / T_k(θ / δ)``, with ``θ = (λ_{\\max} + λ_{\\min}) / 2``,
-``δ = (λ_{\\max} - λ_{\\min}) / 2`` and ``k`` the degree, whose modulus is below `1` on
-``(0, λ_{\\max}]``. So `P⁻¹` is a fixed SPD operator whenever the spectrum of `D⁻¹A` lies in
-``(0, λ_{\\max}]``, and plain conjugate gradients stays valid with it. Build one with
+The Chebyshev preconditioner of an SPD, or complex Hermitian positive definite, operator `A`,
+scaled by its diagonal `D`: `ldiv!(y, P, x)` sets `y = p(D⁻¹A) D⁻¹ x`, the result of
+`degree` steps of Jacobi-preconditioned Chebyshev iteration for `A y = x` from `y = 0` on
+the interval ``[λ_{\\min}, λ_{\\max}]``. The residual polynomial ``1 - λ p(λ)`` is the
+scaled Chebyshev polynomial ``T_k((θ - λ) / δ) / T_k(θ / δ)``, with
+``θ = (λ_{\\max} + λ_{\\min}) / 2``, ``δ = (λ_{\\max} - λ_{\\min}) / 2`` and ``k`` the
+degree, whose modulus is below `1` on ``(0, λ_{\\max}]``. So `P⁻¹` is a fixed SPD (or
+Hermitian positive definite) operator whenever the spectrum of `D⁻¹A` lies in
+``(0, λ_{\\max}]``, and plain conjugate gradients stays valid with it. The interval ends are
+of type `real(T)`, so they are real for a complex `A` too. Build one with
 [`chebyshev_preconditioner`](@ref).
 
 With Dirichlet rows `A` is not symmetric (only its rows are replaced), and neither is `P⁻¹`:
@@ -48,15 +50,16 @@ A real `P` applied to a complex `x` acts on its real and imaginary parts separat
 - `Op`: The operator type, a [`MatrixFreeOperator`](@ref) or the operator
   [`matrix_free_operator`](@ref) returns for a ghost-space form.
 - `V`: The vector type of the reciprocal diagonal and the work vectors.
+- `R`: The type of the interval ends `λmin` and `λmax`, `real(T)`.
 
 See also: [`chebyshev_preconditioner`](@ref), [`max_eigenvalue_estimate`](@ref),
 [`AbstractMatrixFreePreconditioner`](@ref).
 """
-struct ChebyshevPreconditioner{T, Op, V <: AbstractVector{T}} <: AbstractMatrixFreePreconditioner{T}
+struct ChebyshevPreconditioner{T, Op, V <: AbstractVector{T}, R <: Real} <: AbstractMatrixFreePreconditioner{T}
     op::Op
     inv_diagonal::V
-    λmin::T
-    λmax::T
+    λmin::R
+    λmax::R
     degree::Int
     r::V
     d::V
@@ -75,10 +78,10 @@ matrix `op` stands for. It is a fixed polynomial in `D⁻¹A`, with `D = diag(A)
 interval `[λmax / ratio, λmax]`. It is applied through products with the matrix-free
 operator, and `D` is read off one stencil walk as by [`jacobi_preconditioner`](@ref), so `A`
 is never built.
-`A` must be symmetric positive definite, and every eigenvalue of `D⁻¹A` at most `λmax`: one
-above it can make the preconditioner indefinite. With `dirichlet`, use it in conjugate
-gradients only for a right-hand side that vanishes on the Dirichlet rows (see
-[`ChebyshevPreconditioner`](@ref)).
+`A` must be symmetric positive definite, or complex Hermitian positive definite, and every
+eigenvalue of `D⁻¹A` at most `λmax`: one above it can make the preconditioner indefinite.
+With `dirichlet`, use it in conjugate gradients only for a right-hand side that vanishes on
+the Dirichlet rows (see [`ChebyshevPreconditioner`](@ref)).
 
 Eigenvalues below `λmax / ratio` are damped less, not lost, so `ratio` trades how far the
 polynomial reaches into the low spectrum against how flat it is on its interval. Construction
@@ -92,7 +95,7 @@ operator applies one product at a time, so neither it nor `P` may be shared betw
 
 # Arguments
 - `a`: A square bilinear form ([`ndofs`](@ref) of trial and test space equal), on scalar,
-  composite or ghost spaces, whose matrix is SPD.
+  composite or ghost spaces, whose matrix is SPD, or complex Hermitian positive definite.
 - `op`: A square [`MatrixFreeOperator`](@ref), or the operator `matrix_free_operator`
   returns for a ghost-space form; its Dirichlet rows are kept.
 
@@ -101,8 +104,9 @@ operator applies one product at a time, so neither it nor `P` may be shared betw
 - `degree`: The number of Chebyshev steps, the degree of the residual polynomial; an
   application costs `degree - 1` products with `A` (`4` by default).
 - `λmax`: The top of the interval, an upper bound for the spectrum of `D⁻¹A`, used as given
-  (default: `nothing`, which takes [`max_eigenvalue_estimate`](@ref)`(op; preconditioner = J)`
-  with `J` the Jacobi preconditioner of `op`, carrying its own safety factor).
+  as a `real(T)`, `T` the element type of `A` (default: `nothing`, which takes
+  [`max_eigenvalue_estimate`](@ref)`(op; preconditioner = J)` with `J` the Jacobi
+  preconditioner of `op`, carrying its own safety factor).
 - `ratio`: The ratio of the top of the interval to its bottom (`30` by default).
 
 # Returns
@@ -153,17 +157,19 @@ function chebyshev_preconditioner(
     degree >= 1 || throw(ArgumentError("chebyshev_preconditioner needs degree >= 1, got $degree"))
     ratio > 1 || throw(ArgumentError("chebyshev_preconditioner needs ratio > 1, got $ratio"))
     J, λ = _chebyshev_lambda_max(op, λmax, "chebyshev_preconditioner")
-    return ChebyshevPreconditioner{T, typeof(op), Vector{T}}(
-        op, J.inv_diagonal, λ / T(ratio), λ, Int(degree), zeros(T, n), zeros(T, n)
+    R = real(T)
+    return ChebyshevPreconditioner{T, typeof(op), Vector{T}, R}(
+        op, J.inv_diagonal, λ / R(ratio), λ, Int(degree), zeros(T, n), zeros(T, n)
     )
 end
 
 # The Jacobi preconditioner of `op` and the largest eigenvalue `λ` of `D⁻¹A` Chebyshev
-# smooths against: `λmax` when given, else the power-iteration estimate. `fname` names the
-# caller in the error for a `λ` that is not finite and positive.
+# smooths against: `λmax` when given, else the power-iteration estimate, both in `real(T)`
+# so that a complex Hermitian operator gets a real bound. `fname` names the caller in the
+# error for a `λ` that is not finite and positive.
 function _chebyshev_lambda_max(op::_AnyMatrixFreeOperator{T}, λmax, fname::String) where {T}
     J = jacobi_preconditioner(op)
-    λ = λmax === nothing ? max_eigenvalue_estimate(op; preconditioner = J) : T(λmax)
+    λ = λmax === nothing ? max_eigenvalue_estimate(op; preconditioner = J) : real(T)(λmax)
     (isfinite(λ) && λ > 0) || throw(ArgumentError(
         λmax === nothing ?
         "$fname: the λmax estimate $λ is not finite and positive: " *
@@ -221,15 +227,16 @@ function _chebyshev!(y, A, b, dinv, r, d, λmin, λmax, degree::Int, zero_guess:
 end
 
 """
-    max_eigenvalue_estimate(op::MatrixFreeOperator; iterations = 20, preconditioner = nothing) -> T
-    max_eigenvalue_estimate(op::Bramble.GhostMatrixFreeOperator; iterations = 20, preconditioner = nothing) -> T
+    max_eigenvalue_estimate(op::MatrixFreeOperator; iterations = 20, preconditioner = nothing) -> real(T)
+    max_eigenvalue_estimate(op::Bramble.GhostMatrixFreeOperator; iterations = 20, preconditioner = nothing) -> real(T)
 
-An upper estimate of the largest eigenvalue of the SPD matrix `A` that `op` stands for, or of
-`P⁻¹A` for an SPD `preconditioner` `P`, by power iteration on the matrix-free operator:
-`iterations` products `w = A v` (then `w = P⁻¹ w`) from a fixed pseudo-random start, each
-normalising `v = w / ‖w‖`, return `1.1 ‖w‖` for the last `w`.
+An upper estimate of the largest eigenvalue of the SPD, or complex Hermitian positive
+definite, matrix `A` that `op` stands for, or of `P⁻¹A` for an SPD `preconditioner` `P`, by
+power iteration on the matrix-free operator: `iterations` products `w = A v` (then
+`w = P⁻¹ w`) from a fixed pseudo-random start, each normalising `v = w / ‖w‖`, return
+`1.1 ‖w‖` for the last `w`.
 
-For a symmetric `A`, `‖A v‖ ≤ λ_max` for every unit `v`, so the bare power iterate is a lower
+For a Hermitian `A`, `‖A v‖ ≤ λ_max` for every unit `v`, so the bare power iterate is a lower
 bound, and it approaches `λ_max` slowly when the top eigenvalues cluster, as they do for a
 discrete diffusion operator. The factor `1.1` lifts it above `λ_max` once power iteration has
 come within 9%. On variable-coefficient diffusion on non-uniform meshes in one to three
@@ -242,9 +249,9 @@ similar to a symmetric one, so `‖P⁻¹A v‖` may pass its top eigenvalue and
 overshoot a little more. Allocates two vectors of length `ndofs`.
 
 # Arguments
-- `op`: A square [`MatrixFreeOperator`](@ref) of an SPD matrix, or the operator
-  [`matrix_free_operator`](@ref) returns for a ghost-space form; its Dirichlet rows are
-  kept.
+- `op`: A square [`MatrixFreeOperator`](@ref) of an SPD or complex Hermitian positive
+  definite matrix, or the operator [`matrix_free_operator`](@ref) returns for a ghost-space
+  form; its Dirichlet rows are kept.
 
 # Keywords
 - `iterations`: The number of products with `A` (default: `20`).
@@ -253,7 +260,7 @@ overshoot a little more. Allocates two vectors of length `ndofs`.
   (default: `nothing`).
 
 # Returns
-- `T`: The estimate, in the element type of `op`.
+- `real(T)`: The estimate, real for a complex element type `T` of `op` too.
 
 # Throws
 - `ArgumentError`: `iterations < 1`.
@@ -293,7 +300,8 @@ function max_eigenvalue_estimate(
     v .-= one(T) / 2
     v ./= norm(v)
     w = similar(v)
-    μ = zero(T)
+    R = real(T)
+    μ = zero(R)
     for _ in 1:iterations
         mul!(w, op, v)
         preconditioner === nothing || ldiv!(preconditioner, w)
@@ -301,5 +309,5 @@ function max_eigenvalue_estimate(
         iszero(μ) && return μ
         v .= w ./ μ
     end
-    return T(11 // 10) * μ
+    return R(11 // 10) * μ
 end
