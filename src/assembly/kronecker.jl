@@ -572,8 +572,18 @@ K * x ≈ assemble(a) * x
 
 See also: [`is_separable`](@ref), [`KroneckerLinearOperator`](@ref).
 """
-@noinline function kronecker_operator(a::BilinearForm{D}) where {D}
-    # `@noinline`: a caller compiles one call instead of the whole build inlined.
+@noinline function kronecker_operator(a::BilinearForm)
+    K, reads_coef = _kron_operator(a)
+    reads_coef && _warn_kron_coefficient()
+    return K
+end
+
+# The operator and whether a grid-function coefficient was read into it. Only the public
+# `kronecker_operator` warns about such a coefficient: `fdm_solve` and the other solvers that
+# build the operator for themselves either use it at once or return a factorization, which,
+# as any factorization, holds the matrix as it was.
+# `@noinline`: a caller compiles one call instead of the whole build inlined.
+@noinline function _kron_operator(a::BilinearForm{D}) where {D}
     D == 1 && _throw_not_separable_dim(D)
     return _kron_operator(trial_space(a), test_space(a), a)
 end
@@ -586,10 +596,8 @@ function _kron_operator(Wu::ScalarGridSpace, Wv::ScalarGridSpace, a::BilinearFor
     mesh(Wu) === mesh(Wv) || _throw_not_separable_space(Wu, Wv)
     _kron_check_spaces(a)
     cache = _kron_cache(mesh(Wu))
-    K, reads_coef = _kron_build(cache, backend(Wu), ndofs(Wu, Tuple),
+    return _kron_build(cache, backend(Wu), ndofs(Wu, Tuple),
         _kron_leaves(resolve_form_ast(a), ()), "")
-    reads_coef && _warn_kron_coefficient()
-    return K
 end
 
 # What every operator of one `kronecker_operator` call shares: the mesh and its version
