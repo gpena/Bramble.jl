@@ -13,6 +13,7 @@ name: Weekly
 # in three shards, and the per-file coverage floor over both halves. Together they cover what
 # `full` does except the manual snippets, which only run locally anyway. It also runs the `grids` group: every
 # combination of the operator and form grids that `slow` only samples (gpena/Bramble.jl#789).
+# The `downgrade` job runs `unit` with the direct dependencies at their [compat] lower bounds.
 # The worked-example pages are in neither half: they are the `examples` group, which
 # docs-on-demand.yml runs before every docs build.
 #
@@ -22,7 +23,7 @@ name: Weekly
 # test leg here; the jobs that stay on ubuntu-latest (`changed`, `coverage-floor`,
 # `security-audit`) run no Julia tests.
 #
-# GPU tests are switched off in every group until v4.7.0 (test/TestUtils.jl, `WITH_GPU_TESTS`,
+# GPU tests are switched off in every group until milestone 38 closes (test/TestUtils.jl, `WITH_GPU_TESTS`,
 # and the `gpu` group). The AD tests run: ForwardDiff and DifferentiationInterface in the unit
 # group, Enzyme in the `backends` group's `ad-*` shards. Enzyme is not in test/Project.toml,
 # so those shards install it at run time (the "Add Enzyme" step) and no other test run resolves it.
@@ -265,6 +266,44 @@ jobs:
           coverage: "false"
         env:
           BRAMBLE_TEST_GROUP: grids
+
+  # The `unit` group with every direct dependency at the lowest version its [compat] entry
+  # allows. Nothing else tests the lower bounds, and a release that starts using a newer
+  # dependency API without raising the bound breaks users who resolve older versions.
+  # `mode: deps` floors the direct dependencies only; the extensions' weak dependencies
+  # stay at their newest, since the `backends` shards above test those. `allow_reresolve:
+  # false` keeps Pkg.test from undoing the downgrade.
+  downgrade:
+    name: Lower compat bounds (Julia 1.13, macOS-latest)
+    needs: changed
+    if: ${{ needs.changed.outputs.run == 'true' && (inputs.julia || '1.13') == '1.13' }}
+    runs-on: macOS-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      JULIA_NUM_THREADS: 3
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: "1.13"
+
+      - uses: julia-actions/julia-downgrade-compat@v2
+        with:
+          mode: deps
+          skip: LinearAlgebra,Random,SparseArrays
+
+      - uses: julia-actions/julia-buildpkg@v1
+
+      - uses: julia-actions/julia-runtest@v1
+        with:
+          optimize: "1"
+          coverage: "false"
+          allow_reresolve: "false"
+        env:
+          BRAMBLE_TEST_GROUP: unit
 
   # Per-file coverage floor over the two coverage halves merged: the eight
   # `lcov-backends-<shard>` parts from this run, and the five `lcov-suite-<part>` parts (the

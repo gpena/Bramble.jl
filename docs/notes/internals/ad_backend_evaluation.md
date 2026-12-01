@@ -305,7 +305,7 @@ Unique coverage, by use in Bramble:
 
 ## Device AD
 
-The device AD issue is gpena/Bramble.jl#381 in milestone #38 (v4.7.0). Its scope is "for
+The device AD issue is gpena/Bramble.jl#381 in milestone #38 (v6.0.0). Its scope is "for
 each backend #369 keeps", and it names these paths: ForwardDiff `Dual` element types
 through device storage and kernels, the sparse Newton Jacobian (`BrambleSparseADExt`) with
 device residual evaluation, the `pde_solve` adjoint rule (`BrambleChainRulesExt` and

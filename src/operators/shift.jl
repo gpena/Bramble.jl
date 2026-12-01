@@ -127,7 +127,7 @@ matrix of `forward_shift` is the transpose of that of [`backward_shift`](@ref).
 # Throws
 - `ArgumentError`: `dim_val` is not between 1 and the mesh (or operand) dimension; or `uₕ` is
   device-backed or its space has a [`GpuPolicy`](@ref) (no device kernel yet, tracked on
-  milestone v4.7.0).
+  [milestone 38](https://github.com/gpena/Bramble.jl/milestone/38)).
 
 # Examples
 ```jldoctest
@@ -180,7 +180,7 @@ that of [`forward_shift`](@ref).
 # Throws
 - `ArgumentError`: `dim_val` is not between 1 and the mesh (or operand) dimension; or `uₕ` is
   device-backed or its space has a [`GpuPolicy`](@ref) (no device kernel yet, tracked on
-  milestone v4.7.0).
+  [milestone 38](https://github.com/gpena/Bramble.jl/milestone/38)).
 
 # Examples
 ```jldoctest

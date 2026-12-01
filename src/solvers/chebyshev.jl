@@ -112,7 +112,7 @@ operator applies one product at a time, so neither it nor `P` may be shared betw
 - `ArgumentError`: `degree < 1`, `ratio <= 1`, or `λmax` (given or estimated) not finite and
   positive.
 - `ArgumentError`: `policy` is a [`GpuPolicy`](@ref); device execution is tracked on
-  milestone v4.7.0.
+  [milestone 38](https://github.com/gpena/Bramble.jl/milestone/38).
 - `ArgumentError`: `dirichlet_components` names a leaf the test space does not have.
 - `DimensionMismatch`: `A` is not square.
 
