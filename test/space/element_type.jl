@@ -207,7 +207,7 @@ storage_allocs(f::F, args...) where {F} = (f(args...); @allocated f(args...))
             (Bramble.CompositeGridSpace(W6f × W6f, W6f), Float32),
             (Bramble.CompositeGridSpace(W6f^Val(3), W6f^Val(2)), Float32),
             (Bramble.CompositeGridSpace(Bramble.CompositeGridSpace(W6f × W6f, W6f), W6f),
-                Float32))
+            Float32))
             @test eltype(parent(@inferred(element(V)))) === T
             @test eltype(parent(@inferred(element(V, 0.0f0)))) === T
             @test storage_allocs(element, V) == storage_allocs(element, V, T)
