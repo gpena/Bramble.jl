@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Forms — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=1571355d">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=dc9dcc63">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Forms — Bramble.jl">
   <meta property="og:title" content="Forms — Bramble.jl">
@@ -896,7 +896,39 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.assemble_add!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.assemble_add!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/assemble_add.jl#L130-L154" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/assemble_add.jl#L52-L104" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">assemble_add!(A::AbstractMatrix, a::BilinearForm) -&gt; AbstractMatrix
+assemble_add!(A::AbstractMatrix, a::BilinearForm, α) -&gt; AbstractMatrix</code></pre>
+</div>
+<p>Add <code class="md-code-inline">a</code>&#39;s contribution to the preallocated <code class="md-code-inline">A</code>, in place, <strong>without</strong> first zeroing it – unlike <a href="../../api/forms/#Bramble.assemble!"><code class="md-code-inline">assemble!</code></a>, which refills <code class="md-code-inline">A</code> from scratch. The scaled form adds <code class="md-code-inline">α *</code> <code class="md-code-inline">a</code>&#39;s contribution instead; <code class="md-code-inline">α</code> may be a plain number or a <code class="md-code-inline">Base.RefValue</code>, dereferenced once per call, so a time-stepping loop can vary it (a changing step size, a continuation parameter) without rebuilding anything.</p>
+<p><code class="md-code-inline">A</code>&#39;s sparsity pattern must already contain every entry <code class="md-code-inline">a</code> touches. When several pieces accumulate into the same <code class="md-code-inline">A</code> (a mass and a stiffness form, say, with different stencils), <a href="../../api/forms/#Bramble.allocate_system_matrix"><code class="md-code-inline">allocate_system_matrix</code></a> against a form whose AST is their <em>sum</em> – built once, for the pattern alone, never assembled itself – gives a matrix wide enough for every piece: its coordinate walk (<code class="md-code-inline">_CoordSink</code>, <code class="md-code-inline">bilinear_traversal.jl</code>) takes the union of every summand&#39;s entries, exactly what this needs. A missing entry raises an <code class="md-code-inline">ArgumentError</code> naming the term, exactly as <a href="../../api/forms/#Bramble.assemble!"><code class="md-code-inline">assemble!</code></a>&#39;s own first call does; nothing is silently dropped or reallocated. An <code class="md-code-inline">A</code> whose size is not <code class="md-code-inline">(ndofs(test_space(a)), ndofs(trial_space(a)))</code> raises a <code class="md-code-inline">DimensionMismatch</code> before anything is written.</p>
+<p>Threads following <code class="md-code-inline">trial_space(a)</code>&#39;s backend <a href="../../api/utilities/#Bramble.execution_policy"><code class="md-code-inline">execution_policy</code></a>, same as <a href="../../api/forms/#Bramble.assemble!"><code class="md-code-inline">assemble!</code></a>. <strong>0 additional bytes</strong> allocated on every call after the very first one against a given <code class="md-code-inline">(A, a)</code> pair – the same record/replay cache <code class="md-code-inline">assemble!</code> uses, shared with it: calling <code class="md-code-inline">assemble!(A, a)</code> and <code class="md-code-inline">assemble_add!(A, a, α)</code> against the same <code class="md-code-inline">(A, a)</code> both replay from whichever one recorded first.</p>
+<p>Never applies <code class="md-code-inline">dirichlet_bc!</code> – see this file&#39;s own header for why accumulating into an already-constrained row is almost always wrong. Assemble every piece additively first, constrain once, last.</p>
+<p><strong>Examples</strong></p>
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">using Bramble: allocate_system_matrix
+# M/Δt + θK, without ever assembling M or K into a temporary and adding it in.
+Δt = 0.01
+θ = Ref(1.0)
+
+# For the pattern alone: never assembled itself, just wide enough for both pieces.
+wide_form = form(Wₕ, Wₕ, (u, v) -&gt; innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
+A = allocate_system_matrix(wide_form)
+
+for step in 1:nsteps
+    fill!(nonzeros(A), 0)
+    assemble_add!(A, m_form, 1 / Δt)   # A = M/Δt
+    assemble_add!(A, k_form, θ)        # A += θ[] * K
+
+    # ... solve, then update θ[] for the next step, no rebuild needed ...
+end</code></pre>
+</div>
+<p>See also: <a href="../../api/forms/#Bramble.assemble!"><code class="md-code-inline">assemble!</code></a>, <a href="../../api/forms/#Bramble.assemble"><code class="md-code-inline">assemble</code></a>.</p>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1311,6 +1343,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=1571355d"></script>
+  <script src="../../assets/materialdocs.js?v=dc9dcc63"></script>
 </body>
 </html>

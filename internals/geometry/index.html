@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Geometry — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=51d4c537">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=3c1bdf4e">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Geometry — Bramble.jl">
   <meta property="og:title" content="Geometry — Bramble.jl">
@@ -172,6 +172,19 @@ eltype(::Type{&lt;:CartesianProduct{D, T}}) -&gt; Type{T}</code></pre>
 last(X::CartesianProduct{1}) -&gt; T</code></pre>
 </div>
 <p>Return the lower (<code class="md-code-inline">first</code>) or upper (<code class="md-code-inline">last</code>) bound of a 1D <a href="../../internals/geometry/#Bramble.CartesianProduct"><code class="md-code-inline">CartesianProduct</code></a>.</p>
+</div>
+</div>
+<div class="md-docstring" id="Base.in-Tuple{Number, Bramble.CartesianProduct{1}}">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Base.in</code> — <span class="md-docstring-sig">Tuple{Number, Bramble.CartesianProduct{1}}</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/geometry/set.jl#L242-L246" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">in(x, X::CartesianProduct) -&gt; Bool</code></pre>
+</div>
+<p>Query whether point <code class="md-code-inline">x</code> is contained in the closed set <code class="md-code-inline">X</code>.</p>
 </div>
 </div>
 <div class="md-docstring" id="Bramble.is_collapsed-Union{Tuple{T}, Tuple{T, T}} where T&lt;:Number">
@@ -735,6 +748,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=51d4c537"></script>
+  <script src="../../assets/materialdocs.js?v=3c1bdf4e"></script>
 </body>
 </html>
