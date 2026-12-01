@@ -42,7 +42,8 @@ const TEST_GROUP = get(ENV, "BRAMBLE_TEST_GROUP", "all")
 # 339 s there, against a mean 216 s before, paying the compilation the moved files had
 # paid. That file is in `ghost` now. By runs 46556539540 to 46707027799 rest had grown to
 # about 31 min of tests, against 23.5 for forms-1, 18.6 for forms-2 and 18.3 for ghost, so
-# the utilities, grid space and static allocation tests (6.5 min of rest) went to forms-2.
+# the utilities, grid space (all but vector_elements.jl, whose `setup_test_grid` the
+# operator tests import) and static allocation tests went to forms-2.
 # A file's time depends on what its shard compiled
 # before it, so the file times of one split do not add up to another's, so measure a move.
 # It also narrows the package extensions block (the `ext` and

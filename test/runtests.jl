@@ -193,15 +193,20 @@ if __bramble_with_unit_tests
             include("mesh/runtests.jl")
         end
 
-        if TestUtils.in_shard("forms-2")
+        # vector_elements.jl stays in `rest`: the Operators files import its `setup_test_grid`.
+        if TestUtils.in_shard(("forms-2", "rest"))
             @testset "Grid spaces" begin
-                include("space/gridspaces.jl")
-                include("space/weights_staleness.jl")
-                include("space/vector_elements.jl")
-                include("space/backend_profile.jl")
-                include("space/ghost_gridspace.jl")
-                include("space/ghost_vector.jl")
-                include("space/ghost_vector_operators.jl")
+                if TestUtils.in_shard("forms-2")
+                    include("space/gridspaces.jl")
+                    include("space/weights_staleness.jl")
+                end
+                TestUtils.in_shard("rest") && include("space/vector_elements.jl")
+                if TestUtils.in_shard("forms-2")
+                    include("space/backend_profile.jl")
+                    include("space/ghost_gridspace.jl")
+                    include("space/ghost_vector.jl")
+                    include("space/ghost_vector_operators.jl")
+                end
             end
         end
 
