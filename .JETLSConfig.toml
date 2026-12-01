@@ -1,0 +1,9 @@
+# Read by `jetls check` (the `jetls` jobs in nightly.yml and release-gate.yml) and by an
+# editor running JETLS. test/quality/jet.jl already runs JET's inference analysis, so its
+# findings stay informational here; the check fails on what lowering sees, such as a name
+# that is undefined in a branch no test reaches.
+[[diagnostic.patterns]]
+pattern = "inference/.*"
+match_by = "code"
+match_type = "regex"
+severity = "info"

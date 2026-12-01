@@ -52,7 +52,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "Run one job (slow, convergence, quality or format); empty runs them all"
+        description: "Run one job (slow, convergence, quality, jetls or format); empty runs them all"
         default: ""
       julia:
         description: "Julia for slow and convergence: 1.13, or a prerelease series such as 1.14 (see the header)"
@@ -388,6 +388,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/delete_superseded_cache.sh "${{ steps.cache.outputs.cache-key }}"
 
+  # JETLS static diagnostics on src/. It catches undefined names in branches no test reaches,
+  # which JET's package analysis misses. .JETLSConfig.toml demotes inference findings to info,
+  # since `quality` already runs JET; test/ is left out because its top-level analysis stops at
+  # TestUtils.WITH_3D_TESTS. Locally the analysis takes about a minute on 2 threads, plus the install.
+  jetls:
+    name: JETLS check
+    needs: changed
+    if: ${{ needs.changed.outputs.run == 'true' && (inputs.only == '' || inputs.only == 'jetls') && (inputs.julia || '1.13') == '1.13' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      # Bump the action's tag and `version` together to update JETLS, here and in
+      # release-gate.yml.
+      - uses: aviatesk/JETLS.jl/.github/actions/check@2026-11-23
+        with:
+          files: src/Bramble.jl
+          version: "2026-11-23"
+
   # Keeps the repository under its 10 GB Actions cache quota. julia-actions/cache never
   # deletes old entries on the default branch (it leaves them to GitHub's eviction). The
   # saving jobs above delete their own superseded entry before they save; this is the
@@ -397,7 +419,7 @@ jobs:
   # the saving jobs are done.
   prune-caches:
     name: Prune superseded caches on main
-    needs: [slow, convergence, quality]
+    needs: [slow, convergence, quality, jetls]
     if: ${{ always() && github.ref == 'refs/heads/main' && (inputs.julia || '1.13') == '1.13' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
