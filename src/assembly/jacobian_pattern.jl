@@ -273,7 +273,7 @@ function _scalar_jacobian_walk!(
         isempty(coeff_offsets) && continue
 
         for k in eachindex(stencil)
-            off_u, off_v, _ = stencil[k]
+            _, off_v, _ = stencil[k]
             _row_offset_seen_before(stencil, k, off_v) && continue
 
             row = _test_row(lin_indices, I, off_v)
@@ -511,7 +511,7 @@ function _pattern_term_jacobian!(
         isempty(resolved) && continue
 
         for k in eachindex(stencil)
-            off_u, off_v, _ = stencil[k]
+            _, off_v, _ = stencil[k]
             _row_offset_seen_before(stencil, k, off_v) && continue
 
             row_base = _test_row(lin_indices, I, off_v)
