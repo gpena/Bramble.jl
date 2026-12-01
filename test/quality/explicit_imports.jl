@@ -158,13 +158,14 @@ using ThreadTeams: ThreadTeams
                 :_MaskedKernel,
                 :_RₕKernel,
                 :__prod,
-                # `_batch_split`, `_batch_rebuild`, `_batch_splittable` (src/utils/batch_split.jl):
-                # `@batch` cannot capture a struct that holds GC references, so the extension
-                # splits one into a bits-only skeleton plus its arrays and rebuilds it inside
-                # the task. Neither these nor the host-side splitters below are public.
-                :_batch_split,
-                :_batch_rebuild,
-                :_batch_splittable,
+                # `_split_or_whole`, `_rejoin`, `_Whole` (src/utils/batch_split.jl): `@batch`
+                # cannot capture a struct that holds GC references, so the extension splits
+                # one into a bits-only skeleton plus its arrays and rebuilds it inside the task,
+                # or crosses it whole behind `_Whole` when a part does not split. Neither these
+                # nor the host-side splitters below are public.
+                :_Whole,
+                :_split_or_whole,
+                :_rejoin,
                 # `_bc_host_raw`, `_kron_host_raw`, `_kron_host_rebuild`, `_bc_host_rebuild`:
                 # the broadcast and Kronecker operands' `@batch`-crossing forms (the same
                 # skeleton idea as above, spelled per operand type). `_kron_line_init!`,
@@ -815,6 +816,19 @@ using ThreadTeams: ThreadTeams
                 :_static_partials!,
                 :_static_scatter_for!,
                 :_threaded_bands_ref!,
+                # `_team_bands!`, `_team_for!`, `_team_scatter_for!`, `_team_partials!`,
+                # `_team_band_colour!`, `_team_colour!`, `_team_cut_band_colour!`: the
+                # `CpuThreadTeams` namesakes of the `_static_*` runners above, which the
+                # same Enzyme rules cover (gpena/Bramble.jl#1293). `_partials`: the
+                # per-type partials buffer `_partials_shadow` pairs with a zeroed shadow.
+                :_team_bands!,
+                :_team_for!,
+                :_team_scatter_for!,
+                :_team_partials!,
+                :_team_band_colour!,
+                :_team_colour!,
+                :_team_cut_band_colour!,
+                :_partials,
                 # `EnzymeRules.forward`/`inactive`/`inactive_kwarg`/`inactive_type`,
                 # `Enzyme.guess_activity`: more of the custom-rule interface, extended the
                 # same way as `augmented_primal` above.

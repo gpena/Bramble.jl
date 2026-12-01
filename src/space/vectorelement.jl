@@ -33,12 +33,20 @@ result for this type specifically, in favor of the shape a grid function actuall
     length(parent(uₕ)) == prod(dims) || _throw_reshape_length(uₕ, dims)
     return Base.ReshapedArray(parent(uₕ), dims, ())
 end
-@inline Base.reshape(uₕ::VectorElement{<:CompositeGridSpace}) = _map_entries(
-    reshape, components(uₕ))
+@inline function Base.reshape(uₕ::VectorElement{<:CompositeGridSpace})
+    # A composite on leaves of different sizes has no single grid shape to report.
+    length(parent(uₕ)) == ndofs(space(uₕ)) || _throw_reshape_composite_length(uₕ)
+    return _map_entries(reshape, components(uₕ))
+end
 
 @noinline function _throw_reshape_length(uₕ::VectorElement, dims::Tuple)
     n = length(parent(uₕ))
     throw(DimensionMismatch(lazy"cannot reshape a VectorElement of length $n to the grid shape $dims"))
+end
+
+@noinline function _throw_reshape_composite_length(uₕ::VectorElement)
+    n = length(parent(uₕ))
+    throw(DimensionMismatch(lazy"cannot reshape a composite VectorElement of length $n: its space has $(ndofs(space(uₕ))) degrees of freedom"))
 end
 
 """
@@ -167,7 +175,7 @@ end
 Returns a [`VectorElement`](@ref) for grid space `Wₕ` with uninitialized components.
 If `α` is provided, the components are initialized to `α`.
 """
-@inline element(Wₕ::AbstractSpaceType) = element(Wₕ, eltype(backend(Wₕ)))
+@inline element(Wₕ::AbstractSpaceType) = element(Wₕ, _storage_eltype(Wₕ))
 
 # A call whose second argument infers no narrower than `Any` (`Rₕ`, `avgₕ` or `assemble` on
 # an abstract `f`, whose element type is then unknown) matches every two-argument method
@@ -184,9 +192,9 @@ with uninitialized components.
 
 The coefficients of a grid function and the coordinates of the mesh under it are two
 different things, and this is where they part company. `element(Wₕ)` takes its type from
-the backend, which is the mesh's own; this takes whatever is asked for, and the container
-follows through `similar`, so a `Vector` backend gives a `Vector{T}` and a device array
-gives a device array of `T`.
+the backend, which is the mesh's own (on a composite, the promoted type of its leaves);
+this takes whatever is asked for, and the container follows through `similar`, so a
+`Vector` backend gives a `Vector{T}` and a device array gives a device array of `T`.
 
 The case this exists for is automatic differentiation: a `ForwardDiff.Dual` grid function
 over an ordinary `Float64` mesh, so that the geometry is not differentiated along with the
@@ -202,7 +210,7 @@ restricted function returns.
 end
 
 function element(Wₕ::AbstractSpaceType, α::Number)
-    return fill!(element(Wₕ, promote_type(eltype(backend(Wₕ)), typeof(α))), α)
+    return fill!(element(Wₕ, promote_type(_storage_eltype(Wₕ), typeof(α))), α)
 end
 
 """
@@ -216,7 +224,7 @@ Returns a [`VectorElement`](@ref) for a grid space `Wₕ` with the same coeffici
         "input vector has length $(length(v)), but the space has $(ndofs(Wₕ)) degrees of freedom.",
     ),
     )
-    elem = element(Wₕ, promote_type(eltype(backend(Wₕ)), eltype(v)))
+    elem = element(Wₕ, promote_type(_storage_eltype(Wₕ), eltype(v)))
     # Into the storage, not the wrapper, for the same reason as the fill above: the
     # wrapper's only `copyto!` is the broadcast one, so a plain vector source reaches
     # Base's element-by-element `AbstractArray` copy and scalar-indexes a device array.

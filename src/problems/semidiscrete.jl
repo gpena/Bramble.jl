@@ -93,13 +93,6 @@ struct Semidiscretization{A, L, S, MT, MM, VT, BC, LB, CP, ST, TR, R, JF}
     jacobian_form::JF
 end
 
-# Without declared coefficients: every constructor but `semidiscretize(a, l; coefficients)`.
-function Semidiscretization(a, l, sp, A, M, F, constraints, labels, components, state,
-        update, reassemble::Val, twins::Dict{DataType, Any})
-    return Semidiscretization(a, l, sp, A, M, F, constraints, labels, components, state,
-        update, reassemble, twins, nothing)
-end
-
 """
     space(sd::Semidiscretization)
 
@@ -438,8 +431,8 @@ end
 
 function _same_leaf_meshes(Wa, Wb)
     la, lb = leaf_spaces_offsets(Wa), leaf_spaces_offsets(Wb)
-    length(la) == length(lb) || return false
-    return all(i -> _same_mesh(mesh(first(la[i])), mesh(first(lb[i]))), eachindex(la))
+    return length(la) == length(lb) &&
+           all(map((a, b) -> _same_mesh(mesh(first(a)), mesh(first(b))), la, lb))
 end
 
 # `dirichlet_bc!` writes `eₖ` into the constrained rows; the diagonal is then cleared, which
@@ -547,7 +540,8 @@ end
 # reading no rebound form would give `-A` as the Jacobian while the forms read the state
 # some other way, so it is refused.
 function _build_state_twin(sd::Semidiscretization, ::Type{T}) where {T}
-    _reads_state(sd.update_coefficients) && _throw_state_hook(sd.operator, T)
+    sd.update_coefficients isa Union{Nothing, _StateFreeUpdate} ||
+        _throw_state_hook(sd.operator, T)
     old = _state_element(sd.state)
     new = element(old.space, T)
     copyto!(parent(new), parent(old))
@@ -558,7 +552,7 @@ function _build_state_twin(sd::Semidiscretization, ::Type{T}) where {T}
     F = similar(sd.source_vector, T)
     return Semidiscretization(a, l, sd.space, A, sd.mass_matrix, F, sd.constraints,
         sd.labels, sd.components, _twin_state(sd.state, new), sd.update_coefficients,
-        sd.reassemble, Dict{DataType, Any}())
+        sd.reassemble, Dict{DataType, Any}(), nothing)
 end
 
 @inline _twin_operator(::Val{false}, a, p::Pair) = a
@@ -682,29 +676,22 @@ struct ParametricUpdate{F}
     f::F
 end
 
-@inline _wrap_update(::Nothing) = nothing
-# Unlike the Dirichlet conditions, a hook prefers its one-argument form:
-# `(t, p = 1.0) -> ...` is called as `f(t)` and ignores `p`, and only a function with no
-# one-argument method but a two-argument one is parametric.
-@inline function _wrap_update(f)
-    return (!_accepts(f, Val(1)) && _accepts(f, Val(2))) ? ParametricUpdate(f) : f
-end
-
+# Both arities of `nothing` resolve by dispatch, so `semidiscretize` stays inferable (#981).
+@inline _wrap_update(::Nothing, ::Bool = true) = nothing
 # `hook_reads_state = false`: the user asserts the hook reads no state, so a `Dual` `u`
-# may reach the forms through a twin beside it. Wraps the hook `_wrap_update` returns, once
-# at construction; `_update_coefficients!` calls through it, so the call path is unchanged.
+# may reach the forms through a twin beside it, and the hook is wrapped in
+# `_StateFreeUpdate`, once at construction; `_update_coefficients!` calls through it, so
+# the call path is unchanged. A hook prefers its one-argument form, unlike the Dirichlet
+# conditions: `(t, p = 1.0) -> ...` is called as `f(t)` and ignores `p`, and only a function
+# with no one-argument method but a two-argument one is parametric.
 struct _StateFreeUpdate{F}
     f::F
 end
 
-@inline function _wrap_update(f, hook_reads_state::Bool)
-    g = _wrap_update(f)
-    return (hook_reads_state || g === nothing) ? g : _StateFreeUpdate(g)
+@inline function _wrap_update(f, hook_reads_state::Bool = true)
+    g = (!_accepts(f, Val(1)) && _accepts(f, Val(2))) ? ParametricUpdate(f) : f
+    return hook_reads_state ? g : _StateFreeUpdate(g)
 end
-
-@inline _reads_state(::Nothing) = false
-@inline _reads_state(::_StateFreeUpdate) = false
-@inline _reads_state(_) = true
 
 @inline _update_coefficients!(::Nothing, p, t) = nothing
 # The existing one-argument path, untouched: a concrete `ParametricUpdate` method is more

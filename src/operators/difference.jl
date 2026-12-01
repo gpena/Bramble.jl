@@ -1456,7 +1456,6 @@ end
 # (gpena/Bramble.jl#965), rather than reaching `inner₊` as one `N`-tuple of differences.
 # A plain 1D tuple gets the same 1-tuple rows, in a plain tuple, so both spellings meet the
 # tuple-of-tuples `inner₊` and mix (gpena/Bramble.jl#1096).
-@inline _gradient_rows(rows) = rows
 @inline _as_dtuple(op::LazyOp{1}) = (op,)
 @inline _as_dtuple(row::Tuple) = row
 @inline ∇ₕ(ops::Tuple{LazyOp{1}, Vararg{LazyOp{1}}}) = map(_as_dtuple ∘ ∇ₕ, ops)

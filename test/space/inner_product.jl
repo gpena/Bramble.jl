@@ -1,3 +1,6 @@
+# The guard lets this file run alone too (as `verify_subplan.sh` lists it).
+isdefined(Main, :SpaceVectorElementsTests) || include("vector_elements.jl")
+
 module SpaceInnerProductTests
 
 using Test
@@ -574,13 +577,19 @@ end
                     f(u)
                     @test (@allocated f(u)) == 0
                 end
+                ghost || @test innerₕ(u, u) > 0
                 for len in (n + 1, n - 1, 1, 0)
                     v = Bramble.VectorElement(ones(len), Sₕ)
                     @test_throws DimensionMismatch normₕ(v)
                     @test_throws DimensionMismatch snorm₁ₕ(v)
                     @test_throws DimensionMismatch norm₁ₕ(v)
+                    ghost || @test_throws DimensionMismatch innerₕ(v, v)
+                    if ghost
+                        @test_throws DimensionMismatch norminf(v)
+                        @test_throws DimensionMismatch norm(v, "∞")
+                    end
                     # each refusal names its operation, the length and the dof count
-                    for f in (normₕ, norm₁ₕ)
+                    for f in (ghost ? (normₕ, norm₁ₕ, norminf) : (normₕ, norm₁ₕ))
                         e = try
                             f(v)
                             nothing

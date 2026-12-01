@@ -103,14 +103,6 @@ function EnzymeRules.augmented_primal(
     return AugmentedReturn(primal, shadow, (Kₜ, uₜ, ū))
 end
 
-# `pde_solve(Kᴴ, ū; kwargs...)`, with `mean_zero` and `gauge` conjugated as
-# `Bramble._pde_solve_adjoint` does: the primal borders `K` as `[K C; Cᵀ 0]`, whose adjoint is
-# `[Kᴴ conj(C); Cᴴ 0]`.
-function _rank_one_adjoint_solve(K, ū; mean_zero = nothing, gauge = nothing, kwargs...)
-    return pde_solve(K', ū; mean_zero = Bramble._conj_border(mean_zero),
-        gauge = Bramble._conj_border(gauge), kwargs...)
-end
-
 # `x += y` into a shadow that is not the primal itself. A real shadow takes the real part.
 function _accumulate_shadow!(x, ẋ, y)
     ẋ === x || (ẋ .+= _entry_cotangent.(eltype(ẋ), y))
@@ -127,7 +119,7 @@ function EnzymeRules.reverse(
         kwargs...
 ) where {RT}
     Kₜ, u, ū = tape
-    λ = _rank_one_adjoint_solve(Kₜ, ū; kwargs...)
+    λ = Bramble._pde_solve_adjoint(Kₜ, ū; kwargs...)
 
     if !(K isa Const) && K.dval !== K.val
         K̄ = K.dval

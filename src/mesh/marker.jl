@@ -159,7 +159,9 @@ end
 # (`fitted`, one entry per region, `nothing` for a polygon marker, whose own polygon labels).
 function _set_markers!(Ωₕ::AbstractMeshType, domain_markers, fitted::Tuple;
         warn_marker_mismatch::Bool = true)
-    _remark_in_place!(Ωₕ, domain_markers, fitted) && return nothing
+    # A `GhostMesh` always rebuilds; `Mesh1D` and `MeshnD` try the in-place re-mark first.
+    Ωₕ isa Union{Mesh1D, MeshnD} && _remark_markers!(Ωₕ, domain_markers, fitted) &&
+        return nothing
     mesh_markers = _init_mesh_markers(Ωₕ, domain_markers)
 
     _set_markers_symbols!(mesh_markers, symbols(domain_markers), Ωₕ)
@@ -190,9 +192,6 @@ marker stamp is redrawn, which tells cached assemblies to re-read the labels. A 
 change, and a domain that defines `:boundary` or `:interior` itself (whose mismatch check
 needs the geometric set beside the custom one), take the rebuild above.
 =#
-
-# A `GhostMesh` always rebuilds; `Mesh1D` and `MeshnD` take `_remark_markers!` (their files).
-_remark_in_place!(::AbstractMeshType, domain_markers, fitted::Tuple) = false
 
 function _remark_markers!(
         Ωₕ::AbstractMeshType, domain_markers::Union{DomainMarkers, EvaluatedDomainMarkers},
