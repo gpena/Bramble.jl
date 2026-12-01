@@ -28,6 +28,10 @@ docstring blocks. Everything else lives here:
   worked page for it, `poisson_circle`, is in `docs/src/examples/`.
 - **CI run time**: `ci-run-time.md` profiles the `Forms` testset per file in a warm CI run,
   gives the cause, the shard boundary and the OpenEXR cache finding (gpena/Bramble.jl#480).
+- **Mesh layout** (gpena/Bramble.jl#787): `one-mesh-struct.md` is the design note for one `Mesh{D}`
+  in place of `Mesh1D` and `MeshnD`, `one-mesh-struct.census.md` the verdict for every function on
+  the old families, and `one-mesh-struct.measurements.md` the timed comparison (added after the
+  pull request opens).
 
 Four worked examples stay in `docs/src/examples/` as `.jl` scripts that `docs/make.jl` does
 not turn into pages: `amg_preconditioning`, `matrix_free_operator`, `memory_scaling` and
