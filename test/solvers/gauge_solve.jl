@@ -15,7 +15,7 @@ import Bramble
 using LinearAlgebra: norm, pinv, issymmetric, I
 using SparseArrays: SparseMatrixCSC, sparse, spzeros
 using Random: Random
-using ..TestUtils: WITH_3D_TESTS, WITH_SLOW_TESTS, child_output
+using ..TestUtils: WITH_3D_TESTS, WITH_SLOW_TESTS, WITH_ACCELERATE, child_output
 
 const Δform = (u, v) -> innerₕ(Δₕ(u), Δₕ(v)) + innerₕ(u, v)
 
@@ -250,7 +250,7 @@ end
     if WITH_SLOW_TESTS
         code = raw"""
         using Bramble, LinearAlgebra, SparseArrays, Random, SuiteSparse, MUMPS
-        Sys.isapple() && @eval using AppleAccelerate
+        "accelerate" in ARGS && @eval using AppleAccelerate
         Random.seed!(784)
         Bramble._seed_mesh1d_rng!(11)
         Ω = mesh(domain(interval(0.0, 1.0) × interval(0.0, 2.0)), (6, 7), (false, false))
@@ -269,7 +269,7 @@ end
         end
         """
         project = dirname(something(Base.active_project()))
-        child_solvers = [:default, :suitesparse, :mumps, (Sys.isapple() ? (:accelerate,) : ())...]
+        child_solvers = [:default, :suitesparse, :mumps, (WITH_ACCELERATE ? (:accelerate,) : ())...]
         cmd = `$(Base.julia_cmd()) --project=$project --startup-file=no --threads=1 -e $code $child_solvers`
         r = child_output(cmd; timeout = 600)
         lines = split(r.out, '\n'; keepempty = false)

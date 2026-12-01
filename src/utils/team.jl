@@ -42,6 +42,9 @@ end
 # `idxs`, each a plain loop the compiler can vectorise. The kernel behind a `Ref` is
 # unwrapped here, before the region, as `_static_for_ref!` does, so the `Ref` never reaches
 # the closure.
+# shortcut: `idxs[k]` with `k in 1:length(idxs)` assumes 1-based `idxs`; an offset range (an
+# `IdentityUnitRange`) is mis-indexed. No caller passes one. Index from `firstindex(idxs)`
+# once one does.
 @inline function _team_for!(v, idxs, f::F) where {F}
     nb = Threads.nthreads()
     slab = b -> begin

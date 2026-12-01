@@ -1189,8 +1189,11 @@ function run_child(spec::AbstractString)
     t = @elapsed p = run(pipeline(ignorestatus(cmd); stdout = out, stderr = out))
     text = String(take!(out))
     m = match(r"FOOTPRINT\|([0-9.]+)", text)
-    println("ad_coverage child $spec: $(round(Int, t)) s, ", m === nothing ? "?" : m[1], " GB at exit, ",
-        success(p) ? "ok" : "failed")
+    # A group list is shown as its length; a single cell spec as it is.
+    policy, rest = split(spec, ':'; limit = 2)
+    what = occursin(',', rest) ? "$(count(==(','), rest) + 1) groups" : replace(rest, ':' => ' ')
+    println("    ", success(p) ? "✓" : "✗", " ad_coverage $policy $what  ", round(Int, t), " s  ",
+        m === nothing ? "?" : m[1], " GB at exit")
     results = Dict{Tuple{Symbol, Symbol, Symbol}, @NamedTuple{status::Symbol, relerr::Float64, detail::String}}()
     done = String[]
     for line in split(text, '\n')
