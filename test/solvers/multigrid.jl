@@ -780,6 +780,44 @@ end
           gmg_solve(lap, Ω, [complex(i, 1) for i in 1:npoints(Ω)]; kw...)
 end
 
+@testset "gmg: pure Neumann on plain spaces (#960)" begin
+    # `inner₊(∇ₕ u, ∇ₕ v)` alone has the constant in its kernel on every level. The coarsest
+    # matrix is bordered by the constant, so a compatible load `b = A x` converges to `x`
+    # plus a constant. Before, its dense LU threw a `SingularException` on the 1D meshes,
+    # or kept a pivot near `1e-16` and the cycle stalled.
+    lap = V -> form(V, V, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
+    I2 = interval(0.0, 1.0) × interval(0.0, 1.0)
+    # `_mg_jitter_mesh` passes a tuple, which a 1D `change_points!` does not take
+    Ω1 = mesh(domain(interval(0.0, 1.0)), 33, true)
+    x1 = collect(range(0.0, 1.0; length = 33)) .+ (0.3 / 32) .* (2 .* rand(Xoshiro(MG_SEED), 33) .- 1)
+    x1[1], x1[end] = 0.0, 1.0
+    Bramble.change_points!(Ω1, sort!(x1))
+    for Ω in (mesh(domain(interval(0.0, 1.0)), 17, true), mesh(domain(I2), (17, 17), (true, true)),
+        Ω1, _mg_jitter_mesh(2, 17))
+        A = assemble(lap(gridspace(Ω)))
+        x = randn(Xoshiro(3), size(A, 1))
+        b = A * x
+        u = parent(gmg_solve(lap, Ω, b; tol = 1e-11))
+        @test norm(A * u - b) <= 1e-11 * norm(b)
+        d = u - x
+        @test maximum(d) - minimum(d) <= 1e-8 * norm(x)
+    end
+    # On one level `P \ b` is the coarse solve alone: the dense bordered LU, bit for bit,
+    # and the plain LU for a nonsingular form.
+    for Ω in (_mg_jitter_mesh(2, 9), mesh(domain(I2), (9, 9), (true, true)))
+        for (build, bordered) in ((lap, true), (_mg_spd, false))
+            P = gmg_preconditioner(build, Ω; levels = 1)
+            A = Matrix(assemble(build(gridspace(Ω))))
+            n = size(A, 1)
+            b = [sin(i) for i in 1:n]
+            ref = bordered ? (LinearAlgebra.lu([A ones(n); ones(n)' 0.0]) \ [b; 0.0])[1:n] :
+                  LinearAlgebra.lu(A) \ b
+            @test P.coarse.bordered == bordered
+            @test P \ b == ref
+        end
+    end
+end
+
 @testset "gmg: complex vectors (#1216)" begin
     # A real P acts on the real and imaginary parts of a complex x apart, through every
     # cycle, out of place and in place; the real path still allocates nothing afterwards.
@@ -918,6 +956,8 @@ struct _MGTag end
     # value solve first: the solve allocates what that one loop does.
     Ωu = mesh(domain(_mg_box(2)), (17, 17), (true, true))
     PD = gmg_preconditioner(bld(ForwardDiff.Dual{_MGTag}(0.7, 1.0)), Ωu)
+    # the coarsest level of a Dual hierarchy is factorised in Dual, unbordered
+    @test PD.coarse isa Bramble._GMGCoarseLU{eltype(PD)} && !PD.coarse.bordered
     bD = ForwardDiff.Dual{_MGTag}.(b, b)
     whole() = @allocated Bramble._gmg_solve_loop(PD, bD, :V, 1e-10, 100)
     once() = @allocated Bramble._gmg_cycles_to_tol(PD, bD, :V, 1e-10, 100)
