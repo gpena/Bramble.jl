@@ -431,8 +431,8 @@ end
 
 function _same_leaf_meshes(Wa, Wb)
     la, lb = leaf_spaces_offsets(Wa), leaf_spaces_offsets(Wb)
-    length(la) == length(lb) || return false
-    return all(i -> _same_mesh(mesh(first(la[i])), mesh(first(lb[i]))), eachindex(la))
+    return length(la) == length(lb) &&
+           all(map((a, b) -> _same_mesh(mesh(first(a)), mesh(first(b))), la, lb))
 end
 
 # `dirichlet_bc!` writes `eₖ` into the constrained rows; the diagonal is then cleared, which

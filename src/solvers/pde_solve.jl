@@ -375,9 +375,9 @@ end
 # The adjoint solve of `pde_solve(A, F; kwargs...)` for the AD rules in `BrambleChainRulesExt`
 # and `BrambleEnzymeExt`: `pde_solve(Aᴴ, ū; kwargs...)`, with `mean_zero` and `gauge`
 # conjugated. The primal borders `A` as `[A C; Cᵀ 0]`, whose adjoint is `[Aᴴ conj(C); Cᴴ 0]`.
-function _pde_solve_adjoint(A::SparseMatrixCSC, ū::AbstractVector; mean_zero = nothing,
+function _pde_solve_adjoint(A, ū::AbstractVector; mean_zero = nothing,
         gauge = nothing, kwargs...)
-    return pde_solve(sparse(A'), ū; mean_zero = _conj_border(mean_zero),
+    return pde_solve(A isa SparseMatrixCSC ? sparse(A') : A', ū; mean_zero = _conj_border(mean_zero),
         gauge = _conj_border(gauge), kwargs...)
 end
 
