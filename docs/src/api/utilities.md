@@ -19,6 +19,7 @@ CpuPolicy
 CpuSerial
 CpuThreaded
 CpuPolyester
+CpuThreadTeams
 GpuOffload
 GpuPolicy
 GpuKernel

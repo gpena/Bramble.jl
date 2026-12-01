@@ -47,8 +47,9 @@ backend = AutoEnzyme(; mode = mode, function_annotation = Enzyme.Const)
   error.
 - **Integer coefficients must be literals** inside a differentiated form, or Enzyme's type
   analysis fails (`IllegalTypeAnalysisException`): use `float(n)` or a `Ref`.
-- **Threaded policies differentiate.** Both backends work under `CpuSerial`, `CpuThreaded`
-  and `CpuPolyester`; Enzyme under `CpuPolyester` needs `using Polyester`.
+- **Threaded policies differentiate.** Both backends work under `CpuSerial`, `CpuThreaded`,
+  `CpuPolyester` and `CpuThreadTeams`; Enzyme under `CpuPolyester` needs `using Polyester`,
+  and both backends under `CpuThreadTeams` need `using ThreadTeams`.
 
 ## Linear solves
 

@@ -36,10 +36,11 @@ Named `SemidiscretizeRHS`/[`semidiscretize_rhs`](@ref) rather than the free func
 over somehow, and a callable struct is what every other stateful callable in this package
 does instead of a closure (`Semidiscretization` itself, `TypeCachedOperator`).
 
-The `csr` field holds the compressed-row pattern of `A` that a [`CpuPolyester`](@ref) space
-with `reassemble = false` multiplies by (see [`semidiscretize_rhs`](@ref)), and is
-`nothing` otherwise. The `twins` field caches, per element type of a `u` the state cannot
-hold (a `ForwardDiff.Dual`), the right-hand side of the residual's twin at that type.
+The `csr` field holds the compressed-row pattern of `A` that a [`CpuPolyester`](@ref) or
+[`CpuThreadTeams`](@ref) space with `reassemble = false` multiplies by (see
+[`semidiscretize_rhs`](@ref)), and is `nothing` otherwise. The `twins` field caches, per
+element type of a `u` the state cannot hold (a `ForwardDiff.Dual`), the right-hand side of
+the residual's twin at that type.
 """
 struct SemidiscretizeRHS{S <: Semidiscretization, V <: AbstractVector, C}
     sd::S
@@ -110,17 +111,19 @@ divides it away. Also requires `mass_matrix(sd)` to actually be diagonal: the de
 
 When the space's execution policy is [`CpuPolyester`](@ref) (`using Polyester` required),
 `sd` was built with `reassemble = false` and `A` is a `SparseMatrixCSC`, the product `A u`
-runs one row per `Polyester.@batch` iteration, each row writing its own entry of `du`. That
-needs `A`'s pattern in compressed-row order, which is built here once. It takes two `Int`
-arrays of length `nnz(A)` (the column of each entry, and its position in `nonzeros(A)`)
-and one of length `size(A, 1) + 1`, and costs about three products to build. The values
-are not copied. They are read from `A` itself at every call, so editing
-`nonzeros(operator_matrix(sd))` afterwards is seen. A change to `A`'s stored pattern is
-not seen, and if it changes `nnz(A)` the call falls back to the serial product. The row
-sums run in a different order than the serial column product, so the result agrees with
-[`CpuSerial`](@ref)'s to rounding, not bit for bit. With `reassemble = true`, `A` changes
-at every step and a fresh copy would cost more than the threads save. That case, like
-every other policy, keeps the serial product.
+runs one row per `Polyester.@batch` iteration, each row writing its own entry of `du`.
+Under [`CpuThreadTeams`](@ref) (`using ThreadTeams` required) the same rows run on the team
+in `Threads.nthreads()` slabs, each summed in the same order, so `du` equals
+`CpuPolyester`'s bit for bit. That needs `A`'s pattern in compressed-row order, which is
+built here once. It takes two `Int` arrays of length `nnz(A)` (the column of each entry,
+and its position in `nonzeros(A)`) and one of length `size(A, 1) + 1`, and costs about
+three products to build. The values are not copied. They are read from `A` itself at every
+call, so editing `nonzeros(operator_matrix(sd))` afterwards is seen. A change to `A`'s
+stored pattern is not seen, and if it changes `nnz(A)` the call falls back to the serial
+product. The row sums run in a different order than the serial column product, so the
+result agrees with [`CpuSerial`](@ref)'s to rounding, not bit for bit. With `reassemble =
+true`, `A` changes at every step and a fresh copy would cost more than the threads save.
+That case, like every other policy, keeps the serial product.
 
 # Examples
 
@@ -159,11 +162,13 @@ end
     return get!(() -> semidiscretize_rhs(_state_twin(rhs.sd, T)), rhs.twins, T)
 end
 
-# The compressed-row pattern of `A` the `CpuPolyester` product walks: `rowptr[i]:rowptr[i +
-# 1] - 1` are row `i`'s entries, `colval[k]` the column of entry `k` and `perm[k]` its index
-# in `nonzeros(A)`. Only the pattern is kept, not the values, so the product reads `A`'s
-# current values and an in-place edit of them is never stale.
-struct _CSRPattern
+# The compressed-row pattern of `A` the `CpuPolyester` or `CpuThreadTeams` product walks,
+# with the policy that runs it: `rowptr[i]:rowptr[i + 1] - 1` are row `i`'s entries,
+# `colval[k]` the column of entry `k` and `perm[k]` its index in `nonzeros(A)`. Only the
+# pattern is kept, not the values, so the product reads `A`'s current values and an
+# in-place edit of them is never stale.
+struct _CSRPattern{P <: CpuPolicy}
+    policy::P
     rowptr::Vector{Int}
     colval::Vector{Int}
     perm::Vector{Int}
@@ -173,12 +178,13 @@ end
 # row-major pattern and, as its values, the permutation into `nonzeros(A)`. Every other case
 # keeps no pattern and runs the serial column product.
 _rhs_csr(policy, reassemble, A) = nothing
-function _rhs_csr(::CpuPolyester, ::Val{false}, A::SparseMatrixCSC)
+function _rhs_csr(policy::Union{CpuPolyester, CpuThreadTeams}, ::Val{false},
+        A::SparseMatrixCSC)
     n = SparseArrays.nnz(A)
     P = SparseMatrixCSC(size(A)..., Vector{Int}(A.colptr), Vector{Int}(rowvals(A)[1:n]),
         collect(1:n))
     Pt = copy(transpose(P))
-    return _CSRPattern(Pt.colptr, rowvals(Pt), nonzeros(Pt))
+    return _CSRPattern(policy, Pt.colptr, rowvals(Pt), nonzeros(Pt))
 end
 
 # `du .-= A u`: the serial column product, or the row-parallel one over the pattern. A
@@ -189,8 +195,27 @@ _rhs_spmv!(du, A, ::Nothing, u) = mul!(du, A, u, -1, 1)
 function _rhs_spmv!(du, A::SparseMatrixCSC, csr::_CSRPattern, u)
     length(csr.perm) == SparseArrays.nnz(A) || return mul!(du, A, u, -1, 1)
     (length(du) == size(A, 1) && length(u) == size(A, 2)) || _throw_rhs_dims(du, A, u)
-    _late(_batch_csr_spmv!, du, csr.rowptr, csr.colval, csr.perm, nonzeros(A), u)
+    _csr_spmv!(csr.policy, du, csr.rowptr, csr.colval, csr.perm, nonzeros(A), u)
     return du
+end
+
+@inline _csr_spmv!(::CpuPolyester, args::Vararg{Any, N}) where {N} = _late(
+    _batch_csr_spmv!, args...)
+# `_batch_csr_spmv!`'s rows on the team: each row sums in that method's order and writes
+# only its own `du[i]`, so the result is `CpuPolyester`'s to the bit. The row closure, arrays
+# and the `z` beside them, crosses `_team_for!` behind a `Ref` for Enzyme's calling convention
+# (`_sweep_for!`'s team method gives the reason).
+@inline function _csr_spmv!(::CpuThreadTeams, du, rowptr, colval, perm, nzval, u)
+    z = zero(promote_type(eltype(du), eltype(nzval), eltype(u)))
+    row = i -> begin
+        acc = z
+        @inbounds for k in rowptr[i]:(rowptr[i + 1] - 1)
+            acc += nzval[perm[k]] * u[colval[k]]
+        end
+        return @inbounds du[i] - acc
+    end
+    _team_for!(du, 1:(length(rowptr) - 1), Ref(row))
+    return nothing
 end
 
 @noinline function _throw_rhs_dims(du, A, u)
@@ -225,7 +250,8 @@ Under [`CpuSerial`](@ref) it allocates nothing (**0 bytes**) under the same cond
 underlying [`Semidiscretization`](@ref) residual does: `eltype(du)` and `typeof(t)`
 matching the assembled element type. Under [`CpuPolyester`](@ref) a warm call allocates
 nothing either: its sweeps pass `@batch` only plain arrays and isbits values, so Polyester's
-argument box stays on the stack.
+argument box stays on the stack. Under [`CpuThreadTeams`](@ref) a warm call allocates
+nothing too.
 
 A `u` the state cannot hold (a `ForwardDiff.Dual` `u`) is evaluated by the right-hand side
 of the residual's twin at that type, built once and cached, so automatic differentiation

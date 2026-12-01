@@ -1,7 +1,8 @@
 # test/ext/enzyme_policy_cases.jl: the Enzyme cases for the `_batch_*` hooks that
 # `CpuPolyester` fills (ext/BramblePolyesterExt.jl), and for the `CpuThreaded` engines that
-# S2.2 checks. Enzyme is not in test/Project.toml, so load it through a temporary environment
-# first; benchmark/enzyme_policy_census.jl does that. Standalone:
+# S2.2 checks, which `CpuThreadTeams` shares (`team_rule`). Enzyme is not in test/Project.toml,
+# so load it through a temporary environment first; benchmark/enzyme_policy_census.jl does
+# that. Standalone:
 #
 #   julia --project=test -t 2 -e 'using Bramble; include("test/TestUtils.jl");
 #     include("test/ext/enzyme_policy_cases.jl")'   (after the temporary environment)
@@ -36,7 +37,7 @@ module EnzymePolicyCases
 
 using Bramble
 using Bramble: CpuPolyester, CpuSerial, D₋ₓ, D₋ᵧ, Mₓ, Mᵧ, Mcₓ, Mcᵧ, S₊, semidiscretize_rhs
-using Bramble: _sweep_for!
+using Bramble: _sweep_for!, matrix_free_operator, polygon, polygon_spaces
 using Enzyme
 using ForwardDiff
 using Kronecker
@@ -44,6 +45,7 @@ using LinearAlgebra
 using Polyester
 using Random
 using SparseArrays
+using ThreadTeams
 import DifferentiationInterface as DI
 using DifferentiationInterface: AutoEnzyme, AutoForwardDiff
 
@@ -53,6 +55,10 @@ Threads.nthreads() >= 2 ||
 const MODES = (:reverse, :di_reverse, :forward)
 const BATCH_MODES = (:batch_forward, :batch_reverse)
 const NESTED_MODES = (:nested_reverse, :nested_forward)
+# `:di_gap` compares DifferentiationInterface's reverse gradient with direct Enzyme's, to
+# `DI_TOL`, rather than either with ForwardDiff.
+const DI_GAP = (:di_gap,)
+const DI_TOL = 1e-13
 const BATCH_WIDTH = 3
 const BATCH_COTANGENTS = (1.0, -0.5, 2.0)
 const TOL = 1e-10
@@ -99,6 +105,21 @@ function _build_dot(policy)
     B = _basis(W)
     w = _fixed(W)
     f(p) = innerₕ(_load(W, B, p), w)
+    return f, _start()
+end
+
+# The separable reduction's 1D line bands, `u` and `v` both from the parameters; `_build_dot`
+# reaches its 2D block bands.
+function _build_dot_line(policy)
+    Bramble._seed_mesh1d_rng!(SEED)
+    Ω = try
+        mesh(domain(interval(0.0, 1.0)), N, false; backend = backend(policy = policy))
+    finally
+        Bramble._unseed_mesh1d_rng!()
+    end
+    W = gridspace(Ω)
+    B, C = _basis(W), randn(MersenneTwister(SEED + 1), ndofs(W), NPARAM)
+    f(p) = innerₕ(_load(W, B, p), _load(W, C, p))
     return f, _start()
 end
 
@@ -317,17 +338,22 @@ const CASES = (
 )
 
 # The `CpuThreaded` engine entries S2.2 checks, each run under `CpuThreaded` with the builder
-# whose call reaches it.
+# whose call reaches it. `team` names the rule the same case enters under `CpuThreadTeams`,
+# where the entry differs from `rule` or `hook` (`team_rule`).
 const THREADED = (
     (hook = "_run_bands!", kind = "fixed", build = _build_difference,
         rule = "_run_bands_fixed"),
-    (hook = "_static_for!", kind = "closure", build = _build_for),
-    (hook = "_static_scatter_for!", kind = "closure", build = _build_scatter_for),
-    (hook = "_static_partials!", kind = "fixed", build = _build_dot),
+    (hook = "_static_for!", kind = "closure", build = _build_for, team = "_team_for!"),
+    (hook = "_static_scatter_for!", kind = "closure", build = _build_scatter_for,
+        team = "_team_scatter_for!"),
+    (hook = "_static_partials!", kind = "fixed", build = _build_dot,
+        team = "_team_partials!"),
     (hook = "_static_band_colour!", kind = "closure", build = _build_diffusion,
-        rule = "_threaded_bands_ref!"),
-    (hook = "_static_colour!", kind = "closure", build = _build_colour),
-    (hook = "_static_cut_band_colour!", kind = "closure", build = _build_diffusion),
+        rule = "_threaded_bands_ref!", team = "_team_band_colour!"),
+    (hook = "_static_colour!", kind = "closure", build = _build_colour,
+        team = "_team_colour!"),
+    (hook = "_static_cut_band_colour!", kind = "closure", build = _build_diffusion,
+        team = "_team_cut_band_colour!"),
     (hook = "_kron_fused!", kind = "fixed", build = _build_kron),
     (hook = "_mf_run_bands!", kind = "fixed", build = _build_mf)
 )
@@ -348,6 +374,19 @@ end
 # A constant `Float64`, and one computed from the parameters (a `MixedDuplicated` closure).
 _build_const_capture(policy) = _capture(policy, p -> 2.0)
 _build_mixed_capture(policy) = _capture(policy, p -> p[1]^2)
+
+# `_capture`'s shape for the scatter sweep: a tuple-valued kernel over an array and a
+# `Float64` computed from the parameters.
+function _build_scatter_capture(policy)
+    function f(p)
+        a, b = zeros(eltype(p), N), zeros(eltype(p), N)
+        c = p[1]^2
+        Bramble._sweep_scatter_for!(policy, (a, b), 1:N,
+            i -> (c * p[mod1(i, NPARAM)] * sin(i), c * cos(i)))
+        return sum(abs2, a) + sum(abs2, b)
+    end
+    return f, _start()
+end
 
 # A closure that reads the vector `_batch_for!` writes, nonlinearly and times a parameter: the
 # reverse pass must see `v` as it was before the call.
@@ -558,15 +597,42 @@ end
 _build_ghost_backward(policy) = _ghost(policy, Bramble.backward_finite_difference!)
 _build_ghost_star(policy) = _ghost(policy, Bramble.forward_star_difference!)
 
+# The matrix-free product of a polygon-space ghost form on a real `x` taken from the
+# parameters. The octagon's walk is cut (`!whole`), so a threaded policy runs it in bands:
+# `_ghost_mf_walk_band!` under `_team_bands!` on the team. The operator is built inside `f`:
+# a product writes its padded buffers, which Enzyme tracks only when `f` allocates them.
+const _OCTAGON = [(1.0, 0.0), (3.0, 0.0), (4.0, 1.0), (4.0, 3.0), (3.0, 4.0), (1.0, 4.0),
+    (0.0, 3.0), (0.0, 1.0)]
+function _build_ghost_mf(policy)
+    Bramble._seed_mesh1d_rng!(SEED)
+    Ω = try
+        mesh(domain(interval(-1.0, 5.0) × interval(-1.0, 5.0), :P => polygon(_OCTAGON)),
+            (19, 19), (false, false); backend = backend(policy = policy))
+    finally
+        Bramble._unseed_mesh1d_rng!()
+    end
+    U, W = polygon_spaces(Ω, :P, x -> 1 + x[1] - 2x[2])
+    a = form(U, W, (u, v) -> innerₕ(-Δₕ(u), v))
+    a.walk.whole && error("the ghost walk is whole: the case would not cut it in bands")
+    B = randn(MersenneTwister(SEED), ndofs(U), NPARAM)
+    function f(p)
+        op = matrix_free_operator(a)
+        y = zeros(eltype(p), size(op, 1))
+        mul!(y, op, B * p)
+        return sum(abs2, y)
+    end
+    return f, _start()
+end
+
 # The cases test/ext/enzyme_threaded_ext.jl runs under `CpuThreaded` besides `THREADED`, each
 # naming the `CpuThreaded` rule it must enter: the critic's reproducers of S2.2 (an operand
 # overwritten after the call, `Active` scalars, the ghost operators' tuples, a scalar in a
-# matrix-free form).
+# matrix-free form), and the reductions `_team_partials!` sums besides `_build_dot`'s.
 const THREADED_CASES = (
     (hook = "_threaded_broadcast_overwrite", kind = "fixed",
-        build = _build_broadcast_overwrite, rule = "_static_bands!"),
+        build = _build_broadcast_overwrite, rule = "_static_bands!", team = "_team_bands!"),
     (hook = "_threaded_unit_overwrite_x", kind = "closure", build = _build_unit_overwrite_x,
-        rule = "_threaded_bands_ref!"),
+        rule = "_threaded_bands_ref!", team = "_team_band_colour!"),
     (hook = "_threaded_kron_scaled", kind = "fixed", build = _build_kron_scaled,
         rule = "_kron_fused!"),
     (hook = "_threaded_ghost_backward", kind = "fixed", build = _build_ghost_backward,
@@ -578,7 +644,30 @@ const THREADED_CASES = (
     (hook = "_threaded_nested_shift", kind = "fixed", build = _build_run_bands,
         rule = "_run_bands!"),
     (hook = "_threaded_nested_kron", kind = "fixed", build = _build_kron_scaled,
-        rule = "_kron_fused!")
+        rule = "_kron_fused!"),
+    (hook = "_threaded_ghost_mf", kind = "fixed", build = _build_ghost_mf,
+        rule = "_ghost_mf_walk_band!", team = "_team_bands!"),
+    (hook = "_threaded_dot_line", kind = "fixed", build = _build_dot_line,
+        rule = "_static_partials!", team = "_team_partials!"),
+    (hook = "_threaded_dot_masked", kind = "fixed", build = _build_dot_masked,
+        rule = "_static_partials!", team = "_team_partials!"),
+    # A `Float64` beside an array in the `Broadcasted`: by value, the team's call fails
+    # Enzyme's calling convention, so it crosses behind a `Ref` as `CpuThreaded`'s does.
+    (hook = "_team_broadcast_scalar", kind = "fixed", build = _build_broadcast,
+        rule = "_static_bands!", team = "_team_bands!"),
+    # Sweep kernels capturing an array and a `Float64`, constant or from the parameters: the
+    # team's runners take them behind a `Ref`, as `CpuThreaded`'s do.
+    (hook = "_team_for_const_capture", kind = "closure", build = _build_const_capture,
+        rule = "_static_for!", team = "_team_for!"),
+    (hook = "_team_for_mixed_capture", kind = "closure", build = _build_mixed_capture,
+        rule = "_static_for!", team = "_team_for!"),
+    (hook = "_team_scatter_capture", kind = "closure", build = _build_scatter_capture,
+        rule = "_static_scatter_for!", team = "_team_scatter_for!"),
+    # The rows of `semidiscretize_rhs`'s CSR product, a closure of the same shape, called
+    # directly: the nested modes would share one `SemidiscretizeRHS`'s buffers between
+    # threads. Team only: `CpuThreaded` keeps that product serial (`_rhs_csr`).
+    (hook = "_team_csr_spmv", kind = "closure", build = _build_csr_values,
+        rule = "_team_for!", team = "_team_for!")
 )
 
 # Three summands assembled into one matrix on a 9 x 9 non-uniform mesh, the coefficient from
@@ -605,8 +694,14 @@ const ASSEMBLY_REVERSE_CASES = (
     (hook = "_threaded_three_summands", kind = "closure", build = _build_three_summands,
         rule = "_threaded_bands_ref!", policy = :CpuThreaded),
     (hook = "_batch_three_summands", kind = "closure", build = _build_three_summands,
-        rule = "_batch_bilinear_band_replay!", policy = :CpuPolyester)
+        rule = "_batch_bilinear_band_replay!", policy = :CpuPolyester),
+    (hook = "_team_three_summands", kind = "closure", build = _build_three_summands,
+        rule = "_team_band_colour!", policy = :CpuThreadTeams)
 )
+
+# The rule `c` must enter under `CpuThreadTeams`: its `team` field, else its `rule`, else
+# its `hook`, as `run_child` defaults it.
+team_rule(c) = get(c, :team, get(c, :rule, c.hook))
 
 function case(hook::AbstractString)
     for c in (CASES..., THREADED..., CAPTURES..., THREADED_CASES..., ASSEMBLY_REVERSE_CASES...)
@@ -701,13 +796,14 @@ end
     evaluate(c; policy, mode, rule) -> NamedTuple
 
 Run one mode of the case `c` under `policy` and compare its derivative with the ForwardDiff
-oracle, lane by lane for a batch mode. Returns `status` (`"ok"` within `TOL`, `"wrong"`
-otherwise, `"throws"` when the mode raises, `"bypassed"` when a batch mode under a threaded
-policy never entered the hook's rule), `relerr` (the worst lane's), the first `error` text, and
-`entered`, whether `rule` (the case's own by default) ran during this mode.
+oracle, lane by lane for a batch mode (`:di_gap`: with direct Enzyme's, to `DI_TOL`). Returns
+`status` (`"ok"` within `TOL`, `"wrong"` otherwise, `"throws"` when the mode raises,
+`"bypassed"` when a batch mode under a threaded policy never entered the hook's rule),
+`relerr` (the worst lane's), the first `error` text, and `entered`, whether `rule` (the
+case's own by default) ran during this mode.
 """
 function evaluate(c; policy, mode::Symbol, rule::AbstractString = get(c, :rule, c.hook))
-    modes = (MODES..., BATCH_MODES..., NESTED_MODES...)
+    modes = (MODES..., BATCH_MODES..., NESTED_MODES..., DI_GAP...)
     mode in modes || throw(ArgumentError("mode must be one of $modes, got :$mode"))
     f, x = c.build(policy)
     ref = DI.gradient(f, AutoForwardDiff(), x)
@@ -721,11 +817,14 @@ function evaluate(c; policy, mode::Symbol, rule::AbstractString = get(c, :rule, 
     r = maximum(_relerr(g, w) for (g, w) in zip(got, want))
     ran = _rule_entries(rule) > entries
     entered = !(mode in (BATCH_MODES..., NESTED_MODES...)) || policy isa CpuSerial || ran
-    status = !(isfinite(r) && r <= TOL) ? "wrong" : entered ? "ok" : "bypassed"
+    tol = mode in DI_GAP ? DI_TOL : TOL
+    status = !(isfinite(r) && r <= tol) ? "wrong" : entered ? "ok" : "bypassed"
     return (status = status, relerr = r, error = "", entered = ran)
 end
 
 _mode_run(f, x, ref, ::Val{M}) where {M} = ([_gradient(f, x, Val(M))], [ref])
+_mode_run(f, x, ref, ::Val{:di_gap}) = (
+    [_gradient(f, x, Val(:di_reverse))], [_gradient(f, x, Val(:reverse))])
 _mode_run(f, x, ref, m::Val{:batch_forward}) = _batch(f, x, ref, m)
 _mode_run(f, x, ref, m::Val{:batch_reverse}) = _batch(f, x, ref, m)
 _mode_run(f, x, ref, ::Val{:nested_reverse}) = _nested(f, x, ref, :nested_reverse)
@@ -771,7 +870,7 @@ function _child_source(hook::AbstractString, modes, policy::Symbol, rule::Abstra
         _e = mktempdir()
         write(joinpath(_e, "Project.toml"), $(repr(ENZYME_TOML)))
         push!(LOAD_PATH, _e)
-        using Bramble, Polyester, Enzyme, ForwardDiff
+        using Bramble, Polyester, ThreadTeams, Enzyme, ForwardDiff
         Base.include(Main, $(repr(HARNESS_PATH)))
         for m in $(repr(Tuple(modes)))
             r = EnzymePolicyCases.evaluate(EnzymePolicyCases.case($(repr(hook)));
@@ -832,11 +931,56 @@ function run_isolated(hook::AbstractString, modes; policy::Symbol, separate = ()
     codes = Int[]
     results = Dict{Symbol, @NamedTuple{status::Symbol, relerr::Float64, entered::Bool}}()
     for g in groups
+        # A child that passed in an earlier run on the same tree is read back from
+        # BRAMBLE_CASE_CACHE, a folder the caller names per commit; CI leaves it unset.
+        file = _cache_file(policy, hook, g, check_bounds)
+        cached = file === nothing ? nothing : _read_cached(file, g)
+        if cached !== nothing
+            println(stderr, "    – $policy $hook  $(join(g, ", "))  (passed earlier)")
+            push!(codes, 0)
+            merge!(results, cached)
+            continue
+        end
+        # A line when each child starts and one when it ends, on stderr, so a long run's log
+        # shows how far it has got: `⋯` started, `✓` passed, `✗` failed with each mode's status.
+        println(stderr, "    ⋯ $policy $hook  $(join(g, ", "))")
+        flush(stderr)
+        t = time()
         code, got = run_child(hook, g; policy, rule, check_bounds)
         push!(codes, code)
         merge!(results, got)
+        secs = round(Int, time() - t)
+        ok = code == 0 && all(m -> haskey(got, m) && got[m].status == :ok && got[m].entered, g)
+        if ok
+            println(stderr, "    ✓ $policy $hook  $(join(g, ", "))  $secs s")
+        else
+            status = join(("$m=$(haskey(got, m) ? got[m].status : :missing)" for m in g), ", ")
+            println(stderr, "    ✗ $policy $hook  $status  exit $code  $secs s")
+        end
+        flush(stderr)
+        ok && file !== nothing && write(file,
+            join(("$m $(got[m].relerr) $(got[m].entered)" for m in g), '\n'))
     end
     return codes, results
+end
+
+function _cache_file(policy, hook, modes, check_bounds)
+    dir = get(ENV, "BRAMBLE_CASE_CACHE", "")
+    isempty(dir) && return nothing
+    mkpath(dir)
+    return joinpath(dir, "$policy-$(strip(hook, '!'))-$(join(modes, '+'))-cb$(something(check_bounds, "default"))")
+end
+
+# Only passed children are written, so a file holds an `:ok` result for every mode.
+function _read_cached(file, modes)
+    isfile(file) || return nothing
+    got = Dict{Symbol, @NamedTuple{status::Symbol, relerr::Float64, entered::Bool}}()
+    for line in eachline(file)
+        mode, relerr, entered = split(line)
+        got[Symbol(mode)] = (status = :ok, relerr = parse(Float64, relerr),
+            entered = parse(Bool, entered))
+    end
+    return all(m -> haskey(got, m), modes) ? got : nothing
 end
 
 end # module

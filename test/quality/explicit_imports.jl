@@ -6,15 +6,16 @@ using ExplicitImports
 using Polyester: Polyester
 using Kronecker: Kronecker
 using SparseMatricesCSR: SparseMatricesCSR
+using ThreadTeams: ThreadTeams
 
 # What Bramble and its extensions take from other modules, and how.
 #
 # The package already writes every import as `using X: a, b` rather than bare `using X`, and
 # already has none unused -- so this file is a ratchet, not a cleanup: it fails when a new
 # import drifts from that, not today. Coverage depends on which extensions are loaded when
-# this runs. `BramblePolyesterExt`, `BrambleKroneckerExt` and
-# `BrambleSparseMatricesCSRExt` are always checked: this file loads `Polyester`, `Kronecker`
-# and `SparseMatricesCSR` itself, then asserts the three extensions are there.
+# this runs. `BramblePolyesterExt`, `BrambleKroneckerExt`, `BrambleSparseMatricesCSRExt`
+# and `BrambleThreadTeamsExt` are always checked: this file loads `Polyester`, `Kronecker`,
+# `SparseMatricesCSR` and `ThreadTeams` itself, then asserts the four extensions are there.
 # `test/utils/backends.jl` loads Metal incidentally on Apple Silicon even in the unit group,
 # so `BrambleMetalExt` is usually checked too; the rest are reached only when the "ext"/"full" group has loaded
 # their triggers earlier in the same process. Every ignore entry below was verified against
@@ -33,6 +34,7 @@ using SparseMatricesCSR: SparseMatricesCSR
     @testset "Extension triggers are loaded" begin
         @test Base.get_extension(Bramble, :BramblePolyesterExt) !== nothing
         @test Base.get_extension(Bramble, :BrambleKroneckerExt) !== nothing
+        @test Base.get_extension(Bramble, :BrambleThreadTeamsExt) !== nothing
         @test Base.get_extension(Bramble, :BrambleSparseMatricesCSRExt) !== nothing
     end
 
@@ -130,6 +132,14 @@ using SparseMatricesCSR: SparseMatricesCSR
                 # the same body `_threaded_broadcast!` already runs under `Threads.@threads`
                 # (src/space/vectorelement.jl). Neither exported nor public.
                 :_broadcast_band!,
+                # `_difference_band_adjoint!`, `_difference_spacing_adjoint!`,
+                # `_difference_band_spacing_tangent!` (BrambleEnzymeExt): the per-band
+                # transpose and tangent bodies of the difference sweep
+                # (src/operators/difference.jl), which the extension's Enzyme rules run band
+                # by band. Neither exported nor public.
+                :_difference_band_adjoint!,
+                :_difference_spacing_adjoint!,
+                :_difference_band_spacing_tangent!,
                 # `ReplaySink`, `_PairReplaySink`, `_DiagonalReplayTarget`, `ActionSink`,
                 # `_PairActionSink` (BramblePolyesterExt): the sink and target
                 # types the warmed-refill replay and the matrix-free product pass between
@@ -189,6 +199,9 @@ using SparseMatricesCSR: SparseMatricesCSR
                 # the `CpuThreaded` reduction, which the unmasked `_batch_dot` hooks return at
                 # one thread, so the three CPU policies agree bitwise there.
                 :_threaded_dot,
+                # `_partials` (src/utils/linear_algebra.jl): a task's reused partial-sum
+                # buffer, shared with `CpuThreadTeams` so a warm reduction allocates nothing.
+                :_partials,
                 # `BlasInt`, `@blasfunc`, `libblastrampoline` (BrambleKroneckerExt): the `ccall`
                 # vocabulary of its direct LAPACK bindings (`sygvd`, `potrf`, `gges3`, which
                 # `LinearAlgebra.LAPACK` does not wrap for the shapes the fast diagonalisation
@@ -455,6 +468,9 @@ using SparseMatricesCSR: SparseMatricesCSR
                 :_batch_csr_spmv!,
                 :_batch_kron_lines!,
                 :_batch_mf_bands!,
+                # `_team_chunks!` (BrambleThreadTeamsExt): the one hook `src/utils/team.jl`
+                # hands the team its chunks through, extended here rather than called.
+                :_team_chunks!,
                 # `semidiscretize_rhs` (the precompile workload): called as
                 # `Bramble.semidiscretize_rhs` to warm the right-hand-side closure; not public.
                 :semidiscretize_rhs,
@@ -510,6 +526,10 @@ using SparseMatricesCSR: SparseMatricesCSR
                 :_stencil_step,
                 :_stencil_boundary_dim,
                 :_write_components!,
+                # `_check_int32_extent` (src/utils/device_kernels.jl): the host-side entry
+                # count check every `Int32`-index launcher calls before it launches
+                # (gpena/Bramble.jl#714). Not public.
+                :_check_int32_extent,
                 # The direction/stencil-kind dispatch types the fused vector-calculus and
                 # difference kernels are parametrised over (src/operators/stencil.jl,
                 # src/operators/difference.jl) -- named in the `@kernel`s' own method
@@ -719,7 +739,103 @@ using SparseMatricesCSR: SparseMatricesCSR
                 # factored-product predicates): keeps inference from specialising a
                 # type-level predicate that folds to a constant (#763, #765); Base has no
                 # public spelling for it.
-                Symbol("@nospecializeinfer")
+                Symbol("@nospecializeinfer"),
+                # The names below are reached only from extensions whose triggers the
+                # quality group never loads (Enzyme, Makie, Meshes, ChainRulesCore), so this
+                # list went unchecked for them until verify_subplan's `--quality` loaded
+                # every trigger.
+                #
+                # `_pde_solve_adjoint`, `_check_square_for_adjoint` (BrambleChainRulesExt,
+                # BrambleEnzymeExt): the adjoint solve and its squareness check that both AD
+                # extensions' `pde_solve` rules share.
+                :_pde_solve_adjoint,
+                :_check_square_for_adjoint,
+                # BrambleEnzymeExt, BrambleEnzymePolyesterExt: the Bramble internals their
+                # rules run or name in method signatures, namely the band, colour and static
+                # sweeps of the threaded policies, the per-band average and difference bodies
+                # and their adjoints, the matrix-free plan and passes, the assembly and
+                # replay targets, and the solver and level-set helpers. None is public.
+                :AbstractMeshType,
+                :ActionSink,
+                :BilinearForm,
+                :GhostMatrixFreeOperator,
+                :SeparableWeights,
+                :_ActionTarget,
+                :_AssemblyCache,
+                :_BandArg,
+                :_BilinearPoint,
+                :_FillBlock,
+                :_LinearPoint,
+                :_MFFusedPlan,
+                :_MFPass,
+                :_MF_BAND,
+                :_MF_NO_COLLECT,
+                :_ReplayTarget,
+                :_assemble_relation,
+                :_average_band!,
+                :_average_band_adjoint!,
+                :_band_range,
+                :_band_unbox,
+                :_centered_average_band!,
+                :_centered_average_band_adjoint!,
+                :_conj_border,
+                :_copy_markers,
+                :_corner_entry,
+                :_cut_band!,
+                :_dense_block_solve,
+                :_difference_band!,
+                :_gmg_solve_loop,
+                :_in_threaded_region,
+                :_kron_diag,
+                :_kron_fused!,
+                :_kron_line_band!,
+                :_kron_term,
+                :_launch_band_colour!,
+                :_launch_band_replay!,
+                :_launch_colour!,
+                :_launch_colour_replay!,
+                :_launch_cut_band_colour!,
+                :_levelset_box_bounds,
+                :_levelset_grid,
+                :_mask_word,
+                :_mf_apply_parts!,
+                :_mf_plan,
+                :_mf_run_bands!,
+                :_mf_with_geom,
+                :_nonsingular,
+                :_refresh!,
+                :_replay_point!,
+                :_run_bands!,
+                :_scatter_linear_point!,
+                :_static_band_colour!,
+                :_static_bands!,
+                :_static_colour!,
+                :_static_cut_band_colour!,
+                :_static_for!,
+                :_static_partials!,
+                :_static_scatter_for!,
+                :_threaded_bands_ref!,
+                # `EnzymeRules.forward`/`inactive`/`inactive_kwarg`/`inactive_type`,
+                # `Enzyme.guess_activity`: more of the custom-rule interface, extended the
+                # same way as `augmented_primal` above.
+                :forward,
+                :inactive,
+                :inactive_kwarg,
+                :inactive_type,
+                :guess_activity,
+                # `Core.MethodInstance` (BrambleEnzymeExt, BrambleEnzymePolyesterExt): one
+                # member of the `_Opaque` union of values the rules treat as constants.
+                :MethodInstance,
+                # `physical_mesh`, `_is_polygon_trial`, `_polygon_element`,
+                # `_physical_values` (BrambleMakieExt): what `_ghost_plot_data` reads off a
+                # ghost-space element to plot it.
+                :physical_mesh,
+                :_is_polygon_trial,
+                :_polygon_element,
+                :_physical_values,
+                # `Base.CoreLogging` (BrambleMeshesExt): silences `Meshes.viz` in the
+                # precompile workload with `with_logger(NullLogger())`.
+                :CoreLogging
             )
         ) === nothing
     end

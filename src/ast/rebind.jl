@@ -31,10 +31,10 @@ A grid function captured inside a Julia closure (`x -> sₕ(x)`, a source functi
 invisible to the AST and is not rebound, nor is a component view (`sₕ(1)`), a new object
 at every call.
 """
-# The passes `form` runs after `simplify_ast` read the types of the scalars and data, so
-# they run again on the rebound tree: a constant scale beside a coefficient that turned
-# complex is widened as `form` widens it, or every point of a refill boxes.
 function _replace_grid_function(a::BilinearForm{D}, p::Pair) where {D}
+    # The passes `form` runs after `simplify_ast` read the types of the scalars and data, so
+    # they run again on the rebound tree: a constant scale beside a coefficient that turned
+    # complex is widened as `form` widens it, or every point of a refill boxes.
     rebound = _rebind(a.ast, p.first, p.second)
     rebound === a.ast && return a
     W, V = a.trial_space, a.test_space

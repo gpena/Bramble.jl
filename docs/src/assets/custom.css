@@ -1,3 +1,67 @@
+/* Reading type. MaterialDocs uses Material 3's body tracking (+0.03em), and every element
+   inherits it from <body>: prose, headings, code and output all print loosely spaced.
+   Inter needs none at body size, and Inter Tight headings are already set tight. */
+:root {
+  --md-sys-typescale-body-large-tracking: 0;
+}
+
+/* Without the tracking a line holds more characters, so the theme's prose width ran to
+   ninety-odd. 38rem keeps it near eighty; code and figures keep the full column. */
+.md-article p,
+.md-article li {
+  max-width: 38rem;
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+
+.md-article .md-heading {
+  letter-spacing: 0;
+  text-wrap: balance;
+}
+
+/* With tracking gone, browsers turn on JetBrains Mono's ligatures, and `->` would print
+   as an arrow nobody can type. Code shows the characters it contains. */
+.md-article code,
+.md-article pre {
+  font-variant-ligatures: none;
+}
+
+/* Parts of the page the theme leaves to the browser. */
+::selection {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.md-article a {
+  text-underline-offset: 0.2em;
+}
+
+.md-article p a:hover,
+.md-article li a:hover {
+  text-decoration: underline;
+}
+
+.md-article a:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.md-article table {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The heading's "#" link is a 19px-wide target; padding brings it past 24px. */
+.md-heading-anchor {
+  padding-inline: 0.15em;
+}
+
+/* MaterialDocs dims the docstring "source" link to 0.7 opacity, which leaves 12px text
+   at 3.5:1 in the light theme. At full opacity it is 6.5:1. */
+.md-docstring-source {
+  opacity: 1;
+}
+
 /* Home-page hero and feature cards. Colours come from MaterialDocs' --md-sys-* tokens,
    so light and dark follow the arctic palette without per-theme overrides. */
 
@@ -14,8 +78,10 @@
 .bramble-hero-lede {
   max-width: 40rem;
   margin: 0.75rem auto 1.25rem;
-  font-size: 1.15rem;
-  color: var(--md-sys-color-on-surface-variant);
+  font-size: 1.2rem;
+  line-height: 1.5;
+  color: var(--md-sys-color-on-surface);
+  text-wrap: balance;
 }
 
 .bramble-hero-actions p {
@@ -40,6 +106,11 @@
   color: var(--md-sys-color-on-secondary-container);
 }
 
+.md-article .bramble-hero-actions p,
+.md-article .bramble-badges {
+  max-width: none;
+}
+
 .bramble-badges {
   display: flex;
   flex-wrap: wrap;
@@ -50,12 +121,16 @@
 
 .bramble-home-cards {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 1rem;
   margin: 0 0 2rem;
 }
 
+/* A card is one link: its bold title's link is stretched over the whole card, so the
+   hover border promises a click the card actually takes. Titles stay in the text colour
+   and turn blue on hover, leaving blue to the real links on the page. */
 .bramble-card {
+  position: relative;
   padding: 1rem 1.2rem;
   border-radius: 12px;
   background: var(--md-sys-color-surface-container);
@@ -66,26 +141,56 @@
   border-color: var(--md-sys-color-primary);
 }
 
+.bramble-card:has(strong > a:focus-visible) {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+
 .bramble-card p {
   margin: 0.3rem 0;
   color: var(--md-sys-color-on-surface-variant);
 }
 
-.bramble-card p:first-child a {
-  color: var(--md-sys-color-primary);
+.bramble-card strong > a {
+  color: var(--md-sys-color-on-surface);
+  font-weight: 600;
   text-decoration: none;
 }
 
-@media (max-width: 640px) {
+.bramble-card strong > a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.bramble-card strong > a:hover,
+.bramble-card strong > a:focus-visible {
+  text-decoration: none;
+  outline: none;
+}
+
+.bramble-card:hover strong > a {
+  color: var(--md-sys-color-primary);
+}
+
+@media (max-width: 900px) {
   .bramble-home-cards { grid-template-columns: 1fr; }
 }
 
 /* Display equations sit in the text flow: no tinted box. Overflow and centring stay
-   from MaterialDocs, so a long equation still scrolls on a phone. */
+   from MaterialDocs, so a long equation still scrolls on a phone. A shade appears at
+   whichever edge has more equation behind it; the page-coloured covers scroll with the
+   content and hide the shade once that edge is reached. */
 .md-math-display {
   padding: 0.5rem 0;
-  background: transparent;
   border-radius: 0;
+  background:
+    linear-gradient(to right, var(--md-sys-color-surface) 30%, transparent) left / 2rem 100% no-repeat local,
+    linear-gradient(to left, var(--md-sys-color-surface) 30%, transparent) right / 2rem 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--md-sys-color-on-surface) 18%, transparent), transparent) left / 0.75rem 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--md-sys-color-on-surface) 18%, transparent), transparent) right / 0.75rem 100% no-repeat scroll;
+  scrollbar-width: thin;
 }
 
 /* Sidebar: MaterialDocs gives nested sections no indent and hides only the links of a
@@ -120,8 +225,36 @@ pre.md-output-text {
   padding: 1rem;
   font-family: var(--md-sys-typescale-body-large-code-font);
   font-size: 0.8125rem;
+  line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* Code and the output it prints share one frame: the code on the tinted ground above, its
+   output on the page ground below, so the two no longer read as two code listings. */
+.md-multi-output > .md-code-block:has(+ pre.md-output-text) {
+  margin-bottom: 0;
+}
+
+.md-multi-output > .md-code-block:has(+ pre.md-output-text) pre {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.md-multi-output > .md-code-block + pre.md-output-text {
+  margin-top: 0;
+  background: transparent;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-top: none;
+  border-radius: 0 0 var(--md-sys-shape-corner-extra-small) var(--md-sys-shape-corner-extra-small);
+}
+
+/* Docstring names print as plain bold code, not as a tinted chip. */
+.md-docstring-binding code {
+  background: none;
+  color: var(--md-sys-color-on-surface);
+  padding: 0;
+  font-size: 1rem;
 }
 
 /* Home-page gallery: six figure cards, each an image above a linked title. */
@@ -143,9 +276,14 @@ pre.md-output-text {
   border-radius: 8px;
 }
 
-.bramble-gallery .bramble-card p a {
-  color: var(--md-sys-color-primary);
-  text-decoration: none;
+/* The caption under each image repeats its alt text, which the card's title and line
+   below already say. */
+.bramble-gallery .bramble-card figcaption {
+  display: none;
+}
+
+.bramble-gallery .bramble-card figure {
+  margin: 0 0 0.6rem;
 }
 
 @media (max-width: 900px) {

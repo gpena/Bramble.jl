@@ -346,27 +346,7 @@ function _pc_form_reaction(::Val{1})
     S = interval(0.0, 1.0)
     Ω = domain(S, :boundary => boundary_symbols(S))
     Ωₕ = mesh(Ω, 8, false)
-    return _pc_form_reaction(gridspace(Ωₕ))
-end
-
-function _pc_form_reaction(::Val{2})
-    S = interval(0.0, 1.0) × interval(0.0, 1.0)
-    Ω = domain(S, :boundary => boundary_symbols(S))
-    Wₕ = gridspace(mesh(Ω, (8, 8), (false, false)))
-    a = form(Wₕ, Wₕ, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
-    fₕ = element(Wₕ, 1.0)
-    l = form(Wₕ, v -> innerₕ(fₕ, v))
-    A = assemble(a)
-    reaction_density(A, assemble(l), element(Wₕ, 1.0); marker = :boundary)
-    assemble_add!(A, a, 0.5)
-    precompile(assemble_add!, (typeof(A), typeof(a), typeof(0.5)))
-
-    aκ = form(Wₕ, Wₕ, (u, v) -> 2.0 * inner₊(∇ₕ(u), ∇ₕ(v)))
-    assemble(aκ; dirichlet = :boundary)
-    return nothing
-end
-
-function _pc_form_reaction(Wₕ::ScalarGridSpace)
+    Wₕ = gridspace(Ωₕ)
     a = form(Wₕ, Wₕ, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
     fₕ = element(Wₕ, 1.0)
     l = form(Wₕ, v -> innerₕ(fₕ, v))
@@ -396,6 +376,23 @@ function _pc_form_reaction(Wₕ::ScalarGridSpace)
     )
 
     # A constant times the Laplacian, an `OperatorScale` AST no other session builds.
+    aκ = form(Wₕ, Wₕ, (u, v) -> 2.0 * inner₊(∇ₕ(u), ∇ₕ(v)))
+    assemble(aκ; dirichlet = :boundary)
+    return nothing
+end
+
+function _pc_form_reaction(::Val{2})
+    S = interval(0.0, 1.0) × interval(0.0, 1.0)
+    Ω = domain(S, :boundary => boundary_symbols(S))
+    Wₕ = gridspace(mesh(Ω, (8, 8), (false, false)))
+    a = form(Wₕ, Wₕ, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
+    fₕ = element(Wₕ, 1.0)
+    l = form(Wₕ, v -> innerₕ(fₕ, v))
+    A = assemble(a)
+    reaction_density(A, assemble(l), element(Wₕ, 1.0); marker = :boundary)
+    assemble_add!(A, a, 0.5)
+    precompile(assemble_add!, (typeof(A), typeof(a), typeof(0.5)))
+
     aκ = form(Wₕ, Wₕ, (u, v) -> 2.0 * inner₊(∇ₕ(u), ∇ₕ(v)))
     assemble(aκ; dirichlet = :boundary)
     return nothing
@@ -477,44 +474,39 @@ end
 # and 3D spaces. Float64 only. The meshes are non-uniform (`false`), over the default domain.
 function _pc_form_nested(::Val{1})
     Ωₕ = mesh(domain(interval(0.0, 1.0)), 9, false)
-    _pc_form_nested(Ωₕ, Val(1))
-    _pc_ghost_partial(Ωₕ)
+    Wₕ = gridspace(Ωₕ)
+    _pc_nested_plain(Wₕ)
+    # The facet row `jumpₙ(Δₕ(u))` on a plain space, its markers a tuple: the facet checks of
+    # a space with no ghost layer, which the ghost sessions below do not take.
+    assemble(form(Wₕ, Wₕ, (u, v) -> inner_Γ(jumpₙ(Δₕ(u)), v; markers = (:xmin,))))
+    _pc_nested_relations(gridspace(Ωₕ; ghosts = :boundary), Val(1))
+
+    # A ghost space on a partial facet set, as the tutorials build it (Robin data on the
+    # ghosted facet, the Dirichlet side left to `assemble`): the `dirichlet` keyword on a
+    # constrained space takes the row path of src/assembly/ghost_assembly.jl, which the
+    # `:boundary` sessions above do not (gpena/Bramble.jl#906). In 1D, where it reaches the
+    # same methods as on the tutorials' `ghosts = (:xmax, :ymax)`.
+    C = constrained(gridspace(Ωₕ; ghosts = (:xmax,)), u -> (:xmax => u + ∂ₙ(u) => 0.5,))
+    a = form(C, C, (u, v) -> innerₕ(-1.0 * Δₕ(u), v))
+    l = form(C, v -> innerₕ(x -> 1.0, v))
+    assemble(a, l; dirichlet = (:xmin => x -> 0.0,), symmetrize = true)
     return nothing
 end
 
 function _pc_form_nested(::Val{2})
     Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (7, 6), (false, false))
-    return _pc_form_nested(Ωₕ, Val(2))
-end
-
-function _pc_form_nested(Ωₕ::AbstractMeshType, dim_val::Val)
-    _pc_nested_plain(gridspace(Ωₕ), dim_val)
-    _pc_nested_facet(gridspace(Ωₕ), dim_val)
-    _pc_nested_relations(gridspace(Ωₕ; ghosts = :boundary), dim_val)
-    return nothing
-end
-
-function _pc_nested_plain(Wₕ::ScalarGridSpace, dim_val::Val)
-    assemble(form(Wₕ, Wₕ, (u, v) -> innerₕ(Δₕ(u), v)))
-    assemble(form(Wₕ, Wₕ, (u, v) -> innerₕ(Δₕ(Δₕ(u)), v)))
-    _pc_nested_mixed(Wₕ, dim_val)
-    return nothing
-end
-
-# The facet row `jumpₙ(Δₕ(u))` on a plain space, its markers a tuple: the facet checks of
-# a space with no ghost layer, which the ghost sessions below do not take.
-function _pc_nested_facet(Wₕ::ScalarGridSpace, ::Val{1})
-    assemble(form(Wₕ, Wₕ, (u, v) -> inner_Γ(jumpₙ(Δₕ(u)), v; markers = (:xmin,))))
-    return nothing
-end
-_pc_nested_facet(Wₕ, ::Val{2}) = nothing
-
-# The mixed second differences need two directions.
-_pc_nested_mixed(Wₕ, ::Val{1}) = nothing
-
-function _pc_nested_mixed(Wₕ, ::Val{2})
+    Wₕ = gridspace(Ωₕ)
+    _pc_nested_plain(Wₕ)
+    # The mixed second differences need two directions.
     assemble(form(Wₕ, Wₕ, (u, v) -> innerₕ(Dcₓ(Dcᵧ(u)), v)))
     assemble(form(Wₕ, Wₕ, (u, v) -> innerₕ(D̽ₓ(D̽ᵧ(u)), v)))
+    _pc_nested_relations(gridspace(Ωₕ; ghosts = :boundary), Val(2))
+    return nothing
+end
+
+function _pc_nested_plain(Wₕ::ScalarGridSpace)
+    assemble(form(Wₕ, Wₕ, (u, v) -> innerₕ(Δₕ(u), v)))
+    assemble(form(Wₕ, Wₕ, (u, v) -> innerₕ(Δₕ(Δₕ(u)), v)))
     return nothing
 end
 
@@ -573,19 +565,6 @@ function _pc_nested_constrained(C::GhostGridSpace)
     assemble(form(C, C, (u, v) -> innerₕ(u, Δₕ(v))))
     assemble(form(C, C, (u, v) -> inner_Γ(∂ₙ(u), v; markers = :boundary)))
     assemble(form(C, C, (u, v) -> inner_Γ(jumpₙ(Δₕ(u)), v; markers = :boundary)))
-    return nothing
-end
-
-# A ghost space on a partial facet set, as the tutorials build it (Robin data on the ghosted
-# facet, the Dirichlet side left to `assemble`): the `dirichlet` keyword on a constrained
-# space takes the row path of src/assembly/ghost_assembly.jl, which the `:boundary` sessions
-# above do not (gpena/Bramble.jl#906). In 1D, where it reaches the same methods as on the
-# tutorials' `ghosts = (:xmax, :ymax)`.
-function _pc_ghost_partial(Ωₕ::AbstractMeshType{1})
-    C = constrained(gridspace(Ωₕ; ghosts = (:xmax,)), u -> (:xmax => u + ∂ₙ(u) => 0.5,))
-    a = form(C, C, (u, v) -> innerₕ(-1.0 * Δₕ(u), v))
-    l = form(C, v -> innerₕ(x -> 1.0, v))
-    assemble(a, l; dirichlet = (:xmin => x -> 0.0,), symmetrize = true)
     return nothing
 end
 

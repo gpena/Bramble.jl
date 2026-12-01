@@ -45,13 +45,13 @@ const TEST_GROUP = get(ENV, "BRAMBLE_TEST_GROUP", "all")
 # `backends` groups) to one of two parts, and the `backends`
 # group's AD block to one of six more, which Weekly.yml runs on separate runners: `ext-solvers`
 # is the plotting, solver and Kronecker files, `ext-polyester` the Polyester files, and `ad-1`
-# to `ad-6` the AD files (`ENZYME_FILE_SHARDS`). Unset runs everything, which is what every local run does; the quality, gpu,
+# to `ad-7` the AD files (`ENZYME_FILE_SHARDS`). Unset runs everything, which is what every local run does; the quality, gpu,
 # examples and grids blocks ignore it. The gate sits at the include sites in
 # test/runtests.jl and test/form/runtests.jl, through `in_shard`.
 const TEST_SHARD = get(ENV, "BRAMBLE_TEST_SHARD", "")
 
 const TEST_SHARDS = ("forms-1", "forms-2", "ghost", "rest", "ext-solvers", "ext-polyester", "ad-1",
-    "ad-2", "ad-3", "ad-4", "ad-5", "ad-6")
+    "ad-2", "ad-3", "ad-4", "ad-5", "ad-6", "ad-7")
 
 """
     in_shard(name)
@@ -121,6 +121,13 @@ end
 # guards nested inside two of them travel with their property, which is right: a guard that
 # a property is not vacuously true has no job in a run where the property does not execute.
 const WITH_SLOW_TESTS = TEST_GROUP in ("all", "slow", "full", "grids")
+
+# Whether the tests load AppleAccelerate and call it: on macOS, and only before Julia 1.14.
+# On 1.14 every libSparse wrapper in AppleAccelerate 0.7.0 throws `UndefVarError: arg1`, a
+# macro hygiene bug (JuliaLinearAlgebra/AppleAccelerate.jl#234). Once a release with the
+# fix is out, raise the AppleAccelerate compat floor to it and drop the `VERSION` check.
+# `v"1.14-"` and not `v"1.14"`, so that the 1.14 prereleases count too.
+const WITH_ACCELERATE = Sys.isapple() && VERSION < v"1.14-"
 
 # Combinatorial grids (gpena/Bramble.jl#789). A test that checks every combination of a few
 # lists (operator pairs, taps over operands, form cases) compiles a form per combination, so
@@ -244,8 +251,9 @@ end
 
 # The machine's memory and the `--heap-size-hint` the test process got, once at the top of
 # the trace, so a high run can be checked against the runner it got. A hint of 0 means none
-# was passed.
-if TRACE_TESTS
+# was passed. The Enzyme children of runtests.jl (`BRAMBLE_TEST_CHILD`) inherit the parent's
+# flags, so the parent's line covers them.
+if TRACE_TESTS && !haskey(ENV, "BRAMBLE_TEST_CHILD")
     let total_gb = Sys.total_memory() / 1024^3
         hint_gb = Base.JLOptions().heap_size_hint / 1024^3
         budget = MAXRSS_BUDGET_GB === nothing ? "none" : "$(MAXRSS_BUDGET_GB) GB"
@@ -509,6 +517,7 @@ const ENZYME_FILES = (
     "ext/enzyme_polyester_ext.jl",
     "ext/enzyme_polyester_hooks.jl",
     "ext/enzyme_threaded_ext.jl",
+    "ext/enzyme_threadteams_ext.jl",
     "ext/enzyme_forward_assembly.jl",
     "ext/enzyme_relations.jl",
     "ext/enzyme_relations_composite.jl",
@@ -540,8 +549,9 @@ isempty(TEST_FILE) || TEST_FILE in ENZYME_FILES ||
 # The two corner files of enzyme_relations_composite.jl's cells (#1226) run about 9 minutes
 # each locally. They go on `ad-1`, the shard with one file, rather than `ad-3`, which holds
 # six. The upstream pins go on `ad-4`, the shortest shard on the 2026-11-27 Weekly run
-# (68 minutes).
-const AD_SHARDS = ("ad-1", "ad-2", "ad-3", "ad-4", "ad-5", "ad-6")
+# (68 minutes). The `CpuThreadTeams` half of enzyme_threaded_ext.jl has `ad-7` to itself: with
+# it, `ad-3` passed 3.5 hours on the 2026-11-30 Weekly run.
+const AD_SHARDS = ("ad-1", "ad-2", "ad-3", "ad-4", "ad-5", "ad-6", "ad-7")
 const ENZYME_FILE_SHARDS = Dict(
     "ext/enzyme_polyester_hooks.jl" => "ad-1",
     "ext/enzyme_relations_corner.jl" => "ad-1",
@@ -549,6 +559,7 @@ const ENZYME_FILE_SHARDS = Dict(
     "space/ad_coverage.jl" => ("ad-2", "ad-5", "ad-6"),
     "ext/enzyme_polyester_ext.jl" => "ad-3",
     "ext/enzyme_threaded_ext.jl" => "ad-3",
+    "ext/enzyme_threadteams_ext.jl" => "ad-7",
     "ext/enzyme_relations.jl" => "ad-3",
     "ext/enzyme_relations_composite.jl" => "ad-3",
     "ext/enzyme_relations_threaded.jl" => "ad-3",
