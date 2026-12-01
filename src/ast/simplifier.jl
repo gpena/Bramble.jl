@@ -138,14 +138,13 @@ end
 # each converts to the space's element type on its own when assembled. Decided by dispatch
 # on the types, so it compiles to a constant: as `isa` tests on the values, the `Union`s
 # were built at run time and `form` allocated 512 B more for one grid-function coefficient.
-@inline _folds(a, b) = _folds(a) && _folds(b) && !_sign_clash(a, b)
+@inline _folds(a, b) = _folds(a) && _folds(b) && !_sign_clash_types(typeof(a), typeof(b))
 @inline _unsigned_parts(::Type) = false
 @inline _unsigned_parts(::Type{<:Union{Unsigned, Complex{<:Unsigned}}}) = true
 @inline _signed_parts(::Type) = false
 @inline _signed_parts(::Type{<:Union{Signed, _MinusOne, Complex{<:Signed}}}) = true
 @inline _integer_complex(::Type) = false
 @inline _integer_complex(::Type{<:Complex{<:Integer}}) = true
-@inline _sign_clash(a, b) = _sign_clash_types(typeof(a), typeof(b))
 @inline function _sign_clash_types(A::Type, B::Type)
     _unsigned_parts(A) && _signed_parts(B) && return true
     _signed_parts(A) && _unsigned_parts(B) && return true
@@ -311,14 +310,16 @@ end
 
 # --- Sums: one generated body each (gpena/Bramble.jl#763) ---------------------------- #
 
-# The expression simplifying the node of type `T` reached as `path`. The generators below
-# call it, so it is defined before them.
-function _simplified_sum_expr(@nospecialize(T), path)
-    T <: OperatorAdd || return :(simplify_ast($path))
+# The expression rebuilding the tree of `N` nodes (`OperatorAdd` or `_Split`, both with
+# `left_op` and `right_op`) in the node of type `T` reached as `path` as `OperatorAdd`s with
+# a zero operand dropped, `piece(p)` the expression for each piece `p` that is not an `N`.
+# The generators below call it, so it is defined before them.
+function _rebuilt_sum_expr(@nospecialize(T), path, ::Type{N}, piece) where {N}
+    T <: N || return piece(path)
     l, r = gensym(:l), gensym(:r)
     return quote
-        $l = $(_simplified_sum_expr(fieldtype(T, :left_op), :($path.left_op)))
-        $r = $(_simplified_sum_expr(fieldtype(T, :right_op), :($path.right_op)))
+        $l = $(_rebuilt_sum_expr(fieldtype(T, :left_op), :($path.left_op), N, piece))
+        $r = $(_rebuilt_sum_expr(fieldtype(T, :right_op), :($path.right_op), N, piece))
         $(_sum_dropping_zeros(l, r))
     end
 end
@@ -331,7 +332,7 @@ _sum_dropping_zeros(l, r) = :($l isa ZeroOperator ? $r :
 # over `left_op` and `right_op` would. A sum whose terms come back unchanged is rebuilt
 # equal (`===`) to itself.
 @generated function simplify_ast(op::OperatorAdd)
-    return _simplified_sum_expr(op, :op)
+    return _rebuilt_sum_expr(op, :op, OperatorAdd, p -> :(simplify_ast($p)))
 end
 
 # The expression distributing over every sum in the node of type `T` reached as `path` that
@@ -573,8 +574,8 @@ end
 # fold (a run-time component index), inference merges two tuples into one abstract tuple, but
 # keeps two structs as a `Union`, as it keeps the two sums the gate would build.
 struct _Split{L, R}
-    left::L
-    right::R
+    left_op::L
+    right_op::R
 end
 
 @generated function _mixing_split(x)
@@ -586,17 +587,8 @@ end
 # as `_product_over_sums` (above) explains.
 Base.@constprop :aggressive @generated function _product_over_split(
         op::BilinearProduct, ls, r)
-    return _product_inlining(_split_expr(ls, :ls, l -> :(_bilinear_lifted(op, $l, r))))
-end
-
-function _split_expr(@nospecialize(T), path, piece)
-    T <: _Split || return piece(path)
-    l, r = gensym(:l), gensym(:r)
-    return quote
-        $l = $(_split_expr(fieldtype(T, :left), :($path.left), piece))
-        $r = $(_split_expr(fieldtype(T, :right), :($path.right), piece))
-        $(_sum_dropping_zeros(l, r))
-    end
+    return _product_inlining(_rebuilt_sum_expr(
+        ls, :ls, _Split, l -> :(_bilinear_lifted(op, $l, r))))
 end
 
 function simplify_ast(op::LinearProduct{D, W}) where {D, W}

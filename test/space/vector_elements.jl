@@ -288,6 +288,10 @@ end
         @test_throws BoundsError (u_short[CartesianIndex(5, 6)] = 1.0)
         @test_throws DimensionMismatch reshape(u_short)
         @test_throws DimensionMismatch reshape(VectorElement(zeros(31), W_2d))
+        # A composite refuses a coefficient vector one entry too long or too short.
+        n_comp = ndofs(W_2d^2)
+        @test_throws DimensionMismatch reshape(VectorElement(zeros(n_comp + 1), W_2d^2))
+        @test_throws DimensionMismatch reshape(VectorElement(zeros(n_comp - 1), W_2d^2))
 
         if WITH_3D_TESTS
             # 3D Multidimensional & Cartesian indexing (#155)

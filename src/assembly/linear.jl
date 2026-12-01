@@ -781,6 +781,9 @@ function apply_dirichlet_conditions!(
         dirichlet_components = nothing
 )
     dirichlet_labels === nothing && return b
+    # `dirichlet = ()` normalises to `((), nothing)`: no labels, so no constraint. Not
+    # `isempty`, which throws on the bare `Symbol` a caller may pass here.
+    dirichlet_labels isa Tuple{} && return b
 
     dirichlet_conditions === nothing && _throw_labels_without_conditions(dirichlet_labels)
 
