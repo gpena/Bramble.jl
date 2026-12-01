@@ -3,7 +3,7 @@ module SolversPreconditionersTests
 using Test
 using Bramble
 using Bramble: AbstractMatrixFreePreconditioner, JacobiPreconditioner, ChebyshevPreconditioner, max_eigenvalue_estimate,
-               restrict_to, jumpₓ, M₊ₓ, D₋ₓ, Dcₓ, CpuSerial, CpuThreaded
+               restrict_to, jumpₓ, M₊ₓ, D₋ₓ, Dcₓ, CpuSerial, CpuThreaded, ChebyshevSmoother, change_points!
 using LinearAlgebra: LinearAlgebra, ldiv!, diag, norm, cond, Symmetric, eigmax, isposdef
 using LinearSolve: LinearProblem, KrylovJL_CG, solve
 using AlgebraicMultigrid: AlgebraicMultigrid
@@ -398,6 +398,109 @@ end
                 @test r1 < 1e-7
                 @test 2 * i1 <= i0
             end
+        end
+    end
+end
+
+# A complex Hermitian positive definite operator (#1189): mass with a complex coefficient
+# plus diffusion, and a form whose first-order pair puts ±0.3i off the diagonal. The meshes
+# are jittered by up to ±0.3h. The eigenvalue estimate, the Chebyshev interval and the
+# Jacobi weight must come out real, and the cycles built on them must still converge.
+function _pc_hpd_mesh(D, n)
+    rng = Xoshiro(5)
+    Ω = mesh(domain(reduce(×, ntuple(_ -> interval(0.0, 1.0), D))), ntuple(_ -> n, D), ntuple(_ -> true, D))
+    h = 1 / (n - 1)
+    function pts()
+        x = collect(range(0.0, 1.0; length = n)) .+ 0.3h .* (2 .* rand(rng, n) .- 1)
+        x[1], x[end] = 0.0, 1.0
+        return sort!(x)
+    end
+    change_points!(Ω, D == 1 ? pts() : ntuple(_ -> pts(), D))
+    return Ω
+end
+
+function _pc_hpd_mass(V)
+    k = element(V, ComplexF64)
+    parent(k) .= 2.0
+    return form(V, V, (u, v) -> innerₕ(k * u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
+end
+
+function _pc_hpd_pair(V)
+    return form(V, V,
+        (u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)) + 0.3im * innerₕ(D₋ₓ(u), v) - 0.3im * innerₕ(u, D₋ₓ(v)))
+end
+
+# P⁻¹ of the Jacobi-scaled Chebyshev polynomial of degree k, densely, for a complex A.
+function _pc_hpd_cheb_dense(A, λmin, λmax, k)
+    D = LinearAlgebra.Diagonal(real.(diag(A)))
+    θ, δ = (λmax + λmin) / 2, (λmax - λmin) / 2
+    t = (θ * LinearAlgebra.I - D \ A) / δ
+    T0, T1 = Matrix{eltype(A)}(LinearAlgebra.I, size(A)), t
+    c0, c1 = 1.0, θ / δ
+    for _ in 2:k
+        T0, T1 = T1, 2 * t * T1 - T0
+        c0, c1 = c1, 2 * (θ / δ) * c1 - c0
+    end
+    return A \ (D * (LinearAlgebra.I - T1 / c1) / D)
+end
+
+# Plain (P === nothing) or preconditioned CG on a dense Hermitian A: the solution and the
+# iteration count.
+function _pc_hpd_cg(A, b, P; tol = 1e-10, maxit = 400)
+    x, r = zero(b), copy(b)
+    z = P === nothing ? copy(r) : P \ r
+    p, ρ, k = copy(z), LinearAlgebra.dot(r, z), 0
+    while norm(r) > tol * norm(b) && k < maxit
+        q = A * p
+        α = ρ / LinearAlgebra.dot(p, q)
+        x .+= α .* p
+        r .-= α .* q
+        z = P === nothing ? copy(r) : P \ r
+        ρ₊ = LinearAlgebra.dot(r, z)
+        p .= z .+ (ρ₊ / ρ) .* p
+        ρ, k = ρ₊, k + 1
+    end
+    return x, k
+end
+
+@testset "Hermitian positive definite (#1189)" begin
+    for (fname, build) in (("complex mass", _pc_hpd_mass), ("imaginary pair", _pc_hpd_pair)), D in (1, 2)
+        @testset "$fname, $(D)D" begin
+            Ω = _pc_hpd_mesh(D, (33, 17)[D])
+            op = matrix_free_operator(build(gridspace(Ω)))
+            A = Matrix(assemble(build(gridspace(Ω))))
+            @test eltype(op) === ComplexF64
+            @test LinearAlgebra.ishermitian(A) && isposdef(LinearAlgebra.Hermitian(A))
+            build === _pc_hpd_pair && @test maximum(abs ∘ imag, A) > 1e-3
+            λ = eigmax(LinearAlgebra.Hermitian(A))
+            est = max_eigenvalue_estimate(op)
+            @test est isa Float64
+            @test 0.9λ <= est <= 1.2λ
+
+            P = chebyshev_preconditioner(op)
+            @test P.λmax isa Float64 && P.λmin isa Float64 && P.λmin == P.λmax / 30
+            @test chebyshev_preconditioner(op; λmax = 2.0).λmax === 2.0
+            x = randn(Xoshiro(2), ComplexF64, size(A, 1))
+            @test isapprox(P \ x, _pc_hpd_cheb_dense(A, P.λmin, P.λmax, 4) * x; rtol = 1e-10)
+            b = A * x
+            (_, k0), (u1, k1) = _pc_hpd_cg(A, b, nothing), _pc_hpd_cg(A, b, P)
+            @test norm(u1 - x) <= 1e-8 * norm(x)
+            @test k1 < k0
+
+            s = chebyshev_smoother(op)
+            @test s.λmax isa Float64 && s.λmin == s.λmax / 4
+            @test chebyshev_smoother(op; λmax = 2.0).λmax === 2.0
+            @test jacobi_smoother(op).ω === 2D / (2D + 1)
+            @test jacobi_smoother(op; ω = 1 // 2).ω === 0.5
+
+            G = gmg_preconditioner(build, Ω)
+            @test all(t -> t isa ChebyshevSmoother && t.λmax isa Float64 && t.λmax > 0, G.smoothers)
+            u = parent(gmg_solve(build, Ω, b; tol = 1e-10))
+            @test eltype(u) === ComplexF64 && norm(u - x) <= 1e-7 * norm(x)
+            uj = parent(gmg_solve(build, Ω, b; smoother = jacobi_smoother, tol = 1e-10))
+            @test norm(uj - x) <= 1e-7 * norm(x)
+            ug, kg = _pc_hpd_cg(A, b, G)
+            @test norm(ug - x) <= 1e-8 * norm(x) && kg <= 15
         end
     end
 end
