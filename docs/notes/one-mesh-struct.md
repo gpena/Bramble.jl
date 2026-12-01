@@ -1,6 +1,6 @@
 # One mesh struct: layout, migration and recommendation (#787, S4)
 
-Written against the prototype branch `proto/one-mesh-787` at `bd492032` (cut from `main 4c955b31`,
+Written against the prototype branch `unified-mesh` (first named `proto/one-mesh-787`) at `bd492032` (cut from `main 4c955b31`,
 never merged) and the census in [`one-mesh-struct.census.md`](one-mesh-struct.census.md). The prototype keeps
 `Mesh1D` and `MeshnD` beside the new `Mesh{D}` so the two layouts can be compared in one tree; the
 implementation would delete the old structs. This note changes no source file.
