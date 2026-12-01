@@ -13,7 +13,6 @@
 
 # The type of `_walk_mesh(Ωₕ)` for a mesh of type `T`: the state type is a parameter of the
 # mesh, and a state is its own, so no `fieldtype` is read.
-_batch_state_type(::Type{Mesh{D, S}}) where {D, S} = S
 _batch_state_type(::Type{T}) where {T <: MeshState} = T
 
 #------------------------------------------------------------------------------------------#
