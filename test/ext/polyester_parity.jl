@@ -17,8 +17,8 @@ module TestPolyesterParity
 
 using Test
 using Bramble
-using Bramble: CpuPolyester, CpuSerial, CpuThreaded, MarkedIndicesUnion, VectorElement,
-               _sweep_for!, _sweep_scatter_for!, __prod, _dot, _dot_masked
+using Bramble: CpuPolyester, CpuSerial, CpuThreaded, D₋ᵧ, MarkedIndicesUnion, VectorElement,
+               semidiscretize_rhs, _sweep_for!, _sweep_scatter_for!, __prod, _dot, _dot_masked
 using Polyester
 using Random
 using ..TestUtils: TestUtils
@@ -166,6 +166,37 @@ end
         for (name, r) in _RED_REDUCTIONS
             q = r(ul)
             @test all(==(q), fetch.([Threads.@spawn r(ul) for _ in 1:(2 * Threads.nthreads())]))
+        end
+
+        # A semidiscretisation serves one task at a time: two tasks, each with its own, get
+        # the serial values bit for bit.
+        @testset "one semidiscretisation per task" begin
+            W = gridspace(
+                mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (41, 41), (false, false);
+                    backend = backend(policy = CpuPolyester()))
+            )
+            w = element(W)
+            parent(w) .= cos.(1:ndofs(W))
+            a = form(W, W, (U, V) -> inner₊(∇ₕ(U), ∇ₕ(V)) + innerₕ(U, D₋ᵧ(V)))
+            l = form(W, v -> innerₕ(w, v))
+            u = [0.3 + 0.7 * sin(0.37 * i) for i in 1:ndofs(W)]
+            for build in (
+                semidiscretize,
+                (a, l) -> semidiscretize_rhs(semidiscretize(a, l))
+            )
+                # One semidiscretisation per task, built from the same two forms.
+                fs = (build(a, l), build(a, l))
+                refs = map(f -> (du = zeros(length(u)); f(du, u, nothing, 0.0); du), fs)
+                bad = Threads.Atomic{Int}(0)
+                Threads.@threads for k in 1:2
+                    du = zeros(length(u))
+                    for _ in 1:300
+                        fs[k](du, u, nothing, 0.0)
+                        du == refs[k] || Threads.atomic_add!(bad, 1)
+                    end
+                end
+                @test bad[] == 0
+            end
         end
     end
 

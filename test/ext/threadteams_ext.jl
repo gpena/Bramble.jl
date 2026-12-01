@@ -41,7 +41,8 @@ module TestThreadTeamsExt
 using Test
 using Bramble
 using Bramble: Bramble, CpuSerial, CpuThreaded, CpuPolyester, CpuThreadTeams, VectorElement,
-               matrix_free_operator, polygon, polygon_spaces, Dcₓ, Dcᵧ, D₋ₓ
+               matrix_free_operator, polygon, polygon_spaces, Dcₓ, Dcᵧ, D₋ₓ, D₋ᵧ,
+               semidiscretize_rhs
 using ForwardDiff: ForwardDiff
 using LinearAlgebra: mul!
 using Polyester: Polyester
@@ -250,6 +251,37 @@ end
             true
         end
         @test all(c -> isequal(c.result(), want), spawned)
+    end
+end
+
+# A semidiscretisation serves one task at a time: two tasks, each with its own, get the
+# serial values bit for bit.
+@testset "One semidiscretisation per task" begin
+    W = gridspace(
+        mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (41, 41), (false, false);
+            backend = backend(policy = CpuThreadTeams()))
+    )
+    w = element(W)
+    parent(w) .= cos.(1:ndofs(W))
+    a = form(W, W, (U, V) -> inner₊(∇ₕ(U), ∇ₕ(V)) + innerₕ(U, D₋ᵧ(V)))
+    l = form(W, v -> innerₕ(w, v))
+    u = [0.3 + 0.7 * sin(0.37 * i) for i in 1:ndofs(W)]
+    for build in (
+        semidiscretize,
+        (a, l) -> semidiscretize_rhs(semidiscretize(a, l))
+    )
+        # One semidiscretisation per task, built from the same two forms.
+        fs = (build(a, l), build(a, l))
+        refs = map(f -> (du = zeros(length(u)); f(du, u, nothing, 0.0); du), fs)
+        bad = Threads.Atomic{Int}(0)
+        Threads.@threads for k in 1:2
+            du = zeros(length(u))
+            for _ in 1:300
+                fs[k](du, u, nothing, 0.0)
+                du == refs[k] || Threads.atomic_add!(bad, 1)
+            end
+        end
+        @test bad[] == 0
     end
 end
 
