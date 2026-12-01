@@ -291,3 +291,18 @@ one type alike, so it always meets this.
     ex = first(_batch_rebuild_expr(skeleton, :skeleton, arrays, sub))
     return Expr(:block, Expr(:meta, :inline), ex)
 end
+
+# The skeleton of parts that cross `@batch` whole (`_split_or_whole`).
+struct _Whole end
+
+# `parts` as `_batch_split` gives them when every leaf of `parts` and `hot` splits, otherwise
+# `parts` itself behind `_Whole`; `_rejoin` is the inverse in each task.
+@inline function _split_or_whole(parts, hot...)
+    _batch_splittable(typeof((parts, hot))) && return _batch_split(parts)
+    return _Whole(), parts
+end
+# The split holds raw pointers into the arrays of `parts`, not references, so each caller
+# wraps its `@batch` loop in `GC.@preserve` of `parts` (the kernel, for `_kernel_parts`,
+# whose arrays cross `_erased_batch` as `_Raw`), however the host-rerun branch reads them.
+@inline _rejoin(skel, arrays) = _batch_rebuild(skel, arrays)
+@inline _rejoin(::_Whole, parts) = parts
