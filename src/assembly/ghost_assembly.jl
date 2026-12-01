@@ -1113,14 +1113,7 @@ end
 end
 @inline function _same_closure(W::_CompositeClosure, V::_CompositeClosure)
     return W.space === V.space ||
-           (_same_leaf_meshes(W.padded.spaces, V.padded.spaces) && _equal_closure(W, V))
-end
-@inline _same_leaf_meshes(::Tuple{}, ::Tuple{}) = true
-@inline _same_leaf_meshes(::Tuple{}, ::Tuple) = false
-@inline _same_leaf_meshes(::Tuple, ::Tuple{}) = false
-@inline function _same_leaf_meshes(W::Tuple, V::Tuple)
-    return _same_mesh(mesh(first(W)), mesh(first(V))) &&
-           _same_leaf_meshes(Base.tail(W), Base.tail(V))
+           (_same_leaf_meshes(W.padded, V.padded) && _equal_closure(W, V))
 end
 _same_closure(::_GhostSide, ::_GhostSide) = false   # a scalar side and a composite one
 # Static closures only: a space with data in time stores `d(0)`, which a static space with
