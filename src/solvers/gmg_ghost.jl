@@ -19,10 +19,10 @@
 # The smoothers read the diagonal of the reduced matrix from `jacobi_preconditioner`, and
 # `λmax` from `max_eigenvalue_estimate`, both of which take the ghost operator.
 #
-# The coarsest level is the assembled reduced matrix, factorised densely. When constants
-# lie in its kernel (pure Neumann), it is bordered by the constant, `[A e; eᵀ 0]`, so its
-# solve returns the mean-zero solution; a fine right side `b = A x` restricts to a coarse
-# one the border keeps solvable.
+# The coarsest level is the assembled reduced matrix, factorised densely and bordered by
+# the constant when the constant lies in its kernel, as on plain spaces (`_GMGCoarseLU`,
+# gmg_cycles.jl); a fine right side `b = A x` restricts to a coarse one the border keeps
+# solvable.
 #
 # See also: `GMGPreconditioner`, `GhostMatrixFreeOperator`, `GhostBilinearForm`
 
@@ -188,55 +188,6 @@ end
         x[k] = p[pts[k]]
     end
     return x
-end
-
-# --- The coarsest level ------------------------------------------------------------- #
-
-# The dense factorisation of `A` bordered by the constant `e`, `[A e; eᵀ 0]`, and the
-# vector of `n + 1` entries its solve works in.
-struct _GMGBorderedLU{F, V <: AbstractVector}
-    lu::F
-    w::V
-end
-
-function ldiv!(B::_GMGBorderedLU, x::AbstractVector)
-    w = B.w
-    n = length(x)
-    copyto!(w, 1, x, 1, n)
-    w[n + 1] = zero(eltype(w))
-    ldiv!(B.lu, w)
-    copyto!(x, 1, w, 1, n)
-    return x
-end
-
-# The coarsest level's reduced matrix, factorised densely, and bordered by the constant
-# when the constant lies in its kernel.
-function _gmg_coarse_factor(::Type{T}, a::GhostBilinearForm) where {T}
-    A = Matrix{T}(assemble(a))
-    n = size(A, 1)
-    _gmg_constant_in_kernel(A) || return lu(A)
-    e = ones(T, n)
-    B = [A e; transpose(e) zero(T)]
-    return _GMGBorderedLU(lu(B), zeros(T, n + 1))
-end
-
-# Whether every row of `A` sums to zero up to the rounding of its own entries: then
-# the constant is in the kernel (pure Neumann, no reaction). A row sum is a handful
-# of entries whose exact sum is 0, so its rounding is a few `eps` times the row's
-# absolute sum. The per-row tolerance `64 eps` keeps a weak Robin `α` or reaction
-# `c` out down to `α, c ~ 1e-12` relative to the row (in `Float64`); a test on the
-# whole of `A e` against `‖A‖` would border such a nonsingular matrix and stall.
-function _gmg_constant_in_kernel(A::AbstractMatrix{T}) where {T}
-    tol = 64 * eps(real(T))
-    for i in axes(A, 1)
-        s, m = zero(T), zero(real(T))
-        for j in axes(A, 2)
-            s += A[i, j]
-            m += abs(A[i, j])
-        end
-        abs(s) <= tol * m || return false
-    end
-    return true
 end
 
 # --- Smoothers ---------------------------------------------------------------------- #
