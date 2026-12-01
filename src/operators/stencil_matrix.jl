@@ -275,7 +275,6 @@ function _stencil_matrix(
     colptr = zeros(Ti, N + 1)
     @inbounds for I in CartesianIndices(dims)
         idim = I[Dim]
-        w = _stencil_weights(op, Ωₕ, I)
         for k in 1:K
             j = idim + taps[k]
             (1 <= j <= n) || continue
