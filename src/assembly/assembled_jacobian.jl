@@ -159,25 +159,14 @@ function _dterm(op::LazyOp, w::_JFWalk)
     throw(MissingJacobianRule(nameof(typeof(op)), "no derivative rule for this node"))
 end
 
-_jf_add(::Nothing, ::Nothing) = nothing
-_jf_add(a, ::Nothing) = a
-_jf_add(::Nothing, b) = b
-_jf_add(a, b) = OperatorAdd(a, b)
-
 function _dterm(op::OperatorAdd, w::_JFWalk)
-    return _jf_add(_dterm(op.left_op, w), _dterm(op.right_op, w))
+    return _add_rest(_dterm(op.left_op, w), _dterm(op.right_op, w))
 end
 
-function _dterm(op::OperatorScale, w::_JFWalk)
-    _check_other_fields(op, w, (:inner_op,), "a coefficient inside the scalar")
-    d = _dterm(op.inner_op, w)
-    return d === nothing ? nothing : OperatorScale(op.scalar, d)
-end
-
-# Differences, averages, jumps and shifts are linear: the rule rebuilds the node around the
-# derivative of its operand. A shifted coefficient is read at the shifted point and zeroed
-# off the grid by the node itself, and β is read there the same way (#352).
-function _dterm(op::Union{TappedNode, ShiftNode}, w::_JFWalk)
+# Scales, differences, averages, jumps and shifts are linear: the rule rebuilds the node
+# around the derivative of its operand. A shifted coefficient is read at the shifted point
+# and zeroed off the grid by the node itself, and β is read there the same way (#352).
+function _dterm(op::Union{OperatorScale, TappedNode, ShiftNode}, w::_JFWalk)
     _check_other_fields(op, w, (:inner_op,), "a coefficient in the node's own data")
     d = _dterm(op.inner_op, w)
     return d === nothing ? nothing : _rewrap_value(op, d)
@@ -251,7 +240,7 @@ function _dterm(op::GridFunctionScale{D}, w::_JFWalk) where {D}
     T, mT = _bind_walk(op.inner_op, sT)
     Lb, mL = _bind_walk(L, sL)
     push!(w.refills, _JFRefill(β, c.values, Lb, mL, T, mT, c.f, first_read, sL, oL, sT, oT))
-    return _jf_add(own, β * L)
+    return _add_rest(own, β * L)
 end
 
 # The leaf each of `T` and `L` reads and its offset into `u`: `(sT, oT, sL, oL)`. A scalar
@@ -454,14 +443,14 @@ end
 # Under `CpuPolyester` a space, a stencil or a `VectorElement` among the band arguments
 # puts Polyester's argument box on the heap: each holds a GC reference. So the values cross
 # as their storage. The stencil, its markers and the space cross as one `_batch_split`, an
-# isbits skeleton and a tuple of plain arrays, which each band rebuilds (`_jf_rejoin`);
-# parts the split cannot take apart cross whole (skeleton `nothing`), at the cost of the
+# isbits skeleton and a tuple of plain arrays, which each band rebuilds (`_rejoin`);
+# parts the split cannot take apart cross whole (skeleton `_Whole`), at the cost of the
 # box. `f` goes in a 1-tuple. Bare, among the varargs of `_batch_run_bands!`, it is not
 # specialised on and the band call goes dynamic.
 function _jf_values!(r::_JFRefill, policy::CpuPolyester, u)
     W = r.space_L
     cold = (r.L, r.markers_L, W)
-    skel, arrays = _jf_split(cold)
+    skel, arrays = _split_or_whole(cold)
     GC.@preserve cold begin
         _run_bands!(policy, _jf_value_band_split!, parent(r.beta), parent(r.values), (r.f,),
             r.writes_values, size(indices(mesh(W))),
@@ -473,7 +462,7 @@ end
 function _jf_betas!(r::_JFRefill, policy::CpuPolyester, u)
     W = r.space_T
     cold = (r.T, r.markers_T, W)
-    skel, arrays = _jf_split(cold)
+    skel, arrays = _split_or_whole(cold)
     GC.@preserve cold begin
         _run_bands!(policy, _jf_beta_band_split!, parent(r.beta), size(indices(mesh(W))),
             _jf_slice(_jf_storage(u), r.offset_T, W), skel, arrays)
@@ -485,21 +474,14 @@ end
 @inline _jf_storage(u::VectorElement) = parent(u)
 @inline _jf_storage(u) = u
 
-@inline function _jf_split(cold)
-    _batch_splittable(typeof(cold)) && return _batch_split(cold)
-    return nothing, cold
-end
-@inline _jf_rejoin(skel, arrays) = _batch_rebuild(skel, arrays)
-@inline _jf_rejoin(::Nothing, cold) = cold
-
 @inline function _jf_value_band_split!(beta, values, f::Tuple{F}, writes::Bool, dims, u,
         skel, arrays, nbands::Int, b::Int) where {F}
-    L, mk, W = _jf_rejoin(skel, arrays)
+    L, mk, W = _rejoin(skel, arrays)
     return _jf_value_band!(beta, values, L, mk, f, writes, W, dims, u, nbands, b)
 end
 
 @inline function _jf_beta_band_split!(beta, dims, u, skel, arrays, nbands::Int, b::Int)
-    T, mk, W = _jf_rejoin(skel, arrays)
+    T, mk, W = _rejoin(skel, arrays)
     return _jf_beta_band!(beta, T, mk, W, dims, u, nbands, b)
 end
 

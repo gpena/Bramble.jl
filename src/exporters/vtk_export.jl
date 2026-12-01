@@ -87,7 +87,6 @@ function _vtk_data(name, Ωₕ::AbstractMeshType, uₕ::VectorElement{<:ScalarGr
     # `reshape(uₕ)` checks the length against the grid; `reshape` of the `Array` shares it.
     return _vtk_data(name, Ωₕ, reshape(parent(uₕ), size(reshape(uₕ))))
 end
-_vtk_data(name, Ωₕ::AbstractMeshType, a::Array) = _vtk_check_size(name, Ωₕ, a)
 _vtk_data(name, Ωₕ::AbstractMeshType, a::AbstractArray) = _vtk_data(name, Ωₕ, Array(a))
 
 # A flat vector of `prod(npoints(Ωₕ, Tuple))` values, such as the `u = A \ F` of a linear
@@ -96,13 +95,13 @@ _vtk_data(name, Ωₕ::AbstractMeshType, a::AbstractArray) = _vtk_data(name, Ω�
 # `export_pgfplots` words it. Left alone, WriteVTK rejects a field whose length is not the
 # mesh's, and writes an array of the right length but another shape, such as a transposed
 # matrix, against the wrong points.
-function _vtk_check_size(name, Ωₕ::AbstractMeshType, a::AbstractArray)
+function _vtk_data(name, Ωₕ::AbstractMeshType, a::Array)
     dims = npoints(Ωₕ, Tuple)
     size(a) == dims ||
         throw(ArgumentError("\"$name\" has size $(size(a)), but the mesh has $dims points"))
     return a
 end
-function _vtk_check_size(name, Ωₕ::AbstractMeshType, a::AbstractVector)
+function _vtk_data(name, Ωₕ::AbstractMeshType, a::Vector)
     dims = npoints(Ωₕ, Tuple)
     length(a) == prod(dims) || throw(
         ArgumentError(

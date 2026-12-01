@@ -103,6 +103,8 @@ end
 @inline mesh(Vₕ::ConstrainedCompositeSpace) = mesh(Vₕ.padded)
 @inline mesh_type(Vₕ::ConstrainedCompositeSpace) = mesh_type(typeof(Vₕ))
 @inline mesh_type(::Type{<:ConstrainedCompositeSpace{N, S, P}}) where {N, S, P} = mesh_type(P)
+# Its elements are stored as its padded composite's, whose backend it reports.
+@inline _storage_eltype(Vₕ::ConstrainedCompositeSpace) = _storage_eltype(Vₕ.padded)
 
 """
     _CompositeClosure
@@ -1093,7 +1095,8 @@ function _check_pair(a::_AnyGhostBilinearForm, l::_AnyGhostLinearForm, labels,
         symmetrize::Bool, call::String = "assemble(a, l)", components = nothing)
     _is_time_dependent(a.trial_space) && _throw_ghost_time(call)
     _is_time_dependent(l.test_space) && _throw_ghost_time(call)
-    symmetrize && labels === nothing && _throw_symmetrize_without_dirichlet()
+    symmetrize && (labels === nothing || labels isa Tuple{}) &&
+        _throw_symmetrize_without_dirichlet()
     _check_rows(a, labels, components)
     _same_closure(a.test_space, l.test_space) || _throw_pair_spaces(a, l)
     return nothing
@@ -1112,14 +1115,7 @@ end
 end
 @inline function _same_closure(W::_CompositeClosure, V::_CompositeClosure)
     return W.space === V.space ||
-           (_same_leaf_meshes(W.padded.spaces, V.padded.spaces) && _equal_closure(W, V))
-end
-@inline _same_leaf_meshes(::Tuple{}, ::Tuple{}) = true
-@inline _same_leaf_meshes(::Tuple{}, ::Tuple) = false
-@inline _same_leaf_meshes(::Tuple, ::Tuple{}) = false
-@inline function _same_leaf_meshes(W::Tuple, V::Tuple)
-    return _same_mesh(mesh(first(W)), mesh(first(V))) &&
-           _same_leaf_meshes(Base.tail(W), Base.tail(V))
+           (_same_leaf_meshes(W.padded, V.padded) && _equal_closure(W, V))
 end
 _same_closure(::_GhostSide, ::_GhostSide) = false   # a scalar side and a composite one
 # Static closures only: a space with data in time stores `d(0)`, which a static space with

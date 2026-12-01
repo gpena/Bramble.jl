@@ -178,10 +178,6 @@ function _store_markers!(Ωₕ::MeshnD, mesh_markers, predicate_labels = Symbol[
     return nothing
 end
 
-# Re-marks in place when the label set is unchanged (`_remark_markers!`, marker.jl).
-_remark_in_place!(Ωₕ::MeshnD, domain_markers, fitted::Tuple) = _remark_markers!(
-    Ωₕ, domain_markers, fitted)
-
 """
     submeshes(Ω::Domain, npts, unif, backend) -> NTuple{D, Mesh1D}
 
@@ -231,7 +227,7 @@ function _mesh(
 ) where {D}
     dim(Ω) == D || _throw_domain_dim_mismatch(dim(Ω), D)
     _set = set(Ω)
-    D == 2 && _has_levelset(regions(markers(Ω))) &&
+    D == 2 && any(m -> identifier(m) isa LevelSet, regions(markers(Ω))) &&
         _levelset_box_bounds(_set(1)..., _set(2)...)
 
     # Adjust the number of points for any collapsed dimensions. For example, if a domain
@@ -252,8 +248,6 @@ function _mesh(
 
     return output_mesh
 end
-
-_has_levelset(regs::Tuple) = any(m -> identifier(m) isa LevelSet, regs)
 
 # The bounds of a level-set mesh's box, unused. A function of its own so that
 # ext/BrambleEnzymeExt/geometry.jl can refuse a box that depends on the parameter in reverse

@@ -175,7 +175,8 @@ end
         vₕ::VectorElement{<:CompositeGridSpace};
         markers::NTuple{N, Symbol} = NTuple{0, Symbol}()
 ) where {N}
-    uc, vc = components(uₕ), components(vₕ)
+    uc = components(_checked_length(:innerₕ, uₕ))
+    vc = components(_checked_length(:innerₕ, vₕ))
     length(uc) == length(vc) || _throw_innerh_leaf_mismatch(length(uc), length(vc))
     return sum(map((u, v) -> innerₕ(u, v; markers = markers), uc, vc))
 end
@@ -529,13 +530,14 @@ See also: [`normₕ`](@ref), [`norm₁ₕ`](@ref)
 end
 
 @inline function norminf(uₕ::VectorElement{<:GhostGridSpace})
+    _checked_length(:norminf, uₕ)
     u = _is_polygon_trial(uₕ.space) ? parent(uₕ) : _physical_values(:norminf, uₕ)
     return mapreduce(abs, max, u; init = abs(zero(eltype(u))))
 end
 
 # A flat composite of ghost spaces, `Cₕ × Cₕ` or `Cₕ^N`: its norms go component by component,
 # since the generic composite methods would read the ghosts of the concatenated vector.
-@inline norminf(uₕ::VectorElement{<:_GhostCompositeSpace}) = maximum(norminf, components(uₕ))
+@inline norminf(uₕ::VectorElement{<:_GhostCompositeSpace}) = maximum(norminf, components(_checked_length(:norminf, uₕ)))
 
 @inline norminf(uₕ::NTuple{<:Any, VectorElement}) = maximum(norminf, uₕ)
 
