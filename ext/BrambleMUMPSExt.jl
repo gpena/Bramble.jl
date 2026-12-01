@@ -8,7 +8,6 @@ using MUMPS:
              associate_rhs!,
              factorize!,
              get_sol!,
-             suppress_display!,
              set_icntl!,
              set_cntl!,
              finalize!
@@ -137,7 +136,13 @@ function Bramble._mumps_factorize(
     m == n || throw(DimensionMismatch("Matrix must be square for direct sparse solve, got $(m)×$(n)"))
 
     mumps = Mumps{Tv}(sym_flag)
-    suppress_display!(mumps)
+    # No MUMPS output: its error, diagnostic and info streams (ICNTL(1) to (3)) closed, and
+    # print level (ICNTL(4)) 0. MUMPS.jl's `suppress_display!` sets the level to 1 only,
+    # which still prints every error return; each one becomes an exception here, and the
+    # `:auto` SPD guess below fails on purpose for an indefinite matrix.
+    for k in 1:4
+        set_icntl!(mumps, k, 0; displaylevel = 0)
+    end
 
     if icntl !== nothing
         for (k, v) in icntl

@@ -1,6 +1,7 @@
 module TestKroneckerExt
 
 using Test
+using ..TestUtils: drop_warnings
 using Bramble
 using Bramble: is_separable, kronecker_operator, KroneckerLinearOperator
 using Kronecker: Kronecker, kronecker
@@ -31,6 +32,10 @@ const KronExt = Base.get_extension(Bramble, :BrambleKroneckerExt)
 const KRON_EXT_SEED = 20260919
 
 using Bramble: D₋ₓ, D₋ᵧ, Mₓ, inner₊ₓ, inner₊ᵧ
+
+# The warning for a grid-function coefficient read once, which these operators draw on
+# purpose, is dropped for the file (`drop_warnings`, TestUtils); `@test_logs` still sees it.
+const _LOGGER = drop_warnings(r"grid-function coefficient was read once")
 
 @testset "Kronecker extension" begin
     @testset "Kronecker.jl object equals CSC" begin
@@ -173,6 +178,20 @@ using Bramble: D₋ₓ, D₋ᵧ, Mₓ, inner₊ₓ, inner₊ᵧ
                 dir === nothing && @test isapprox(fdm_solve(K, F), xref; rtol = 1e-9)
             end
         end
+    end
+
+    # Only the user's own `kronecker_operator(a)` warns that a grid-function coefficient was
+    # read once. The `fdm_*` solvers build the operator for themselves and either use it at
+    # once or return a factorization, which holds the matrix as it was, as any does.
+    @testset "fdm_*: no coefficient warning" begin
+        Wₕ = gridspace(_graded_mesh((9, 7)))
+        fx = Rₕ(Wₕ, x -> 1 + x[1])
+        a = form(Wₕ, Wₕ, (u, v) -> innerₕ(fx * u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
+        F = rand(MersenneTwister(KRON_EXT_SEED), ndofs(Wₕ))
+        @test_logs fdm_solve(a, F)
+        @test_logs fdm_factorize(a)
+        @test_logs fdm_preconditioner(a)
+        @test_logs (:warn, r"read once") kronecker_operator(a)
     end
 
     # `_fdm_factorize` once, then `ldiv!` per right-hand side (the preconditioner's use):
@@ -830,7 +849,8 @@ using Bramble: D₋ₓ, D₋ᵧ, Mₓ, inner₊ₓ, inner₊ᵧ
 
                 A = assemble(a; dirichlet = dir)
                 xref = A \ G0
-                s0 = gmres(A, G0)
+                # Unpreconditioned, GMRES may stop at `maxiters`; only its count is read.
+                s0 = gmres(A, G0; verbose = false)
                 s1 = gmres(A, G0; Pl = P)
                 @test norm(s1.u - xref) <= 1e-8 * norm(xref)
                 @test s1.iters < s0.iters
@@ -1003,5 +1023,7 @@ using Bramble: D₋ₓ, D₋ᵧ, Mₓ, inner₊ₓ, inner₊ᵧ
         @test_throws "gridspace(mesh(Wₕ)) again" fdm_solve(a, F)
     end
 end
+
+Base.CoreLogging.global_logger(_LOGGER)
 
 end # module
