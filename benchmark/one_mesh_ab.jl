@@ -656,7 +656,8 @@ function measure_phases(arm::Arm, env::Env, dim::Int, opts, dir)
     source = script_file(dir, "phases.jl", PHASE_SOURCE)
     args = [source, string(dim), join(size.n[dim], ","), opts["smoke"] ? "smoke" : "full",
         arm.unified ? "unified" : "old", join(size.poly, ",")]
-    r = expect_ok(run_child(env, args, opts["threads"]; trace = true,
+    r = expect_ok(
+        run_child(env, args, opts["threads"]; trace = true,
             label = "$(arm.name) phases dim $dim"), "$(arm.name) dim $dim phases")
     counts = count_instances(r.err)
     rows = Dict{String, Any}[]
