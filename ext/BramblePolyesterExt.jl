@@ -97,8 +97,8 @@ using Bramble: MarkedIndicesUnion, SeparableWeights, _throw_dot_dim_error,
                _kron_line_terms!, _kron_host_raw, _kron_host_rebuild, _bc_host_raw,
                _bc_host_rebuild, _MaskedKernel, __prod, _RₕKernel, _AvgKernel,
                ReplaySink, _PairReplaySink, _DiagonalReplayTarget, ActionSink,
-               _PairActionSink, _batch_split, _batch_rebuild, _MFFusedPlan, _MFPass,
-               _MF_BAND, _MF_NO_COLLECT, _mf_apply_parts!, _mf_host_ast, _batch_splittable,
+               _PairActionSink, _Whole, _split_or_whole, _rejoin, _MFFusedPlan, _MFPass,
+               _MF_BAND, _MF_NO_COLLECT, _mf_apply_parts!, _mf_host_ast,
                _dot_band, _threaded_dot, _last_axis_chunks, _partials,
                _separable_line_band, _separable_block_band
 using Polyester: Polyester, @batch
@@ -943,21 +943,6 @@ end
 # `BigFloat`s) does not throw: `_split_or_whole` decides from the types, at compile time,
 # that the split does not apply, and the loop captures the parts whole, which boxes. The
 # storage vectors join the test (`hot`), so a `BigFloat` matrix or vector falls back too.
-# The skeleton of parts that cross `@batch` whole (`_split_or_whole`).
-struct _Whole end
-
-# `parts` as `_batch_split` gives them when every leaf of `parts` and `hot` splits, otherwise
-# `parts` itself behind `_Whole`; `_rejoin` is the inverse in each task.
-@inline function _split_or_whole(parts, hot...)
-    _batch_splittable(typeof((parts, hot))) && return _batch_split(parts)
-    return _Whole(), parts
-end
-# The split holds raw pointers into the arrays of `parts`, not references, so each caller
-# wraps its `@batch` loop in `GC.@preserve` of `parts` (the kernel, for `_kernel_parts`,
-# whose arrays cross `_erased_batch` as `_Raw`), however the host-rerun branch reads them.
-@inline _rejoin(skel, arrays) = _batch_rebuild(skel, arrays)
-@inline _rejoin(::_Whole, parts) = parts
-
 # Which target type `_replay_join` rebuilds, an isbits tag the split keeps as it is.
 struct _Hot{K} end
 
