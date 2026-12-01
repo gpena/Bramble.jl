@@ -180,12 +180,18 @@ if __bramble_with_unit_tests
         # `BRAMBLE_TEST_SHARD` (TestUtils) splits this block over CI runners: the form tests
         # run under `forms-1` and `forms-2` (test/form/runtests.jl divides them, and gives
         # `ghost` its five ghost files), the ghost tests under `ghost`, everything else here,
-        # the solver tests included, under `rest`. Unset, all of it runs.
-        if TestUtils.in_shard("rest")
+        # the solver tests included, under `rest`, except the utilities, grid space and
+        # static allocation tests, which run under `forms-2`. Unset, all of it runs.
+        if TestUtils.in_shard("forms-2")
             include("utils/runtests.jl")
+        end
+
+        if TestUtils.in_shard("rest")
             include("geometry/runtests.jl")
             include("mesh/runtests.jl")
+        end
 
+        if TestUtils.in_shard("forms-2")
             @testset "Grid spaces" begin
                 include("space/gridspaces.jl")
                 include("space/weights_staleness.jl")
@@ -195,7 +201,9 @@ if __bramble_with_unit_tests
                 include("space/ghost_vector.jl")
                 include("space/ghost_vector_operators.jl")
             end
+        end
 
+        if TestUtils.in_shard("rest")
             @testset "Operators" begin
                 include("space/difference.jl")
                 include("space/star_difference.jl")
@@ -245,7 +253,9 @@ if __bramble_with_unit_tests
         if TestUtils.in_shard("rest")
             include("solvers/runtests.jl")
             include("exporters/runtests.jl")
+        end
 
+        if TestUtils.in_shard("forms-2")
             # Static allocation verification. Lives under `quality/` because that is what
             # it is, but runs with the unit group because it is the one quality gate cheap enough
             # to pay on every push (3 s, against minutes for JET), and an allocation regression
