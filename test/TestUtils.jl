@@ -192,7 +192,7 @@ if !WITH_3D_TESTS
     end
 end
 
-# GPU tests are switched off in every group until v4.7.0, which brings the device path to
+# GPU tests are switched off in every group until milestone 38 closes, bringing the device path to
 # parity with the CPU (below). Automatic differentiation tests run. The ForwardDiff and
 # DifferentiationInterface ones are in `unit`, their packages being in test/Project.toml. The
 # Enzyme ones are in the `backends` group, each file that needs Enzyme in its own Julia
@@ -209,10 +209,10 @@ end
 #     need no Enzyme and run in the parent process
 #   not gated: ext/chainrules_ext.jl runs in the `ext` group (it needs only ChainRulesCore)
 #
-# Switched off until v4.7.0 (GPU). To turn back on, add Metal, GPUArrays and
+# Switched off until milestone 38 (Metal GPU) closes. To turn back on, add Metal, GPUArrays and
 # KernelAbstractions to test/Project.toml, set `BRAMBLE_TEST_GPU=true` and run the `gpu`
 # group on an Apple Silicon Mac (outside CI, or with `CI` unset, where `_run_gpu_tests()` below
-# skips device kernels on a CI runner), then remove this switch once v4.7.0 lands.
+# skips device kernels on a CI runner), then remove this switch once milestone 38 closes.
 #   whole files, group `gpu`, ext/metal_ext.jl (which now also holds the "Metal GPU
 #     backend" testset that used to sit inline in utils/backends.jl),
 #     ext/metal_fullstack.jl, ext/metal_assembly_replay.jl, ext/metal_form_assembly.jl.

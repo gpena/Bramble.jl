@@ -193,7 +193,7 @@ the grid size.
 - `ArgumentError`: the coarsest level has more than 4096 points: `Ωₕ`'s point counts minus
   one need a larger power of two as a factor.
 - `ArgumentError`: the backend's policy is a [`GpuPolicy`](@ref); device execution is
-  tracked on milestone v4.7.0.
+  tracked on [milestone 38](https://github.com/gpena/Bramble.jl/milestone/38).
 
 # Examples
 The V-cycle is symmetric.
