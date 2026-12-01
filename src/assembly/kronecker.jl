@@ -291,9 +291,10 @@ ignored.
 (`execution_policy(backend(trial_space(a)))`), kept as the `policy` field. On the host, a
 [`CpuThreaded`](@ref) operator runs the grid lines along axis 1 in one contiguous chunk per
 thread under `Threads.@threads :static` (serially when nested in a threaded loop), a
-[`CpuPolyester`](@ref) one as `Polyester.@batch` tasks (`using Polyester` required); every
-other policy runs them serially. Each line writes its own slice of `y`, so all give the same
-result bit for bit. An operator built directly from
+[`CpuPolyester`](@ref) one as `Polyester.@batch` tasks (`using Polyester` required), a
+[`CpuThreadTeams`](@ref) one in the same chunks on its team (`using ThreadTeams` required);
+every other policy runs them serially. Each line writes its own slice of `y`, so all give
+the same result bit for bit. An operator built directly from
 its terms, `KroneckerLinearOperator{T, D, TermsT}(terms, dims, n)`, is [`CpuSerial`](@ref).
 
 On a device-backed form (gpena/Bramble.jl#323) the factors are built on the host and then
@@ -960,11 +961,13 @@ end
 
 # Under `CpuThreaded` the lines are cut into one contiguous chunk per thread, run in one
 # `Threads.@threads :static` loop through `_run_bands!`, so a call nested in a user's
-# threaded loop runs the same chunks in order on the calling task. Each line writes only its
+# threaded loop runs the same chunks in order on the calling task; `CpuThreadTeams` runs the
+# same chunks on the ThreadTeams team through its own `_run_bands!`. Each line writes only its
 # own slice of `y` and reads `x`, so the result is bitwise the serial loop's.
 @noinline function _kron_fused!(
-        ::HostLocality, y, K::KroneckerLinearOperator{<:Any, <:Any, <:Tuple, CpuThreaded}, x,
-        cs::Tuple, β
+        ::HostLocality, y,
+        K::KroneckerLinearOperator{<:Any, <:Any, <:Tuple, <:Union{CpuThreaded, CpuThreadTeams}},
+        x, cs::Tuple, β
 )
     dims = K.dims
     ss = Base.front(cumprod(dims))::Tuple{Vararg{Int}}

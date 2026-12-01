@@ -5,6 +5,12 @@ name: Julia DEV
 # it: it is not a gate and not part of the release procedure.
 #
 #   gh workflow run julia-nightly.yml -f os=macos-latest
+#
+# The longer suites run on the prerelease through the `julia` input of nightly.yml (`slow`,
+# `convergence`) and Weekly.yml (the extension and Enzyme shards, `grids`):
+#
+#   gh workflow run nightly.yml -f julia=1.14
+#   gh workflow run Weekly.yml -f julia=1.14
 
 permissions:
   contents: read

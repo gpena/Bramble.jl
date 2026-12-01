@@ -99,7 +99,7 @@ using Bramble: MarkedIndicesUnion, SeparableWeights, _throw_dot_dim_error,
                ReplaySink, _PairReplaySink, _DiagonalReplayTarget, ActionSink,
                _PairActionSink, _batch_split, _batch_rebuild, _MFFusedPlan, _MFPass,
                _MF_BAND, _MF_NO_COLLECT, _mf_apply_parts!, _mf_host_ast, _batch_splittable,
-               _dot_band, _threaded_dot, _last_axis_chunks,
+               _dot_band, _threaded_dot, _last_axis_chunks, _partials,
                _separable_line_band, _separable_block_band
 using Polyester: Polyester, @batch
 using LinearAlgebra: mul!
@@ -122,24 +122,8 @@ using PrecompileTools: @setup_workload, @compile_workload
 # one thread the unmasked hooks call `_threaded_dot`, which runs `CpuSerial`'s `_dot`, so
 # the three policies agree bitwise.
 #
-# `partials` is this task's own `Vector{T}` of `Threads.nthreads()` entries, built on the
-# task's first reduction of eltype `T` and reused after (`_partials`), so a warm call
-# allocates nothing. It is task-local, never shared: two tasks reducing at once (a nested
-# call on every worker of an outer sweep) each write their own, and one task never runs two
-# reductions at once, since a band body calls no user code.
-struct _PartialsKey{T} end
-
-@inline function _partials(::Type{T}) where {T}
-    p = get(task_local_storage(), _PartialsKey{T}(), nothing)
-    p === nothing && return _new_partials(T)
-    return p::Vector{T}
-end
-
-@noinline function _new_partials(::Type{T}) where {T}
-    p = Vector{T}(undef, Threads.nthreads())
-    task_local_storage(_PartialsKey{T}(), p)
-    return p
-end
+# `partials` is this task's own reused buffer, `Bramble._partials(T)`
+# (src/utils/linear_algebra.jl), so a warm call allocates nothing.
 
 # The arrays a reduction's bands read cross `@batch` as they are only when the `PtrArray`
 # Polyester turns them into runs the band body's loop as the array itself does: a dense
