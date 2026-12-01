@@ -11,7 +11,10 @@ using FiniteDiff: FiniteDiff
 using DifferentiationInterface: AutoForwardDiff
 import DifferentiationInterface as DI
 using Bramble:
+               CpuSerial,
+               CpuThreaded,
                D₋ₓ,
+               D₋ᵧ,
                Mₓ,
                allocate_system_matrix,
                jacobian_pattern,
@@ -677,6 +680,45 @@ end
                 @test _rhs_alloc(rhs, du, u, 0.0) == 0
             end
         end
+    end
+end
+
+# A semidiscretisation serves one task at a time: two tasks that each build their own from the
+# same forms get the serial values, bit for bit, from the residual and from the right-hand side.
+@testset "semidiscretize: one per task" begin
+    if Threads.nthreads() > 1
+        for policy in (CpuSerial(), CpuThreaded())
+            @testset "$(nameof(typeof(policy)))" begin
+                W = gridspace(
+                    mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (41, 41), (false, false);
+                        backend = backend(policy = policy))
+                )
+                w = element(W)
+                parent(w) .= cos.(1:ndofs(W))
+                a = form(W, W, (U, V) -> inner₊(∇ₕ(U), ∇ₕ(V)) + innerₕ(U, D₋ᵧ(V)))
+                l = form(W, v -> innerₕ(w, v))
+                u = [0.3 + 0.7 * sin(0.37 * i) for i in 1:ndofs(W)]
+                for build in (
+                    semidiscretize,
+                    (a, l) -> semidiscretize_rhs(semidiscretize(a, l))
+                )
+                    # One semidiscretisation per task, built from the same two forms.
+                    fs = (build(a, l), build(a, l))
+                    refs = map(f -> (du = zeros(length(u)); f(du, u, nothing, 0.0); du), fs)
+                    bad = Threads.Atomic{Int}(0)
+                    Threads.@threads for k in 1:2
+                        du = zeros(length(u))
+                        for _ in 1:300
+                            fs[k](du, u, nothing, 0.0)
+                            du == refs[k] || Threads.atomic_add!(bad, 1)
+                        end
+                    end
+                    @test bad[] == 0
+                end
+            end
+        end
+    else
+        @test_skip "one semidiscretisation per task not exercised: only one thread available"
     end
 end
 

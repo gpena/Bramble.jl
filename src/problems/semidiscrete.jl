@@ -139,6 +139,12 @@ posed on the same test space.
 Write `a` as the steady problem is written: `assemble(a)` is `A`, so the steady state of the
 returned system solves `A u_h = F`.
 
+The residual writes buffers the semidiscretisation owns (the source vector, the operator
+matrix when it is reassembled, the state), so it serves one task at a time: call
+`semidiscretize` once per task, sharing the forms and the space unless a call writes data
+the forms read (`state`, `coefficients`, `update_coefficients!`), and then give each task
+forms and data of its own.
+
 # Keywords
 - `mass`: [`BilinearForm`](@ref) defining `M` (default `innerₕ(u, v)`, the discrete `L²` inner product, which is diagonal).
 - `dirichlet`: constrained labels and, where they carry values, the values -- every form [`assemble`](@ref) accepts, including time-dependent constraints from [`dirichlet_constraints`](@ref)`(Ωₕ, I, :label => (x, t) -> ...)`, or parameter-dependent ones from `(x, t, p) -> ...` for a value reached by the residual's own `p` (default `nothing`).
