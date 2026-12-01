@@ -1173,8 +1173,9 @@ const THREADED = Threads.nthreads() > 1
 const SLOW = get(ENV, "BRAMBLE_AD_COVERAGE_SLOW", "false") == "true"
 
 # One child: whether it succeeded, the cells' results by `(cell, kind, mode)`, its output and
-# the groups it finished.
-function run_child(spec::AbstractString)
+# the groups it finished. A child that failed, or ran clean but printed no cell or group, gets
+# a report of its exit code, signal and output tail, unless `report = false`.
+function run_child(spec::AbstractString; report::Bool = true)
     src = """
         _e = mktempdir()
         write(joinpath(_e, "Project.toml"), $(repr(ENZYME_TOML)))
@@ -1194,6 +1195,11 @@ function run_child(spec::AbstractString)
     what = occursin(',', rest) ? "$(count(==(','), rest) + 1) groups" : replace(rest, ':' => ' ')
     println("    ", success(p) ? "✓" : "✗", " ad_coverage $policy $what  ", round(Int, t), " s  ",
         m === nothing ? "?" : m[1], " GB at exit")
+    printed = any(l -> startswith(l, "CELL|") || startswith(l, "GROUP|"), split(text, '\n'))
+    if report && (!success(p) || !printed)
+        println("    exit code ", p.exitcode, ", signal ", p.termsignal)
+        println(last(text, 2000))
+    end
     results = Dict{Tuple{Symbol, Symbol, Symbol}, @NamedTuple{status::Symbol, relerr::Float64, detail::String}}()
     done = String[]
     for line in split(text, '\n')
@@ -1372,7 +1378,8 @@ if CHILD == ""
                         for (mode, want, err) in ((:reverse, _want(c.rev, pname), _want(c.rev_err, pname)),
                             (:forward, _want(c.fwd, pname), _want(c.fwd_err, pname)))
                             want === :aborts || continue
-                            ok, ares, text = run_child("$pname:$(c.group):$(c.name):nonuniform:$mode")
+                            ok, ares, text = run_child("$pname:$(c.group):$(c.name):nonuniform:$mode";
+                                report = false)
                             @test !ok
                             @test isempty(ares)
                             @test occursin(err, text)
