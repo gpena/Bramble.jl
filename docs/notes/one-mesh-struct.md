@@ -46,7 +46,7 @@ Departures from the issue comment:
 Bytes after a move now equal the old layout's. A whole move cycle (`change_points!` then the call)
 allocates, unified against old: 2D `is_separable` 32832 / 32832, 2D `kronecker_operator` 39856 / 39856,
 3D `is_separable` 41504 / 41504, 3D `kronecker_operator` 59248 / 59248. The threaded `_kron_axis_space`
-still rebuilds on every call, as the old layout does; that is parity, not a gain.
+still rebuilds on every call, as the old layout does.
 
 ## Walk state
 
@@ -82,7 +82,7 @@ Known gaps of the prototype's view, to settle in the implementation:
 - `_AxisView` first had no `_walk_mesh`, so generic `AbstractMeshType{1}` code that calls
   `_walk_mesh(Ωₕ(1))` (the `is_uniform` method in `queries.jl`, for one) threw. S2.5 and S2.9 patched
   it type by type; S2.10 gave the view `_walk_mesh` through the axis mesh. The implementation needs
-  one answer that is not a per-type patch: either every generic 1D method takes an axis state through
+  one answer instead of a per-type patch: either every generic 1D method takes an axis state through
   one accessor, or the view is a `Mesh{1}` in the type system.
 - `b(D + 1)` throws `BoundsError` where a `Mesh1D` returns itself.
 - `half_point(m, ::CartesianIndex{1})` answers where `Mesh1D` has `Int` only. More permissive; no
@@ -142,12 +142,13 @@ the first-call seconds, `--trace-compile` roots, specialisation and invalidation
 `base_old` (`main` as is, precompile workload off), `proto_old` (the prototype tree running the old
 layout), `proto_unified` (the prototype tree running `Mesh{D}`) and `base_wl` (`main` with its
 precompile workload on, as the reference for what users load today). The unified layout has no
-workload, so the comparison with workloads off charges both layouts the same inference. Figures:
+workload, so running every arm with workloads off gives both layouts the same inference to pay. Figures:
 [`one-mesh-struct.measurements.md`](one-mesh-struct.measurements.md).
 
 What would change the recommendation: a first-call or precompile-time increase for `proto_unified`
-over `proto_old` that clears the launch spread. `proto_old` against `base_old` is the cost of carrying
-both families and is not charged to the unified layout.
+over `base_old` that clears the launch spread. `proto_unified` against `proto_old` is the secondary
+reading: it isolates the layout from the rest of the prototype tree, and `proto_old` against
+`base_old` shows what carrying both families costs, which the unified layout does not owe.
 
 ## Execution
 
@@ -157,19 +158,19 @@ counts only if it exceeds the spread across launches. Figures:
 [`one-mesh-struct.measurements.md`](one-mesh-struct.measurements.md).
 
 What would change the recommendation (O18): any warm-time or allocation gap on `proto_unified`
-against `proto_old` for assembly or the runtime operators, outside the launch spread. That rules out a
-plain "unify" until the fix lands; the first candidate is the layout's one known byte source, the
-axis-mesh refresh in `change_points!`, which now matches the old layout in the correctness tests but
-has not been timed. A 0 B refill on the old layout stays 0 B on the unified one (tested, serial,
-Polyester and threaded).
+against `base_old` for assembly or the runtime operators, outside the launch spread. That rules out a
+plain "unify" until a fix lands. The per-axis refresh in `change_points!` already landed in S2.10, so
+a remaining `move_cycle` gap would send us first to the threaded `_kron_axis_space` rebuild on every
+call (the old layout does it too) or to the cost of the refresh itself. Neither has been timed.
+`proto_unified` against `proto_old` is the secondary reading. A 0 B refill on the old layout stays
+0 B on the unified one (tested serial, Polyester and threaded).
 
 ## AD
 
 Enzyme forward and reverse through a space on the unified mesh match ForwardDiff under `CpuSerial`
 and `CpuPolyester` (48 of 48 cells, equal to the old layout's; S2.4). Under `CpuPolyester` the
 assembly and `∇ₕ`, `D₋ₓ`, `Mₓ` enter the threaded Enzyme rules on both layouts; `Δₕ` has no threaded
-kernel on either, so its gradient is serial under `CpuPolyester`. That is not a regression, and a
-threaded `Δₕ` is separate work.
+kernel on either, so its gradient is serial under `CpuPolyester`. A threaded `Δₕ` is separate work.
 
 Pending: first-call and warm Enzyme gradient seconds and warm bytes, reverse and forward, under
 `CpuSerial` and `CpuPolyester`, per layout, and the `move_cycle` phase with AD (a gradient after a
@@ -177,9 +178,10 @@ point move). A gradient with respect to the mesh points is not prototyped on eit
 [`one-mesh-struct.measurements.md`](one-mesh-struct.measurements.md).
 
 What would change the recommendation: a warm-time or allocation gap on `proto_unified` against
-`proto_old` in any AD row outside the launch spread. Enzyme reads the immutable state; if the
-state's nesting (`NTuple` of `_Axis`) cost reverse mode more than `Mesh1DState`'s flat fields, the fix
-is to flatten the walk state seen by the kernels, not to give up the layout.
+`base_old` in any AD row outside the launch spread, with `proto_old` as the secondary reading. Enzyme
+reads the immutable state, so the first place to look is whether the nesting (an `NTuple` of `_Axis`)
+costs reverse mode more than `Mesh1DState`'s flat fields. If it does, flatten the walk state the
+kernels see.
 
 ## Ghost, padded and fitted meshes
 
@@ -230,8 +232,8 @@ Answers to the three older issues:
 
 Recommendation: unify.
 
-This is provisional until S3.2. The evidence now is correctness and bytes, not time: the unified
-layout equals the old one on geometry, assembly, runtime operators, Enzyme gradients under two
+This is provisional until S3.2. The evidence now covers correctness and bytes and says nothing about
+time. The unified layout equals the old one on geometry, assembly, runtime operators, Enzyme gradients under two
 policies, the ghost mesh and the fitted grids; bytes after a move are equal in the four cases above;
 the migration is large but mechanical (80 functions, the 67 test mutations) and the census gives a
 verdict for each. The open items are named: one answer for `_walk_mesh` on the view, the duplicated
@@ -240,13 +242,12 @@ branch, and the `b(D + 1)` and `half_point` differences.
 
 S3.2 changes it as follows.
 
-- A warm-time or allocation gap on `proto_unified` against `proto_old` for assembly or any AD row,
-  outside the launch spread, rules out a plain "unify": the call becomes "unify partially" or the
-  fix that closes the gap lands first, and the note names it (the axis-mesh refresh in
-  `change_points!` for `move_cycle` rows; flattening the walk state for AD rows).
+- A warm-time or allocation gap on `proto_unified` against `base_old` for assembly or any AD row,
+  outside the launch spread, rules out a plain "unify". The call becomes "unify partially", or a fix
+  lands first and the note names it. Where to look first: the threaded `_kron_axis_space` rebuild or
+  the refresh's own cost for `move_cycle` rows, the walk state's nesting for AD rows. These are places to look, not measured causes.
 - A first-call or precompile-time increase that clears the spread, with no gap in warm time, leaves
   "unify" and records the cost.
-- No difference outside the spread in any phase keeps the call, and it then rests on the deleted code
-  and the removed staleness cases, not on speed.
-- A result where the unified layout is slower in everything and the fix is not local moves it to
-  "keep both".
+- No difference outside the spread in any phase keeps the call. It then rests on the deleted code
+  and the removed staleness cases, with no speed claim.
+- A unified layout slower everywhere, with no local fix, moves it to "keep both".
