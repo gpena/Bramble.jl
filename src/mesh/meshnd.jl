@@ -759,7 +759,6 @@ function Base.show(
         pp = PrettyPrinter(io)
 
         npts_tuple = npoints(Ωₕ, Tuple)
-        n_total = npoints(Ωₕ)
         topodim = topo_dim(Ωₕ)
 
         # Check if all dimensions are collapsed (topological dimension is 0)
