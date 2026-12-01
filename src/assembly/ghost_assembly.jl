@@ -981,28 +981,19 @@ end
 @inline _ghost_dirichlet_eltype(::Nothing, l, components, T) = T
 @inline function _ghost_dirichlet_eltype(bcs::ConstraintMarkers, l::GhostLinearForm,
         components, T)
-    return _ghost_probed_eltype(conditions(bcs), l.test_space, T)
+    return _conditions_probed_eltype(conditions(bcs), l.test_space, T)
 end
 @inline function _ghost_dirichlet_eltype(bcs::ConstraintMarkers,
         l::GhostCompositeLinearForm, components, T)
     leaves = _row_leaves(test_space(l))
-    return _ghost_leaves_eltype(conditions(bcs), leaves, components, T, 1)
+    return _leaves_probed_eltype(conditions(bcs), leaves, components, T, 1)
 end
 
-@inline _ghost_leaves_eltype(markers, ::Tuple{}, components, T, i::Int) = T
-@inline function _ghost_leaves_eltype(markers, leaves::Tuple, components, T, i::Int)
-    if _leaf_selected(components, i)
-        T = _ghost_probed_eltype(markers, first(first(leaves)), T)
-    end
-    return _ghost_leaves_eltype(markers, Base.tail(leaves), components, T, i + 1)
-end
-
-@inline _ghost_probed_eltype(::Tuple{}, C, T) = T
-@inline function _ghost_probed_eltype(markers::Tuple, C, T)
-    m = first(markers)
-    Ωₕ = physical_mesh(mesh(C))
-    T = _datum_eltype(identifier(m), Ωₕ, _label_mask(Ωₕ, C.rows, label(m)), T)
-    return _ghost_probed_eltype(Base.tail(markers), C, T)
+# The probe of `_conditions_probed_eltype` (linear.jl) on a ghost leaf: the physical mesh and
+# the nodes `_rows_conditions!` writes.
+@inline _probe_mesh(leaf::GhostGridSpace) = physical_mesh(mesh(leaf))
+@inline function _probe_mask(leaf::GhostGridSpace, label)
+    return _label_mask(_probe_mesh(leaf), leaf.rows, label)
 end
 
 function assemble!(b::AbstractVector, l::_AnyGhostLinearForm; dirichlet = nothing,

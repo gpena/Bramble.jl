@@ -858,28 +858,35 @@ end
 
 @inline function _leaves_probed_eltype(markers, leaves::Tuple, components, T, i::Int)
     if _leaf_selected(components, i)
-        T = _conditions_probed_eltype(markers, mesh(first(first(leaves))), T)
+        T = _conditions_probed_eltype(markers, first(first(leaves)), T)
     end
     return _leaves_probed_eltype(markers, Base.tail(leaves), components, T, i + 1)
 end
 
-@inline _conditions_probed_eltype(::Tuple{}, Ωₕ, T) = T
+@inline _conditions_probed_eltype(::Tuple{}, leaf, T) = T
 
 # A condition may be defined on its own region only, so it is evaluated at the points its
 # label marks on the leaf (the set `dirichlet_bc!` writes), never elsewhere: the first one,
-# or all of them where its type does not infer (`_datum_eltype`).
-@inline function _conditions_probed_eltype(markers::Tuple, Ωₕ, T)
+# or all of them where its type does not infer (`_datum_eltype`). The mesh and the mask are
+# the leaf's own (`_probe_mesh`, `_probe_mask`): the ghost spaces give theirs in
+# ghost_assembly.jl.
+@inline function _conditions_probed_eltype(markers::Tuple, leaf, T)
     marker = first(markers)
-    T = _datum_eltype(identifier(marker), Ωₕ, index_in_marker(Ωₕ, label(marker)), T)
-    return _conditions_probed_eltype(Base.tail(markers), Ωₕ, T)
+    T = _datum_eltype(
+        identifier(marker), _probe_mesh(leaf), _probe_mask(leaf, label(marker)), T
+    )
+    return _conditions_probed_eltype(Base.tail(markers), leaf, T)
 end
+
+@inline _probe_mesh(leaf) = mesh(leaf)
+@inline _probe_mask(leaf, label) = index_in_marker(mesh(leaf), label)
 
 # `T` promoted with the type of the datum `g` on the points of `Ωₕ` that `mask` marks: its
 # value at the first of them and the type inferred for it, `Union` members promoted
 # (`_union_promoted`, ghost_relations.jl). A datum that is `0.0` there and a `Dual` or
 # complex further along widens `T` all the same. Where inference gives no concrete type (a
 # datum reading an untyped global, say), `g` is evaluated at every marked point instead.
-# An empty mask widens nothing. `_ghost_probed_eltype` calls it too.
+# An empty mask widens nothing.
 function _datum_eltype(g, Ωₕ, mask, T)
     i = findfirst(mask)
     i === nothing && return T
