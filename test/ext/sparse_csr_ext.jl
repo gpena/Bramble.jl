@@ -33,7 +33,8 @@ using Bramble: sparspak_solve, suitesparse_solve, mumps_solve, accelerate_solve,
                suitesparse_qr_solve, sparspak_factorize, suitesparse_factorize,
                mumps_factorize, accelerate_factorize, suitesparse_qr_factorize
 
-if Sys.isapple()
+using ..TestUtils: WITH_ACCELERATE
+if WITH_ACCELERATE
     using AppleAccelerate
 end
 
@@ -454,7 +455,7 @@ end
             ("mumps", mumps_solve, mumps_factorize),
             ("suitesparse_qr", suitesparse_qr_solve, suitesparse_qr_factorize)
         ]
-        Sys.isapple() && push!(pairs, ("accelerate", accelerate_solve, accelerate_factorize))
+        WITH_ACCELERATE && push!(pairs, ("accelerate", accelerate_solve, accelerate_factorize))
         for (name, solve, factorize) in pairs
             @testset "$name" begin
                 @test parent(solve(ar, lr; dirichlet = bc)) ≈ ref
@@ -490,7 +491,7 @@ end
             ("mumps", mumps_solve, mumps_factorize),
             ("suitesparse_qr", suitesparse_qr_solve, suitesparse_qr_factorize)
         ]
-        Sys.isapple() && push!(pairs, ("accelerate", accelerate_solve, accelerate_factorize))
+        WITH_ACCELERATE && push!(pairs, ("accelerate", accelerate_solve, accelerate_factorize))
         for (name, solve, factorize) in pairs
             @testset "$name" begin
                 @test parent(solve(a, l; dirichlet = bc)) ≈ ref
@@ -508,8 +509,8 @@ end
             () -> Bramble._mumps_factorize(D), () -> Bramble._mumps_solve(D, ones(3)),
             () -> ilu_preconditioner(D), () -> Bramble._ilu_operator(D)
         ]
-        # AppleAccelerate, and with it the extension, loads on macOS only (see the top)
-        if Sys.isapple()
+        # AppleAccelerate, and with it the extension, loads only under WITH_ACCELERATE
+        if WITH_ACCELERATE
             push!(calls, () -> Bramble._accelerate_factorize(D))
             push!(calls, () -> Bramble._accelerate_solve(D, ones(3)))
         end
@@ -756,11 +757,11 @@ end
     @testset "accelerate_factorize on a raw CSR matrix" begin
         A = sparsecsr([1, 2, 2], [1, 1, 2], [2.0, 1.0, 3.0], 2, 2)
         @test parentmodule(which(accelerate_factorize, Tuple{typeof(A)})) !== Bramble
-        if Sys.isapple()
+        if WITH_ACCELERATE
             fact = accelerate_factorize(A)
             @test fact isa Bramble.AccelerateFactorization
             @test fact \ [1.0, 2.0] ≈ Matrix(A) \ [1.0, 2.0]
-        else
+        elseif !Sys.isapple()
             @test_throws ArgumentError accelerate_factorize(A)
         end
     end

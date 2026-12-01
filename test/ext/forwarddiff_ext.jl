@@ -11,9 +11,9 @@ using SuiteSparse
 using MUMPS
 using DifferentiationInterface: DifferentiationInterface, AutoForwardDiff
 using ForwardDiff: ForwardDiff
-using ..TestUtils: alloc_test, alloc_ok
+using ..TestUtils: alloc_test, alloc_ok, WITH_ACCELERATE
 
-if Sys.isapple()
+if WITH_ACCELERATE
     using AppleAccelerate
 end
 

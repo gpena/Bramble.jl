@@ -233,17 +233,17 @@ Extract the `i`-th coordinate dimension of `X` as a 1D [`CartesianProduct`](@ref
 """
 @inline projection(X::CartesianProduct, i::Integer) = interval(X(i)...)
 
-"""
-    in(x, X::CartesianProduct) -> Bool
-
-Query whether point `x` is contained in the closed set `X`.
-"""
 # Unrolled over `Val(D)` rather than reduced over `1:D` to prevent heap allocations
 # when testing containment of an AbstractVector.
 @inline _in_box(x, X::CartesianProduct{D}) where {D} = all(
     ntuple(i -> (X.box[i][1] <= x[i] <= X.box[i][2]), Val(D))
 )
 
+"""
+    in(x, X::CartesianProduct) -> Bool
+
+Query whether point `x` is contained in the closed set `X`.
+"""
 @inline Base.in(x::Number, X::CartesianProduct{1}) = (X.box[1][1] <= x <= X.box[1][2])
 @inline Base.in(x::Tuple{Vararg{Number, D}}, X::CartesianProduct{D}) where {D} = _in_box(x, X)
 

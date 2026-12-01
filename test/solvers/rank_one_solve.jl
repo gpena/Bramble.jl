@@ -19,7 +19,7 @@ using Bramble: RankOneUpdate
 using LinearAlgebra: norm, dot, lu, I
 using SparseArrays: SparseMatrixCSC, sparse, spzeros, spdiagm
 using Random: Random
-using ..TestUtils: WITH_3D_TESTS, WITH_SLOW_TESTS
+using ..TestUtils: WITH_3D_TESTS, WITH_SLOW_TESTS, WITH_ACCELERATE
 
 function random_mesh(seed, ranges, n)
     Bramble._seed_mesh1d_rng!(seed)
@@ -432,7 +432,8 @@ end
     if WITH_SLOW_TESTS
         code = raw"""
         using Bramble, LinearAlgebra, SparseArrays, SuiteSparse, MUMPS, Sparspak
-        Sys.isapple() && @eval using AppleAccelerate
+        acc = "accelerate" in ARGS
+        acc && @eval using AppleAccelerate
         Bramble._seed_mesh1d_rng!(2)
         Ω = mesh(domain(interval(0.0, 1.0) × interval(0.0, 2.0)), (17, 19), (false, false))
         Bramble._unseed_mesh1d_rng!()
@@ -442,16 +443,17 @@ end
         F = assemble(form(W, v -> innerₕ(x -> sum(x) + x[1]^2, v)))
         σ = 2.0 / hₘₐₓ(Ω)
         for s in (:default, :suitesparse, :mumps, :sparspak,
-                (Sys.isapple() ? (:accelerate,) : ())...), wt in (w, 2 .* w)
+                (acc ? (:accelerate,) : ())...), wt in (w, 2 .* w)
             u = pde_solve(Bramble.RankOneUpdate(A, σ, w, wt), F; solver = s)
             ud = (Matrix(A) + σ * w * wt') \ F
             println(s, " ", norm(u - ud) / norm(ud))
         end
         """
         project = dirname(something(Base.active_project()))
-        cmd = `$(Base.julia_cmd()) --project=$project --startup-file=no --threads=1 -e $code`
+        args = WITH_ACCELERATE ? ["accelerate"] : String[]
+        cmd = `$(Base.julia_cmd()) --project=$project --startup-file=no --threads=1 -e $code $args`
         lines = split(read(cmd, String), '\n'; keepempty = false)
-        @test length(lines) == 2 * (Sys.isapple() ? 5 : 4)
+        @test length(lines) == 2 * (WITH_ACCELERATE ? 5 : 4)
         for line in lines
             s, e = split(line)
             @test parse(Float64, e) <= 1.0e-9
