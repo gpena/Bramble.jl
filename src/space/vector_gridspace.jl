@@ -130,7 +130,6 @@ end
 @inline first_space(Wₕ::CompositeGridSpace) = first_space(Wₕ.spaces[1])
 
 @inline mesh(Wₕ::CompositeGridSpace) = mesh(first_space(Wₕ))
-@inline mesh_type(Wₕ::CompositeGridSpace) = typeof(mesh(Wₕ))
 @inline mesh_type(::Type{<:CompositeGridSpace{<:Any, Spaces}}) where {Spaces} = mesh_type(fieldtype(Spaces, 1))
 @inline dim(Wₕ::CompositeGridSpace) = dim(first_space(Wₕ))
 @inline dim(::Type{<:CompositeGridSpace{<:Any, Spaces}}) where {Spaces} = dim(fieldtype(Spaces, 1))

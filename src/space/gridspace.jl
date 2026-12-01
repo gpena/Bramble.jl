@@ -220,6 +220,7 @@ the mesh underlying `Wₕ`.
 Returns the type of the mesh associated with the function space `Wₕ`. Also works if the argument is the type of the space.
 """
 function mesh_type end
+@inline mesh_type(Wₕ::AbstractSpaceType) = mesh_type(typeof(Wₕ))
 
 """
     backend(Wₕ::AbstractSpaceType) -> AbstractBackend
