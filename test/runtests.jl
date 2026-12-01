@@ -10,6 +10,62 @@ end
 using Test
 using Bramble
 
+# Two Enzyme warnings flood Weekly's `ad-*` shards, hundreds per file, and say nothing a test
+# does not already check:
+# - "Cannot deduce type": type analysis guessed a type. LLVM.jl logs it with `@warn`. A bad
+#   guess gives a wrong gradient, and every gradient here is checked against a reference.
+# - "Using fallback BLAS replacements": Enzyme differentiates a BLAS call through a generic
+#   Julia version. Only speed is at stake, and the file times show that.
+# This logger drops both and, when the process exits, prints one line with the counts and the
+# BLAS routines involved. The Enzyme child processes run this file too, so each file gets its
+# own line.
+struct __BrambleEnzymeWarningFilter{L <: Base.CoreLogging.AbstractLogger} <:
+       Base.CoreLogging.AbstractLogger
+    logger::L
+    type_guesses::Threads.Atomic{Int}
+    blas_fallbacks::Threads.Atomic{Int}
+    blas_routines::Set{String}
+    lock::ReentrantLock
+end
+function Base.CoreLogging.min_enabled_level(f::__BrambleEnzymeWarningFilter)
+    Base.CoreLogging.min_enabled_level(f.logger)
+end
+function Base.CoreLogging.shouldlog(f::__BrambleEnzymeWarningFilter, args...)
+    Base.CoreLogging.shouldlog(f.logger, args...)
+end
+function Base.CoreLogging.catch_exceptions(f::__BrambleEnzymeWarningFilter)
+    Base.CoreLogging.catch_exceptions(f.logger)
+end
+function Base.CoreLogging.handle_message(f::__BrambleEnzymeWarningFilter, level, message,
+        _module, args...; kwargs...)
+    if level == Base.CoreLogging.Warn && message isa AbstractString
+        path = fullname(_module)
+        if :LLVM in path && occursin("Enzyme: Cannot deduce type", message)
+            Threads.atomic_add!(f.type_guesses, 1)
+            return nothing
+        elseif :Enzyme in path && startswith(message, "Using fallback BLAS replacements")
+            Threads.atomic_add!(f.blas_fallbacks, 1)
+            @lock f.lock for m in eachmatch(r"\"(\w+)\"", message)
+                push!(f.blas_routines, replace(m[1], r"_?64_$" => ""))
+            end
+            return nothing
+        end
+    end
+    return Base.CoreLogging.handle_message(f.logger, level, message, _module, args...; kwargs...)
+end
+const __bramble_enzyme_warnings = __BrambleEnzymeWarningFilter(
+    Base.CoreLogging.global_logger(), Threads.Atomic{Int}(0), Threads.Atomic{Int}(0),
+    Set{String}(), ReentrantLock())
+Base.CoreLogging.global_logger(__bramble_enzyme_warnings)
+atexit() do
+    f = __bramble_enzyme_warnings
+    parts = String[]
+    f.type_guesses[] > 0 && push!(parts, "$(f.type_guesses[]) type guesses")
+    f.blas_fallbacks[] > 0 && push!(parts,
+        "$(f.blas_fallbacks[]) BLAS fallbacks ($(join(sort!(collect(f.blas_routines)), ", ")))")
+    isempty(parts) || println("  hidden Enzyme warnings: ", join(parts, "; "))
+end
+
 # The 8 shared test helpers (alloc_test, @test_allocs, _fd, _tri, _nonuniform_points,
 # _zero_boundary!, _matches_fd, _run_example_page) used to live here, back when every test
 # file was `include`d into bare `Main` and so already shared this namespace with them. Now
@@ -260,7 +316,7 @@ function __bramble_run_enzyme_files()
     script = @__FILE__
     for file in __bramble_shard_enzyme_files()
         cmd = `$(Base.julia_cmd()) --project=$(Base.active_project()) -e "include(ARGS[1])" $script`
-        cmd = addenv(cmd, "BRAMBLE_TEST_GROUP" => "ad",
+        cmd = addenv(cmd, "BRAMBLE_TEST_GROUP" => "ad", "BRAMBLE_TEST_CHILD" => "true",
             "BRAMBLE_TEST_SHARD" => (isempty(TestUtils.TEST_SHARD) ? nothing : TestUtils.TEST_SHARD),
             "BRAMBLE_TEST_FILE" => file)
         @testset "$file" begin
@@ -315,7 +371,9 @@ if __bramble_with_ext_backends
             include("ext/algebraicmultigrid_ext.jl")
             include("ext/iluzero_ext.jl")
             include("ext/suitesparse_ext.jl")
-            include("ext/appleaccelerate_ext.jl")
+            # Off macOS it checks the refusals; on macOS it needs a working AppleAccelerate.
+            (TestUtils.WITH_ACCELERATE || !Sys.isapple()) &&
+                include("ext/appleaccelerate_ext.jl")
             include("ext/mumps_ext.jl")
             include("ext/sparspak_ext.jl")
             # The `ForwardDiff.Dual` route of `pde_solve` (BrambleForwardDiffExt): the primal
