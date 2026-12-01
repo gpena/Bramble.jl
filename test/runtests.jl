@@ -100,7 +100,7 @@ const __bramble_with_unit_tests = __bramble_test_group in ("all", "unit", "full"
 # platforms daily. TestUtils holds the definition (WITH_SLOW_TESTS, read by the subsystem
 # runtests.jl files and test files), and the list, with measured costs.
 
-# GPU tests are off in every group until v4.7.0; TestUtils holds the switch and says how to
+# GPU tests are off in every group until milestone 38 closes; TestUtils holds the switch and says how to
 # turn them back on.
 const __bramble_with_gpu_tests = TestUtils.WITH_GPU_TESTS
 
