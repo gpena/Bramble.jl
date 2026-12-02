@@ -691,7 +691,7 @@ end
             @testset "$(nameof(typeof(policy)))" begin
                 W = gridspace(
                     mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (41, 41), (false, false);
-                        backend = backend(policy = policy))
+                    backend = backend(policy = policy))
                 )
                 w = element(W)
                 parent(w) .= cos.(1:ndofs(W))
