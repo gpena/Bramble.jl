@@ -529,7 +529,7 @@ _type_mixed_scales(T::Type{<:LinearProduct}, E) = T isa DataType &&
                                                   _type_scales_differ(T.parameters[4], E)
 
 function _split_restricted_products(op::LinearProduct{D, W}, ::Type{E}) where {D, W, E}
-    _needs_rewrite(op, E) || return op
+    _needs_rewrite(op, Val(E)) || return op
     _holds_restriction(op.right_op) || return _widened_product(op, E)
     r = _uniform_scales(op.right_op, E)
     rs = _operand_groups(_expanded_summands(r), Val(2))
@@ -858,28 +858,35 @@ end
 
 @inline function _leaves_probed_eltype(markers, leaves::Tuple, components, T, i::Int)
     if _leaf_selected(components, i)
-        T = _conditions_probed_eltype(markers, mesh(first(first(leaves))), T)
+        T = _conditions_probed_eltype(markers, first(first(leaves)), T)
     end
     return _leaves_probed_eltype(markers, Base.tail(leaves), components, T, i + 1)
 end
 
-@inline _conditions_probed_eltype(::Tuple{}, Ωₕ, T) = T
+@inline _conditions_probed_eltype(::Tuple{}, leaf, T) = T
 
 # A condition may be defined on its own region only, so it is evaluated at the points its
 # label marks on the leaf (the set `dirichlet_bc!` writes), never elsewhere: the first one,
-# or all of them where its type does not infer (`_datum_eltype`).
-@inline function _conditions_probed_eltype(markers::Tuple, Ωₕ, T)
+# or all of them where its type does not infer (`_datum_eltype`). The mesh and the mask are
+# the leaf's own (`_probe_mesh`, `_probe_mask`): the ghost spaces give theirs in
+# ghost_assembly.jl.
+@inline function _conditions_probed_eltype(markers::Tuple, leaf, T)
     marker = first(markers)
-    T = _datum_eltype(identifier(marker), Ωₕ, index_in_marker(Ωₕ, label(marker)), T)
-    return _conditions_probed_eltype(Base.tail(markers), Ωₕ, T)
+    T = _datum_eltype(
+        identifier(marker), _probe_mesh(leaf), _probe_mask(leaf, label(marker)), T
+    )
+    return _conditions_probed_eltype(Base.tail(markers), leaf, T)
 end
+
+@inline _probe_mesh(leaf) = mesh(leaf)
+@inline _probe_mask(leaf, label) = index_in_marker(mesh(leaf), label)
 
 # `T` promoted with the type of the datum `g` on the points of `Ωₕ` that `mask` marks: its
 # value at the first of them and the type inferred for it, `Union` members promoted
 # (`_union_promoted`, ghost_relations.jl). A datum that is `0.0` there and a `Dual` or
 # complex further along widens `T` all the same. Where inference gives no concrete type (a
 # datum reading an untyped global, say), `g` is evaluated at every marked point instead.
-# An empty mask widens nothing. `_ghost_probed_eltype` calls it too.
+# An empty mask widens nothing.
 function _datum_eltype(g, Ωₕ, mask, T)
     i = findfirst(mask)
     i === nothing && return T
@@ -998,7 +1005,7 @@ end
 # only lists the types: `promote_type` runs in the caller's world, where the promotion
 # rules of packages loaded after Bramble (`ForwardDiff.Dual`) are seen.
 # The stencil type comes as a `Val`, so 1.14 runs the generator in inference (bilinear.jl,
-# `_normalisable`).
+# before `_needs_rewrite`).
 @inline _stencil_type_eltype(T, ::Type{S}) where {S} = _stencil_type_eltype(T, Val(S))
 @generated function _stencil_type_eltype(::Type{T}, ::Val{S}) where {T, S}
     Cs = Any[]
@@ -1147,20 +1154,18 @@ end
 end
 @inline function _fold_walk_units(f::F, ast, acc, ::Type{E}) where {F, E}
     _unit_bits(ast) > 2 && return _foldl_summands(f, _walk_summands(ast), acc)
-    _values_differ(_walk_summands(ast), E) &&
-        return _foldl_summands(f, _value_groups(_walk_summands(ast), E), acc)
+    _values_differ(_walk_summands(ast), Val(E)) &&
+        return _foldl_summands(f, _value_groups(_walk_summands(ast), Val(E)), acc)
     return f(ast, acc)
 end
 
-# Whether the terms `ts` have weights of more than one type, each known. Both take `E` as a
-# `Val`, so 1.14 runs the generators in inference (bilinear.jl, `_normalisable`).
-@inline _values_differ(ts::Tuple, ::Type{E}) where {E} = _values_differ(ts, Val(E))
+# Whether the terms `ts` have weights of more than one type, each known. `E` comes as a
+# `Val` here and below (bilinear.jl, before `_needs_rewrite`).
 @generated function _values_differ(ts::Tuple, ::Val{E}) where {E}
     values = Any[_type_weight(T, E) for T in fieldtypes(ts)]
     return all(isconcretetype, values) && !allequal(values)
 end
 # The terms `ts` summed in groups of one weight type, in the order each type first comes.
-@inline _value_groups(ts::Tuple, ::Type{E}) where {E} = _value_groups(ts, Val(E))
 @generated function _value_groups(ts::Tuple, ::Val{E}) where {E}
     values = Any[_type_weight(T, E) for T in fieldtypes(ts)]
     groups = Expr(:tuple)

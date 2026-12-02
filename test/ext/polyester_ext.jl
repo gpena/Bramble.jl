@@ -146,6 +146,24 @@ function _pa_jacobian_pair(Wc; ve = false)
     return _pa_jacobian_case(jf, _pa_state(V, ve))
 end
 
+# The semidiscrete residual with `coefficients`: its refill writes the coefficients' values
+# alone (`_sd_refill_coefficients!`), through the jacobian refill's values-only band.
+# `_pa_sd_α` has a `Float64` method only, so a refill reaching the derivative throws. The
+# coefficients start as garbage the refill must overwrite.
+_pa_sd_α(s::Float64) = 3 + 1 / (1 + s^2)
+function _pa_semidiscrete(W; rhs = false)
+    g = Rₕ(W, _pa_g)
+    ax, ay = element(W, 1.0e3), element(W, -7.0)
+    sd = semidiscretize(form(W, W, (U, V) -> inner₊((ax * ∇ₕ(U)[1], ay * ∇ₕ(U)[2]), ∇ₕ(V))),
+        form(W, v -> innerₕ(g, v)); dirichlet = :dir,
+        coefficients = (ax => (U -> Mₕ(U)[2], _pa_sd_α), ay => (U -> Mₕ(U)[1], _pa_sd_α)))
+    u = _pa_state(W, false)
+    du = zeros(length(u))
+    rhs && return _pa_case(() -> (sd(du, u, nothing, 0.0); nothing), () -> copy(du))
+    return _pa_case(() -> Bramble._sd_refill_coefficients!(sd.jacobian_form, u),
+        () -> vcat(_pa_copy(ax), _pa_copy(ay)))
+end
+
 # `type_cached_assemble!` takes a named builder (a closure re-made per call would allocate
 # its type). Its refill broadcasts a literal power, `uₕ .^ 2`.
 struct _PaDiffusion{S}
@@ -416,6 +434,10 @@ function _pa_paths()
         (n, p) -> _pa_jacobian_pair(_pa_space(n, p))))
     push!(P, ("jacobian! form composite, element state", true, 0,
         (n, p) -> _pa_jacobian_pair(_pa_space(n, p); ve = true)))
+    push!(P, ("semidiscrete coefficients refill", true, 0,
+        (n, p) -> _pa_semidiscrete(_pa_space(n, p))))
+    push!(P, ("semidiscrete residual, coefficients", false, 0,
+        (n, p) -> _pa_semidiscrete(_pa_space(n, p); rhs = true)))
     push!(P, ("broadcast literal power", true, 0,
         (n, p) -> begin
             W = _pa_space(n, p)
@@ -842,6 +864,15 @@ _pa_close(b, s) = isapprox(b, s; rtol = 1e-12, atol = 1e-12 * max(1.0, maximum(a
             ref.call()
             @test case.result() == ref.result()
             @test !iszero(case.result())
+        end
+
+        # The refill overwrites the garbage the coefficients start with: `_pa_sd_α` maps
+        # into (3, 4].
+        @testset "semidiscrete refill overwrites, $(nameof(typeof(p)))" for p in (
+            CpuPolyester(), CpuSerial())
+            case = _pa_semidiscrete(_pa_space(_PA_SMALL, p))
+            case.call()
+            @test all(x -> 3 < x <= 4, case.result())
         end
 
         # `u .^ 2` lowers to `literal_pow` with `Ref(^)` and `Ref(Val(2))` leaves, which cross
