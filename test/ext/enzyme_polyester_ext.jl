@@ -924,6 +924,7 @@ end
             @test all(<=(TOL), _bands_errors(wrapped, [0.7, -0.4]))
             err, ran = _reverse_error(wrapped, p, "_batch_run_bands!")
             @test ran
+            # Float32 padding bug: gpena/Bramble.jl#1280, upstream EnzymeAD/Enzyme.jl#3849
             @test_broken err <= 1e-4
             byref = (q, pol) -> _f32_bands_case(q, pol, Val(:ref))
             @test byref(p, CpuPolyester()) ≈ byref(p, CpuSerial())
@@ -935,6 +936,7 @@ end
             padded = (q, pol) -> _f32_bands_case(q, pol, Val(:isbits))
             err, ran = _reverse_error(padded, p, "_batch_run_bands!")
             @test ran
+            # Float32 padding bug: gpena/Bramble.jl#1280, upstream EnzymeAD/Enzyme.jl#3849
             @test_broken err <= 1e-4
         end
 
