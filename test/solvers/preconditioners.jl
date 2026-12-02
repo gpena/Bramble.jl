@@ -379,10 +379,12 @@ end
     # on random and jittered 1D and 2D meshes, against the dense top eigenvalue.
     @testset "chebyshev: λmax sweep (#395)" begin
         cform(W) = form(W, W, (u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
-        vform(W) = (κ = Rₕ(W, x -> 1 + 10 * sum(abs2, x)); form(W, W, (u, v) -> innerₕ(u, v) + inner₊(κ * ∇ₕ(u), ∇ₕ(v))))
+        vform(W) = (
+            κ = Rₕ(W, x -> 1 + 10 * sum(abs2, x)); form(W, W, (u, v) -> innerₕ(u, v) + inner₊(κ * ∇ₕ(u), ∇ₕ(v))))
         for D in (1, 2), n in ((65, 257, 1025), (17, 33, 49))[D], jitter in (false, true), f in (cform, vform)
             Random.seed!(1000 + n)
-            Ω = jitter ? _pc_hpd_mesh(D, n) : mesh(domain(reduce(×, ntuple(_ -> interval(0.0, 1.0), D))), ntuple(_ -> n, D), ntuple(_ -> false, D))
+            Ω = jitter ? _pc_hpd_mesh(D, n) :
+                mesh(domain(reduce(×, ntuple(_ -> interval(0.0, 1.0), D))), ntuple(_ -> n, D), ntuple(_ -> false, D))
             a = f(gridspace(Ω))
             op = matrix_free_operator(a)
             A = Matrix(assemble(a))
@@ -558,6 +560,7 @@ end
 
 @testset "Hermitian positive definite (#1189)" begin
     for (fname, build) in (("complex mass", _pc_hpd_mass), ("imaginary pair", _pc_hpd_pair)), D in (1, 2)
+
         @testset "$fname, $(D)D" begin
             Ω = _pc_hpd_mesh(D, (33, 17)[D])
             op = matrix_free_operator(build(gridspace(Ω)))
