@@ -329,11 +329,14 @@ end
 # Whether every row of `A` sums to zero up to the rounding of its own entries: then
 # the constant is in the kernel (pure Neumann, no reaction). A row sum is a handful
 # of entries whose exact sum is 0, so its rounding is a few `eps` times the row's
-# absolute sum. The per-row tolerance `64 eps` keeps a weak Robin `α` or reaction
-# `c` out down to `α, c ~ 1e-12` relative to the row (in `Float64`); a test on the
-# whole of `A e` against `‖A‖` would border such a nonsingular matrix and stall.
+# absolute sum: at most `0.99 eps` on pure Neumann forms, plain and ghost, in 1D to
+# 3D, Float32 and Float64, on uniform and jittered meshes of 3 to 17 points per axis.
+# The per-row tolerance `4 eps` keeps a weak Robin `α` or reaction `c` out down to
+# `α, c ~ 1e-15` relative to the row in `Float64`, and `c = 1e-4` on a 3×3 Float32
+# mesh (`26 eps`, cond 4.8e5) unbordered; `64 eps` bordered it and the cycle stalled.
+# A test on the whole of `A e` against `‖A‖` would border such a nonsingular matrix.
 function _gmg_constant_in_kernel(A::AbstractMatrix{T}) where {T}
-    tol = 64 * eps(real(T))
+    tol = 4 * eps(real(T))
     for i in axes(A, 1)
         s, m = zero(T), zero(real(T))
         for j in axes(A, 2)

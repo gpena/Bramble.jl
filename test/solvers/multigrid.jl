@@ -816,6 +816,26 @@ end
             @test P \ b == ref
         end
     end
+    # Float32 on a 3×3 mesh: a reaction `c = 1e-4` leaves row sums of `26 eps` and cond
+    # 4.8e5, a nonsingular matrix that is not bordered and is solved by its plain LU;
+    # `1e-4` was bordered under the old `64 eps` row tolerance and `P \ b` lost every
+    # digit. Pure Neumann in Float32 is still bordered.
+    B32 = domain(interval(0.0f0, 1.0f0) × interval(0.0f0, 1.0f0))
+    Ω32 = mesh(B32, (3, 3), (true, true))
+    for c in (1.0f-3, 1.0f-4, 0.0f0)
+        build = V -> form(V, V, (u, v) -> c * innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
+        P = gmg_preconditioner(build, Ω32; levels = 1)
+        A = Matrix(assemble(build(gridspace(Ω32))))
+        @test eltype(A) == Float32
+        b = A * ones(Float32, 9)
+        @test P.coarse.bordered == iszero(c)
+        if iszero(c)
+            @test P \ b == (LinearAlgebra.lu([A ones(Float32, 9); ones(Float32, 9)' 0.0f0]) \ [b; 0.0f0])[1:9]
+        else
+            @test P \ b == LinearAlgebra.lu(A) \ b
+            @test norm(P \ b - ones(Float32, 9)) <= 3.0f-2
+        end
+    end
 end
 
 @testset "gmg: complex vectors (#1216)" begin
