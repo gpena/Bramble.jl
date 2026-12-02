@@ -7,7 +7,7 @@ using LinearAlgebra, SparseArrays, Random
 using ForwardDiff: ForwardDiff # loads DifferentiationInterface's ForwardDiff backend
 using DifferentiationInterface: AutoForwardDiff
 import DifferentiationInterface as DI
-using ..TestUtils: WITH_3D_TESTS, alloc_test, _Const, _x1, _one_plus_x1
+using ..TestUtils: WITH_3D_TESTS, alloc_test, seeded_mesh, _Const, _x1, _one_plus_x1
 
 # Rank-one penalty terms `σ * innerₕ(g, u) * innerₕ(h, v)` (#780).
 #
@@ -21,14 +21,7 @@ using ..TestUtils: WITH_3D_TESTS, alloc_test, _Const, _x1, _one_plus_x1
 const DIMS = WITH_3D_TESTS ? (1, 2, 3) : (1, 2)
 const SIZES = ((9,), (7, 9), (5, 6, 4))
 
-function nonuniform_space(D, T; seed = 780)
-    Random.seed!(seed)
-    I = interval(zero(T), one(T))
-    Ω = D == 1 ? domain(I) : D == 2 ? domain(I × I) : domain(I × I × I)
-    n = D == 1 ? SIZES[1][1] : SIZES[D]
-    Ωₕ = mesh(Ω, n, D == 1 ? false : ntuple(_ -> false, D); backend = backend(T))
-    return gridspace(Ωₕ)
-end
+nonuniform_space(D, T; seed = 780) = gridspace(seeded_mesh(SIZES[D]; seed, T))
 
 lap(u, v) = inner₊(∇ₕ(u), ∇ₕ(v))
 

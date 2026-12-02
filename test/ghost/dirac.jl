@@ -12,23 +12,14 @@ module GhostDiracTests
 # on ghost forms refuses naming the plain space and `lift`.
 
 using Test
-using Random
 using Bramble
 import Bramble
 using LinearAlgebra: dot
 
-using ..TestUtils: WITH_3D_TESTS
+using ..TestUtils: WITH_3D_TESTS, seeded_mesh
 
 const SENTINEL = 1.0e300
 const FACETS = (:xmin, :xmax, :ymin, :ymax, :zmin, :zmax)
-
-# A seeded non-uniform mesh of the unit `D`-cube.
-function nonuniform_mesh(ns::NTuple{D, Int}; seed) where {D}
-    Random.seed!(seed)
-    I = interval(0.0, 1.0)
-    Ω = D == 1 ? domain(I) : domain(foldl(×, ntuple(_ -> I, D)))
-    return mesh(Ω, D == 1 ? ns[1] : ns, D == 1 ? false : ntuple(_ -> false, D))
-end
 
 # Robin on each ghosted facet and Dirichlet on the others, both with nonzero data so the
 # closure has an affine part `d ≠ 0` the load must subtract.
@@ -129,7 +120,7 @@ function point_sets(Ωₕ, D::Int)
 end
 
 function check_dimension(ns::NTuple{D, Int}, ghost_sets; seed) where {D}
-    Ωₕ = nonuniform_mesh(ns; seed)
+    Ωₕ = seeded_mesh(ns; seed)
     for ghosts in ghost_sets, c in point_sets(Ωₕ, D)
 
         @testset "ghosts $ghosts, $(length(c.pts)) point(s) $(c.pts)" begin
@@ -153,7 +144,7 @@ end
     end
     # The reaction reads plain rows the relations replaced: it refuses naming the fix.
     @testset "reaction refuses on ghost forms" begin
-        Ωₕ = nonuniform_mesh((11, 9); seed = 4781)
+        Ωₕ = seeded_mesh((11, 9); seed = 4781)
         C = ghost_space(Ωₕ, 2, (:xmax,))
         a = form(C, C, bilinear)
         l = form(C, v -> innerₕ(dirac((0.35, 0.65), 3.0), v))
