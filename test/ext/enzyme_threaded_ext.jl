@@ -426,8 +426,6 @@ end
         # 10 GB cap.
         @testset "Reproducers in child processes" begin
             for c in EnzymePolicyCases.THREADED_CASES
-                # Enzyme aborts on its spawn region: gpena/Bramble.jl#1345.
-                c.hook == "_threaded_ghost_mf" && continue
                 # `CpuThreaded` runs this product serially; the team loop below covers it.
                 c.hook == "_team_csr_spmv" && continue
                 # The two nested cases differentiate inside a user's `Threads.@threads` loop,
@@ -435,8 +433,9 @@ end
                 modes = startswith(c.hook, "_threaded_nested_") ?
                         EnzymePolicyCases.NESTED_MODES :
                         (:reverse, :forward, EnzymePolicyCases.BATCH_MODES...)
+                # The ghost product's modes peak above 7 GB in one child.
                 @testset "$(c.hook)" begin
-                    _check_children(c.hook, modes)
+                    _check_children(c.hook, modes; separate = ("_threaded_ghost_mf",))
                 end
             end
         end
