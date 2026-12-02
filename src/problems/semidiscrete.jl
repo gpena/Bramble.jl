@@ -141,9 +141,10 @@ returned system solves `A u_h = F`.
 
 The residual writes buffers the semidiscretisation owns (the source vector, the operator
 matrix when it is reassembled, the state), so it serves one task at a time: call
-`semidiscretize` once per task, sharing the forms and the space unless a call writes data
-the forms read (`state`, `coefficients`, `update_coefficients!`), and then give each task
-forms and data of its own.
+`semidiscretize` once per task. Tasks may share the forms and the space of a
+[`BilinearForm`](@ref) and [`LinearForm`](@ref) pair, unless a call writes data the forms
+read (`state`, `coefficients`, `update_coefficients!`), and then each task gets forms and
+data of its own. A ghost pair never shares: see the ghost method below.
 
 # Keywords
 - `mass`: [`BilinearForm`](@ref) defining `M` (default `innerₕ(u, v)`, the discrete `L²` inner product, which is diagonal).
@@ -189,7 +190,10 @@ Forms posed on a constrained ghost space, whose relation data may depend on time
 `semidiscretize(a::GhostBilinearForm, l::GhostLinearForm; mass, state,
 update_coefficients!, hook_reads_state, reassemble)`: the relations eliminate the ghosts and the Dirichlet
 nodes, so the mass has no zero rows, and the source at `t` carries the lift of the data at
-`t`. That method refuses the `dirichlet` keyword (give `:F => u => g(x, t)` in
+`t`. Each residual call writes the load's padded vector, the space's affine data and, with
+`reassemble = true`, the operator's padded matrix, so tasks must not share them: each task
+builds its own forms on a constrained space of its own, with its own `constrained` call.
+That method refuses the `dirichlet` keyword (give `:F => u => g(x, t)` in
 `constrained`), a space keeping ghosts as unknowns, a mass coupling a degree of freedom to a
 point whose data depend on time, `semidiscretize(build, l)` with a ghost load, and
 [`semidiscretize_rhs`](@ref), each with an `ArgumentError` naming the alternative.
