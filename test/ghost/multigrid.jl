@@ -235,7 +235,7 @@ end
             A = assemble(build(gridspace(Ω)))
             P = gmg_preconditioner(build, Ω)
             @test P.smoothers[end].inv_diagonal ≈ 1 ./ diag(Matrix(A))
-            @test (P.coarse isa Bramble._GMGBorderedLU) == (name === :neumann)
+            @test P.coarse.bordered == (name === :neumann)
             x, y = rand(MersenneTwister(3), size(A, 2)), rand(MersenneTwister(4), size(A, 2))
             @test dot(P \ x, y) ≈ dot(x, P \ y) rtol = 1.0e-12
             b = A * rand(MersenneTwister(5), size(A, 2))
@@ -257,12 +257,27 @@ end
             A = assemble(build(gridspace(Ω)))
             b = A * ones(size(A, 2))
             P = gmg_preconditioner(build, Ω)
-            @test !(P.coarse isa Bramble._GMGBorderedLU)
+            @test !P.coarse.bordered
             x = zeros(length(b))
             for _ in 1:15
                 v_cycle!(x, P, b)
             end
             @test norm(b - A * x) <= 1.0e-5 * norm(b)
+        end
+    end
+
+    # gpena/Bramble.jl#962. The coarse factor is one type, bordered or not, so a ghost
+    # `build` infers a concrete preconditioner; before, it was a `Union` over the two
+    # factor types. `builder` returns a closure over its arguments, as a build must: one
+    # reading non-const globals infers `Any` for reasons outside Bramble.
+    @testset "Ghost preconditioner infers (#962)" begin
+        Ω = jittered(Val(2), 17)
+        for name in (:robin, :neumann)
+            build = builder(kinds(facets(2))[name]...)
+            rt = only(Base.return_types(gmg_preconditioner, (typeof(build), typeof(Ω))))
+            @test isconcretetype(rt)
+            P = gmg_preconditioner(build, Ω)
+            @test P isa rt && P.coarse.bordered == (name === :neumann)
         end
     end
 

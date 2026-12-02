@@ -16,8 +16,21 @@ refactors that keep behaviour do not.
   package extension (#1348).
 - Documentation comparing the four CPU execution policies (#1370).
 
+### Changed
+
+- `max_eigenvalue_estimate` runs 10 Lanczos steps instead of 20 power iterations on
+  operators without Dirichlet rows, so each multigrid level's smoother costs half the
+  products to set up, and the Jacobi-scaled estimate sits within 5% of `λmax` instead of 10%.
+  Operators with Dirichlet rows keep the power iteration. `iterations` now defaults to
+  `nothing` (#395).
+
 ### Fixed
 
+- The Chebyshev and Jacobi smoothers, the Chebyshev preconditioner and multigrid work on
+  complex Hermitian operators: the eigenvalue bound and the smoother scalars are real (#1189).
+- `gmg_solve` and `gmg_preconditioner` handle pure-Neumann forms on plain spaces by bordering
+  the coarsest matrix, and `gmg_preconditioner` on a ghost `build` infers a concrete type
+  (#960, #962).
 - Element-type and NaN fixes found in the v4.3.0 review (#1349).
 - Docstrings that had come loose from their methods are attached again (#1367).
 - Enzyme differentiates the ghost-space matrix-free product under `CpuThreaded` in forward

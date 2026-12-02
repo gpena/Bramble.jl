@@ -46,30 +46,32 @@ Base.size(s::AbstractSmoother) = size(s.op)
 Base.size(s::AbstractSmoother, d::Integer) = d <= 2 ? size(s)[d] : 1
 
 """
-    JacobiSmoother{T, Op, V <: AbstractVector{T}} <: AbstractSmoother{T}
+    JacobiSmoother{T, Op, V <: AbstractVector{T}, R <: Real} <: AbstractSmoother{T}
 
 Damped Jacobi: one sweep of [`smooth!`](@ref) sets `x ← x + ω D⁻¹ (b - A x)`, with `D` the
 diagonal of `A`. A sweep costs one product with `A` and allocates nothing: the residual
 vector is stored in the smoother, so one smoother must not be used from two tasks at once.
-Build one with [`jacobi_smoother`](@ref).
+`A` is SPD or complex Hermitian positive definite, and `ω` is real. Build one with
+[`jacobi_smoother`](@ref).
 
 # Type parameters
 - `T`: The element type of `A`.
 - `Op`: The operator type, a [`MatrixFreeOperator`](@ref) or a ghost-space operator.
 - `V`: The vector type of the reciprocal diagonal and the residual.
+- `R`: The type of the damping weight `ω`, `real(T)`.
 
 See also: [`jacobi_smoother`](@ref), [`AbstractSmoother`](@ref).
 """
-struct JacobiSmoother{T, Op, V <: AbstractVector{T}} <: AbstractSmoother{T}
+struct JacobiSmoother{T, Op, V <: AbstractVector{T}, R <: Real} <: AbstractSmoother{T}
     op::Op
     inv_diagonal::V
-    ω::T
+    ω::R
     sweeps::Int
     r::V
 end
 
 """
-    ChebyshevSmoother{T, Op, V <: AbstractVector{T}} <: AbstractSmoother{T}
+    ChebyshevSmoother{T, Op, V <: AbstractVector{T}, R <: Real} <: AbstractSmoother{T}
 
 Chebyshev smoothing: [`smooth!`](@ref) runs `degree` steps of Jacobi-scaled Chebyshev
 iteration from the iterate passed in, on the interval ``[λ_{\\max} / 4, λ_{\\max}]`` of the
@@ -78,20 +80,22 @@ spectrum of `D⁻¹A` (the recurrence of [`ChebyshevPreconditioner`](@ref)). The
 8``, ``δ = 3 λ_{\\max} / 8`` and ``k`` the degree, whose modulus on the interval is at most
 ``1 / T_k(5 / 3)``. An application costs `degree` products with `A` and allocates nothing:
 the two work vectors are stored in the smoother, so one smoother must not be used from two
-tasks at once. Build one with [`chebyshev_smoother`](@ref).
+tasks at once. `A` is SPD or complex Hermitian positive definite, and the interval ends are
+real. Build one with [`chebyshev_smoother`](@ref).
 
 # Type parameters
 - `T`: The element type of `A`.
 - `Op`: The operator type, a [`MatrixFreeOperator`](@ref) or a ghost-space operator.
 - `V`: The vector type of the reciprocal diagonal and the work vectors.
+- `R`: The type of the interval ends `λmin` and `λmax`, `real(T)`.
 
 See also: [`chebyshev_smoother`](@ref), [`AbstractSmoother`](@ref).
 """
-struct ChebyshevSmoother{T, Op, V <: AbstractVector{T}} <: AbstractSmoother{T}
+struct ChebyshevSmoother{T, Op, V <: AbstractVector{T}, R <: Real} <: AbstractSmoother{T}
     op::Op
     inv_diagonal::V
-    λmin::T
-    λmax::T
+    λmin::R
+    λmax::R
     degree::Int
     r::V
     d::V
@@ -142,7 +146,7 @@ matrix `op` stands for: each sweep sets `x ← x + ω D⁻¹ (b - A x)`, with `D
 off one stencil walk as by [`jacobi_preconditioner`](@ref). Construction allocates two
 vectors of length `ndofs` and no product with `A`, so it is cheap enough to build once per
 multigrid level. A Dirichlet row of `A` is the identity row, so a sweep moves `x[i]` a
-fraction `ω` of the way to `b[i]` there.
+fraction `ω` of the way to `b[i]` there. For a complex Hermitian `A`, `ω` is still real.
 
 For a diagonally dominant form, such as second-order diffusion plus mass, the spectrum of
 `D⁻¹A` lies in `(0, 2]`, and a sweep multiplies an eigencomponent of the error by `1 - ωλ`.
@@ -164,8 +168,8 @@ random). Mesh non-uniformity with large cell aspect ratios slows every point smo
 
 # Keywords
 - `dirichlet`, `dirichlet_components`, `policy`: As in [`matrix_free_operator`](@ref).
-- `ω`: The damping weight (default: `nothing`, for `2d / (2d + 1)` with `d` the dimension
-  of the test space).
+- `ω`: The damping weight, taken as a `real(T)` for `A` of element type `T` (default:
+  `nothing`, for `2d / (2d + 1)` with `d` the dimension of the test space).
 - `sweeps`: The number of sweeps per [`smooth!`](@ref) (default: `1`, so that a multigrid
   cycle's pre- and post-smoothing counts are sweep counts).
 
@@ -213,12 +217,13 @@ function jacobi_smoother(
 ) where {T}
     _check_sweeps(:jacobi_smoother, sweeps)
     D = _smoother_dim(op)
-    w = ω === nothing ? T(2D // (2D + 1)) : T(ω)
+    R = real(T)
+    w = ω === nothing ? R(2D // (2D + 1)) : R(ω)
     (isfinite(w) && w > 0) ||
         throw(ArgumentError("jacobi_smoother needs a finite ω > 0, got $ω"))
     J = jacobi_preconditioner(op)
     d = J.inv_diagonal
-    return JacobiSmoother{T, typeof(op), typeof(d)}(op, d, w, Int(sweeps), similar(d))
+    return JacobiSmoother{T, typeof(op), typeof(d), R}(op, d, w, Int(sweeps), similar(d))
 end
 
 """
@@ -232,26 +237,28 @@ matrix `op` stands for: [`smooth!`](@ref) runs `degree` steps of the Jacobi-scal
 Chebyshev recurrence of [`chebyshev_preconditioner`](@ref) from the iterate passed in, on
 the interval `[λmax / 4, λmax]` of the spectrum of `D⁻¹A`, `D = diag(A)`. The interval is the
 upper part of the spectrum a coarser level cannot represent, so the smoother damps all of it
-and leaves the rest to the coarse correction. `A` must be SPD with every eigenvalue of
-`D⁻¹A` at most `λmax`; one above the interval is amplified.
+and leaves the rest to the coarse correction. `A` must be SPD, or complex Hermitian positive
+definite, with every eigenvalue of `D⁻¹A` at most `λmax`; one above the interval is
+amplified.
 
 Each step damps the upper spectrum by more than a Jacobi sweep does for the same product: on
 the interval the error contracts by at most `1 / T_k(5/3)` in `k` products, 0.22 at degree 2.
 With one application before and after an exact Galerkin coarse correction, on mass plus
-variable diffusion on uniform meshes, degree 2 gave two-grid contraction factors 0.055 (1D,
-65 points), 0.088 (2D, 33²) and 0.20 (3D, 9³) for four products with `A` per cycle, against
+variable diffusion on uniform meshes, degree 2 gave two-grid contraction factors 0.046 (1D,
+65 points), 0.087 (2D, 33²) and 0.18 (3D, 9³) for four products with `A` per cycle, against
 0.062, 0.20 and 0.33 for two sweeps of Jacobi with `ω = 2/3` at the same cost; degree 3 gave
-0.034, 0.064 and 0.098 for six. Per product, degree 2 is the fastest or tied in every
+0.031, 0.062 and 0.087 for six. Per product, degree 2 is the fastest or tied in every
 dimension, and on a graded 2D mesh too (0.82, against 0.74 at degree 3), so it is the
 default.
 
 Construction allocates four vectors of length `ndofs` and, when `λmax` is not given, runs
-[`max_eigenvalue_estimate`](@ref)'s 20 products with `A` and allocates its two vectors.
+[`max_eigenvalue_estimate`](@ref)'s 10 products with `A` and allocates its four vectors
+(twice the products and two vectors on an operator with Dirichlet rows).
 
 # Arguments
 - `a`: A square bilinear form ([`ndofs`](@ref) of trial and test space equal), on scalar,
-  composite or ghost spaces, whose matrix is SPD; on ghost spaces `policy` defaults to the
-  padded space's.
+  composite or ghost spaces, whose matrix is SPD, or complex Hermitian positive definite;
+  on ghost spaces `policy` defaults to the padded space's.
 - `op`: A square [`MatrixFreeOperator`](@ref), or the operator `matrix_free_operator`
   returns for a form on ghost spaces, whose diagonal is that of the reduced matrix
   `assemble(a)`; its Dirichlet rows are kept.
@@ -261,8 +268,9 @@ Construction allocates four vectors of length `ndofs` and, when `λmax` is not g
 - `degree`: The number of Chebyshev steps, and of products with `A`, per
   [`smooth!`](@ref) (default: `2`).
 - `λmax`: The top of the interval, an upper bound for the spectrum of `D⁻¹A`, used as given
-  (default: `nothing`, for [`max_eigenvalue_estimate`](@ref)`(op; preconditioner = J)` with
-  `J` the Jacobi preconditioner of `op`).
+  as a `real(T)`, `T` the element type of `A` (default: `nothing`, for
+  [`max_eigenvalue_estimate`](@ref)`(op; preconditioner = J)` with `J` the Jacobi
+  preconditioner of `op`).
 
 # Returns
 - [`ChebyshevSmoother`](@ref).
@@ -307,7 +315,7 @@ function chebyshev_smoother(
     degree >= 1 || throw(ArgumentError("chebyshev_smoother needs degree >= 1, got $degree"))
     J, λ = _chebyshev_lambda_max(op, λmax, "chebyshev_smoother")
     d = J.inv_diagonal
-    return ChebyshevSmoother{T, typeof(op), typeof(d)}(
+    return ChebyshevSmoother{T, typeof(op), typeof(d), real(T)}(
         op, d, λ / 4, λ, Int(degree), similar(d), similar(d)
     )
 end
