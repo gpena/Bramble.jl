@@ -1474,6 +1474,21 @@ function random_mesh(ns::NTuple{D, Int}; seed = 11, lengths = ntuple(_ -> 1.0, D
     return Ω
 end
 
+"""
+    seeded_mesh(ns; seed, T = Float64)
+
+A random non-uniform mesh of `ns` points per axis on the unit cube, with intervals of type
+`T` and `backend(T)`. It seeds the global RNG with `seed` and draws from it, so what a test
+draws next from the global stream is fixed too. `random_mesh` draws from the package RNG.
+"""
+function seeded_mesh(ns::NTuple{D, Int}; seed, T = Float64) where {D}
+    Random.seed!(seed)
+    I = interval(zero(T), one(T))
+    Ω = D == 1 ? domain(I) : domain(foldl(×, ntuple(_ -> I, D)))
+    return mesh(Ω, D == 1 ? ns[1] : ns, D == 1 ? false : ntuple(_ -> false, D);
+        backend = backend(T))
+end
+
 # The ends of axis `d` an accumulating difference leaves alone: the slice a one-sided
 # stencil truncates on, both for `Centered`, none for `CrossWeighted`, which takes a real
 # one-sided difference there.
