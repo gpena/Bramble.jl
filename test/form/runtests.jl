@@ -63,6 +63,10 @@ isdefined(Main, :TestUtils) || include(joinpath(@__DIR__, "..", "TestUtils.jl"))
         include("rank_one.jl")
         include("padding_zero.jl")
         include("vector_sums.jl")
+    end
+
+    # In `rest`, not forms-1, to even the two shards' wall time (TestUtils.TEST_SHARD).
+    if TestUtils.in_shard("rest")
         # The exact Jacobian assembled from the form's AST, `a + ∂a` (#1141).
         include("assembled_jacobian.jl")
         # The same on composite spaces, routed per block (#1144).

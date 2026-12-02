@@ -116,10 +116,12 @@ jobs:
         # unchanged, so ghost_semidiscrete.jl (339 s of it) went to `ghost`. Runs
         # 46556539540 to 46707027799 had rest at about 31 minutes of tests, 7 over forms-1,
         # so the utilities, grid space and static allocation tests went to forms-2. The fifth,
-        # `convergence`, is not a unit shard: it runs the `convergence` group
-        # (test/convergence/), every convergence study of the suite, which `unit` no
-        # longer holds. `CI result` aggregates every leg, so the required
-        # check is unchanged.
+        # `convergence`, runs the `convergence` group (test/convergence/), every convergence
+        # study of the suite, which `unit` no longer holds, and then the unit group's
+        # `autodiff` shard. Runs 46797006249 and 46846039985 had it at 8 min of tests against
+        # 25 to 27 for rest, 11 of them space/ad_coverage.jl, so the three space/autodiff
+        # files became that shard, and three Jacobian files went from forms-1 to rest.
+        # `CI result` aggregates every leg, so the required check is unchanged.
         shard: [forms-1, forms-2, ghost, rest, convergence]
     steps:
       - uses: actions/checkout@v7
@@ -219,7 +221,8 @@ jobs:
           optimize: "1"
           force_latest_compatible_version: "false"
         env:
-          # The `convergence` leg runs its own group, unsharded; the others a `unit` shard.
+          # The `convergence` leg runs its own group here, unsharded, and the `autodiff`
+          # unit shard in the step below; the others a `unit` shard.
           BRAMBLE_TEST_GROUP: ${{ matrix.shard == 'convergence' && 'convergence' || 'unit' }}
           BRAMBLE_TEST_SHARD: ${{ matrix.shard != 'convergence' && matrix.shard || '' }}
           # 0.7 of the runner's memory (4.9 GB on 7 GB), so a blow-up fails by name (see
@@ -235,6 +238,18 @@ jobs:
           # setup grows, the fallback is a prior step running `Pkg.precompile` on the test
           # environment minus the Makie stack, under the same flags. Nightly keeps the
           # default, so the cache it saves is unchanged.
+          JULIA_PKG_PRECOMPILE_AUTO: "0"
+      # The `autodiff` unit shard, on the `convergence` leg (see the matrix comment). A second
+      # test process, so it pays the sandbox setup again, about a minute on a warm cache.
+      - uses: julia-actions/julia-runtest@v1
+        if: ${{ matrix.shard == 'convergence' }}
+        with:
+          optimize: "1"
+          force_latest_compatible_version: "false"
+        env:
+          BRAMBLE_TEST_GROUP: unit
+          BRAMBLE_TEST_SHARD: autodiff
+          BRAMBLE_TEST_MAXRSS_FRACTION: 0.7
           JULIA_PKG_PRECOMPILE_AUTO: "0"
 
   # The check branch protection requires, for the reason release-gate.yml's `result` job
