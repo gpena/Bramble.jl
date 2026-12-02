@@ -104,8 +104,9 @@ The same problem on a random 17 × 17 grid, coloured by the solution. The grid i
 uniform, which keeps the example short, but a uniform grid can flatter a scheme: the
 [linear Poisson example](examples/poisson_linear.md) checks convergence on a random
 non-uniform grid for that reason. Halving the spacing should
-cut the error by four, since the scheme is second order in `normₕ`, the discrete ``L^2``
-norm ([Inner products and norms](tutorials/space.md#Inner-products-and-norms)):
+cut the error by four, since the scheme is second order in `hₘₐₓ`, the largest spacing, with
+the error measured in `normₕ`, the discrete ``L^2`` norm
+([Inner products and norms](tutorials/space.md#Inner-products-and-norms)):
 
 ```@example gs
 function poisson_error(n)
@@ -126,6 +127,19 @@ e₁, e₂ = poisson_error(33), poisson_error(65)
 
 e₁, e₂, log2(e₁ / e₂)
 ```
+
+On a uniform mesh `hₘₐₓ` halves exactly, so the fitted order against it is easy to read. On a
+random mesh the largest spacing does not halve with the point count, and the order fitted
+against `hₘₐₓ` scatters from level to level while the error still falls.
+
+## Time-dependent problems
+
+The six steps stay the same. `semidiscretize` turns the forms into a system
+``M u' = F - A u`` for a stepper, and Bramble ships no stepper. Install one as a separate
+package: OrdinaryDiffEqBDF (`using Pkg; Pkg.add("OrdinaryDiffEqBDF")`) gives `FBDF` and
+`QNDF`, and OrdinaryDiffEqRosenbrock gives `Rodas5P`. The [heat equation](examples/heat_equation.md)
+steps a 1D problem with `FBDF`. The [2D wave equation](examples/wave_equation_2d.md) steps a
+system on the unit square with `Rodas5P`, so it needs OrdinaryDiffEqRosenbrock.
 
 ## Forms and assembly
 
