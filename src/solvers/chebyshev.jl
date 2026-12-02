@@ -292,6 +292,10 @@ function max_eigenvalue_estimate(
     rng = Random.Xoshiro(327)
     if T <: Union{AbstractFloat, Complex{<:AbstractFloat}}
         rand!(rng, v)
+    elseif T <: Complex
+        # A complex `Dual` takes the `ComplexF64` draws converted, so that its value is the
+        # one `ComplexF64` gives (#1189).
+        v .= rand(rng, ComplexF64, n)
     else
         # A type `Random` has no sampler for (a `ForwardDiff.Dual`, #1169) takes `Float64`
         # draws converted, as `_draw_random_points!` does; floats keep their own stream.
