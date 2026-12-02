@@ -11,11 +11,19 @@ using Test
 using Bramble
 using ThreadTeams
 using Base.ScopedValues: @with
-using ..TestUtils: _have
+using ..TestUtils: _have, THREADTEAMS_GHOST_MF_SHARD, TEST_SHARD
 
 const RUN_ENZYME = _have(:Enzyme) && Threads.nthreads() >= 2
 RUN_ENZYME && @eval using Enzyme
 RUN_ENZYME && include(joinpath(@__DIR__, "enzyme_policy_cases.jl"))
+
+# On Weekly the `_threaded_ghost_mf` case runs on `THREADTEAMS_GHOST_MF_SHARD`, about 95 of
+# the file's 158 minutes, and every other case on `ad-11` (test/TestUtils.jl). Another shard,
+# or none, runs them all.
+function _in_this_shard(hook)
+    TEST_SHARD in (THREADTEAMS_GHOST_MF_SHARD, "ad-11") || return true
+    return (hook == "_threaded_ghost_mf") == (TEST_SHARD == THREADTEAMS_GHOST_MF_SHARD)
+end
 
 # Runs `hook`'s case of enzyme_policy_cases.jl under `policy` in child processes
 # (`run_isolated`) and checks every mode: the child exited cleanly, reported the mode,
@@ -37,7 +45,7 @@ end
 # task there finds the team's region held (`runs_serially`), one of a `Threads.@threads` loop
 # does not.
 @testset "Derivative loop on the team" begin
-    if RUN_ENZYME
+    if RUN_ENZYME && TEST_SHARD != THREADTEAMS_GHOST_MF_SHARD
         ext = Base.get_extension(Bramble, :BrambleEnzymeExt)
         sched = ThreadTeams.StaticSchedule(; busy = :serial)
         function held(team::Bool)
@@ -65,6 +73,7 @@ end
         # engine entries in reverse and forward (batch on the two that carry it), and
         # DI's reverse beside direct Enzyme's on every case.
         for c in EnzymePolicyCases.THREADED_CASES
+            _in_this_shard(c.hook) || continue
             modes = startswith(c.hook, "_threaded_nested_") ?
                     EnzymePolicyCases.NESTED_MODES :
                     (:reverse, :forward, EnzymePolicyCases.BATCH_MODES..., :di_gap)
@@ -75,6 +84,7 @@ end
         end
         for c in EnzymePolicyCases.THREADED
             c.hook == "_static_cut_band_colour!" && continue
+            _in_this_shard(c.hook) || continue
             modes = c.hook in ("_run_bands!", "_static_for!") ?
                     (:reverse, :forward, EnzymePolicyCases.BATCH_MODES..., :di_gap) :
                     (:reverse, :forward, :di_gap)

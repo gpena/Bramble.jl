@@ -89,7 +89,7 @@ using ThreadTeams: ThreadTeams
     #   `LIBSPARSE`, `SparseMatrix`, `SparseOpaqueFactorization`, `_REFACTOR_SYM`,
     #   `_refactor_family`: the extension's own `refactor!`, which gives a complex matrix
     #   the doubled workspace `Sparse/Solve.h` asks for (gpena/Bramble.jl#1230).
-    # - `finalize!`, `get_sol!`, `set_cntl!`, `set_icntl!`, `suppress_display!`
+    # - `finalize!`, `get_sol!`, `set_cntl!`, `set_icntl!`
     #   (BrambleMUMPSExt): MUMPS's own solver-control API, none of it public there.
     @testset "Non-public imports are the declared ones" begin
         @test check_all_explicit_imports_are_public(
@@ -254,7 +254,6 @@ using ThreadTeams: ThreadTeams
                 :get_sol!,
                 :set_cntl!,
                 :set_icntl!,
-                :suppress_display!,
                 # v3.12.0 narrowed the export/public surface; the names below are
                 # Bramble's own extension hooks and internals, private since that release,
                 # reached only from the extension that implements or specialises them.
@@ -397,6 +396,10 @@ using ThreadTeams: ThreadTeams
                 # `fdm_*` methods on ghost forms (gpena/Bramble.jl#880). Not a user call.
                 :_ghost_kron_polygon,
                 :_throw_ghost_kron_polygon,
+                # `_kron_operator` (BrambleKroneckerExt): `kronecker_operator` without its
+                # warning about a grid-function coefficient, for the `fdm_*` solvers that
+                # build the operator for themselves. Not a user call.
+                :_kron_operator,
                 # `_accepts` (BrambleSciMLExt): the arity rule `dirichlet_constraints` reads its
                 # conditions with, so `tgrad` and Dirichlet data share it (gpena/Bramble.jl#1186).
                 :_accepts,
