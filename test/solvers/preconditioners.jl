@@ -503,6 +503,24 @@ end
             @test norm(ug - x) <= 1e-8 * norm(x) && kg <= 15
         end
     end
+
+    # ForwardDiff through the λmax estimate of a complex form: a complex `Dual` must start
+    # the power iteration from the `ComplexF64` draws, or it evaluates (and differentiates)
+    # a different estimate, which put the derivative 3% off.
+    @testset "complex Dual λmax" begin
+        V = gridspace(_pc_hpd_mesh(1, 17))
+        xs = [cis(i) for i in 1:ndofs(V)]
+        function g(p)
+            k = element(V, Complex{typeof(p)})
+            parent(k) .= p
+            a = form(V, V, (u, v) -> innerₕ(k * u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
+            return sum(abs2, chebyshev_preconditioner(a) \ (xs .* one(p)))
+        end
+        @test isapprox(ForwardDiff.value(g(ForwardDiff.Dual(2.0, 1.0))), g(2.0); rtol = 1e-12)
+        d = ForwardDiff.derivative(g, 2.0)
+        r = (g(2.0 + 1e-5) - g(2.0 - 1e-5)) / 2e-5
+        @test abs(d - r) <= 1e-6 * abs(r)
+    end
 end
 
 # `size(P, d)` comes from one method per abstract type (#1192), so every subtype has it.
