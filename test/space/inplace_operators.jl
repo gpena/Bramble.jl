@@ -458,6 +458,27 @@ end
             @test_throws ArgumentError Bramble.εₕ(uₕ)
         end
 
+        # The in-place gradients difference a composite one leaf at a time, each on its own
+        # mesh, into a 2-tuple of composite destinations: every leaf of both is written, and
+        # each matches the scalar gradient of its source leaf on its own non-uniform mesh.
+        @testset "In-place gradients, two grids" begin
+            Wₕ = gridspace(Ωs[2]) × gridspace(permuted[2])
+            uₕ = Rₕ(Wₕ, (fs[2], x -> sin(3x[1]) + x[2]^3))
+            n = ndofs(Wₕ)
+            for (g!, g) in ((Bramble.∇cₕ!, ∇cₕ), (Bramble.∇̃ₕ!, ∇̃ₕ), (Bramble.∇̽ₕ!, ∇̽ₕ))
+                dest = (nan_dest(n, Wₕ), nan_dest(n, Wₕ))
+                @test g!(dest, uₕ) === dest
+                for d in 1:2
+                    @test !any(isnan, parent(dest[d]))
+                    @test parent(dest[d]) == parent(g(uₕ)[d])
+                    for (v, u) in zip(components(dest[d]), components(uₕ))
+                        @test parent(v) == parent(g(u)[d])
+                    end
+                end
+                @test alloc_test(g!, dest, uₕ) == 0
+            end
+        end
+
         # `Δₕ!` also takes composite elements, whose totals agree on a permuted grid, so
         # each destination leaf is checked against its source leaf.
         # Its meshes are 3D, so it runs nightly (gpena/Bramble.jl#650).
