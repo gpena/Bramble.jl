@@ -108,7 +108,10 @@ form is `build(gridspace(H[l]))`, applied through [`matrix_free_operator`](@ref)
 backend's execution policy, and smoothed by `smoother(op)`. Levels are joined by
 [`prolongate!`](@ref) and [`coarsen!`](@ref) (`Pᵀ`, unscaled, since Bramble's forms carry
 the discrete measure). The coarsest level's matrix is assembled, stored dense and
-LU-factorised once, and solved exactly.
+LU-factorised once, and solved exactly. When the constant lies in its kernel (pure Neumann,
+on plain or ghost spaces), it is bordered by the constant and its solve returns the
+mean-zero solution, so a compatible right-hand side (`b = A x`) converges to some solution
+of `A u = b`.
 
 A V-cycle on level `l` smooths `ν₁` times, restricts the residual, runs one cycle on level
 `l - 1` from zero (two for a W-cycle), adds the prolongated correction and smooths `ν₂`
@@ -123,15 +126,13 @@ square form on ghost spaces built on `mesh(W)`, such as `form(Cₕ, Cₕ, f)` wi
 constrained(gridspace(mesh(W); ghosts = ...), relations)`. On ghost spaces, every level has
 ghosts on the same facets and every ghost is eliminated by a relation; Dirichlet relations
 `u => g` are allowed, and the unknowns of each level are its [`ndofs`](@ref). Neumann,
-Robin, mixed and pure Neumann relations all work: when the constant lies in the kernel of
-the coarsest matrix, its solve is bordered by the constant and returns the mean-zero
-solution, so a compatible right-hand side (`b = A x`) converges, to some solution of `A u =
-b`. The smoothers read the reduced diagonal, and red-black Gauss-Seidel is refused. Conjugate
-gradients needs `A` SPD, such as mass plus diffusion with natural boundary conditions. A
-Dirichlet problem needs its constrained rows eliminated or lifted into the right-hand side
-before a form without them is passed here. Every grid function in the form (a coefficient
-`Rₕ(W, κ)`, say) must be built from `W` inside `build`: one built on the finest space and
-captured is accepted on every level and gives a wrong coarse operator.
+Robin, mixed and pure Neumann relations all work. The smoothers read the reduced diagonal,
+and red-black Gauss-Seidel is refused. Conjugate gradients needs `A` SPD, such as mass plus
+diffusion with natural boundary conditions. A Dirichlet problem needs its constrained rows
+eliminated or lifted into the right-hand side before a form without them is passed here.
+Every grid function in the form (a coefficient `Rₕ(W, κ)`, say) must be built from `W`
+inside `build`: one built on the finest space and captured is accepted on every level and
+gives a wrong coarse operator.
 
 On meshes whose cells have bounded aspect ratio, CG iteration counts do not grow with the
 mesh: with the defaults, mass plus variable diffusion took 6 iterations (relative residual
@@ -149,7 +150,7 @@ base of 17² (aspect ratio 43); 14 to 29 over 9³ to 65³ from a 3D base of 5³ 
 gave the same counts.
 
 Construction builds one form, operator and smoother per level (the default smoother runs
-[`max_eigenvalue_estimate`](@ref)'s 20 products per level), assembles the coarsest matrix,
+[`max_eigenvalue_estimate`](@ref)'s 10 products per level), assembles the coarsest matrix,
 and allocates three work vectors per level. The work vectors live in `P`, so one
 preconditioner must not be applied from two tasks at once. On a threaded policy an
 application allocates only the task launches of its products with `A` and its transfers:
@@ -293,8 +294,59 @@ function _gmg_level_form(build, Ωl, l)
     return a
 end
 
-# The coarsest level's matrix, assembled dense and factorised.
-_gmg_coarse_factor(::Type{T}, a::BilinearForm) where {T} = lu(Matrix{T}(assemble(a)))
+# The coarsest level's dense LU on plain and ghost spaces alike. When `bordered`, `lu`
+# factorises `[A e; eᵀ 0]`, `A` bordered by the constant `e`, and `w` holds the `n + 1`
+# entries its solve works in; otherwise `lu` factorises `A` and `w` is empty.
+struct _GMGCoarseLU{T, F <: Factorization{T}}
+    lu::F
+    w::Vector{T}
+    bordered::Bool
+end
+
+function ldiv!(C::_GMGCoarseLU, x::AbstractVector)
+    C.bordered || return ldiv!(C.lu, x)
+    w = C.w
+    n = length(x)
+    copyto!(w, 1, x, 1, n)
+    w[n + 1] = zero(eltype(w))
+    ldiv!(C.lu, w)
+    copyto!(x, 1, w, 1, n)
+    return x
+end
+
+# The coarsest level's matrix, assembled dense and factorised, and bordered by the constant
+# when the constant lies in its kernel (pure Neumann), so that its solve returns the
+# mean-zero solution.
+function _gmg_coarse_factor(::Type{T}, a) where {T}
+    A = Matrix{T}(assemble(a))
+    n = size(A, 1)
+    _gmg_constant_in_kernel(A) || return _GMGCoarseLU(lu(A), T[], false)
+    e = ones(T, n)
+    B = [A e; transpose(e) zero(T)]
+    return _GMGCoarseLU(lu(B), zeros(T, n + 1), true)
+end
+
+# Whether every row of `A` sums to zero up to the rounding of its own entries: then
+# the constant is in the kernel (pure Neumann, no reaction). A row sum is a handful
+# of entries whose exact sum is 0, so its rounding is a few `eps` times the row's
+# absolute sum: at most `0.99 eps` on pure Neumann forms, plain and ghost, in 1D to
+# 3D, Float32 and Float64, on uniform and jittered meshes of 3 to 17 points per axis.
+# The per-row tolerance `4 eps` keeps a weak Robin `α` or reaction `c` out down to
+# `α, c ~ 1e-15` relative to the row in `Float64`, and `c = 1e-4` on a 3×3 Float32
+# mesh (`26 eps`, cond 4.8e5) unbordered; `64 eps` bordered it and the cycle stalled.
+# A test on the whole of `A e` against `‖A‖` would border such a nonsingular matrix.
+function _gmg_constant_in_kernel(A::AbstractMatrix{T}) where {T}
+    tol = 4 * eps(real(T))
+    for i in axes(A, 1)
+        s, m = zero(T), zero(real(T))
+        for j in axes(A, 2)
+            s += A[i, j]
+            m += abs(A[i, j])
+        end
+        abs(s) <= tol * m || return false
+    end
+    return true
+end
 
 @inline _gmg_trial_space(op::MatrixFreeOperator) = trial_space(op.form)
 
@@ -663,15 +715,14 @@ function _gmg_solution_type(forms::AbstractVector{<:BilinearForm}, b::AbstractVe
 end
 _gmg_solution_type(forms::AbstractVector, b::AbstractVector) = Any
 
-# A function barrier: on a ghost form `P` is inferred only as a `Union` (`constrained`
-# returns one of two space types), and the loop is compiled for the concrete `P`. A load
-# whose type the hierarchy holds runs the cycles whole. Otherwise the converged solve is
-# linear in the load, so a load in parts (a `ForwardDiff.Dual` one on a real hierarchy,
-# `_solve_by_parts`) has each part solved by the same cycles, to `tol` against its own
-# norm, and the parts come back as a plain vector to wrap. A complex load on a real
-# hierarchy is split first: its real and imaginary parts each take the path of a real
-# load, to `tol` against their own norms, so a small imaginary part is not lost under the
-# real one.
+# A function barrier: under a threaded policy `P` is not inferred concretely (#1232), and
+# the loop is compiled for the concrete `P`. A load whose type the hierarchy holds runs
+# the cycles whole. Otherwise the converged solve is linear in the load, so a load in
+# parts (a `ForwardDiff.Dual` one on a real hierarchy, `_solve_by_parts`) has each part
+# solved by the same cycles, to `tol` against its own norm, and the parts come back as a
+# plain vector to wrap. A complex load on a real hierarchy is split first: its real and
+# imaginary parts each take the path of a real load, to `tol` against their own norms, so
+# a small imaginary part is not lost under the real one.
 function _gmg_solve_loop(P::GMGPreconditioner, b::AbstractVector, cycle::Symbol, tol,
         maxiters::Integer)
     op = last(P.ops)

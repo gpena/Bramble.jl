@@ -78,8 +78,8 @@ with `ldiv!`, so it goes straight to `Pl` in `LinearSolve`. `jacobi_precondition
 diagonal off one walk of the form's stencil. `chebyshev_preconditioner` is a fixed polynomial
 in `D⁻¹A`, Jacobi-scaled, with `D = diag(A)`: unscaled, the top of `A`'s spectrum on a
 non-uniform mesh is a few small-cell outliers, and the polynomial wastes its degree on them.
-Its upper bound comes from `Bramble.max_eigenvalue_estimate`, power iteration on the
-operator. Both need a symmetric positive-definite `A` for conjugate gradients; with
+Its upper bound comes from `Bramble.max_eigenvalue_estimate`, ten Lanczos steps on an
+operator without Dirichlet rows; its docstring gives the rest. Both need a symmetric positive-definite `A` for conjugate gradients; with
 `dirichlet`, CG needs a right-hand side that vanishes on the Dirichlet rows.
 
 ```@docs
