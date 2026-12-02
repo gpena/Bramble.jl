@@ -416,17 +416,29 @@ end
 # space and stencils cross whole, without `CpuPolyester`'s split below. `f` crosses in a
 # 1-tuple: bare among `_run_bands!`'s varargs it is not specialised on, and the call boxes
 # every argument.
-_jf_values!(::Tuple{}, policy, u) = nothing
-function _jf_values!(refills::Tuple, policy, u)
-    _jf_values!(first(refills), policy, u)
-    return _jf_values!(Base.tail(refills), policy, u)
+#
+# `beta` is where the derivatives go: each refill's own `β`, or `nothing` for the values
+# alone (the semidiscrete residual, `_sd_refill_coefficients!`). The band picks its method
+# on that type, so the values-only mode never calls `_value_and_derivative`, and it skips
+# a refill that does not write its coefficient's values. The band's first argument is the
+# array it writes, `β` or the values (`_jf_band_head`): the Enzyme rules for the threaded
+# policies take their shadow from it.
+_jf_values!(::Tuple{}, policy, u, beta::Vararg{Any, N}) where {N} = nothing
+function _jf_values!(refills::Tuple, policy, u, beta::Vararg{Any, N}) where {N}
+    _jf_values!(first(refills), policy, u, beta...)
+    return _jf_values!(Base.tail(refills), policy, u, beta...)
 end
-function _jf_values!(r::_JFRefill, policy, u)
+function _jf_values!(r::_JFRefill, policy, u, beta = r.beta)
+    _jf_skips(beta, r.writes_values) && return nothing
     W = r.space_L
-    _run_bands!(policy, _jf_value_band!, r.beta, r.values, r.L, r.markers_L, (r.f,),
-        r.writes_values, W, size(indices(mesh(W))), _jf_slice(u, r.offset_L, W))
+    _run_bands!(policy, _jf_value_band!, _jf_band_head(identity, beta, r.values,
+            r.writes_values)..., r.L, r.markers_L, (r.f,), W, size(indices(mesh(W))),
+        _jf_slice(u, r.offset_L, W))
     return nothing
 end
+
+@inline _jf_skips(::Nothing, writes::Bool) = !writes
+@inline _jf_skips(beta, writes::Bool) = false
 
 _jf_betas!(::Tuple{}, policy, u) = nothing
 function _jf_betas!(refills::Tuple, policy, u)
@@ -447,13 +459,15 @@ end
 # parts the split cannot take apart cross whole (skeleton `_Whole`), at the cost of the
 # box. `f` goes in a 1-tuple. Bare, among the varargs of `_batch_run_bands!`, it is not
 # specialised on and the band call goes dynamic.
-function _jf_values!(r::_JFRefill, policy::CpuPolyester, u)
+function _jf_values!(r::_JFRefill, policy::CpuPolyester, u, beta = r.beta)
+    _jf_skips(beta, r.writes_values) && return nothing
     W = r.space_L
     cold = (r.L, r.markers_L, W)
     skel, arrays = _split_or_whole(cold)
     GC.@preserve cold begin
-        _run_bands!(policy, _jf_value_band_split!, parent(r.beta), parent(r.values), (r.f,),
-            r.writes_values, size(indices(mesh(W))),
+        _run_bands!(policy, _jf_value_band_split!,
+            _jf_band_head(parent, beta, r.values, r.writes_values)..., (r.f,),
+            size(indices(mesh(W))),
             _jf_slice(_jf_storage(u), r.offset_L, W), skel, arrays)
     end
     return nothing
@@ -474,10 +488,21 @@ end
 @inline _jf_storage(u::VectorElement) = parent(u)
 @inline _jf_storage(u) = u
 
-@inline function _jf_value_band_split!(beta, values, f::Tuple{F}, writes::Bool, dims, u,
+# The leading band arguments, each array through `p`: `β`, the values and `writes` for
+# `jacobian!`; the values and `nothing` for the values alone, which always write. The
+# written array goes first either way.
+@inline _jf_band_head(p, beta, values, writes::Bool) = (p(beta), p(values), writes)
+@inline _jf_band_head(p, ::Nothing, values, ::Bool) = (p(values), nothing)
+
+@inline function _jf_value_band_split!(beta, values, writes::Bool, f::Tuple{F}, dims, u,
         skel, arrays, nbands::Int, b::Int) where {F}
     L, mk, W = _rejoin(skel, arrays)
-    return _jf_value_band!(beta, values, L, mk, f, writes, W, dims, u, nbands, b)
+    return _jf_value_band!(beta, values, writes, L, mk, f, W, dims, u, nbands, b)
+end
+@inline function _jf_value_band_split!(values, ::Nothing, f::Tuple{F}, dims, u, skel,
+        arrays, nbands::Int, b::Int) where {F}
+    L, mk, W = _rejoin(skel, arrays)
+    return _jf_value_band!(values, nothing, L, mk, f, W, dims, u, nbands, b)
 end
 
 @inline function _jf_beta_band_split!(beta, dims, u, skel, arrays, nbands::Int, b::Int)
@@ -498,7 +523,7 @@ end
 # point would box the derivative. The first pass stores `f′(L u)` in `beta`; the second
 # multiplies it by `T(u)`.
 @inline function _jf_value_band!(
-        beta, values, L, mk, f::Tuple{F}, writes::Bool, W, dims::NTuple{D, Int}, u,
+        beta, values, writes::Bool, L, mk, f::Tuple{F}, W, dims::NTuple{D, Int}, u,
         nbands::Int, b::Int
 ) where {F, D}
     li = LinearIndices(dims)
@@ -509,6 +534,21 @@ end
         v, dv = _value_and_derivative(f[1], x)
         writes && (values[i] = v)
         beta[i] = dv
+    end
+    return nothing
+end
+
+# Values only (`beta === nothing`): `f(L u)`, no derivative. The caller has skipped a
+# refill that does not write its values.
+@inline function _jf_value_band!(
+        values, ::Nothing, L, mk, f::Tuple{F}, W, dims::NTuple{D, Int}, u, nbands::Int,
+        b::Int
+) where {F, D}
+    li = LinearIndices(dims)
+    slab = _band_slab(axes(li), _band_range(axes(li, D), nbands, b))
+    @inbounds for I in CartesianIndices(slab)
+        i = li[I]
+        values[i] = f[1](_jf_dot(local_stencil(L, W, I, mk, i), I, li, u))
     end
     return nothing
 end
