@@ -342,13 +342,13 @@ using ..TestUtils: _fd
     # Issue #228's own acceptance criterion is that the adjoint rule costs one extra solve
     # *regardless* of the number of parameters, against a naive scheme -- pushing a
     # perturbation through the solve once per parameter, the cost forward-mode AD through
-    # `pde_solve` would pay if it could run at all (it cannot, for a sparse `A`: see the
-    # comment above). Not a committed `benchmark/baselines/*.json` entry -- that process
+    # `pde_solve` would pay if it could run at all (it cannot for a sparse `A`, as the
+    # comment above says). Not a committed `benchmark/baselines/*.json` entry -- that process
     # tracks Bramble's own performance release to release, not an asymptotic-complexity claim
     # about two different differentiation strategies -- so this is a plain in-test timing
-    # sanity check: `nθ` diagonal perturbations to a fixed `A`, one rank-1 direction each, and
+    # sanity check, `nθ` diagonal perturbations to a fixed `A`, one rank-1 direction each, with
     # `@elapsed` after a warm-up call per `bramble-verification`'s measurement discipline.
-    # Each time is the minimum of 5 runs: the adjoint call takes about 0.2 ms, so a single
+    # Each time is the minimum of 5 runs, since the adjoint call takes about 0.2 ms and a single
     # sample on a shared runner fails the ratio checks about 2% of the time (Weekly hit it).
     # The gradient costs one solve regardless of the parameter count.
     @testset "cost: one solve for any #params" begin
