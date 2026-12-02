@@ -598,8 +598,8 @@ _gmg_by_parts(s, xd, bd) = eltype(s) <: Real && (eltype(xd) <: Complex || eltype
 function _gmg_by_parts!(f!::F, fname::Symbol, s, x, xd, bd) where {F}
     eltype(xd) <: Complex || throw(
         ArgumentError(
-            "$fname: a complex b needs a complex x to hold the result, got x of element type $(eltype(xd))"
-        ),
+        "$fname: a complex b needs a complex x to hold the result, got x of element type $(eltype(xd))"
+    ),
     )
     S = real(promote_type(eltype(s), eltype(xd), eltype(bd)))
     xr, xi = S.(real.(xd)), S.(imag.(xd))

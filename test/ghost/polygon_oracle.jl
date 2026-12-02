@@ -270,11 +270,13 @@ end
             U, W = polygon_spaces(Ωₕ, :P, g_var)
             e = @test_throws ArgumentError form(U, W, (w, v) -> innerₕ(op(w), v))
             e isa Test.Pass || return nothing
-            m = match(r"in the equation of the interior node \((\d+), (\d+)\), the " *
-                      r"exterior node \((\d+), (\d+)\), to which the trial space gives " *
-                      r"no value: only the trial space of polygon_spaces extends " *
-                      r"exterior nodes, by \(3\.2\), and only the diagonal neighbours of " *
-                      r"interior nodes", e.value.msg)
+            m = match(
+                r"in the equation of the interior node \((\d+), (\d+)\), the " *
+                r"exterior node \((\d+), (\d+)\), to which the trial space gives " *
+                r"no value: only the trial space of polygon_spaces extends " *
+                r"exterior nodes, by \(3\.2\), and only the diagonal neighbours of " *
+                r"interior nodes",
+                e.value.msg)
             @test m !== nothing
             m === nothing && return nothing
             i, p = (CartesianIndex(parse(Int, m[1]), parse(Int, m[2])),
