@@ -1164,13 +1164,14 @@ precompile(_product_sum_expr, (Int, Any, Vector{Any}, Vector{Any}))
 # guard, so it is stated once, here, rather than once per caller.
 
 # Refuse cross-mesh coupling unless an explicit mapping (such as interpolation) is provided.
-@noinline function _throw_cross_mesh_block(@nospecialize(term), Ωu, Ωv)
+@noinline function _throw_cross_mesh_block(@nospecialize(term))
     throw(
         ArgumentError(
         "a bilinear term coupling two leaves over different meshes has no assembly: the " *
-        "trial leaf has $(npoints(Ωu, Tuple)) points and the test leaf $(npoints(Ωv, Tuple)), " *
-        "so an index on one names no point on the other. Got $(typeof(term)). Couple leaves " *
-        "that share a mesh, or wrap the trial or the test function in an interpolation " *
+        "trial and test leaves must sit on one mesh, the same object or one with equal " *
+        "points, or an index on one names no point on the other. Got $(typeof(term)). " *
+        "Couple leaves that share a mesh, or wrap the trial or the test function in an " *
+        "interpolation " *
         "operator: `πₕ(u)`, `πₕ(v)`.",
     ),
     )
@@ -1189,7 +1190,7 @@ end
     weights(trial_leaf)
     Ωu = mesh(trial_leaf)
     Ωv = mesh(test_leaf)
-    npoints(Ωu, Tuple) == npoints(Ωv, Tuple) || _throw_cross_mesh_block(term, Ωu, Ωv)
+    _same_mesh(Ωu, Ωv) || _throw_cross_mesh_block(term)
     return nothing
 end
 
