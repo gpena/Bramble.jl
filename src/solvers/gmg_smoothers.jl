@@ -141,7 +141,7 @@ end
 
 """
     jacobi_smoother(a::BilinearForm; dirichlet = nothing, dirichlet_components = nothing, policy = execution_policy(trial_space(a)), ω = nothing, sweeps = 1) -> JacobiSmoother
-    jacobi_smoother(a::Bramble.GhostBilinearForm; dirichlet = nothing, dirichlet_components = nothing, policy, ω = nothing, sweeps = 1) -> JacobiSmoother
+    jacobi_smoother(a::Bramble.GhostBilinearForm; dirichlet = nothing, dirichlet_components = nothing, policy = execution_policy(Bramble.padded_space(a.trial_space)), ω = nothing, sweeps = 1) -> JacobiSmoother
     jacobi_smoother(op::MatrixFreeOperator; ω = nothing, sweeps = 1) -> JacobiSmoother
     jacobi_smoother(op::Bramble.GhostMatrixFreeOperator; ω = nothing, sweeps = 1) -> JacobiSmoother
 
@@ -232,7 +232,7 @@ end
 
 """
     chebyshev_smoother(a::BilinearForm; dirichlet = nothing, dirichlet_components = nothing, policy = execution_policy(trial_space(a)), degree = 2, λmax = nothing) -> ChebyshevSmoother
-    chebyshev_smoother(a::Bramble.GhostBilinearForm; dirichlet = nothing, dirichlet_components = nothing, policy, degree = 2, λmax = nothing) -> ChebyshevSmoother
+    chebyshev_smoother(a::Bramble.GhostBilinearForm; dirichlet = nothing, dirichlet_components = nothing, policy = execution_policy(Bramble.padded_space(a.trial_space)), degree = 2, λmax = nothing) -> ChebyshevSmoother
     chebyshev_smoother(op::MatrixFreeOperator; degree = 2, λmax = nothing) -> ChebyshevSmoother
     chebyshev_smoother(op::Bramble.GhostMatrixFreeOperator; degree = 2, λmax = nothing) -> ChebyshevSmoother
 
@@ -326,8 +326,9 @@ end
 
 """
     red_black_gauss_seidel(a::BilinearForm; dirichlet = nothing, policy = execution_policy(trial_space(a)), sweeps = 1) -> RedBlackGaussSeidel
-    red_black_gauss_seidel(a::Bramble.GhostBilinearForm; dirichlet = nothing, policy, sweeps = 1) -> RedBlackGaussSeidel
+    red_black_gauss_seidel(a::Bramble.GhostBilinearForm; dirichlet = nothing, policy = execution_policy(Bramble.padded_space(a.trial_space)), sweeps = 1) -> RedBlackGaussSeidel
     red_black_gauss_seidel(op::MatrixFreeOperator; sweeps = 1) -> RedBlackGaussSeidel
+    red_black_gauss_seidel(op::Bramble.GhostMatrixFreeOperator; sweeps = 1)
 
 The red-black Gauss-Seidel smoother of `A = assemble(a; dirichlet)`, or of the matrix `op`
 stands for (see [`RedBlackGaussSeidel`](@ref)): each sweep updates the points whose
@@ -353,7 +354,7 @@ cycle's pre- and post-smoothing counts sweep counts.
 - `a`: A square bilinear form on a scalar grid space, with the same mesh for trial and test
   space and no interpolation (`πₕ`). A form on ghost spaces is refused, as its operator is.
 - `op`: A [`MatrixFreeOperator`](@ref) of such a form; its Dirichlet rows are kept. The
-  operator of a form on ghost spaces is refused.
+  operator of a form on ghost spaces has a method of its own, which only throws.
 
 # Keywords
 - `dirichlet`, `policy`: As in [`matrix_free_operator`](@ref).
