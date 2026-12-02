@@ -23,7 +23,13 @@
 #
 # See also: `kronecker_operator`, `KroneckerLinearOperator`, `GhostBilinearForm`
 
-function kronecker_operator(a::GhostBilinearForm{D}) where {D}
+function kronecker_operator(a::GhostBilinearForm)
+    K, reads_coef = _kron_operator(a)
+    reads_coef && _warn_kron_coefficient()
+    return K
+end
+
+function _kron_operator(a::GhostBilinearForm{D}) where {D}
     D == 1 && _throw_not_separable_dim(D)
     _ghost_kron_polygon(a) && _throw_ghost_kron_polygon("kronecker_operator")
     Wu, Wv = trial_space(a), test_space(a)
@@ -63,11 +69,11 @@ function kronecker_operator(a::GhostBilinearForm{D}) where {D}
             terms = (terms..., _kron_term((scales..., live...), factors))
         end
     end
-    reads_coef && _warn_kron_coefficient()
     dims = map(E -> size(E, 2), Eu)
     policy = execution_policy(backend(Wu))
-    return KroneckerLinearOperator{T, D, typeof(terms), typeof(policy), typeof(G)}(
+    K = KroneckerLinearOperator{T, D, typeof(terms), typeof(policy), typeof(G)}(
         terms, dims, prod(dims), policy, G, _mesh_version(_walk_mesh(G)))
+    return K, reads_coef
 end
 
 # The trial and test spaces may come from two `gridspace` calls, each with a `GhostMesh` of

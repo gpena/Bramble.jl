@@ -354,7 +354,6 @@ end
 @inline mesh(Wₕ::ScalarGridSpace) = Wₕ.mesh
 @inline backend(Wₕ::ScalarGridSpace) = backend(mesh(Wₕ))
 @inline execution_policy(Wₕ::ScalarGridSpace) = execution_policy(backend(Wₕ))
-@inline mesh_type(Wₕ::ScalarGridSpace) = typeof(mesh(Wₕ))
 @inline mesh_type(::Type{<:ScalarGridSpace{<:Any, <:Any, <:Any, MType}}) where {MType} = MType
 
 """

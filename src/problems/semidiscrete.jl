@@ -610,36 +610,12 @@ end
 end
 
 # The declared coefficients `cᵢ = fᵢ.(Lᵢ u)` from `u`, before the operator is reassembled.
-# Values only, unlike `jacobian!(J, ::JacobianForm, u)`: no derivative is needed here. A
-# coefficient read twice has one refill writing it (`writes_values`).
+# Values only, unlike `jacobian!(J, ::JacobianForm, u)`: `nothing` for the derivatives'
+# storage picks `_jf_value_band!`'s values-only method. A coefficient read twice has one
+# refill writing it (`writes_values`); the others are skipped.
 @inline _sd_refill_coefficients!(::Nothing, u) = nothing
 @inline function _sd_refill_coefficients!(jf::JacobianForm, u)
-    W = jf.form.trial_space
-    Ωₕ = mesh(W)
-    _sd_coefficient_values!(jf.refills, execution_policy(Ωₕ), W, size(indices(Ωₕ)), u)
-    return nothing
-end
-
-_sd_coefficient_values!(::Tuple{}, policy, W, dims, u) = nothing
-function _sd_coefficient_values!(refills::Tuple, policy, W, dims, u)
-    r = first(refills)
-    r.writes_values &&
-        _run_bands!(policy, _sd_coefficient_band!, r.values, r.L, r.markers_L, (r.f,), W,
-            dims, u)
-    return _sd_coefficient_values!(Base.tail(refills), policy, W, dims, u)
-end
-
-# `f::Tuple{F}`: bare among `_run_bands!`'s varargs, `f` would not be specialised on,
-# and the call would box every argument (as in `_jf_value_band!`).
-@inline function _sd_coefficient_band!(
-        values, L, mk, f::Tuple{F}, W, dims::NTuple{D, Int}, u, nbands::Int, b::Int
-) where {F, D}
-    li = LinearIndices(dims)
-    slab = _band_slab(axes(li), _band_range(axes(li, D), nbands, b))
-    @inbounds for I in CartesianIndices(slab)
-        i = li[I]
-        values[i] = f[1](_jf_dot(local_stencil(L, W, I, mk, i), I, li, u))
-    end
+    _jf_values!(jf.refills, execution_policy(mesh(jf.form.trial_space)), u, nothing)
     return nothing
 end
 

@@ -1,11 +1,16 @@
 # Per-file timing of one test group: setup, precompile, load and suite time, then every
 # test file ranked by self time (its wall time minus the files it includes).
 #
-#     BRAMBLE_TEST_GROUP=unit julia --startup-file=no --threads=2 --check-bounds=yes test/timing.jl
+#     BRAMBLE_TEST_GROUP=unit julia --startup-file=no --threads=2 --optimize=1 test/timing.jl
 #
-# `--check-bounds=yes` matches `Pkg.test`, so the run reuses its package images. Run once
-# right after editing `src/` to include the recompile of Bramble and its extensions, and once
-# more with nothing changed for the suite alone. Measure on an otherwise idle machine.
+# These flags are those of `Pkg.test("Bramble"; julia_args = --optimize=1)` run from a session
+# at default flags, so the run reuses the package images that `Pkg.test` builds. Since
+# JuliaLang/Pkg.jl#4494 (Julia 1.13) `Pkg.test` leaves `--check-bounds` to the parent session,
+# so the command leaves it out too. Julia 1.14 no longer bundles the stdlib images for
+# `--check-bounds=yes` (JuliaLang/julia#60054), so that flag would rebuild them. The same holds
+# on 1.13 and 1.14. Run once right after editing `src/` to include the recompile of Bramble and
+# its extensions, and once more with nothing changed for the suite alone. Measure on an
+# otherwise idle machine.
 #
 # The per-file times come from the suite's own trace (`BRAMBLE_TEST_TRACE`, see
 # `test/TestUtils.jl`), which prints each path relative to `test/` (resolved against the
@@ -97,8 +102,9 @@ const RUNTESTS = get(ENV, "BRAMBLE_TIMING_RUNTESTS", joinpath(TEST_DIR, "runtest
 const SKIP_SETUP = get(ENV, "BRAMBLE_TIMING_SKIP_SETUP", "0") == "1"
 ENV["BRAMBLE_TEST_TRACE"] = "1"
 
-Base.JLOptions().check_bounds == 1 ||
-    @warn "Run with --check-bounds=yes to reuse the package images Pkg.test builds."
+Base.JLOptions().check_bounds == 0 && Base.JLOptions().opt_level == 1 ||
+    @warn "Drop --check-bounds and any --optimize but 1: Pkg.test runs the tests with bounds " *
+          "checking auto and -O1, and other flags build their own package images."
 
 t_inst = t_pre = 0.0
 if !SKIP_SETUP
