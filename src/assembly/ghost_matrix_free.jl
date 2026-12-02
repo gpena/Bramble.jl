@@ -221,8 +221,9 @@ end
 # whichever thread is free, whatever task, sticky or not, made the product. A first region
 # for the closure saved its 4.7 µs of work on Figure 1 (40×36 points, 2 threads) and cost
 # about as much again, with 112 to 224 more bytes. Each value is summed as the serial
-# product sums it. The spawned bands share one `Ref`, as the fused sweep's do; under
-# `CpuThreadTeams` the bands run as team chunks instead, with no `Ref`.
+# product sums it. The region lives in `_spawn_bands!`, whose spawned bands share one
+# `Ref`, as the fused sweep's do; under `CpuThreadTeams` the bands run as team chunks
+# instead (`_team_bands!`), with no `Ref`.
 function _ghost_mf_bands!(y, op::GhostMatrixFreeOperator, x, α, β)
     nb = length(op.outcut) - 1
     Et, cols = op.trial_space.Et, op.walk.cols
@@ -230,23 +231,13 @@ function _ghost_mf_bands!(y, op::GhostMatrixFreeOperator, x, α, β)
         x, cols.ptr, cols.lo, cols.hi, cols.grid, cols.lines, 1, 1)
     fill!(op.ypad, zero(eltype(op.ypad)))
     op.policy isa CpuThreadTeams && return _team_bands!(_ghost_mf_walk_band!, nb, y, op, α, β)
-    shared = Ref((y, op, α, β))
-    @sync begin
-        for b in 2:nb
-            Threads.@spawn _ghost_mf_walk_band!(shared, b)
-        end
-        _ghost_mf_walk_band!(shared, 1)
-    end
-    return nothing
+    return _spawn_bands!(_ghost_mf_walk_band!, nb, y, op, α, β)
 end
 
-@inline _ghost_mf_walk_band!(shared::Base.RefValue, b::Int) = _ghost_mf_walk_band!(
-    shared[]..., length(shared[][2].outcut) - 1, b)
-
-# Band `b` of `nb`: the team calls it with the parts the spawned bands share behind a `Ref`.
-# The band builds its own sink: handed to `_team_bands!`, the sink (arrays and a float)
-# fails Enzyme's calling convention by value, and a `Ref` around the parts costs the team
-# 816 bytes a product and gave the sink's constant `α` a forward tangent.
+# Band `b` of `nb`, run by `_spawn_bands!` or `_team_bands!` with the same arguments. The
+# band builds its own sink: handed to a runner, the sink (arrays and a float) fails
+# Enzyme's calling convention by value, and a `Ref` around the parts costs the team 816
+# bytes a product and gave the sink's constant `α` a forward tangent.
 @noinline function _ghost_mf_walk_band!(y, op, α, β, nb::Int, b::Int)
     cuts = op.outcut
     s = ActionSink(op.ypad, op.xpad, _mf_alpha(eltype(op.padded), true), nothing, nothing)
