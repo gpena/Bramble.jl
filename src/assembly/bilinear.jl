@@ -480,11 +480,6 @@ end
 precompile(_type_loose_scalars, (Any,))
 precompile(_type_scale_depth, (Any,))
 precompile(_type_float64_values, (Any,))
-# Julia 1.14 does not run a generator while inferring a call with a `Type{E}` argument if
-# the generator reads `E`: the call inferred `Any`, and so did `_split_restricted_products`
-# (gpena/Bramble.jl#1282). It does run one for a `Val{E}`, so the generators here and below
-# take that, through a method that wraps the type.
-@inline _normalisable(ast, ::Type{E}) where {E} = _normalisable(ast, Val(E))
 @generated _normalisable(::T, ::Val{E}) where {T, E} = E === Float64 &&
                                                        _type_loose_scalars(T) &&
                                                        _type_scale_depth(T) <= 1 &&
@@ -503,7 +498,7 @@ precompile(_type_float64_values, (Any,))
 # signs are lowered, which `_float64_scalar` counts as the `Int` `-1` they become. `::Bool`:
 # JET saw a runtime dispatch on an `Any` operand here (#913); every method is `Bool`.
 @inline _normalise_scalars(ast, ::Type{E}) where {E} = _lower_scalars(
-    ast, Val(_normalisable(ast, E)::Bool))
+    ast, Val(_normalisable(ast, Val(E))::Bool))
 @inline _lowered_scalar(c::_LooseScalar, ::Val{true}) = Float64(c)
 
 # --- At most two restricted summands per product (gpena/Bramble.jl#727) ------------- #
@@ -525,7 +520,7 @@ precompile(_type_float64_values, (Any,))
 _split_restricted_products(op, ::Type) = op
 
 function _split_restricted_products(op::OperatorAdd, ::Type{E}) where {E}
-    _needs_rewrite(op, E) || return op
+    _needs_rewrite(op, Val(E)) || return op
     l = _split_restricted_products(op.left_op, E)
     r = _split_restricted_products(op.right_op, E)
     return l === op.left_op && r === op.right_op ? op : OperatorAdd(l, r)
@@ -536,7 +531,7 @@ end
 # product is split (`_product_summands`).
 function _split_restricted_products(
         op::_Scale, ::Type{E}) where {E}
-    _needs_rewrite(op, E) || return op
+    _needs_rewrite(op, Val(E)) || return op
     inner = _split_restricted_products(op.inner_op, E)
     return inner === op.inner_op ? op : _distribute_scale(op, inner)
 end
@@ -550,7 +545,7 @@ end
 # at most one from each; with them on one side only, at most two from it. The counts are
 # read off the operand types, so a product with at most two folds to its early return.
 function _split_restricted_products(op::BilinearProduct{D, W}, ::Type{E}) where {D, W, E}
-    _needs_rewrite(op, E) || return op
+    _needs_rewrite(op, Val(E)) || return op
     _holds_restriction(op) || return _widened_product(op, E)
     l = _uniform_scales(op.left_op, E)
     r = _uniform_scales(op.right_op, E)
@@ -727,17 +722,17 @@ end
 precompile(_type_mixed_scales, (Any, Any))
 precompile(_type_taps_differ, (Any, Any))
 precompile(_type_tap_scalar, (Any, Any))
-# Each takes its types as a `Val`, as `_normalisable` does (above), so it infers on 1.14.
-@inline _needs_rewrite(op, ::Type{E}) where {E} = _needs_rewrite(op, Val(E))
+# Julia 1.14 does not run a generator while inferring a call with a `Type{E}` argument if
+# the generator reads `E`: the call inferred `Any`, and so did `_split_restricted_products`
+# (gpena/Bramble.jl#1282). It does run one for a `Val{E}`, so every caller of these, of
+# `_normalisable` (above) and of linear.jl's `_values_differ` and `_value_groups` passes
+# its static types as `Val(E)`.
 @generated _needs_rewrite(::T, ::Val{E}) where {T, E} = _may_restrict(T) ||
                                                         _type_mixed_scales(T, E)
-@inline _value_type(op, ::Type{E}) where {E} = _value_type(op, Val(E))
 @generated _value_type(::T, ::Val{E}) where {T, E} = _type_value(T, E)
 # Whether the summand `T` already has weights of type `S` and no constant scalar off it.
-@inline _on_target(x, ::Type{S}, ::Type{E}) where {S, E} = _on_target(x, Val(S), Val(E))
 @generated _on_target(::T, ::Val{S}, ::Val{E}) where {T, S, E} = (
     _type_weight(T, E) === S && !_type_scalar_off(T, S))
-@inline _sum_differs(op, ::Type{E}) where {E} = _sum_differs(op, Val(E))
 @generated _sum_differs(::T, ::Val{E}) where {T, E} = _type_scales_differ(T, E)
 
 # A summed operand whose summands' weights differ in type (`2.0 * Rₕ(:l, v) +
@@ -762,7 +757,7 @@ precompile(_type_tap_scalar, (Any, Any))
 # Float64, so on a Float32 mesh its entries differ from the summand assembled alone by up
 # to about one Float32 eps relative (1.35e-7 for `D₋ₓ(2.0 * (Rₕ + Rₕ)) - D₋ₓ(3 * (Rₕ +
 # Rₕ))` in 2D), and on a Float64 mesh by at most 3e-16; the element type is unchanged.
-@inline _uniform_scales(op, ::Type{E}) where {E} = _sum_differs(op, E) ?
+@inline _uniform_scales(op, ::Type{E}) where {E} = _sum_differs(op, Val(E)) ?
                                                    _widened(op, E) : op
 @inline _widened(op, ::Type) = op
 @inline _widened(op::UnaryWrapper, ::Type{E}) where {E} = _rewrap_inner(
@@ -780,12 +775,11 @@ precompile(_type_tap_scalar, (Any, Any))
     op::Union{RegionRestriction, GridFunctionScale}, ::Type{E}) where {E} = _rewrap_inner(
     op, _tap_scales(op.inner_op, E))
 @inline _tap_scales(op::OperatorScale, ::Type{E}) where {E} = _tap_scaled(
-    op, _tap_scalar(op, E), E)
+    op, _tap_scalar(op, Val(E)), E)
 @inline _tap_scaled(op, ::Type{Union{}}, ::Type{E}) where {E} = _rewrap_inner(
     op, _tap_scales(op.inner_op, E))
 @inline _tap_scaled(op, ::Type{S}, ::Type{E}) where {S, E} = OperatorScale(
     convert(S, op.scalar), _tap_scales(op.inner_op, E))
-@inline _tap_scalar(op, ::Type{E}) where {E} = _tap_scalar(op, Val(E))
 @generated _tap_scalar(::T, ::Val{E}) where {T, E} = _type_tap_scalar(T, E)
 @inline _widened(op::OperatorAdd, ::Type{E}) where {E} = _widen_summands(
     op, _joined_value_type(op, E), E)
@@ -796,7 +790,7 @@ precompile(_type_tap_scalar, (Any, Any))
 # widens it, so the scale keeps its value; `π` beside an `Int` on a Float32 mesh fits
 # `Float32` and keeps it.
 @inline _joined_value_type(op, ::Type{E}) where {E} = _join_scalars(
-    _value_type(op, E), op)
+    _value_type(op, Val(E)), op)
 @inline _join_scalars(::Type{S}, op::OperatorAdd) where {S} = _join_scalars(
     _join_scalars(S, op.left_op), op.right_op)
 @inline _join_scalars(::Type{S}, op::OperatorScale) where {S} = promote_type(
@@ -806,7 +800,7 @@ precompile(_type_tap_scalar, (Any, Any))
     _widen_summands(op.left_op, S, E), _widen_summands(op.right_op, S, E))
 @inline function _widen_summands(op, ::Type{S}, ::Type{E}) where {S, E}
     x = _uniform_scales(op, E)
-    return _on_target(x, S, E) || !isbitstype(S) ? x : _to_value_type(x, S)
+    return _on_target(x, Val(S), Val(E)) || !isbitstype(S) ? x : _to_value_type(x, S)
 end
 @inline _to_value_type(x::OperatorScale, ::Type{S}) where {S} = OperatorScale(
     convert(S, x.scalar), x.inner_op)
@@ -1243,8 +1237,12 @@ end
 function _dirichlet_union!(A::AbstractMatrix, Wₕ::CompositeGridSpace, cache, labels::Tuple,
         components)
     leaves = leaf_spaces_offsets(Wₕ)
-    _validate_dirichlet_components(components, length(leaves))
-    _dirichlet_bc_rows!(A, _union_entries(leaves, cache, labels, components, length(leaves), 1))
+    nleaves = length(leaves)
+    _validate_dirichlet_components(components, nleaves)
+    mask_of = (sp, i) -> _combined_mask!(
+        _dirichlet_scratch(cache, i, nleaves, length(index_in_marker(mesh(sp), first(labels)))),
+        mesh(sp), labels)
+    _dirichlet_bc_rows!(A, _leaf_entries_impl(leaves, mask_of, components, 1))
     return A
 end
 
@@ -1256,17 +1254,6 @@ end
 function _dirichlet_union!(A::AbstractMatrix, Wₕ, cache, labels::Tuple, components)
     dirichlet_bc!(
         A, Wₕ, labels...; components = components)
-end
-
-@inline _union_entries(::Tuple{}, cache, labels, components, nleaves, i) = ()
-@inline function _union_entries(leaves::Tuple, cache, labels, components, nleaves, i)
-    sp, offset = first(leaves)
-    Ωₕ = mesh(sp)
-    n = length(index_in_marker(Ωₕ, first(labels)))
-    mask = _combined_mask!(_dirichlet_scratch(cache, i, nleaves, n), Ωₕ, labels)
-    entry = (mask, offset, ndofs(sp), _leaf_selected(components, i))
-    return (entry,
-        _union_entries(Base.tail(leaves), cache, labels, components, nleaves, i + 1)...)
 end
 
 # Leaf `i`'s scratch, of `n` bits: built by the first call, handed back by every later

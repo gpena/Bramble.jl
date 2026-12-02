@@ -412,14 +412,16 @@ end
 # total instead of once per label. `_combined_mask` already returns the mesh's own stored
 # mask with no copy when `labels` has one element, so a single-label call costs the same as
 # the `label::Symbol` method above.
-@inline _leaf_entries(leaves::Tuple, labels::NTuple{N, Symbol}, components) where {N} = _leaf_entries_impl(leaves, labels, components, 1)
-@inline _leaf_entries_impl(::Tuple{}, labels::NTuple{N, Symbol}, components, i::Int) where {N} = ()
-@inline function _leaf_entries_impl(leaves::Tuple, labels::NTuple{N, Symbol}, components, i::Int) where {N}
+@inline _leaf_entries(leaves::Tuple, labels::NTuple{N, Symbol}, components) where {N} = _leaf_entries_impl(
+    leaves, (sp, i) -> _combined_mask(mesh(sp), labels), components, 1)
+
+# `mask_of(sp, i)` gives leaf `i`'s mask. The assembly-time union (`_dirichlet_union!`,
+# bilinear.jl) passes one that writes into the form's reused scratch instead.
+@inline _leaf_entries_impl(::Tuple{}, mask_of::F, components, i::Int) where {F} = ()
+@inline function _leaf_entries_impl(leaves::Tuple, mask_of::F, components, i::Int) where {F}
     sp, offset = first(leaves)
-    entry = (
-        _combined_mask(mesh(sp), labels), offset, ndofs(sp), _leaf_selected(components, i)
-    )
-    return (entry, _leaf_entries_impl(Base.tail(leaves), labels, components, i + 1)...)
+    entry = (mask_of(sp, i), offset, ndofs(sp), _leaf_selected(components, i))
+    return (entry, _leaf_entries_impl(Base.tail(leaves), mask_of, components, i + 1)...)
 end
 
 """
