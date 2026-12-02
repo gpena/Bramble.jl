@@ -26,7 +26,6 @@ function _pc_form_ast_interp(Wₕ::ScalarGridSpace, u)
     resolve_ast(π_node)
     return nothing
 end
-_pc_form_ast_interp(::AbstractSpaceType, u) = nothing
 
 # Every node kind, built over one space, plus the traits each one answers. Returns the
 # trial and test leaves, so the caller can build the products. The trees are the ones a
