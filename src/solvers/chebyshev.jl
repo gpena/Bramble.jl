@@ -86,7 +86,7 @@ the Dirichlet rows (see [`ChebyshevPreconditioner`](@ref)).
 Eigenvalues below `λmax / ratio` are damped less, not lost, so `ratio` trades how far the
 polynomial reaches into the low spectrum against how flat it is on its interval. Construction
 allocates three vectors of length `ndofs` and, when `λmax` is not given, the four of
-[`max_eigenvalue_estimate`](@ref) with a preconditioner.
+[`max_eigenvalue_estimate`](@ref) with a preconditioner (two with Dirichlet rows).
 
 On a form over ghost spaces ([`GhostGridSpace`](@ref)), `A` is the reduced matrix
 `assemble(a)` returns, applied by [`matrix_free_operator`](@ref)`(a)`, and `D` its diagonal
@@ -227,13 +227,14 @@ function _chebyshev!(y, A, b, dinv, r, d, λmin, λmax, degree::Int, zero_guess:
 end
 
 """
-    max_eigenvalue_estimate(op::MatrixFreeOperator; iterations = 10, preconditioner = nothing) -> real(T)
-    max_eigenvalue_estimate(op::Bramble.GhostMatrixFreeOperator; iterations = 10, preconditioner = nothing) -> real(T)
+    max_eigenvalue_estimate(op::MatrixFreeOperator; iterations = nothing, preconditioner = nothing) -> real(T)
+    max_eigenvalue_estimate(op::Bramble.GhostMatrixFreeOperator; iterations = nothing, preconditioner = nothing) -> real(T)
 
 An upper estimate of the largest eigenvalue `λmax` of the SPD, or complex Hermitian positive
 definite, matrix `A` that `op` stands for, or of `P⁻¹A` for an SPD `preconditioner` `P`, by
-`iterations` steps of the Lanczos recurrence on the matrix-free operator from a fixed
-pseudo-random start. With `P` the recurrence runs on `P⁻¹A` in the `P` inner product, as
+`iterations` steps (10 by default) of the Lanczos recurrence on the matrix-free operator
+from a fixed pseudo-random start. An operator with Dirichlet rows is the exception (see
+below). With `P` the recurrence runs on `P⁻¹A` in the `P` inner product, as
 preconditioned conjugate gradients does, so it needs `P⁻¹` alone. Each step costs one
 product with `A` and, with `P`, one application of `P⁻¹`; the start costs one more.
 
@@ -254,9 +255,11 @@ contains it, and `θ` lags; Jacobi scaling removes the effect. A `β` below `√
 largest diagonal entry so far ends the recurrence early, since the Krylov space reached is
 then invariant to working precision and `θ` exact on it.
 
-With Dirichlet rows `A` is not symmetric (each is an identity row). The start is then zero
-on them, which keeps the recurrence in the symmetric block of the other rows, and the
-estimate is at least `1`, the eigenvalue the Dirichlet rows add.
+An operator with Dirichlet rows is not symmetric (each is an identity row), and there a
+short Lanczos run can land below `λmax` and make the Chebyshev preconditioner indefinite.
+Such an operator keeps power iteration instead: `iterations` products `w = A v` (then
+`w = P⁻¹ w`, 20 by default) from the same start, each normalising `v = w / ‖w‖`, and the
+estimate `1.1 ‖w‖` for the last `w`. It allocates two vectors of length `ndofs`.
 
 Overshooting is the side a Chebyshev preconditioner or smoother must err on: an eigenvalue
 above its interval can make it indefinite, while an interval a few percent too wide only
@@ -269,7 +272,8 @@ preconditioner, and two of length `iterations`.
   form; its Dirichlet rows are kept.
 
 # Keywords
-- `iterations`: The number of Lanczos steps, and of products with `A` (default: `10`).
+- `iterations`: The number of products with `A`, which are Lanczos steps, or power
+  iterations on an operator with Dirichlet rows (default: `nothing`, for `10` and `20`).
 - `preconditioner`: `nothing`, or an SPD [`AbstractMatrixFreePreconditioner`](@ref) `P`, to
   estimate the top of the spectrum of `P⁻¹A` (default: `nothing`).
 
@@ -296,40 +300,67 @@ true
 See also: [`chebyshev_preconditioner`](@ref), [`matrix_free_operator`](@ref).
 """
 function max_eigenvalue_estimate(
-        op::_AnyMatrixFreeOperator{T}; iterations::Integer = 10, preconditioner = nothing
-) where {T}
+        op::_AnyMatrixFreeOperator; iterations::Union{Nothing, Integer} = nothing,
+        preconditioner = nothing
+)
     n = size(op, 1)
     n == size(op, 2) || _throw_nonsquare("Chebyshev preconditioning needs a square operator", op)
-    iterations >= 1 ||
+    (iterations === nothing || iterations >= 1) ||
         throw(ArgumentError("max_eigenvalue_estimate needs iterations >= 1, got $iterations"))
+    # A short Lanczos run on an operator with Dirichlet rows can land below λmax there and
+    # make the Chebyshev preconditioner indefinite, so those keep power iteration.
+    any(op.mask) && return _power_estimate(op, something(iterations, 20), preconditioner)
+    iterations === nothing && return _lanczos_estimate(op, preconditioner)
+    return _lanczos_estimate(op, preconditioner; iterations = iterations)
+end
+
+# `iterations` steps of the Lanczos recurrence and the guard of `max_eigenvalue_estimate`.
+function _lanczos_estimate(
+        op::_AnyMatrixFreeOperator{T}, preconditioner; iterations::Integer = 10
+) where {T}
+    n = size(op, 1)
     R = real(T)
     k = Int(iterations)
     α = Vector{R}(undef, k)
     β = Vector{R}(undef, k)
-    mask = op.mask
     if preconditioner === nothing
-        q = _lanczos_start(T, n, mask)
+        q = _lanczos_start(T, n)
         qp = zeros(T, n)
         w = similar(q)
         k = _lanczos!(α, β, op, nothing, q, q, qp, w)
     else
-        r = _lanczos_start(T, n, mask)
+        r = _lanczos_start(T, n)
         q = similar(r)
         rp = zeros(T, n)
         w = similar(r)
         k = _lanczos!(α, β, op, preconditioner, q, r, rp, w)
     end
     θ, s² = _lanczos_top(α, β, k)
-    est = preconditioner === nothing ? R(11 // 10) * θ : θ + R(3 // 2) * β[k] * sqrt(s²)
-    # The Dirichlet rows, left out of the Krylov space, add the eigenvalue 1.
-    return any(mask) ? max(est, one(est)) : est
+    preconditioner === nothing && return R(11 // 10) * θ
+    return θ + R(3 // 2) * β[k] * sqrt(s²)
 end
 
-# The seeded start of `max_eigenvalue_estimate`, uniform in `[-1/2, 1/2)` per entry, zero on
-# the Dirichlet rows of `mask` (empty without them). An operator with Dirichlet rows is
-# `[I 0; B C]`, not symmetric, and Lanczos on it diverged (estimates 6 to 86 times the top
-# of `D⁻¹A`); from a start that vanishes there it stays in the symmetric block `C`.
-function _lanczos_start(::Type{T}, n, mask) where {T}
+# The estimate before #395, for an operator with Dirichlet rows: `iterations` products
+# `w = A v` (then `w = P⁻¹ w`) from the seeded start, each normalising `v = w / ‖w‖`,
+# returning `1.1 ‖w‖` for the last `w`.
+function _power_estimate(op::_AnyMatrixFreeOperator{T}, iterations::Integer, preconditioner) where {T}
+    v = _lanczos_start(T, size(op, 1))
+    v ./= norm(v)
+    w = similar(v)
+    R = real(T)
+    μ = zero(R)
+    for _ in 1:iterations
+        mul!(w, op, v)
+        preconditioner === nothing || ldiv!(preconditioner, w)
+        μ = norm(w)
+        iszero(μ) && return μ
+        v .= w ./ μ
+    end
+    return R(11 // 10) * μ
+end
+
+# The seeded start of `max_eigenvalue_estimate`, uniform in `[-1/2, 1/2)` per entry.
+function _lanczos_start(::Type{T}, n) where {T}
     v = zeros(T, n)
     rng = Random.Xoshiro(327)
     if T <: Union{AbstractFloat, Complex{<:AbstractFloat}}
@@ -344,9 +375,6 @@ function _lanczos_start(::Type{T}, n, mask) where {T}
         v .= rand(rng, Float64, n)
     end
     v .-= one(T) / 2
-    for i in eachindex(mask)
-        mask[i] && (v[i] = zero(T))
-    end
     return v
 end
 
