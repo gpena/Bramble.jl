@@ -173,15 +173,17 @@ for (n, p, m) in zip(ns, plain_iters, amg_iters)
     println("n = $(lpad(n, 3))   plain CG = $(lpad(p, 4))   AMG-CG = $(lpad(m, 3))")
 end
 
-# `plain CG` more than doubles at each refinement: the smallest cell, at the corner where
-# the grading is finest, shrinks faster than ``h``, and the condition number follows it. `AMG-CG`
-# stays within a handful of iterations across a 64-fold increase in degrees of freedom.
+# Plain CG needs more iterations at every refinement, and on the finest mesh several times
+# what the coarsest needs: the smallest cell, at the corner where the grading is finest,
+# shrinks faster than ``h``, and the condition number follows it. `AMG-CG` stays within a
+# handful of iterations across a 64-fold increase in degrees of freedom.
 
 #-
 
 # Growth, not a single snapshot: the finest mesh needs several times the coarsest mesh's      #src
 # plain-CG count (60 to 755 measured), while AMG's count barely moves (6 to 10).              #src
 @test plain_iters[end] > 4 * plain_iters[1]                                                  #src
+@test issorted(plain_iters; lt = <=)                                                         #src
 @test maximum(amg_iters) - minimum(amg_iters) <= 6                                           #src
 @test all(<=(15), amg_iters)                                                                 #src
 @test plain_iters[end] > 8 * amg_iters[end]                                                  #src
@@ -215,9 +217,10 @@ end
 
 # ## Where to go next
 #
-#   - [Choosing a solver](@ref tutorial_solvers) compares the direct and Krylov solvers
-#     and the preconditioners this page uses, and [Solvers by problem](@ref
-#     tutorial_solvers_by_problem) says which to reach for on which kind of problem.
+#   - [Choosing a solver](../tutorials/solvers.md) compares the direct and Krylov solvers
+#     and the preconditioners this page uses, and
+#     [Solvers by problem](../tutorials/solvers_by_problem.md) says which to reach for on
+#     which kind of problem.
 #   - [Linear Poisson](poisson_linear.md) solves the same Dirichlet and Robin problem with
 #     the default direct solve, and checks its order on random grids.
 #   - The [matrix-free operator](matrix_free_operator.md) page applies a form without
