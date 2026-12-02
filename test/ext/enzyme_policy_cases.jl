@@ -890,8 +890,10 @@ end
 Run the case for `hook` in a child Julia process, every mode of `modes` in turn, under the
 policy named `policy`, with the parent's project, thread count and `--optimize`. `results`
 maps each mode the child reported to `(status, relerr, entered)`. A mode the child did not
-reach is missing. When the child fails, it prints the end of its output as a warning, plus
-the error each mode raised, so a CI log names the failure. Bounds checking follows the
+reach is missing. When the child exits non-zero, dies on a signal or leaves a mode out, it
+warns with its exit code, its signal and the last 2000 characters of its output, and each
+mode that raised prints its error, so a CI log names the failure. The exit code returned is
+the child's own: a killed child can return 0 with modes missing. Bounds checking follows the
 parent unless `check_bounds` (`"yes"`, `"no"`) overrides it.
 """
 function run_child(hook::AbstractString, modes; policy::Symbol,
@@ -911,8 +913,10 @@ function run_child(hook::AbstractString, modes; policy::Symbol,
         results[Symbol(mode)] = (status = Symbol(status), relerr = parse(Float64, relerr),
             entered = parse(Bool, entered))
     end
-    p.exitcode == 0 ||
-        @warn "child for $hook $(Tuple(modes)) exited with $(p.exitcode)" tail = last(text, 2000)
+    if p.exitcode != 0 || p.termsignal != 0 || any(m -> !haskey(results, Symbol(m)), modes)
+        tail = last(text, 2000)
+        @warn "child for $hook $(Tuple(modes)): exit code $(p.exitcode), signal $(p.termsignal)" tail
+    end
     for line in split(text, '\n')
         startswith(line, "CASE_ERROR ") && @warn "child for $hook under $policy, $(line[12:end])"
     end
