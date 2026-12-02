@@ -4,9 +4,10 @@
 # abort; docs/notes/internals/enzyme_threaded.md). Each `CpuThreaded` engine entry, the
 # function whose only work is that loop (`_static_bands!`, `_static_for!`,
 # `_static_scatter_for!`, `_static_partials!`, the three bilinear and linear colour
-# runners, `_kron_fused!` and the `Threads.@spawn` `_mf_run_bands!`), gets rules here whose
-# own derivative loops run under `Threads.@threads :static`. No derivative loop calls a
-# `_serial_*` engine or `_static_or_serial`; a rule's primal is the entry's own call.
+# runners, `_kron_fused!`, and the `Threads.@spawn` runners `_mf_run_bands!` and
+# `_spawn_bands!`), gets rules here whose own derivative loops run under
+# `Threads.@threads :static`. No derivative loop calls a `_serial_*` engine or
+# `_static_or_serial`; a rule's primal is the entry's own call.
 #
 # `CpuThreadTeams` (gpena/Bramble.jl#1293) shares these rules. Each `_team_*` runner takes its
 # `_static_*` namesake's arguments, and the `Annotation{CpuThreaded}` rules take either
@@ -62,8 +63,10 @@
 
 # Each runner's type, with its `_team_*` namesake where `CpuThreadTeams` has one (S1.2 kept
 # the arguments equal), so one rule serves both policies. `_threaded_bands_ref!` has none:
-# the team has no `try` to avoid.
-const _StaticBands = Union{typeof(Bramble._static_bands!), typeof(Bramble._team_bands!)}
+# the team has no `try` to avoid. `_spawn_bands!`, the ghost matrix-free product's spawned
+# region, takes `_static_bands!`'s arguments and shares its rule.
+const _StaticBands = Union{typeof(Bramble._static_bands!), typeof(Bramble._team_bands!),
+    typeof(Bramble._spawn_bands!)}
 const _StaticFor = Union{typeof(Bramble._static_for!), typeof(Bramble._team_for!)}
 const _StaticScatter = Union{typeof(Bramble._static_scatter_for!),
     typeof(Bramble._team_scatter_for!)}
