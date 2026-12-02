@@ -550,7 +550,8 @@ Returns the discrete norm of `uₕ` that `kind` names: `"h"` is [`normₕ`](@ref
 Every kind returns the real type of the data's element type promoted with the mesh's, so
 the result type does not depend on `kind`: for `"∞"` this converts [`norminf`](@ref), which
 keeps the data's own type, so a `Float32` or `Int` element on a `Float64` mesh gives a
-`Float64` for every kind, and so does a `ComplexF64` element.
+`Float64` for every kind, and so does a `ComplexF64` element. On a composite the mesh's
+type is the one promoted over every leaf.
 
 The one-argument `norm(uₕ)` is unchanged: a [`VectorElement`](@ref) is an `AbstractVector`,
 so it is still `LinearAlgebra`'s Euclidean norm of the values, which carries no quadrature
@@ -559,7 +560,7 @@ weight.
 function norm(uₕ::VectorElement, kind::AbstractString)
     kind == "h" && return normₕ(uₕ)
     kind == "1h" && return norm₁ₕ(uₕ)
-    kind == "∞" && return convert(real(promote_type(eltype(uₕ), eltype(space(uₕ)))), norminf(uₕ))
+    kind == "∞" && return convert(real(promote_type(eltype(uₕ), _storage_eltype(space(uₕ)))), norminf(uₕ))
     throw(ArgumentError("the norm must be \"h\", \"1h\" or \"∞\", got \"$kind\""))
 end
 
