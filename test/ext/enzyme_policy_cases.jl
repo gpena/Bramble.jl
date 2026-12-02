@@ -599,8 +599,9 @@ _build_ghost_star(policy) = _ghost(policy, Bramble.forward_star_difference!)
 
 # The matrix-free product of a polygon-space ghost form on a real `x` taken from the
 # parameters. The octagon's walk is cut (`!whole`), so a threaded policy runs it in bands:
-# `_ghost_mf_walk_band!` under `_team_bands!` on the team. The operator is built inside `f`:
-# a product writes its padded buffers, which Enzyme tracks only when `f` allocates them.
+# `_ghost_mf_walk_band!` under `_spawn_bands!`, or `_team_bands!` on the team. The operator
+# is built inside `f`: a product writes its padded buffers, which Enzyme tracks only when
+# `f` allocates them.
 const _OCTAGON = [(1.0, 0.0), (3.0, 0.0), (4.0, 1.0), (4.0, 3.0), (3.0, 4.0), (1.0, 4.0),
     (0.0, 3.0), (0.0, 1.0)]
 function _build_ghost_mf(policy)
@@ -646,7 +647,7 @@ const THREADED_CASES = (
     (hook = "_threaded_nested_kron", kind = "fixed", build = _build_kron_scaled,
         rule = "_kron_fused!"),
     (hook = "_threaded_ghost_mf", kind = "fixed", build = _build_ghost_mf,
-        rule = "_ghost_mf_walk_band!", team = "_team_bands!"),
+        rule = "_spawn_bands!", team = "_team_bands!"),
     (hook = "_threaded_dot_line", kind = "fixed", build = _build_dot_line,
         rule = "_static_partials!", team = "_team_partials!"),
     (hook = "_threaded_dot_masked", kind = "fixed", build = _build_dot_masked,

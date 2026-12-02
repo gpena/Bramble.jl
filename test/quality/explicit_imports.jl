@@ -811,6 +811,7 @@ using ThreadTeams: ThreadTeams
                 :_replay_point!,
                 :_run_bands!,
                 :_scatter_linear_point!,
+                :_spawn_bands!,
                 :_static_band_colour!,
                 :_static_bands!,
                 :_static_colour!,

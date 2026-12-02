@@ -379,6 +379,25 @@ end
     return nothing
 end
 
+"""
+    _spawn_bands!(f, nbands::Int, args...) -> Nothing
+
+Run `f(args..., nbands, b)` for every band `b in 1:nbands` in one region under `@sync`:
+bands `2:nbands` as spawned tasks sharing one `Ref(args)`, band 1 on the calling task.
+`@sync` blocks rather than spins, so the region starts inside a user's threaded loop too.
+The `CpuThreaded` ghost matrix-free product's runner (`_ghost_mf_bands!`).
+"""
+@noinline function _spawn_bands!(f::F, nbands::Int, args::Vararg{Any, N}) where {F, N}
+    shared = Ref(args)
+    @sync begin
+        for b in 2:nbands
+            Threads.@spawn f(shared[]..., nbands, b)
+        end
+        f(args..., nbands, 1)
+    end
+    return nothing
+end
+
 # `_run_bands!` picks how the bands run from the execution policy:
 # `CpuThreaded` runs one band per thread under `Threads.@threads :static` (every band in turn
 # where a `:static` loop cannot start, `_static_or_serial`), `CpuPolyester` one band per

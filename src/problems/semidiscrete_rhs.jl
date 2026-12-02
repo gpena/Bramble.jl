@@ -125,6 +125,10 @@ result agrees with [`CpuSerial`](@ref)'s to rounding, not bit for bit. With `rea
 true`, `A` changes at every step and a fresh copy would cost more than the threads save.
 That case, like every other policy, keeps the serial product.
 
+It writes into `sd`'s buffers, so it serves one task at a time, and a `semidiscretize_rhs`
+of a shared `sd` is not enough: call [`semidiscretize`](@ref) once per task and build the
+right-hand side from that one, with the sharing rules given there.
+
 # Examples
 
 ```julia
