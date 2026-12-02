@@ -59,8 +59,10 @@ using ..TestUtils: _run_example_page
     # into the solution's own storage. Its assertions pin the per-step allocation at zero
     # bytes (a closure reaching `Rₕ!` uninferred costs 96), the error at t = 1 bracketed
     # away from zero, and the order in time.
+    # Kept in docs/notes/examples/, not published, and run from there.
     @testset "Transient loop, in place" begin
-        _run_example_page(:transient_inplace)
+        _run_example_page(:transient_inplace,
+            joinpath(@__DIR__, "..", "..", "docs", "notes", "examples"))
     end
 
     # Uniform against graded points on a convection-diffusion layer at ε = 1e-3. Its
@@ -101,8 +103,10 @@ using ..TestUtils: _run_example_page
     # holding the pages in test/examples/ext_pages.jl in their own file -- and
     # `LinearSolve`, which this page also uses, is already a test dependency loaded by other
     # pages in this file. It stays here rather than there.
+    # Kept in docs/notes/examples/, not published, and run from there.
     @testset "Memory scaling: matrix-free Kronecker" begin
-        _run_example_page(:memory_scaling)
+        _run_example_page(:memory_scaling,
+            joinpath(@__DIR__, "..", "..", "docs", "notes", "examples"))
     end
 end
 

@@ -187,7 +187,7 @@ residual
 
 #-
 
-include(joinpath(@__DIR__, "..", "solution_plot.jl")) # hide
+include(joinpath(@__DIR__, "..", "..", "src", "solution_plot.jl")) # hide
 Ωst = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (81, 41), (true, true)) # hide
 ust = Rₕ(gridspace(Ωst), x -> exp(-x[2]) * sinpi(x[1])) # hide
 surface_plot(ust; title = "u(x, t) = e⁻ᵗ sin(πx), the solution being stepped") # hide
@@ -228,7 +228,7 @@ orders
 
 #-
 
-include(joinpath(@__DIR__, "..", "convergence_plot.jl")) # hide
+include(joinpath(@__DIR__, "..", "..", "src", "convergence_plot.jl")) # hide
 convergence_plot([(Δts, errs, "Crank-Nicolson", "#5B5FC7")]; # hide
     title = "Crank-Nicolson, ‖·‖ₕ at t = 1 against the Δt = 1/6400 run") # hide
 

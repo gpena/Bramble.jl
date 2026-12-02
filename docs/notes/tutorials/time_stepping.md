@@ -8,7 +8,7 @@ CurrentModule = Bramble
 
 **What you need first.** The [solver choices](solvers.md), and the [form tutorial](@ref tutorial_form) for assembling the mass and stiffness matrices.
 
-**Where next.** [Solvers by problem](solvers_by_problem.md) for the system classes, or the [in-place transient example](../examples/transient_inplace.md) for a full time loop.
+**Where next.** [Solvers by problem](solvers_by_problem.md) for the system classes, or the [in-place transient example](../examples/transient_inplace.jl) for a full time loop.
 
 A steady problem needs one linear solve. A time-dependent problem solved by an implicit
 scheme needs one per step, on the same sparsity pattern (the mesh does not change) with

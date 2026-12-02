@@ -54,8 +54,10 @@ using ..TestUtils: _run_example_page
     # Pins that LU, unpreconditioned CG and AMG-preconditioned CG all reach the same answer,
     # and that the AMG-preconditioned iteration count stays essentially flat under
     # refinement where the unpreconditioned one grows.
+    # Kept in docs/notes/examples/, not published, and run from there.
     @testset "AMG preconditioning page" begin
-        _run_example_page(:amg_preconditioning)
+        _run_example_page(:amg_preconditioning,
+            joinpath(@__DIR__, "..", "..", "docs", "notes", "examples"))
     end
 
     # The wave counterpart of the heat-equation page: it writes the wave as a first-order
@@ -75,8 +77,10 @@ using ..TestUtils: _run_example_page
     # a matrix-free preconditioner converges to the assembled direct solution in fewer
     # iterations than unpreconditioned CG; and that a `GpuKernel()` policy throws
     # `ArgumentError`.
+    # Kept in docs/notes/examples/, not published, and run from there.
     @testset "Matrix-free operator page" begin
-        _run_example_page(:matrix_free_operator)
+        _run_example_page(:matrix_free_operator,
+            joinpath(@__DIR__, "..", "..", "docs", "notes", "examples"))
     end
 end
 

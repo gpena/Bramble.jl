@@ -234,7 +234,7 @@ norm(Kw_assembled * xrand - Kw_kron * xrand) / norm(Kw_assembled * xrand)
 The Kronecker operator has no boundary handling, so the wave example's own
 `semidiscretize` call, which needs a boundary-constrained `K`, stays on the
 assembled path. The comparison above is about the interior operator only. The
-[memory scaling example](../examples/memory_scaling.md) goes further with the operator and
+[memory scaling example](../examples/memory_scaling.jl) goes further with the operator and
 states its limits. No timing comparison is made here, and no mesh size at which one
 evaluation becomes faster than the other has been measured.
 

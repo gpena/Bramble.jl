@@ -33,9 +33,9 @@ docstring blocks. Everything else lives here:
   the old families, and `one-mesh-struct.measurements.md` the timed comparison (added after the
   pull request opens).
 
-Four worked examples stay in `docs/src/examples/` as `.jl` scripts that `docs/make.jl` does
-not turn into pages: `amg_preconditioning`, `matrix_free_operator`, `memory_scaling` and
-`transient_inplace`. The `examples` test group runs them.
+`examples/` holds worked examples that are not published: `amg_preconditioning`,
+`elasticity_3d`, `matrix_free_operator`, `memory_scaling` and `transient_inplace`. The
+`examples` group runs them from here.
 
 The figures are single-machine measurements, not tracked baselines: re-measure before
 relying on them. Tracked baselines live in `benchmark/baselines/`.

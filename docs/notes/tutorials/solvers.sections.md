@@ -7,7 +7,7 @@ As they stood. The headings and `@docs` blocks stay on the published page.
 [`matrix_free_operator`](@ref) applies any form [`assemble`](@ref) accepts without storing
 its matrix. It agrees with the assembled product, Dirichlet rows and composite spaces
 included. The [matrix-free operator page](../examples/matrix_free_operator.md) defines it and
-states where it stops. The [memory scaling page](../examples/memory_scaling.md) builds the
+states where it stops. The [memory scaling page](../examples/memory_scaling.jl) builds the
 cheaper Kronecker operator for separable forms and measures its storage.
 
 ## Time and memory against a sparse product

@@ -459,7 +459,7 @@ concrete step toward the matrix-free-on-device direction the previous section se
 separable applies: a [`KroneckerLinearOperator`](@ref) built from a device-backed form, and
 [`fdm_solve`](@ref) on top of it, both apply on the device with no host round trip once
 built. The split below is decided and built, not a target. What the Kronecker operator is, and
-what it saves, is told on the [memory scaling](../examples/memory_scaling.md) page; this
+what it saves, is told on the [memory scaling](../examples/memory_scaling.jl) page; this
 section keeps only how it runs on a device.
 
 **The operator.** [`kronecker_operator`](@ref) always builds the 1D mass and
