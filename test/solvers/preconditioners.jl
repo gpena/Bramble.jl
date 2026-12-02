@@ -72,6 +72,26 @@ function _pc_cg(A, b; kw...)
     return sol.iters, norm(A * sol.u - b) / norm(b)
 end
 
+# Uniform points, each jittered by up to ±0.3h.
+function _pc_hpd_mesh(D, n)
+    rng = Xoshiro(5)
+    Ω = mesh(domain(reduce(×, ntuple(_ -> interval(0.0, 1.0), D))), ntuple(_ -> n, D), ntuple(_ -> true, D))
+    h = 1 / (n - 1)
+    function pts()
+        x = collect(range(0.0, 1.0; length = n)) .+ 0.3h .* (2 .* rand(rng, n) .- 1)
+        x[1], x[end] = 0.0, 1.0
+        return sort!(x)
+    end
+    change_points!(Ω, D == 1 ? pts() : ntuple(_ -> pts(), D))
+    return Ω
+end
+
+# The identity, counting its applications.
+mutable struct _PCCounting
+    n::Int
+end
+LinearAlgebra.ldiv!(y::AbstractVector, c::_PCCounting, x::AbstractVector) = (c.n += 1; copyto!(y, x))
+
 function _pc_spd_form(n)
     Random.seed!(PC_SEED)
     W = gridspace(mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (n, n), (false, false)))
@@ -335,9 +355,9 @@ end
         @test_throws ArgumentError ldiv!(ZeroBasedVector(zeros(n)), P, zeros(n))
     end
 
-    # Power iteration from below, lifted by the documented factor 1.1: it must land above the
-    # top eigenvalue (which the polynomial needs) and not far past it, for A and for D⁻¹A. For
-    # symmetric A it is at most 1.1λ up to rounding; D⁻¹A is not symmetric, so it may pass that.
+    # Lanczos from below, then a guard: `1.1θ` on `A`, which must land in `[λ, 1.1λ]` up to
+    # rounding, and `θ` plus 1.5 Ritz residuals on `D⁻¹A`, at or above `λ`. These random
+    # meshes are not the sweep's; one lands at 1.0506λ, so the 1.05 bound is the sweep's.
     @testset "chebyshev: λmax estimate" begin
         for D in TEST_DIMS
             a = _pc_cheb_form(D, (65, 17, 9)[D])
@@ -351,14 +371,79 @@ end
             @test est == max_eigenvalue_estimate(op)
             @test λ <= max_eigenvalue_estimate(op; iterations = 40) <= 1.1λ * (1 + 1e-12)
             est = max_eigenvalue_estimate(op; preconditioner = jacobi_preconditioner(op))
-            @test λs <= est <= 1.15λs
+            @test λs <= est <= 1.1λs
         end
+    end
+
+    # The sweep of #395 cut to what `unit` builds: mass plus constant or variable diffusion
+    # on random and jittered 1D and 2D meshes, against the dense top eigenvalue.
+    @testset "chebyshev: λmax sweep (#395)" begin
+        cform(W) = form(W, W, (u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
+        vform(W) = (κ = Rₕ(W, x -> 1 + 10 * sum(abs2, x)); form(W, W, (u, v) -> innerₕ(u, v) + inner₊(κ * ∇ₕ(u), ∇ₕ(v))))
+        for D in (1, 2), n in ((65, 257, 1025), (17, 33, 49))[D], jitter in (false, true), f in (cform, vform)
+            Random.seed!(1000 + n)
+            Ω = jitter ? _pc_hpd_mesh(D, n) : mesh(domain(reduce(×, ntuple(_ -> interval(0.0, 1.0), D))), ntuple(_ -> n, D), ntuple(_ -> false, D))
+            a = f(gridspace(Ω))
+            op = matrix_free_operator(a)
+            A = Matrix(assemble(a))
+            s = 1 ./ sqrt.(diag(A))
+            λ = eigmax(Symmetric(A))
+            λs = eigmax(Symmetric(s .* A .* s'))
+            @test λ <= max_eigenvalue_estimate(op) <= 1.1λ * (1 + 1e-12)
+            @test λs <= max_eigenvalue_estimate(op; preconditioner = jacobi_preconditioner(op)) <= 1.05λs
+        end
+    end
+
+    # Dirichlet rows make `A` not symmetric; the start vanishes on them, so the recurrence
+    # stays in the symmetric block of the other rows. Lanczos from the full start put the
+    # estimate at 6 to 86 times the top of `D⁻¹A`. Without `dirichlet` the mask is empty
+    # and the start is the seeded vector. On these twelve meshes the estimate measured
+    # 0.989 to 1.097 times the top: the guard is no proof, and the two smallest jittered
+    # meshes (1D 33, 2D 9²) land below it, by 0.6% and 1.1%.
+    @testset "chebyshev: λmax with Dirichlet rows" begin
+        spd(W) = (κ = Rₕ(W, x -> 1 + sum(abs2, x)); form(W, W, (u, v) -> innerₕ(u, v) + inner₊(κ * ∇ₕ(u), ∇ₕ(v))))
+        ratios = Float64[]
+        for D in (1, 2), jitter in (false, true), n in ((17, 33, 65), (9, 17, 33))[D]
+            a = jitter ? spd(gridspace(_pc_hpd_mesh(D, n))) : _pc_cheb_form(D, n)
+            @test isempty(matrix_free_operator(a).mask)
+            op = matrix_free_operator(a; dirichlet = :boundary)
+            @test any(op.mask)
+            A = Matrix(assemble(a; dirichlet = :boundary))
+            top = maximum(real, LinearAlgebra.eigvals(LinearAlgebra.Diagonal(1 ./ diag(A)) * A))
+            push!(ratios, max_eigenvalue_estimate(op; preconditioner = jacobi_preconditioner(op)) / top)
+            @test max_eigenvalue_estimate(op) >= 1
+        end
+        @test all(r -> 0.985 <= r <= 1.1, ratios)
+        @test count(r -> 1 <= r <= 1.05, ratios) >= 9
+    end
+
+    # The estimate applies `P` once per product and once for the start: a counting identity
+    # sees `iterations + 1`, and leaves the unscaled Ritz value. With as many steps as
+    # unknowns the Krylov space is the whole space and the residual vanishes, so the
+    # estimate is the top eigenvalue itself.
+    @testset "chebyshev: λmax products and exactness" begin
+        lap(W) = form(W, W, (u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
+        a = lap(gridspace(_pc_hpd_mesh(2, 17)))
+        op = matrix_free_operator(a)
+        λ = eigmax(Symmetric(Matrix(assemble(a))))
+        for k in (1, 5, 10)
+            c = _PCCounting(0)
+            est = max_eigenvalue_estimate(op; iterations = k, preconditioner = c)
+            @test c.n == k + 1
+            k == 10 && @test 0.9λ <= est <= 1.15λ
+        end
+        a = lap(gridspace(_pc_hpd_mesh(1, 9)))
+        op = matrix_free_operator(a)
+        λ = eigmax(Symmetric(Matrix(assemble(a))))
+        @test abs(max_eigenvalue_estimate(op; iterations = 9, preconditioner = _PCCounting(0)) / λ - 1) <= 1e-7
+        @test abs(max_eigenvalue_estimate(op; iterations = 9) / 1.1λ - 1) <= 1e-7
     end
 
     # Float32 and Float64 keep their own start-vector draw: the first value of the seed
     # `max_eigenvalue_estimate` uses is pinned bitwise per type, and the estimates are pinned
-    # to a tolerance (20 products round by Julia version and thread count, 1.14 moves them
-    # by 8e-16 and 1 ulp) that the other type's draw misses by 3e-3. A type `Random` cannot
+    # to a tolerance (the products round by Julia version and thread count) that the other
+    # type's draw misses by 3e-3. The pins moved when the estimate became ten Lanczos steps
+    # with a guard (#395). A type `Random` cannot
     # sample (a `ForwardDiff.Dual`, #1169) draws in Float64, so the preconditioner
     # differentiates through its λmax estimate and matches a central difference.
     @testset "chebyshev: λmax under Float32, Dual" begin
@@ -369,8 +454,8 @@ end
         end
         @test rand(Random.Xoshiro(327), Float64) === 0.014907217101196135
         @test rand(Random.Xoshiro(327), Float32) === 0.014907181f0
-        @test isapprox(est(Float64), 8.422059085350336; rtol = 1e-14)
-        @test isapprox(est(Float32), 8.448237f0; rtol = 4 * eps(Float32))
+        @test isapprox(est(Float64), 8.569441503468529; rtol = 1e-14)
+        @test isapprox(est(Float32), 8.597061f0; rtol = 4 * eps(Float32))
         for (dims, unif) in (((17, 17), true), ((9, 9), false))
             Random.seed!(1234)
             W = gridspace(mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), dims, (unif, unif)))
@@ -406,19 +491,6 @@ end
 # plus diffusion, and a form whose first-order pair puts ±0.3i off the diagonal. The meshes
 # are jittered by up to ±0.3h. The eigenvalue estimate, the Chebyshev interval and the
 # Jacobi weight must come out real, and the cycles built on them must still converge.
-function _pc_hpd_mesh(D, n)
-    rng = Xoshiro(5)
-    Ω = mesh(domain(reduce(×, ntuple(_ -> interval(0.0, 1.0), D))), ntuple(_ -> n, D), ntuple(_ -> true, D))
-    h = 1 / (n - 1)
-    function pts()
-        x = collect(range(0.0, 1.0; length = n)) .+ 0.3h .* (2 .* rand(rng, n) .- 1)
-        x[1], x[end] = 0.0, 1.0
-        return sort!(x)
-    end
-    change_points!(Ω, D == 1 ? pts() : ntuple(_ -> pts(), D))
-    return Ω
-end
-
 function _pc_hpd_mass(V)
     k = element(V, ComplexF64)
     parent(k) .= 2.0
@@ -475,7 +547,7 @@ end
             λ = eigmax(LinearAlgebra.Hermitian(A))
             est = max_eigenvalue_estimate(op)
             @test est isa Float64
-            @test 0.9λ <= est <= 1.2λ
+            @test 0.9λ <= est <= 1.1λ * (1 + 1e-12)
 
             P = chebyshev_preconditioner(op)
             @test P.λmax isa Float64 && P.λmin isa Float64 && P.λmin == P.λmax / 30
@@ -505,7 +577,7 @@ end
     end
 
     # ForwardDiff through the λmax estimate of a complex form: a complex `Dual` must start
-    # the power iteration from the `ComplexF64` draws, or it evaluates (and differentiates)
+    # the Lanczos recurrence from the `ComplexF64` draws, or it evaluates (and differentiates)
     # a different estimate, which put the derivative 3% off.
     @testset "complex Dual λmax" begin
         V = gridspace(_pc_hpd_mesh(1, 17))

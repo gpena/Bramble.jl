@@ -150,7 +150,7 @@ base of 17² (aspect ratio 43); 14 to 29 over 9³ to 65³ from a 3D base of 5³ 
 gave the same counts.
 
 Construction builds one form, operator and smoother per level (the default smoother runs
-[`max_eigenvalue_estimate`](@ref)'s 20 products per level), assembles the coarsest matrix,
+[`max_eigenvalue_estimate`](@ref)'s 10 products per level), assembles the coarsest matrix,
 and allocates three work vectors per level. The work vectors live in `P`, so one
 preconditioner must not be applied from two tasks at once. On a threaded policy an
 application allocates only the task launches of its products with `A` and its transfers:

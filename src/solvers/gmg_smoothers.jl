@@ -244,15 +244,15 @@ amplified.
 Each step damps the upper spectrum by more than a Jacobi sweep does for the same product: on
 the interval the error contracts by at most `1 / T_k(5/3)` in `k` products, 0.22 at degree 2.
 With one application before and after an exact Galerkin coarse correction, on mass plus
-variable diffusion on uniform meshes, degree 2 gave two-grid contraction factors 0.055 (1D,
-65 points), 0.088 (2D, 33²) and 0.20 (3D, 9³) for four products with `A` per cycle, against
+variable diffusion on uniform meshes, degree 2 gave two-grid contraction factors 0.046 (1D,
+65 points), 0.087 (2D, 33²) and 0.18 (3D, 9³) for four products with `A` per cycle, against
 0.062, 0.20 and 0.33 for two sweeps of Jacobi with `ω = 2/3` at the same cost; degree 3 gave
-0.034, 0.064 and 0.098 for six. Per product, degree 2 is the fastest or tied in every
+0.031, 0.062 and 0.087 for six. Per product, degree 2 is the fastest or tied in every
 dimension, and on a graded 2D mesh too (0.82, against 0.74 at degree 3), so it is the
 default.
 
 Construction allocates four vectors of length `ndofs` and, when `λmax` is not given, runs
-[`max_eigenvalue_estimate`](@ref)'s 20 products with `A` and allocates its two vectors.
+[`max_eigenvalue_estimate`](@ref)'s 10 products with `A` and allocates its four vectors.
 
 # Arguments
 - `a`: A square bilinear form ([`ndofs`](@ref) of trial and test space equal), on scalar,
