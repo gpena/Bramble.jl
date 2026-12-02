@@ -42,7 +42,7 @@ A `BilinearForm` on a dense or CSR backend is converted to `SparseMatrixCSC` fir
 A form on ghost spaces ([`GhostGridSpace`](@ref)) is assembled to its reduced matrix,
 `assemble(a; dirichlet, dirichlet_components)`, and factorised as any other.
 
-Requires [ILUZero.jl](https://github.com/mohamed82008/ILUZero.jl); call `using ILUZero`
+Requires [ILUZero.jl](https://github.com/mcovalt/ILUZero.jl); call `using ILUZero`
 before calling this function.
 
 # Examples
