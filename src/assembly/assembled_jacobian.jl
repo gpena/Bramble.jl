@@ -432,7 +432,8 @@ function _jf_values!(r::_JFRefill, policy, u, beta = r.beta)
     _jf_skips(beta, r.writes_values) && return nothing
     W = r.space_L
     _run_bands!(policy, _jf_value_band!, _jf_band_head(identity, beta, r.values,
-            r.writes_values)..., r.L, r.markers_L, (r.f,), W, size(indices(mesh(W))),
+            r.writes_values)...,
+        r.L, r.markers_L, (r.f,), W, size(indices(mesh(W))),
         _jf_slice(u, r.offset_L, W))
     return nothing
 end
