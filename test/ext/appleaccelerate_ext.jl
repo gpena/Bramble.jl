@@ -378,7 +378,12 @@ Core.eval(@__MODULE__, REFACTOR_ROUNDS)
                 S = sparse(M)
                 @test_throws SingularException accelerate_factorize(S) \ b
                 @test_throws SingularException sparse_factorize(S; solver = :accelerate) \ b
-                @test_throws SingularException pde_solve(S, b; solver = :accelerate)
+                # Silenced: two of these matrices annihilate constants, and `pde_solve` warns
+                # about that before the factorization throws.
+                @test_throws SingularException Base.CoreLogging.with_logger(
+                    Base.CoreLogging.NullLogger()) do
+                    pde_solve(S, b; solver = :accelerate)
+                end
                 @test_throws SingularException accelerate_solve(S, b)
                 # `nothing` spells `:auto` for `sym` and for `kind`
                 for o in ((sym = nothing,), (kind = nothing,), (sym = nothing, kind = nothing))

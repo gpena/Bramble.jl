@@ -277,10 +277,10 @@ function _refusal(f)
     catch e
         e
     end
-    return err isa ArgumentError && occursin("v4.7.0", sprint(showerror, err))
+    return err isa ArgumentError && occursin("milestone/38", sprint(showerror, err))
 end
 
-@testset "shift: device refused (v4.7.0)" begin
+@testset "shift: device refused (milestone 38)" begin
     Wₕ = gridspace(_mesh(2))
     uₕ = Rₕ(Wₕ, _f)
     out = similar(parent(uₕ))

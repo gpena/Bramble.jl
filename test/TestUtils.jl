@@ -31,27 +31,32 @@ const TEST_GROUP = get(ENV, "BRAMBLE_TEST_GROUP", "all")
 
 # `BRAMBLE_TEST_SHARD` narrows the `unit` block to one of four parts, so CI can run each on
 # its own runner. `forms-1` and `forms-2` are the two halves of test/form/ (minus five ghost
-# files), `ghost` is test/ghost/ with those five test/form/ghost_*.jl files, and `rest` is
-# the remainder of the unit block, test/solvers/ included. Whole files move between shards
+# files) and forms-2 also the utilities, grid space and static allocation tests, `ghost` is
+# test/ghost/ with those five test/form/ghost_*.jl files, and `rest` is the remainder of the
+# unit block, test/solvers/ included. Whole files move between shards
 # to even the leaf wall time. Over CI runs 42874843597, 42921380241 and 42924761109 the
 # test files took a mean 12.9 min on forms-1, 21.2 on forms-2, 19.8 on ghost and 14.1 on
 # rest. assembled_jacobian.jl, assembled_jacobian_blocks.jl and threaded_replay.jl then
 # moved from forms-2 to forms-1 and test/solvers/ from ghost to rest, and run 43016874048
 # measured 18.5, 21.1, 14.5 and 21.8. forms-2 kept its time. ghost_semidiscrete.jl took
 # 339 s there, against a mean 216 s before, paying the compilation the moved files had
-# paid. That file is in `ghost` now. A file's time depends on what its shard compiled
+# paid. That file is in `ghost` now. By runs 46556539540 to 46707027799 rest had grown to
+# about 31 min of tests, against 23.5 for forms-1, 18.6 for forms-2 and 18.3 for ghost, so
+# the utilities, grid space (all but vector_elements.jl, whose `setup_test_grid` the
+# operator tests import) and static allocation tests went to forms-2.
+# A file's time depends on what its shard compiled
 # before it, so the file times of one split do not add up to another's, so measure a move.
 # It also narrows the package extensions block (the `ext` and
 # `backends` groups) to one of two parts, and the `backends`
-# group's AD block to one of six more, which Weekly.yml runs on separate runners: `ext-solvers`
+# group's AD block to one of eleven more, which Weekly.yml runs on separate runners: `ext-solvers`
 # is the plotting, solver and Kronecker files, `ext-polyester` the Polyester files, and `ad-1`
-# to `ad-7` the AD files (`ENZYME_FILE_SHARDS`). Unset runs everything, which is what every local run does; the quality, gpu,
+# to `ad-11` the AD files (`ENZYME_FILE_SHARDS`). Unset runs everything, which is what every local run does; the quality, gpu,
 # examples and grids blocks ignore it. The gate sits at the include sites in
 # test/runtests.jl and test/form/runtests.jl, through `in_shard`.
 const TEST_SHARD = get(ENV, "BRAMBLE_TEST_SHARD", "")
 
 const TEST_SHARDS = ("forms-1", "forms-2", "ghost", "rest", "ext-solvers", "ext-polyester", "ad-1",
-    "ad-2", "ad-3", "ad-4", "ad-5", "ad-6", "ad-7")
+    "ad-2", "ad-3", "ad-4", "ad-5", "ad-6", "ad-7", "ad-8", "ad-9", "ad-10", "ad-11")
 
 """
     in_shard(name)
@@ -192,7 +197,7 @@ if !WITH_3D_TESTS
     end
 end
 
-# GPU tests are switched off in every group until v4.7.0, which brings the device path to
+# GPU tests are switched off in every group until milestone 38 closes, bringing the device path to
 # parity with the CPU (below). Automatic differentiation tests run. The ForwardDiff and
 # DifferentiationInterface ones are in `unit`, their packages being in test/Project.toml. The
 # Enzyme ones are in the `backends` group, each file that needs Enzyme in its own Julia
@@ -209,10 +214,10 @@ end
 #     need no Enzyme and run in the parent process
 #   not gated: ext/chainrules_ext.jl runs in the `ext` group (it needs only ChainRulesCore)
 #
-# Switched off until v4.7.0 (GPU). To turn back on, add Metal, GPUArrays and
+# Switched off until milestone 38 (Metal GPU) closes. To turn back on, add Metal, GPUArrays and
 # KernelAbstractions to test/Project.toml, set `BRAMBLE_TEST_GPU=true` and run the `gpu`
 # group on an Apple Silicon Mac (outside CI, or with `CI` unset, where `_run_gpu_tests()` below
-# skips device kernels on a CI runner), then remove this switch once v4.7.0 lands.
+# skips device kernels on a CI runner), then remove this switch once milestone 38 closes.
 #   whole files, group `gpu`, ext/metal_ext.jl (which now also holds the "Metal GPU
 #     backend" testset that used to sit inline in utils/backends.jl),
 #     ext/metal_fullstack.jl, ext/metal_assembly_replay.jl, ext/metal_form_assembly.jl.
@@ -536,48 +541,59 @@ const TEST_FILE = get(ENV, "BRAMBLE_TEST_FILE", "")
 isempty(TEST_FILE) || TEST_FILE in ENZYME_FILES ||
     throw(ArgumentError("unknown BRAMBLE_TEST_FILE $(repr(TEST_FILE)); expected one of $ENZYME_FILES"))
 
-# The `ad-*` shard of each of the `ENZYME_FILES`, balanced by the 2026-11-04 Weekly run, where
-# the one `ad` shard reached its 150-minute limit: about 37 minutes of setup per runner,
-# enzyme_polyester_hooks.jl 76 minutes, enzyme_polyester_ext.jl 12, and ad_coverage.jl about
-# 90 locally (docs/notes/internals/ad_coverage.md). `ad-4` also runs ext/sparse_ad_ext.jl and
-# ext/ad_backend_verification.jl, which need no Enzyme.
+# The `ad-*` shard of each of the `ENZYME_FILES`. GitHub runs at most five macOS jobs at a
+# time, so a Weekly run queues its jobs, and the one that starts last and runs longest sets
+# its end: on the 2026-12-01 run seven shards took 74 to 171 minutes and the run 5.7 hours.
+# These eleven are balanced by that run's per-child times to about 75 to 95 minutes each, so
+# the last wave ends together. Every unit moved is a child process of its own, so a split
+# adds no compilation: ad_coverage.jl's groups (`AD_COVERAGE_SHARDS`) and
+# enzyme_threadteams_ext.jl's cases (`THREADTEAMS_GHOST_MF_SHARD`). `ad-4` also runs
+# ext/sparse_ad_ext.jl and ext/ad_backend_verification.jl, which need no Enzyme.
 #
-# ad_coverage.jl outgrew one shard: on 2026-11-16 `ad-2` spent 3 h on it and had not
-# finished. Its Enzyme half then ran in two, split by policy (`AD_COVERAGE_POLICIES`), and
-# the CpuSerial and CpuThreaded half passed 4.5 h on its own, so each policy has a shard.
-#
-# The two corner files of enzyme_relations_composite.jl's cells (#1226) run about 9 minutes
-# each locally. They go on `ad-1`, the shard with one file, rather than `ad-3`, which holds
-# six. The upstream pins go on `ad-4`, the shortest shard on the 2026-11-27 Weekly run
-# (68 minutes). The `CpuThreadTeams` half of enzyme_threaded_ext.jl has `ad-7` to itself: with
-# it, `ad-3` passed 3.5 hours on the 2026-11-30 Weekly run.
-const AD_SHARDS = ("ad-1", "ad-2", "ad-3", "ad-4", "ad-5", "ad-6", "ad-7")
+# Measured on that run, in minutes: enzyme_polyester_hooks.jl 61 and the two corner files
+# 13 each (`ad-1`); enzyme_threaded_ext.jl 79 (`ad-3`); the six small files of `ad-4` 70;
+# ad_coverage.jl 133 to 148 a policy; enzyme_threadteams_ext.jl 158, of which the
+# `_threaded_ghost_mf` case's five children took 95; enzyme_polyester_ext.jl 35 and the
+# relation and gmg files 11 to 16 each.
+const AD_SHARDS = ("ad-1", "ad-2", "ad-3", "ad-4", "ad-5", "ad-6", "ad-7", "ad-8", "ad-9",
+    "ad-10", "ad-11")
 const ENZYME_FILE_SHARDS = Dict(
     "ext/enzyme_polyester_hooks.jl" => "ad-1",
     "ext/enzyme_relations_corner.jl" => "ad-1",
     "ext/enzyme_relations_corner_reverse.jl" => "ad-1",
-    "space/ad_coverage.jl" => ("ad-2", "ad-5", "ad-6"),
-    "ext/enzyme_polyester_ext.jl" => "ad-3",
+    "space/ad_coverage.jl" => ("ad-2", "ad-5", "ad-6", "ad-8", "ad-9", "ad-10"),
     "ext/enzyme_threaded_ext.jl" => "ad-3",
-    "ext/enzyme_threadteams_ext.jl" => "ad-7",
-    "ext/enzyme_relations.jl" => "ad-3",
-    "ext/enzyme_relations_composite.jl" => "ad-3",
-    "ext/enzyme_relations_threaded.jl" => "ad-3",
-    "ext/enzyme_gmg_solve.jl" => "ad-3",
     "ext/enzyme_forward_assembly.jl" => "ad-4",
     "ext/chainrules_enzyme_ext.jl" => "ad-4",
     "space/autodiff_policies.jl" => "ad-4",
     "space/autodiff_heavy.jl" => "ad-4",
     "examples/inverse_diffusion.jl" => "ad-4",
-    "ext/enzyme_upstream_pins.jl" => "ad-4"
+    "ext/enzyme_upstream_pins.jl" => "ad-4",
+    "ext/enzyme_relations.jl" => "ad-5",
+    "ext/enzyme_threadteams_ext.jl" => ("ad-7", "ad-11"),
+    "ext/enzyme_relations_threaded.jl" => "ad-8",
+    "ext/enzyme_relations_composite.jl" => "ad-9",
+    "ext/enzyme_gmg_solve.jl" => "ad-10",
+    "ext/enzyme_polyester_ext.jl" => "ad-11"
 )
 issetequal(keys(ENZYME_FILE_SHARDS), ENZYME_FILES) ||
     error("ENZYME_FILE_SHARDS must give every one of the ENZYME_FILES a shard")
 
-# The policies whose Enzyme cells each of ad_coverage.jl's shards runs. An unset shard runs
-# them all.
-const AD_COVERAGE_POLICIES = Dict("ad-2" => (:CpuSerial,), "ad-5" => (:CpuPolyester,),
-    "ad-6" => (:CpuThreaded,))
+# The policy and half of ad_coverage.jl's Enzyme cells each of its shards runs; an unset
+# shard runs them all. Half `:b` is the groups in `AD_COVERAGE_B_GROUPS`, half `:a` the rest
+# with the sparse Jacobians and, under CpuSerial, the DI settings. On the 2026-12-01 run the
+# halves measure 62 and 72 minutes under CpuSerial, 66 and 66 under CpuPolyester, 77 and 71
+# under CpuThreaded. The ForwardDiff half of the file, every policy in this process, runs on
+# the CpuSerial `:a` shard only: it took 12 to 17 minutes on each of the three shards before.
+const AD_COVERAGE_SHARDS = Dict("ad-2" => (:CpuSerial, :a), "ad-8" => (:CpuSerial, :b),
+    "ad-5" => (:CpuPolyester, :a), "ad-9" => (:CpuPolyester, :b),
+    "ad-6" => (:CpuThreaded, :a), "ad-10" => (:CpuThreaded, :b))
+const AD_COVERAGE_B_GROUPS = (:threed, :ghost_fast, :ghost_composite, :relation_data,
+    :relation_robin, :relation_conormal, :relation_composite)
+
+# enzyme_threadteams_ext.jl's `_threaded_ghost_mf` case runs on this shard and its other
+# cases on `ad-11`; an unset shard runs them all.
+const THREADTEAMS_GHOST_MF_SHARD = "ad-7"
 
 # Should a GPU-backed testset actually run its device kernels? test/ext/metal_ext.jl and
 # metal_fullstack.jl used to gate solely on `Metal.functional()`, on the assumption that a
@@ -1314,6 +1330,37 @@ function child_output(cmd::Cmd; timeout::Real)
     timedwait(() -> istaskdone(reader), 10.0)
     istaskdone(reader) || close(proc.out)
     return (; out = String(take!(buf)), exited, pid)
+end
+
+# A logger that drops the warnings whose message matches `pattern` and passes every other
+# record on. test/ext/kronecker_ext.jl and kronecker_refactorize.jl build operators from forms
+# with grid-function coefficients on purpose, and `kronecker_operator` warns about each one,
+# 88 times on a run: `drop_warnings` before a file's testset and `global_logger` with what it
+# returns after. `@test_logs` installs a logger of its own for its call, so a test that
+# checks such a warning still sees it.
+struct _DropWarnings{L <: Base.CoreLogging.AbstractLogger} <: Base.CoreLogging.AbstractLogger
+    logger::L
+    pattern::Regex
+end
+Base.CoreLogging.min_enabled_level(f::_DropWarnings) = Base.CoreLogging.min_enabled_level(f.logger)
+Base.CoreLogging.shouldlog(f::_DropWarnings, args...) = Base.CoreLogging.shouldlog(f.logger, args...)
+Base.CoreLogging.catch_exceptions(f::_DropWarnings) = Base.CoreLogging.catch_exceptions(f.logger)
+function Base.CoreLogging.handle_message(f::_DropWarnings, level, message, args...; kwargs...)
+    level == Base.CoreLogging.Warn && message isa AbstractString &&
+        occursin(f.pattern, message) && return nothing
+    return Base.CoreLogging.handle_message(f.logger, level, message, args...; kwargs...)
+end
+
+"""
+    drop_warnings(pattern::Regex) -> previous logger
+
+Installs a global logger that drops the warnings matching `pattern`, and returns the one it
+replaced, for `Base.CoreLogging.global_logger` to put back.
+"""
+function drop_warnings(pattern::Regex)
+    previous = Base.CoreLogging.global_logger()
+    Base.CoreLogging.global_logger(_DropWarnings(previous, pattern))
+    return previous
 end
 
 end # module TestUtils
