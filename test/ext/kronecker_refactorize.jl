@@ -1,6 +1,7 @@
 module TestKroneckerRefactorize
 
 using Test
+using ..TestUtils: drop_warnings
 using Bramble
 using Bramble: kronecker_operator, D₋ₓ
 using LinearAlgebra: LinearAlgebra, Symmetric, UpperTriangular, eigen, norm
@@ -71,6 +72,10 @@ function rhs(W, ::Type{T}, dirichlet) where {T}
     dirichlet === :boundary && (F[Bramble._combined_mask(mesh(W), (:boundary,))] .= 0)
     return F
 end
+
+# The warning for a grid-function coefficient read once, which these operators draw on
+# purpose, is dropped for the file (`drop_warnings`, TestUtils); `@test_logs` still sees it.
+const _LOGGER = drop_warnings(r"grid-function coefficient was read once")
 
 @testset "Kronecker refactorisation" begin
     @testset "_fdm_decompose!: 0 B, bitwise" begin
@@ -422,18 +427,18 @@ end
         end
     end
 
-    # A form reading a grid-function coefficient is projected again on every refill, its
-    # warning with it: an `Rₕ!` edit is re-read, never silently ignored.
+    # A form reading a grid-function coefficient is projected again on every refill, so an
+    # `Rₕ!` edit is re-read. Neither call warns: only `kronecker_operator(a)` does, for a user
+    # who keeps the operator.
     @testset "fdm_factorize!(f, a): Rₕ! re-read" begin
         W = graded_space(Float64, (17, 13), Serial())
         gh = Rₕ(W, x -> 1 + x[1])
         a = form(W, W, (u, v) -> innerₕ(gh * u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
-        warning = (:warn, r"grid-function coefficient")
-        f = @test_logs warning fdm_factorize(a)
+        f = @test_logs fdm_factorize(a)
         F = rhs(W, Float64, nothing)
         x = fdm_solve!(similar(F), f, F)
         Rₕ!(gh, x -> 3 + x[1]^2)
-        @test_logs warning fdm_factorize!(f, a)
+        @test_logs fdm_factorize!(f, a)
         y = fdm_solve!(similar(F), f, F)
         @test y ≈ assemble(a) \ F rtol = 1e-10
         @test !(x ≈ y)
@@ -523,5 +528,7 @@ end
         @test fdm_solve!(similar(F), f, F) == x
     end
 end
+
+Base.CoreLogging.global_logger(_LOGGER)
 
 end # module TestKroneckerRefactorize

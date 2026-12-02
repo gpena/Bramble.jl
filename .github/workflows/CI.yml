@@ -113,7 +113,9 @@ jobs:
         # rest, so test/solvers/ went back to `rest`, and threaded_replay.jl and the two
         # assembled_jacobian files to forms-1 (test/TestUtils.jl has the figures). Run
         # 43016874048 measured that split at 18.5, 21.1, 14.5 and 21.8 minutes, forms-2
-        # unchanged, so ghost_semidiscrete.jl (339 s of it) went to `ghost`. The fifth,
+        # unchanged, so ghost_semidiscrete.jl (339 s of it) went to `ghost`. Runs
+        # 46556539540 to 46707027799 had rest at about 31 minutes of tests, 7 over forms-1,
+        # so the utilities, grid space and static allocation tests went to forms-2. The fifth,
         # `convergence`, is not a unit shard: it runs the `convergence` group
         # (test/convergence/), every convergence study of the suite, which `unit` no
         # longer holds. `CI result` aggregates every leg, so the required

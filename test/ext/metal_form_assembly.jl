@@ -501,7 +501,7 @@ else
             e
         end
         @test err isa ArgumentError
-        @test occursin("v4.7.0", sprint(showerror, err))
+        @test occursin("milestone/38", sprint(showerror, err))
     end
 end
 
