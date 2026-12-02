@@ -88,9 +88,8 @@ extrema(picard_ratios)
 @test picard_steps[end] < 1e-12                                                             #src
 @test 1.0e-6 < norm₁ₕ(uₙ .- Rₕ(Wₕ, sol)) < 1.0e-2                                            #src
 
-# The step shrinks by a factor of 0.010 to 0.027 per iteration, one to two orders of
-# magnitude, and falls below 1e-12 after 9 iterations. A roughly constant ratio is linear
-# convergence.
+# Every step is less than a tenth of the one before, and the loop reaches 1e-12 within ten
+# iterations. A roughly constant ratio is linear convergence.
 #
 # ## Newton's method
 #

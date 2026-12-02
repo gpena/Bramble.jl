@@ -265,8 +265,8 @@ The stencil kernels write into preallocated arrays, so a backend has to support 
 
 | Backend | Mode | Reach for it when | Construction |
 | :--- | :--- | :--- | :--- |
-| ForwardDiff | forward | fewer than about 10 parameters, a directional derivative, or Jacobian colours | `AutoForwardDiff()` |
-| Enzyme | reverse and forward; limits below | about 16 parameters or more and a scalar objective | `AutoEnzyme` with the annotations shown above |
+| ForwardDiff | forward | few parameters, a directional derivative, or Jacobian colours | `AutoForwardDiff()` |
+| Enzyme | reverse and forward; limits below | many parameters and a scalar objective | `AutoEnzyme` with the annotations shown above |
 
 One reverse sweep replaces one forward sweep per parameter. Enzyme and ChainRulesCore (reverse) have an adjoint rule for `pde_solve`, and Enzyme has a forward rule too; DI uses them.
 
@@ -275,11 +275,9 @@ One reverse sweep replaces one forward sweep per parameter. Enzyme and ChainRule
 - Enzyme's reverse rule for `pde_solve` takes one direction at a time. A batched (vector-mode) reverse call throws an `ArgumentError`. DI's reverse `jacobian` of a vector output is batched, so it is refused the same way; differentiate a scalar objective with `gradient`.
 - Enzyme cannot differentiate a factorization built inside the differentiated function: `pde_solve(sparse_factorize(A), F)` with `A` active throws an `IllegalTypeAnalysisException` in both modes. Pass `A` to `pde_solve` directly.
 - ForwardDiff throws an `ArgumentError` on `pde_solve(RankOneUpdate(...), F)`. Enzyme differentiates it.
-- Enzyme pays a large first-call compile cost: about 100 s for the `pde_solve` adjoint, and minutes and several GB for a threaded ghost assemble, against seconds for ForwardDiff. On a dense gradient the per-call crossover lies between 4 and 16 parameters, so a switch at 16 repays the compile only over many calls.
+- Enzyme pays a large first-call compile cost, far above ForwardDiff's, for the `pde_solve` adjoint and more so for a threaded ghost assemble. It repays the compile only over many calls, and only once the parameter count is large enough. The timings are in `docs/notes/internals/ad_coverage.md` in the repository.
 - Both backends differentiate under `CpuSerial`, `CpuThreaded` and `CpuPolyester`. `CpuPolyester` under Enzyme needs `using Polyester`, which loads `BrambleEnzymePolyesterExt`. The coverage matrix marks the cells not run.
 
 The full matrix of what each backend differentiates, with the failures, is in `docs/notes/internals/ad_coverage.md` in the repository.
-
-Sparse forward mode stays competitive on large meshes: a Cartesian difference stencil needs the same handful of colours at every resolution.
 
 Bramble offers no other AD backend. The measurements behind the choice are in the repository's notes.
