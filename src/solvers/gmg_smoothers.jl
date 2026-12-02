@@ -252,7 +252,8 @@ dimension, and on a graded 2D mesh too (0.82, against 0.74 at degree 3), so it i
 default.
 
 Construction allocates four vectors of length `ndofs` and, when `λmax` is not given, runs
-[`max_eigenvalue_estimate`](@ref)'s 10 products with `A` and allocates its four vectors.
+[`max_eigenvalue_estimate`](@ref)'s 10 products with `A` and allocates its four vectors
+(twice the products and two vectors on an operator with Dirichlet rows).
 
 # Arguments
 - `a`: A square bilinear form ([`ndofs`](@ref) of trial and test space equal), on scalar,

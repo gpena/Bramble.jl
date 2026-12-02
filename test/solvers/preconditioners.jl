@@ -394,27 +394,48 @@ end
         end
     end
 
-    # Dirichlet rows make `A` not symmetric; the start vanishes on them, so the recurrence
-    # stays in the symmetric block of the other rows. Lanczos from the full start put the
-    # estimate at 6 to 86 times the top of `D⁻¹A`. Without `dirichlet` the mask is empty
-    # and the start is the seeded vector. On these twelve meshes the estimate measured
-    # 0.989 to 1.097 times the top: the guard is no proof, and the two smallest jittered
-    # meshes (1D 33, 2D 9²) land below it, by 0.6% and 1.1%.
+    # An operator with Dirichlet rows is not symmetric, and a short Lanczos run there could
+    # land below λmax and make the Chebyshev preconditioner indefinite, so it keeps the power
+    # iteration of origin/main (20 products, times 1.1): the pins are main's values. On a 2D
+    # 9² mesh graded as x³, Lanczos gave 0.966 λmax and CG broke down at step 3; with the
+    # power estimate CG converges. With every row Dirichlet the estimate is that of `I`.
     @testset "chebyshev: λmax with Dirichlet rows" begin
-        spd(W) = (κ = Rₕ(W, x -> 1 + sum(abs2, x)); form(W, W, (u, v) -> innerₕ(u, v) + inner₊(κ * ∇ₕ(u), ∇ₕ(v))))
-        ratios = Float64[]
-        for D in (1, 2), jitter in (false, true), n in ((17, 33, 65), (9, 17, 33))[D]
-            a = jitter ? spd(gridspace(_pc_hpd_mesh(D, n))) : _pc_cheb_form(D, n)
-            @test isempty(matrix_free_operator(a).mask)
-            op = matrix_free_operator(a; dirichlet = :boundary)
-            @test any(op.mask)
-            A = Matrix(assemble(a; dirichlet = :boundary))
-            top = maximum(real, LinearAlgebra.eigvals(LinearAlgebra.Diagonal(1 ./ diag(A)) * A))
-            push!(ratios, max_eigenvalue_estimate(op; preconditioner = jacobi_preconditioner(op)) / top)
-            @test max_eigenvalue_estimate(op) >= 1
+        for (D, n, bare, scaled) in ((1, 33, 1052.7812477458594, 2.164322598762073),
+            (2, 17, 3533.476940580989, 2.176836250446098))
+            op = matrix_free_operator(_pc_cheb_form(D, n); dirichlet = :boundary)
+            @test isapprox(max_eigenvalue_estimate(op), bare; rtol = 1e-14)
+            @test isapprox(max_eigenvalue_estimate(op; preconditioner = jacobi_preconditioner(op)), scaled; rtol = 1e-14)
         end
-        @test all(r -> 0.985 <= r <= 1.1, ratios)
-        @test count(r -> 1 <= r <= 1.05, ratios) >= 9
+        Ω = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (9, 9), (true, true))
+        x = collect(range(0.0, 1.0; length = 9)) .^ 3
+        change_points!(Ω, (x, x))
+        W = gridspace(Ω)
+        a = form(W, W, (u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
+        op = matrix_free_operator(a; dirichlet = :boundary)
+        P = chebyshev_preconditioner(a; dirichlet = :boundary)
+        b = randn(Xoshiro(3), size(op, 1))
+        b[op.mask] .= 0
+        u, r = zero(b), copy(b)
+        z = P \ r
+        p, ρ, w = copy(z), LinearAlgebra.dot(r, z), similar(b)
+        k, ok = 0, true
+        while norm(r) > 1e-8 * norm(b) && k < 200 && ok
+            LinearAlgebra.mul!(w, op, p)
+            α = ρ / LinearAlgebra.dot(p, w)
+            u .+= α .* p
+            r .-= α .* w
+            z = P \ r
+            ρ₊ = LinearAlgebra.dot(r, z)
+            ok = ρ₊ > 0
+            p .= z .+ (ρ₊ / ρ) .* p
+            ρ, k = ρ₊, k + 1
+        end
+        @test ok && norm(r) <= 1e-8 * norm(b) && k <= 20
+        W2 = gridspace(mesh(domain(interval(0.0, 1.0)), 2, true))
+        a2 = form(W2, W2, (u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
+        op2 = matrix_free_operator(a2; dirichlet = :boundary)
+        @test all(op2.mask) && max_eigenvalue_estimate(op2) ≈ 1.1
+        @test chebyshev_preconditioner(a2; dirichlet = :boundary).λmax ≈ 1.1
     end
 
     # The estimate applies `P` once per product and once for the start: a counting identity
