@@ -89,12 +89,14 @@ Four extensions provide sparse direct solvers:
 
 - SuiteSparse gives CHOLMOD Cholesky for symmetric positive-definite systems and UMFPACK LU
   for unsymmetric systems, plus SPQR sparse QR (below), which needs only `SparseArrays`.
-- Apple Accelerate gives the native macOS `libSparse` Cholesky, ``\mathrm{LDL}^T``, LUTPP
-  and sparse QR, on Apple Silicon.
+- Apple Accelerate gives the native `libSparse` Cholesky, ``\mathrm{LDL}^T``, LUTPP
+  and sparse QR, on macOS.
 - MUMPS is a parallel multifrontal direct solver for large 2D and 3D systems.
 - Sparspak is a pure-Julia sparse direct LU (George and Liu's Waterloo package). It factors
   matrices whose entries are `BigFloat` or a `ForwardDiff.Dual` directly. The other three
-  take only BLAS floating-point types. All four accept `Float32` as well as `Float64`.
+  factor in machine floating point: none keeps `BigFloat` precision and none factors a
+  `Dual` matrix. SuiteSparse also takes `Float16` and `Rational` entries. All four accept
+  `Float32` as well as `Float64`.
 
 With `ForwardDiff` loaded, [`pde_solve`](@ref) solves a `Dual` matrix or load on every
 backend: it factors the `Float64` values once, by the route the `Float64` solve takes, and
