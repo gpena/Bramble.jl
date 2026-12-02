@@ -20,5 +20,9 @@ refactors that keep behaviour do not.
 
 - Element-type and NaN fixes found in the v4.3.0 review (#1349).
 - Docstrings that had come loose from their methods are attached again (#1367).
+- Enzyme differentiates the ghost-space matrix-free product under `CpuThreaded` in forward
+  and reverse mode; forward mode used to abort (#1345).
+- The docstrings of `semidiscretize` and `semidiscretize_rhs` say that a semidiscretisation
+  serves one task at a time, and what each task must own (#1352).
 
 [Unreleased]: https://github.com/gpena/Bramble.jl/compare/v4.3.0...HEAD
