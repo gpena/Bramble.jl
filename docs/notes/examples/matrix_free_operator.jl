@@ -3,7 +3,7 @@
 # [`matrix_free_operator`](@ref) applies a bilinear form to a vector without ever storing its
 # matrix. This page answers five questions about it: what it is, how a product is computed,
 # what it stores and costs, where it stops, and what it looks like on a form the Kronecker
-# operator of the [memory scaling](memory_scaling.md) page cannot take. Every claim below
+# operator of the [memory scaling](memory_scaling.jl) page cannot take. Every claim below
 # that can be checked is checked by a line the documentation build hides and the test suite
 # runs.
 
@@ -15,10 +15,10 @@ using Test #src
 # ## Problem
 #
 # Applying a bilinear form to a vector normally means assembling its `SparseMatrixCSC` first,
-# and that matrix stores one value and one index per nonzero. The problem is to compute the
-# same product `A * x` without storing `A`, for any form `assemble` accepts, including those
-# with a grid-function coefficient, Dirichlet rows or a composite space. The sections below
-# build the operator that does it, measure what it costs, and apply it to such a form.
+# and that matrix stores one value and one index per nonzero. The goal is the same product
+# `A * x` without storing `A`, for forms with a grid-function coefficient, Dirichlet rows or
+# a composite space among them. Two kinds of form are refused: a rank-one term, and composite
+# ghost spaces. Below, the operator is built, its cost measured, and a form applied to it.
 #
 # ## What the operator is
 #
@@ -31,12 +31,17 @@ using Test #src
 # rather than adding to what was there.
 #
 # Nothing in that evaluation asks for a tensor structure. The Kronecker operator needs the
-# matrix to be a sum of Kronecker products of one-dimensional factors, so it refuses a
-# grid-function coefficient, a Dirichlet row or a composite space. The matrix-free operator
-# has no such factorisation to find: it evaluates the coefficient at the stencil's points,
-# writes the identity into a Dirichlet row, and walks the blocks of a composite space one
-# after another. It takes every form `assemble` takes because it reuses the assembly's own
-# stencil rather than a second evaluator of it.
+# matrix to be a sum of Kronecker products of one-dimensional factors, so it refuses a form
+# that is not separable, such as a grid-function coefficient that varies along two axes. It
+# takes a coefficient that varies along one axis, and a composite space whose leaves share
+# one mesh. It has no `dirichlet` keyword, so it has no identity rows to offer. The
+# matrix-free operator has no factorisation to find: it evaluates the coefficient at the
+# stencil's points, writes the identity into a Dirichlet row, and walks the blocks of a
+# composite space one after another. It takes the forms `assemble` takes, because it reuses
+# the assembly's own stencil rather than a second evaluator of it, with two exceptions. A
+# rank-one term, `σ * innerₕ(g, u) * innerₕ(h, v)`, has a dense matrix that the form keeps
+# apart from the stencil, and a form over composite ghost spaces has no matrix-free operator.
+# Both throw an `ArgumentError`; the section "Where it stops" shows the first.
 #
 # ## How a product is computed
 #
@@ -118,7 +123,7 @@ bytes_matrix = Base.summarysize(A)
 # the operator growing from 2D to 3D. How long a product takes is a
 # different question, and a single run here would not answer it. The solvers tutorial
 # measured it on one machine at nine sizes in 1D, 2D and 3D: see the table
-# [Time and memory against a sparse product](../tutorials/solvers.md#Time-and-memory-against-a-sparse-product).
+# [Time and memory against a sparse product](../tutorials/solvers.sections.md#Time-and-memory-against-a-sparse-product).
 #
 # ## Where it stops
 #
@@ -138,6 +143,19 @@ end
 
 @test_throws ArgumentError matrix_free_operator(a₁; policy = Bramble.GpuKernel()) #src
 
+# - **No rank-one term.** A form holding one, here the dense `innerₕ(1, u) * innerₕ(1, v)`,
+#   is refused with an `ArgumentError`, and so is a form over composite ghost spaces. The
+#   rank-one form assembles into a `RankOneUpdate` instead:
+
+a_rank_one = form(W₁, W₁, (u, v) -> innerₕ(u, v) + innerₕ(1, u) * innerₕ(1, v))
+try
+    matrix_free_operator(a_rank_one)
+catch err
+    typeof(err)
+end
+
+@test_throws ArgumentError matrix_free_operator(a_rank_one) #src
+
 # - **Only the five-argument `mul!`.** The operator defines `mul!(y, op, x, α, β)`. The
 #   three-argument `mul!` and `*` reach it through `LinearAlgebra`'s own methods, with
 #   `α = true` and `β = false`, so they work, but the operator defines no method of its own
@@ -153,11 +171,12 @@ methods_of_op = filter(
 #   where a sparse product reads stored entries; the section "Kronecker or matrix-free?"
 #   compares the routes form class by form class. It also recomputes a coefficient that was
 #   updated in place, which is a feature of the design, not a cost.
-# - **Forms.** The docstring of [`matrix_free_operator`](@ref) says it takes any form
-#   `assemble` accepts, on scalar or composite spaces, and this page knows of no form it
-#   refuses. A form with a region restriction (`restrict_to`) allocates inside the product,
-#   as it does in `assemble!`; every other form allocates nothing on a serial policy, which
-#   the test `matrix-free: allocation-free mul!` in `test/form/matrix_free.jl` pins.
+# - **Forms.** [`matrix_free_operator`](@ref) takes the forms `assemble` accepts, on
+#   scalar or composite spaces or on scalar ghost spaces, except a form holding a rank-one
+#   term, and it refuses a form over composite ghost spaces. On a serial policy the
+#   product allocates nothing, a form with a region restriction (`restrict_to`) included,
+#   which the test `matrix-free: allocation-free mul!` in `test/form/matrix_free.jl` pins on
+#   a restricted case among others.
 # - **Square and size-checked.** A vector of the wrong length is a `DimensionMismatch`,
 #   as the test `entries, Dirichlet rows, live data` in `test/form/matrix_free.jl` checks.
 #
@@ -166,8 +185,8 @@ methods_of_op = filter(
 # ## Worked example
 #
 # The form is the page's own, with the Dirichlet rows of the whole boundary. Its
-# coefficient is a grid function, so the Kronecker operator has nothing to factor and
-# refuses it:
+# coefficient `1 + x[1] * x[2]` varies along both axes, so the form is not separable and the
+# Kronecker operator refuses it:
 
 try
     kronecker_operator(a_mf)
@@ -225,10 +244,11 @@ rel_err(u) = norm(u - x_direct) / norm(x_direct)
 @test sol_prec.iters < sol_plain.iters #src
 
 # The solve is the same one the solvers tutorial runs under
-# [Jacobi and Chebyshev preconditioning](../tutorials/solvers.md#Jacobi-and-Chebyshev-preconditioning),
+# [Jacobi and Chebyshev preconditioning](../tutorials/solvers.sections.md#Jacobi-and-Chebyshev-preconditioning),
 # here with Dirichlet rows. [`gmg_preconditioner`](@ref) is the third matrix-free
-# preconditioner; the tutorial's multigrid section shows it and states where its point
-# smoothers stop.
+# preconditioner; the tutorial's
+# [multigrid section](../tutorials/solvers.sections.md#Geometric-multigrid) shows it and
+# states where its point smoothers stop.
 
 # ## A Dirichlet-Neumann problem on ghost points
 #
@@ -386,8 +406,8 @@ serial_product = at_largest("product", "time_s"; of = "kronecker",
     against = ["matrix_free_serial"])
 shown(with_lead(serial_product, :matrix_free_serial))
 
-# The Kronecker product beats the assembled one in every class, and by a wide margin. Against
-# the matrix-free operator the classes split. In the Laplacian and in the form with a
+# The threaded Kronecker product beats the assembled one in every class, and by a wide
+# margin. Against the matrix-free operator the classes split. In the Laplacian and in the form with a
 # one-axis grid-function coefficient the Kronecker product is the faster one in 2D and 3D, and
 # the coefficient form gains the most: the matrix-free operator evaluates the coefficient
 # again at every product, while the Kronecker factors already contain it. In the advection
@@ -412,6 +432,33 @@ end
 @test lead_of("mixed", 2, :matrix_free_serial, serial_product) == :even #src
 @test all(lead_of("advection", d, :matrix_free_serial, serial_product) == :even for d in (2, 3)) #src
 @test all(r -> 1 / 1.2 < r.matrix_free_serial < 1, filter(r -> r.form == "laplace", serial_product)) #src
+
+# Serially, neither operator is always ahead of the assembled product. Each route on the
+# calling task against the assembled product, at the same size; a ratio over `1` means the
+# assembled product is the faster one:
+
+kronecker_serial = at_largest("product", "time_s"; of = "kronecker", against = ["assembled"])
+matrix_free_vs_assembled = at_largest("product", "time_s"; of = "matrix_free_serial",
+    against = ["assembled"])
+(kronecker = shown(kronecker_serial), matrix_free = shown(matrix_free_vs_assembled))
+
+# The serial Kronecker product is slower than the assembled one in the mixed class, in 2D and
+# 3D, and ahead in the other three. The serial matrix-free product is slower in the
+# coefficient class in 3D, by about a factor of two, and in the mixed class in 3D, by half
+# as much again; in the mixed class in 2D the two are even within the margin. What either
+# operator saves in memory, a serial product does not always repay in time. Each statement
+# is checked against the table:
+
+serial_ratio(rows, f, d) = only(r.assembled for r in rows if r.form == f && r.dim == d)
+
+@test all(serial_ratio(kronecker_serial, "mixed", d) > 1 for d in (2, 3)) #src
+@test all(serial_ratio(kronecker_serial, f, d) < 1
+for f in ["laplace", "coefficient", "advection"], d in (2, 3)) #src
+@test serial_ratio(matrix_free_vs_assembled, "coefficient", 3) > 1.5 #src
+@test serial_ratio(matrix_free_vs_assembled, "mixed", 3) > 1.2 #src
+@test 1 / 1.2 < serial_ratio(matrix_free_vs_assembled, "mixed", 2) < 1.2 #src
+@test all(r -> r.assembled < 1, #src
+    at_largest("product", "time_s"; of = "matrix_free_threaded", against = ["assembled"])) #src
 
 # The preference above is read at the largest size. Below it, the threaded Kronecker product
 # is not always the faster one. The sizes at which it is not, per form class:
@@ -509,8 +556,10 @@ shown(references)
 #     function varying along both axes: the matrix-free operator is the only one of the two,
 #     as `kronecker_operator` refuses it.
 #
-# Whatever the class, either operator holds a fraction of the assembled matrix and applies
-# it faster, so the choice is between the two and never a reason to assemble.
+# Whatever the class, either operator holds a fraction of the assembled matrix. In time, the
+# threaded products of both beat the assembled one at the largest size. On a serial policy
+# the assembled product is faster in the classes the serial table above names, so the
+# choice there includes the assembled matrix as well.
 #
 # ### A grid-function coefficient is read once
 #
@@ -552,11 +601,11 @@ rel_gap(y) = norm(y - y_reference) / norm(y_reference)
 
 # ## Where to go next
 #
-#   - [Memory scaling](memory_scaling.md) builds the Kronecker operator that this page
+#   - [Memory scaling](memory_scaling.jl) builds the Kronecker operator that this page
 #     compares against, and the fast-diagonalisation solve that beats both on a separable form.
-#   - [Choosing a solver](@ref tutorial_solvers) shows the preconditioners that work with an
-#     operator, and [Solvers by problem](@ref tutorial_solvers_by_problem) says when to use them.
-#   - [Backend policies](@ref backend_policies) explains the serial and threaded policies that
-#     the product runs under, and the [backend tutorial](@ref tutorial_backend) shows how to
-#     choose one.
+#   - The solvers tutorial's [moved sections](../tutorials/solvers.sections.md) show the
+#     preconditioners that work with an operator, and
+#     [Solvers by problem](../tutorials/solvers_by_problem.md) says when to use them.
+#   - The [backend tutorial](../tutorials/backend.md#Choose-a-policy) explains the serial and
+#     threaded policies that the product runs under and how to choose one.
 println() #src
