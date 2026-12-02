@@ -29,7 +29,7 @@ using Bramble: indices, point
 # too; see its own comments for what each group means.
 const TEST_GROUP = get(ENV, "BRAMBLE_TEST_GROUP", "all")
 
-# `BRAMBLE_TEST_SHARD` narrows the `unit` block to one of four parts, so CI can run each on
+# `BRAMBLE_TEST_SHARD` narrows the `unit` block to one of five parts, so CI can run each on
 # its own runner. `forms-1` and `forms-2` are the two halves of test/form/ (minus five ghost
 # files) and forms-2 also the utilities, grid space and static allocation tests, `ghost` is
 # test/ghost/ with those five test/form/ghost_*.jl files, and `rest` is the remainder of the
@@ -44,6 +44,12 @@ const TEST_GROUP = get(ENV, "BRAMBLE_TEST_GROUP", "all")
 # about 31 min of tests, against 23.5 for forms-1, 18.6 for forms-2 and 18.3 for ghost, so
 # the utilities, grid space (all but vector_elements.jl, whose `setup_test_grid` the
 # operator tests import) and static allocation tests went to forms-2.
+# Runs 46797006249 and 46846039985 measured 22.7 to 26.2 min on forms-1, 19.3 to 21.6 on
+# forms-2, 17.7 to 19.0 on ghost and 24.9 to 26.6 on rest, about 11 min of it
+# space/ad_coverage.jl alone, while the `convergence` leg sat at 8. So `autodiff`, a fifth
+# shard, took ad_coverage.jl with autodiff.jl and autodiff_backends.jl, and runs on CI.yml's
+# `convergence` leg after the convergence group; assembled_jacobian.jl,
+# assembled_jacobian_blocks.jl and threaded_replay.jl went from forms-1 to rest.
 # A file's time depends on what its shard compiled
 # before it, so the file times of one split do not add up to another's, so measure a move.
 # It also narrows the package extensions block (the `ext` and
@@ -55,7 +61,7 @@ const TEST_GROUP = get(ENV, "BRAMBLE_TEST_GROUP", "all")
 # test/runtests.jl and test/form/runtests.jl, through `in_shard`.
 const TEST_SHARD = get(ENV, "BRAMBLE_TEST_SHARD", "")
 
-const TEST_SHARDS = ("forms-1", "forms-2", "ghost", "rest", "ext-solvers", "ext-polyester", "ad-1",
+const TEST_SHARDS = ("forms-1", "forms-2", "ghost", "rest", "autodiff", "ext-solvers", "ext-polyester", "ad-1",
     "ad-2", "ad-3", "ad-4", "ad-5", "ad-6", "ad-7", "ad-8", "ad-9", "ad-10", "ad-11")
 
 """

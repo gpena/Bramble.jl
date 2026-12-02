@@ -212,7 +212,9 @@ jobs:
   # CI.yml runs it on every PR as its own leg, but CI.yml uploads no coverage; this job is
   # here for that. Same Julia, flags and coverage as `slow`, and its coverage is a fifth
   # `lcov-suite-*` part of Weekly.yml's floor: code only a convergence study reaches is
-  # covered nowhere else.
+  # covered nowhere else. As on CI.yml's `convergence` leg, the `slow` group's `autodiff`
+  # shard (the three space/autodiff files) runs here too, in a second step, so its
+  # coverage lands in the same part and the `slow` matrix keeps four shards.
   convergence:
     name: Julia ${{ inputs.julia || '1.13' }} + convergence studies (macOS-latest)
     needs: changed
@@ -255,6 +257,15 @@ jobs:
           coverage: ${{ (inputs.julia || '1.13') == '1.13' }}
         env:
           BRAMBLE_TEST_GROUP: convergence
+          BRAMBLE_TEST_MAXRSS_FRACTION: 0.7
+
+      - uses: julia-actions/julia-runtest@v1
+        with:
+          optimize: "1"
+          coverage: ${{ (inputs.julia || '1.13') == '1.13' }}
+        env:
+          BRAMBLE_TEST_GROUP: slow
+          BRAMBLE_TEST_SHARD: autodiff
           BRAMBLE_TEST_MAXRSS_FRACTION: 0.7
 
       - uses: julia-actions/julia-processcoverage@v1

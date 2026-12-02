@@ -180,10 +180,11 @@ end
 if __bramble_with_unit_tests
     @testset verbose=true "Core library" begin
         # `BRAMBLE_TEST_SHARD` (TestUtils) splits this block over CI runners: the form tests
-        # run under `forms-1` and `forms-2` (test/form/runtests.jl divides them, and gives
-        # `ghost` its five ghost files), the ghost tests under `ghost`, everything else here,
-        # the solver tests included, under `rest`, except the utilities, grid space and
-        # static allocation tests, which run under `forms-2`. Unset, all of it runs.
+        # run under `forms-1` and `forms-2` (test/form/runtests.jl divides them, gives
+        # `ghost` its five ghost files and `rest` three Jacobian files), the ghost tests under
+        # `ghost`, the three space/autodiff files under `autodiff`, everything else here, the
+        # solver tests included, under `rest`, except the utilities, grid space and static
+        # allocation tests, which run under `forms-2`. Unset, all of it runs.
         if TestUtils.in_shard("forms-2")
             include("utils/runtests.jl")
         end
@@ -242,14 +243,18 @@ if __bramble_with_unit_tests
                 include("space/interpolation_outside.jl")
                 include("space/inference_allocation.jl")
                 include("space/element_type.jl")
+            end
+        end
+
+        if TestUtils.in_shard("autodiff")
+            @testset "Autodiff" begin
                 include("space/autodiff.jl")
                 include("space/autodiff_backends.jl")
                 include("space/ad_coverage.jl")
             end
         end
 
-        if TestUtils.in_shard("forms-1") || TestUtils.in_shard("forms-2") ||
-           TestUtils.in_shard("ghost")
+        if TestUtils.in_shard(("forms-1", "forms-2", "ghost", "rest"))
             include("form/runtests.jl")
         end
 
@@ -306,12 +311,12 @@ end
 # has already included it when it runs in the same process). Every Enzyme file is reached
 # through that list, never by its own `include` here: ext/enzyme_forward_assembly.jl (#1124)
 # included directly would run a second time, in the parent process. The unit suite includes
-# space/ad_coverage.jl for its ForwardDiff half, so a parent that ran it already (the `rest`
+# space/ad_coverage.jl for its ForwardDiff half, so a parent that ran it already (the `autodiff`
 # shard is in this process) skips the second include; the Enzyme half runs only in the file's
 # own child.
 function __bramble_include_enzyme_file(file)
     file == "space/ad_coverage.jl" && isempty(TestUtils.TEST_FILE) &&
-        __bramble_with_unit_tests && TestUtils.in_shard("rest") && return nothing
+        __bramble_with_unit_tests && TestUtils.in_shard("autodiff") && return nothing
     file == "space/autodiff_heavy.jl" && !__bramble_with_unit_tests &&
         include("space/autodiff_backends.jl")
     include(file)
