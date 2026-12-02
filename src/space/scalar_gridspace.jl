@@ -350,7 +350,6 @@ function _assemble_space_weights(
     return SpaceWeights{D, T, VT}(innerh, innerplus, aligned, cellfactor, version)
 end
 
-# Implementation of the interface functions for AbstractSpaceType
 @inline mesh(Wₕ::ScalarGridSpace) = Wₕ.mesh
 @inline backend(Wₕ::ScalarGridSpace) = backend(mesh(Wₕ))
 @inline execution_policy(Wₕ::ScalarGridSpace) = execution_policy(backend(Wₕ))

@@ -345,4 +345,4 @@ const _metal_sparse_csc_mul_message = "mul! is not supported for MetalSparseMatr
                                       "-- convert to CSR first, e.g. " *
                                       "`Bramble.metal_sparse_csr(SparseArrays.SparseMatrixCSC(A))`."
 
-end # module BrambleMetalExt
+end

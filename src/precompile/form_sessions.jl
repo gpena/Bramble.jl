@@ -84,7 +84,6 @@ end
 # is absent, its stencil being warm from the assembly shapes below. One shape per method
 # reached: a shape whose nodes and weight an earlier one already walked is left out.
 function _pc_form_stencils(Ωₕ::AbstractMeshType, Wₕ, u, v)
-    # Bilinear products for each weight kind.
     _pc_form_stencil(Ωₕ, Wₕ, (u, v) -> innerₕ(D₋ₓ(u), D₋ₓ(v)))
     _pc_form_stencil(Ωₕ, Wₕ, (u, v) -> inner₊ₓ(Mₓ(u), Mₓ(v)))
 
@@ -100,7 +99,6 @@ function _pc_form_stencils(Ωₕ::AbstractMeshType, Wₕ, u, v)
     _pc_form_stencil(Ωₕ, Wₕ, (u, v) -> innerₕ(D₋ₓ(u) + D₊ₓ(u), v))
     _pc_form_stencil(Ωₕ, Wₕ, (u, v) -> innerₕ(restrict_to(:interior, u), v))
 
-    # Symbolic inner products over trial and test leaves, including tuple forms.
     innerₕ(2.0, v)
     innerₕ(x -> 1.0, v)
     inner₊(u, D₋ₓ(v))
@@ -263,7 +261,6 @@ function _pc_form_assembly(
     _pc_display(form(Wₕ, v -> innerₕ(uₕ, v)))
     _pc_display(form(Wₕ, Wₕ, (u, v) -> innerₕ(u, v)))
 
-    # One color, then two.
     _pc_assemble_shape_threaded(Wₕ, v -> innerₕ(uₕ, v), b)
     _pc_assemble_shape_threaded(Wₕ, v -> innerₕ(uₕ, D₋ₓ(v)), b)
 
@@ -317,7 +314,6 @@ function _pc_form_assembly(
     _pc_assemble_bilinear_shape_threaded(Wₕ, (u, v) -> inner₊ₓ(D₋ₓ(u), D₋ₓ(v)), label)
     _pc_assemble_bilinear_shape(Wₕ, (u, v) -> innerₕ(u, v) + inner₊ₓ(D₋ₓ(u), D₋ₓ(v)), label)
 
-    # A composite bilinear form
     _pc_assemble_bilinear_composite(Vₕ, (u, v) -> innerₕ(u(1), v(1)) + innerₕ(u(2), v(2)))
 
     return nothing
@@ -397,7 +393,6 @@ function _pc_form_reaction(::Val{2})
     return nothing
 end
 
-# The 1D session, in full.
 function _pc_form_session(
         Ωₕ::AbstractMeshType, be, label::Symbol, f, ft, I_time, dim_val::Val{1}
 )
