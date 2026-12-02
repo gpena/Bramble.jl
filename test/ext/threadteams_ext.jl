@@ -259,7 +259,7 @@ end
 @testset "One semidiscretisation per task" begin
     W = gridspace(
         mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (41, 41), (false, false);
-            backend = backend(policy = CpuThreadTeams()))
+        backend = backend(policy = CpuThreadTeams()))
     )
     w = element(W)
     parent(w) .= cos.(1:ndofs(W))
