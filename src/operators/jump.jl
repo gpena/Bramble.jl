@@ -18,27 +18,19 @@ The jump across an interface:
 
     ⟦u⟧ᵢ = u_{i+1} - u_i
 
-There is one of these, not a forward and a backward pair. The jump is a property of the
-interface between two cells rather than of a direction of travel across it, so ⟦u⟧ at the
-interface between xᵢ and xᵢ₊₁ is a single quantity; naming a backward jump as well would
-name the same interface twice, once from each side, and give the same numbers shifted by
-one index.
+There is one jump, not a forward and a backward pair. ⟦u⟧ at the interface between xᵢ and
+xᵢ₊₁ is a single quantity, and a backward jump would name the same interface from the other
+side, with the same numbers shifted by one index.
 
-Arithmetically it is the unscaled forward difference, which is what `forward_difference`
-computes, so this file defines no arithmetic of its own: every name below forwards to its
-counterpart in operators/difference.jl, and so shares the stencil engine and the boundary
-convention with it. In particular the last point along the jump direction has no forward
-neighbour and is treated as though it were zero, giving -uₙ rather than 0, which is what
-makes the operator agree with its matrix.
+Arithmetically it is the unscaled forward difference, so every name below forwards to its
+counterpart in operators/difference.jl and shares its stencil engine and boundary
+convention. In particular the last point along the jump direction has no forward neighbour
+and is treated as though it were zero, giving -uₙ rather than 0, which makes the operator
+agree with its matrix.
 
-The names are kept because they carry intent rather than arithmetic. A penalty term in an
-interior penalty method reads as a jump, not as a difference, and writing `jumpₓ` says
-which of the two is meant. The distinction is one of meaning, so it lives in the names and
-the docstrings, and nowhere in the code that runs.
-
-If the two ever need to diverge, for instance if a jump should be evaluated on an
-interface mesh rather than on the grid points, this is the file to grow. Until then a
-second implementation would be a second thing to keep correct.
+The names carry intent rather than arithmetic: a penalty term in an interior penalty method
+reads as a jump, not as a difference, and `jumpₓ` says which is meant. The distinction lives
+in the names and the docstrings, and nowhere in the code that runs.
 
 See also: [`diff₊ₓ`](@ref), [`_difference_engine!`](@ref).
 =#

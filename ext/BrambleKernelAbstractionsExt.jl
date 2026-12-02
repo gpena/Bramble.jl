@@ -1144,4 +1144,4 @@ function ka_synchronize(x::AbstractArray)
     return nothing
 end
 
-end # module BrambleKernelAbstractionsExt
+end

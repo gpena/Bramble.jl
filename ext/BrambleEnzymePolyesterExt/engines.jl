@@ -245,8 +245,6 @@ function EnzymeRules.forward(config::FwdConfig, func::Const{_RunBands}, ::Type{R
     return nothing
 end
 
-# Reverse.
-#
 # The shadow of an input (the kernel or a `rest` argument) in lane `w`: `nothing` where it
 # has none to write (`Const`, `Active`, runtime activity's primal-as-shadow), the shadow
 # `Ref` for an immutable value with active fields (`MixedDuplicated`).

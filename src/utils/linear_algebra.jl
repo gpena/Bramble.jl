@@ -474,7 +474,6 @@ array and a plain value (Enzyme's calling convention).
 @inline _static_for!(v, idxs, r::Base.RefValue) = _static_for!(v, idxs, r[])
 
 @noinline function _static_for!(v, idxs, f::F) where {F}
-    # Static partitioning distributes work evenly across available threads
     Threads.@threads :static for idx in idxs
         @inbounds v[idx] = f(idx)
     end
@@ -822,8 +821,6 @@ end
 Base.IteratorSize(::Type{<:MarkedIndicesUnion}) = Base.SizeUnknown()
 Base.eltype(::Type{<:MarkedIndicesUnion}) = Int
 
-# Discrete space inner product kernels
-
 # One term of the weighted trilinear sum, `s + conj(u[i]) * w[i] * v[i]` in the common
 # element type `T`: the line every `_dot`, `_dot_masked` and band below accumulates with.
 @inline function _dot_term(s, u, w, v, i, ::Type{T}) where {T}
@@ -954,7 +951,7 @@ identical generated code, so one method now covers both cases.
 end
 
 # The multi-marker counterpart, walking a `MarkedIndicesUnion` (gpena/Bramble.jl#149)
-# instead of a `BitVector`: `_combined_mask` hands one of these straight in, with no
+# instead of a `BitVector`: `_combined_marked_indices` builds the union directly, with no
 # intermediate combined mask to check the length of, so the guard reads `mask.len`.
 @inline function _dot_masked(
         u::AbstractVector, w::AbstractVector, v::AbstractVector, mask::MarkedIndicesUnion
