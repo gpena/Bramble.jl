@@ -1,12 +1,13 @@
 # # A transient loop that allocates nothing
 #
 # Two pieces of this are already covered elsewhere. The [heat equation](heat_equation.md)
-# builds `M/Δt + K(t)` once and the [solver tutorial](@ref tutorial_solvers) reuses one
-# factorization across steps with [`refactor!`](@ref); [Solving at every time step](@ref
-# tutorial_time_stepping) shows the pattern and is not repeated here. This page puts them
-# together on a problem with a Robin condition whose data decay in time, through the ghost
-# layer, and closes the last gap: the backsolve writes into the solution vector that already
-# exists, so a Crank-Nicolson step allocates nothing at all.
+# builds `M/Δt + K(t)` once and the [solver tutorial](../tutorials/solvers.md) reuses one
+# factorization across steps with [`refactor!`](@ref);
+# [Solving at every time step](../tutorials/time_stepping.md) shows the pattern and is not
+# repeated here. This page puts them together on a problem with a Robin condition whose
+# data decay in time, through the ghost layer, and closes the last gap: the backsolve writes
+# into the solution vector that already exists, so a Crank-Nicolson step allocates nothing
+# at all.
 #
 # This script runs under `test/examples/pages.jl`, where the `#src` assertions execute; it is
 # not part of the published manual.
@@ -240,5 +241,5 @@ convergence_plot([(Δts, errs, "Crank-Nicolson", "#5B5FC7")]; # hide
 #
 # - [Heat equation](heat_equation.md), where [`semidiscretize`](@ref) hands the same problem
 #   to an adaptive stepper instead of a fixed loop.
-# - [Choosing a linear solver](@ref tutorial_solvers), for the direct solvers behind
+# - [Choosing a solver](../tutorials/solvers.md), for the direct solvers behind
 #   factorize-and-reuse.
