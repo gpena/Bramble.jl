@@ -288,4 +288,4 @@ if Bramble.PRECOMPILE_WORKLOAD
     end
 end
 
-end # module
+end

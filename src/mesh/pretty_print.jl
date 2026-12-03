@@ -27,7 +27,6 @@ function print_mesh_summary(pp::PrettyPrinter, npts, topodim::Int, collapsed::Bo
         printstyled(pp.io, "$npts points"; color = :blue)
     end
 
-    # Print topological dimension if relevant
     if collapsed
         print(pp.io, " • ")
         printstyled(pp.io, "collapsed"; color = :light_black)

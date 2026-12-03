@@ -397,4 +397,4 @@ if Bramble.PRECOMPILE_WORKLOAD
     end
 end
 
-end # module BrambleSparseMatricesCSRExt
+end

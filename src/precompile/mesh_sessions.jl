@@ -94,7 +94,6 @@ function _pc_mesh_session(Ω, npts, unif, be, label::Symbol)
     end
 
     Ωₕ[idx]
-    # Both display paths: the one-liner and the `MIME"text/plain"` block.
     sprint(show, Ωₕ)
     sprint(show, MIME"text/plain"(), Ωₕ)
 

@@ -204,7 +204,7 @@ entries are the space's [`ndofs`](@ref), not the mesh's points. The keywords are
   [`amg_preconditioner`](@ref) (requires
   [AlgebraicMultigrid.jl](https://github.com/JuliaLinearAlgebra/AlgebraicMultigrid.jl)),
   `:ilu0` for [`ilu_preconditioner`](@ref) (requires
-  [ILUZero.jl](https://github.com/mohamed82008/ILUZero.jl); a better fit than `:amg` for
+  [ILUZero.jl](https://github.com/mcovalt/ILUZero.jl); a better fit than `:amg` for
   unsymmetric, convection-dominated forms, see [`ilu_preconditioner`](@ref)), an
   already-built object with `ldiv!` to use as-is, or `nothing` (default) for none. Passed as
   `LinearSolve`'s `Pl` -- a `LinearProblem`'s own `Pl`/`Pr` keywords are not honoured by its

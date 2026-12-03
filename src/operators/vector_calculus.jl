@@ -867,7 +867,8 @@ const ∇cₕ = Dcₕ
 The in-place form of [`∇cₕ`](@ref): the centered gradient of `uₕ`, written into `dest` --
 a grid function in 1D, a `D`-tuple of them above, the shape `∇cₕ` returns.
 
-Allocates nothing. No destination may alias `uₕ` or another destination.
+A composite `uₕ` is differenced one leaf at a time, each leaf on its own mesh, as `∇cₕ`
+does. Allocates nothing. No destination may alias `uₕ` or another destination.
 """
 function ∇cₕ!(dest, uₕ::VectorElement)
     _check_host_only(dest, :centered, "∇cₕ!")
@@ -884,6 +885,8 @@ function ∇cₕ!(dest, uₕ::VectorElement)
     return dest
 end
 
+∇cₕ!(dest, uₕ::VectorElement{<:CompositeGridSpace}) = _gradient_componentwise!(∇cₕ!, dest, uₕ, "∇cₕ!")
+
 # Shared by `∇cₕ!`, `∇̽ₕ!` and `∇̃ₕ!`: `dir` is `Centered()`, `CrossWeighted()` or `Star()`,
 # all over the raw spacings. `Star` has no point check.
 @inline function _centered_gradient!(pol, outs, u, Ωₕ, dims, dir, ::Val{d}) where {d}
@@ -895,6 +898,23 @@ end
 end
 
 @inline _centered_gradient!(pol, outs, u, Ωₕ, dims, dir, ::Val{0}) = nothing
+
+# A composite's leaves may sit on different meshes, so `mesh(space(uₕ))`, the first leaf's,
+# cannot difference the whole parent. The parents are checked here, then each leaf goes
+# through `g!`'s scalar method with the matching leaf of every destination, and that call
+# checks the leaf grids and fetches each leaf's own mesh (gpena/Bramble.jl#79).
+@inline function _gradient_componentwise!(g!::F, dest, uₕ, op::String) where {F}
+    outs = dest isa VectorElement ? (dest,) : dest
+    D = dim(mesh(space(uₕ)))
+    length(outs) == D || _throw_field_arity(length(outs), D, op)
+    _check_dest_distinct(outs, op)
+    _check_dest_grid(dest, uₕ)
+    _check_dest_alias(dest, (uₕ,))
+    map(components(uₕ), map(components, outs)...) do u, vs...
+        g!(dest isa VectorElement ? first(vs) : vs, u)
+    end
+    return dest
+end
 
 """
     divcₕ(uₕ) -> VectorElement
@@ -1057,7 +1077,8 @@ const ∇̃ₕ = D̃ₕ
 The in-place form of [`∇̃ₕ`](@ref): the tilde gradient of `uₕ`, written into `dest` -- a
 grid function in 1D, a `D`-tuple of them above, the shape `∇̃ₕ` returns.
 
-Allocates nothing. No destination may alias `uₕ` or another destination.
+A composite `uₕ` is differenced one leaf at a time, each leaf on its own mesh, as `∇̃ₕ`
+does. Allocates nothing. No destination may alias `uₕ` or another destination.
 """
 function ∇̃ₕ!(dest, uₕ::VectorElement)
     _check_host_only(dest, :star, "∇̃ₕ!")
@@ -1071,6 +1092,8 @@ function ∇̃ₕ!(dest, uₕ::VectorElement)
     _centered_gradient!(execution_policy(space(uₕ)), outs, parent(uₕ), Ωₕ, npoints(Ωₕ, Tuple), Star(), Val(D))
     return dest
 end
+
+∇̃ₕ!(dest, uₕ::VectorElement{<:CompositeGridSpace}) = _gradient_componentwise!(∇̃ₕ!, dest, uₕ, "∇̃ₕ!")
 
 """
     diṽₕ(uₕ) -> VectorElement
@@ -1269,7 +1292,8 @@ const ∇̽ₕ = D̽ₕ
 The in-place form of [`∇̽ₕ`](@ref): the cross-weighted gradient of `uₕ`, written into
 `dest` -- a grid function in 1D, a `D`-tuple of them above, the shape `∇̽ₕ` returns.
 
-Allocates nothing. No destination may alias `uₕ` or another destination.
+A composite `uₕ` is differenced one leaf at a time, each leaf on its own mesh, as `∇̽ₕ`
+does. Allocates nothing. No destination may alias `uₕ` or another destination.
 """
 function ∇̽ₕ!(dest, uₕ::VectorElement)
     _check_host_only(dest, :centered, "∇̽ₕ!")
@@ -1285,6 +1309,8 @@ function ∇̽ₕ!(dest, uₕ::VectorElement)
     )
     return dest
 end
+
+∇̽ₕ!(dest, uₕ::VectorElement{<:CompositeGridSpace}) = _gradient_componentwise!(∇̽ₕ!, dest, uₕ, "∇̽ₕ!")
 
 """
     div̽ₕ(uₕ) -> VectorElement

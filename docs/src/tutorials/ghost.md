@@ -343,7 +343,7 @@ At a facet node on a ghost space it is the ordinary three-point stencil with the
 
 ### Mixed differences at a corner
 
-The mixed difference ``D_{c,x} D_{c,y}`` at a corner node would read the padded corner point, which is absent. On a ghost space the stencil there is the inward one-sided difference along both axes, which is second order and reads only nodes. At the corner node of the grid above, with ``h_x = 0.2`` and ``h_y = 0.5``, the row is the cell weight ``h_x h_y / 4`` over ``h_x h_y`` times ``+1, -1, -1, +1`` on the nodes ``(1,1), (2,1), (1,2), (2,2)``:
+The mixed difference ``D_{c,x} D_{c,y}`` at a corner node would read the padded corner point, which is absent. On a ghost space the stencil there is the inward one-sided difference along both axes: the product of two two-point differences, which reads only nodes and is first-order consistent for ``u_{xy}``. The solution still converges at second order on graded meshes; the convergence tests hold one closure there to 1.8. At the corner node of the grid above, with ``h_x = 0.2`` and ``h_y = 0.5``, the row is the cell weight ``h_x h_y / 4`` over ``h_x h_y`` times ``+1, -1, -1, +1`` on the nodes ``(1,1), (2,1), (1,2), (2,2)``:
 
 ```@example ghost
 r_mixed = row_c((u, v) -> innerₕ(Dcₓ(Dcᵧ(u)), v))

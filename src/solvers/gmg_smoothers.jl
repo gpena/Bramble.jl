@@ -19,8 +19,9 @@
 A multigrid smoother for the matrix `A` of a [`BilinearForm`](@ref): [`smooth!`](@ref)`(s, x,
 b)` moves the iterate `x` towards the solution of `A x = b` in place, damping the
 high-frequency part of its error. A subtype stores its operator, the Jacobi diagonal and its
-work vectors, so `smooth!` allocates nothing on a serial policy, and one smoother must not be
-used from two tasks at once.
+work vectors, so `smooth!` allocates nothing on a serial policy (except a real smoother on
+complex or `Dual` vectors, see [`smooth!`](@ref)), and one smoother must not be used from
+two tasks at once.
 
 All three smoothers are point smoothers: each unknown is updated from its own equation. They
 damp the high frequencies of an isotropic problem, but where cells are stretched the error
@@ -49,8 +50,9 @@ Base.size(s::AbstractSmoother, d::Integer) = d <= 2 ? size(s)[d] : 1
     JacobiSmoother{T, Op, V <: AbstractVector{T}, R <: Real} <: AbstractSmoother{T}
 
 Damped Jacobi: one sweep of [`smooth!`](@ref) sets `x ← x + ω D⁻¹ (b - A x)`, with `D` the
-diagonal of `A`. A sweep costs one product with `A` and allocates nothing: the residual
-vector is stored in the smoother, so one smoother must not be used from two tasks at once.
+diagonal of `A`. A sweep costs one product with `A` and allocates nothing (a real `A` on
+complex or `Dual` vectors aside, see [`smooth!`](@ref)): the residual vector is stored in
+the smoother, so one smoother must not be used from two tasks at once.
 `A` is SPD or complex Hermitian positive definite, and `ω` is real. Build one with
 [`jacobi_smoother`](@ref).
 
@@ -78,10 +80,11 @@ iteration from the iterate passed in, on the interval ``[λ_{\\max} / 4, λ_{\\m
 spectrum of `D⁻¹A` (the recurrence of [`ChebyshevPreconditioner`](@ref)). The error
 `x - A⁻¹ b` is multiplied by ``T_k((θ - D⁻¹A) / δ) / T_k(θ / δ)``, with ``θ = 5 λ_{\\max} /
 8``, ``δ = 3 λ_{\\max} / 8`` and ``k`` the degree, whose modulus on the interval is at most
-``1 / T_k(5 / 3)``. An application costs `degree` products with `A` and allocates nothing:
-the two work vectors are stored in the smoother, so one smoother must not be used from two
-tasks at once. `A` is SPD or complex Hermitian positive definite, and the interval ends are
-real. Build one with [`chebyshev_smoother`](@ref).
+``1 / T_k(5 / 3)``. An application costs `degree` products with `A` and allocates nothing
+(a real `A` on complex or `Dual` vectors aside, see [`smooth!`](@ref)): the two work
+vectors are stored in the smoother, so one smoother must not be used from two tasks at
+once. `A` is SPD or complex Hermitian positive definite, and the interval ends are real.
+Build one with [`chebyshev_smoother`](@ref).
 
 # Type parameters
 - `T`: The element type of `A`.
@@ -111,8 +114,9 @@ sweep of [`smooth!`](@ref) updates the red points, then the black ones, each by
 of `A` couples two distinct points of one colour (checked by
 [`red_black_gauss_seidel`](@ref)), each half-sweep is exact Gauss-Seidel on its colour, and
 a sweep equals forward Gauss-Seidel in the red-then-black ordering. A sweep costs two
-products with `A` and allocates nothing: the residual vector is stored in the smoother, so
-one smoother must not be used from two tasks at once. `smooth!(s, x, b; reverse = true)`
+products with `A` and allocates nothing (a real `A` on complex or `Dual` vectors aside, see
+[`smooth!`](@ref)): the residual vector is stored in the smoother, so one smoother must not
+be used from two tasks at once. `smooth!(s, x, b; reverse = true)`
 updates the black points first, and that sweep is backward Gauss-Seidel in the red-then-black
 ordering, the adjoint of the forward one, and is what a symmetric multigrid cycle
 post-smooths with. The two-grid factors quoted below are for red then black on both sides.
@@ -137,7 +141,7 @@ end
 
 """
     jacobi_smoother(a::BilinearForm; dirichlet = nothing, dirichlet_components = nothing, policy = execution_policy(trial_space(a)), ω = nothing, sweeps = 1) -> JacobiSmoother
-    jacobi_smoother(a::Bramble.GhostBilinearForm; dirichlet = nothing, dirichlet_components = nothing, policy, ω = nothing, sweeps = 1) -> JacobiSmoother
+    jacobi_smoother(a::Bramble.GhostBilinearForm; dirichlet = nothing, dirichlet_components = nothing, policy = execution_policy(Bramble.padded_space(a.trial_space)), ω = nothing, sweeps = 1) -> JacobiSmoother
     jacobi_smoother(op::MatrixFreeOperator; ω = nothing, sweeps = 1) -> JacobiSmoother
     jacobi_smoother(op::Bramble.GhostMatrixFreeOperator; ω = nothing, sweeps = 1) -> JacobiSmoother
 
@@ -228,7 +232,7 @@ end
 
 """
     chebyshev_smoother(a::BilinearForm; dirichlet = nothing, dirichlet_components = nothing, policy = execution_policy(trial_space(a)), degree = 2, λmax = nothing) -> ChebyshevSmoother
-    chebyshev_smoother(a::Bramble.GhostBilinearForm; dirichlet = nothing, dirichlet_components = nothing, policy, degree = 2, λmax = nothing) -> ChebyshevSmoother
+    chebyshev_smoother(a::Bramble.GhostBilinearForm; dirichlet = nothing, dirichlet_components = nothing, policy = execution_policy(Bramble.padded_space(a.trial_space)), degree = 2, λmax = nothing) -> ChebyshevSmoother
     chebyshev_smoother(op::MatrixFreeOperator; degree = 2, λmax = nothing) -> ChebyshevSmoother
     chebyshev_smoother(op::Bramble.GhostMatrixFreeOperator; degree = 2, λmax = nothing) -> ChebyshevSmoother
 
@@ -322,8 +326,9 @@ end
 
 """
     red_black_gauss_seidel(a::BilinearForm; dirichlet = nothing, policy = execution_policy(trial_space(a)), sweeps = 1) -> RedBlackGaussSeidel
-    red_black_gauss_seidel(a::Bramble.GhostBilinearForm; dirichlet = nothing, policy, sweeps = 1) -> RedBlackGaussSeidel
+    red_black_gauss_seidel(a::Bramble.GhostBilinearForm; dirichlet = nothing, policy = execution_policy(Bramble.padded_space(a.trial_space)), sweeps = 1) -> RedBlackGaussSeidel
     red_black_gauss_seidel(op::MatrixFreeOperator; sweeps = 1) -> RedBlackGaussSeidel
+    red_black_gauss_seidel(op::Bramble.GhostMatrixFreeOperator; sweeps = 1)
 
 The red-black Gauss-Seidel smoother of `A = assemble(a; dirichlet)`, or of the matrix `op`
 stands for (see [`RedBlackGaussSeidel`](@ref)): each sweep updates the points whose
@@ -349,7 +354,7 @@ cycle's pre- and post-smoothing counts sweep counts.
 - `a`: A square bilinear form on a scalar grid space, with the same mesh for trial and test
   space and no interpolation (`πₕ`). A form on ghost spaces is refused, as its operator is.
 - `op`: A [`MatrixFreeOperator`](@ref) of such a form; its Dirichlet rows are kept. The
-  operator of a form on ghost spaces is refused.
+  operator of a form on ghost spaces has a method of its own, which only throws.
 
 # Keywords
 - `dirichlet`, `policy`: As in [`matrix_free_operator`](@ref).
@@ -477,14 +482,17 @@ Apply the smoother `s` to the iterate `x` for `A x = b`, in place: the sweeps of
 one, only the task launches of each product with `A`. The work vectors live in `s`, so one
 smoother must not be used from two tasks at once.
 
-A `ForwardDiff.Dual` `x`, `b` or both on a real smoother are swept by parts: a sweep is
-affine in the pair `(x, b)`, so the value and each partial of the pair are swept apart and
-combined. That path allocates, and the work vectors of `s` stay real.
-
 The Jacobi and Chebyshev error propagators are polynomials in `D⁻¹A`, self-adjoint in the
 `A` inner product. A red-black sweep is forward Gauss-Seidel in the red-then-black ordering,
 and `reverse = true` runs each sweep black then red, its adjoint (backward Gauss-Seidel in
 the same ordering).
+
+A real smoother applied to a complex `x` or `b` smooths the real and imaginary parts of both
+separately and writes the two results back into `x`, which must be complex. That call
+allocates real copies of both parts of `x` and `b`. A `ForwardDiff.Dual` `x`, `b` or both on
+a real smoother are swept by parts: a sweep is affine in the pair `(x, b)`, so the value and
+each partial of the pair are swept apart and combined. A complex `Dual` is split into real
+and imaginary parts first. These paths allocate, and the work vectors of `s` stay real.
 
 # Arguments
 - `s`: The smoother.
@@ -502,8 +510,8 @@ the same ordering).
 # Throws
 - `DimensionMismatch`: `x` or `b` has the wrong length.
 - `ArgumentError`: `x` or `b` is not 1-based, or the two may alias.
-- `ArgumentError`: `b` is a `ForwardDiff.Dual` vector and `x` a vector whose element type
-  cannot hold it, a `Float64` one say.
+- `ArgumentError`: `b` is complex or a `ForwardDiff.Dual` vector, `s` is real, and the
+  element type of `x` cannot hold the result, a `Float64` one say.
 
 # Examples
 One damped Jacobi sweep with `ω = 1/2` on the 1D Laplacian with its highest-frequency error
@@ -563,16 +571,12 @@ function _rb_sweeps!(s::RedBlackGaussSeidel, xd, bd, reverse::Bool)
     return xd
 end
 
-# `sweep!(s, xd, bd, extra...)` on the raw storage of `x` and `b`. A `Dual` iterate or
-# right-hand side on a real smoother goes by parts (`_pair_by_parts!`): a sweep is affine in
-# the pair `(x, b)`, so the value and each partial are swept apart.
+# `sweep!(s, xd, bd, extra...)` on the raw storage of `x` and `b`. A complex or `Dual` pair
+# on a real smoother goes by parts (`_run_by_parts!`): a sweep is affine in the pair
+# `(x, b)` with real coefficients.
 @inline function _smooth!(sweep!::F, s::AbstractSmoother, x, b, extra...) where {F}
     xd, bd = _smoother_data(s, x, b)
-    if _dual_by_parts(eltype(s), eltype(xd)) || _dual_by_parts(eltype(s), eltype(bd))
-        _pair_by_parts!((xr, br) -> sweep!(s, xr, br, extra...), eltype(s), "smooth!", xd, bd)
-    else
-        sweep!(s, xd, bd, extra...)
-    end
+    _run_by_parts!((xr, br) -> sweep!(s, xr, br, extra...), eltype(s), "smooth!", xd, bd)
     return x
 end
 

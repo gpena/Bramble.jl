@@ -859,13 +859,13 @@ const ENZYME_FILE_SHARDS = Dict(
 issetequal(keys(ENZYME_FILE_SHARDS), ENZYME_FILES) ||
     error("ENZYME_FILE_SHARDS must give every one of the ENZYME_FILES a shard")
 
-# Each shard runs one policy and one half of ad_coverage.jl's Enzyme cells. An unset shard
-# runs them all. Half `:b` is the groups in `AD_COVERAGE_B_GROUPS`, half `:a` the rest
-# with the sparse Jacobians and, under CpuSerial, the DI settings. On the 2026-12-01 run the
-# halves measure 62 and 72 minutes under CpuSerial, 66 and 66 under CpuPolyester, 77 and 71
-# under CpuThreaded. The ForwardDiff half of the file, every policy in this process, runs on
-# the CpuSerial `:a` shard only. It used to take 12 to 17 minutes on each
-# of the three shards.
+# The policy and half of ad_coverage.jl's Enzyme cells each of its shards runs; an unset
+# shard runs them all. Half `:b` is the groups in `AD_COVERAGE_B_GROUPS`. Half `:a` is the
+# rest, with the sparse Jacobians and, under CpuSerial, the DI settings. On the 2026-12-01
+# run the halves measure 62 and 72 minutes under CpuSerial, 66 and 66 under CpuPolyester,
+# 77 and 71 under CpuThreaded. The ForwardDiff half of the file, every policy in this
+# process, runs on the CpuSerial `:a` shard only. It took 12 to 17 minutes on each of the
+# three shards before.
 const AD_COVERAGE_SHARDS = Dict("ad-2" => (:CpuSerial, :a), "ad-8" => (:CpuSerial, :b),
     "ad-5" => (:CpuPolyester, :a), "ad-9" => (:CpuPolyester, :b),
     "ad-6" => (:CpuThreaded, :a), "ad-10" => (:CpuThreaded, :b))

@@ -893,7 +893,6 @@ end
     )
 end
 
-# Generic implementation for dense matrices
 function symmetrize!(A::AbstractMatrix, F::AbstractVector, mask::BitVector, offset::Int = 0)
     _check_symmetrize_square(A)
     T = eltype(A)

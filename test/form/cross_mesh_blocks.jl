@@ -3,6 +3,7 @@ module FormCrossMeshBlocksTests
 using Test
 using Bramble
 using LinearAlgebra: Diagonal
+using Random: Random
 using ..TestUtils: alloc_ok, alloc_test, WITH_3D_TESTS
 using Bramble:
                CompositeGridSpace,
@@ -75,9 +76,20 @@ using Bramble:
             sprint(showerror, e)
         end
         @test occursin("different meshes", msg)
-        @test occursin("(6, 6)", msg)          # the two sizes, so the reader can see which
-        @test occursin("(3, 3)", msg)
+        @test occursin("one mesh", msg)        # the rule an equal-count refusal also needs
         @test occursin("πₕ", msg)              # and what to do on the linear side instead
+    end
+
+    @testset "Equal point counts, different points" begin
+        # same count, same interval, different points: an index names the right position
+        # at the wrong place, so only the count cannot tell this from a shared mesh
+        Random.seed!(2)
+        Wa = gridspace(mesh(domain(interval(0.0, 1.0)), 9, true))
+        Wb = gridspace(mesh(domain(interval(0.0, 1.0)), 9, false))
+        @test !Bramble._same_mesh(mesh(Wa), mesh(Wb))
+        @test npoints(mesh(Wa), Tuple) == npoints(mesh(Wb), Tuple)
+        Vx = Wa × Wb
+        @test_throws ArgumentError assemble(form(Vx, Vx, (u, v) -> innerₕ(u(2), v(1))))
     end
 
     @testset "Operator wrapper check" begin

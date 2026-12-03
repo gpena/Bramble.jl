@@ -136,8 +136,7 @@ coefficient updated in place (`Rₕ!`, a `Ref`) is seen by the next product. Bui
 
 `x` and `y` are plain vectors or [`VectorElement`](@ref)s: `op * x` returns a new vector,
 `op * uₕ` a new element of the form's test space. `mul!` allocates nothing on a serial
-policy, except on a form with a region restriction (`restrict_to`), whose stencil
-evaluation allocates as it does in `assemble!`.
+policy, a form with a region restriction (`restrict_to`) included.
 
 On a [`CpuThreaded`](@ref), [`CpuPolyester`](@ref) or [`CpuThreadTeams`](@ref) policy the
 grid is cut into one band per thread along its last axis, and each thread walks every term
@@ -200,7 +199,7 @@ end
 
 """
     matrix_free_operator(a::BilinearForm; dirichlet = nothing, dirichlet_components = nothing, policy = execution_policy(trial_space(a))) -> MatrixFreeOperator
-    matrix_free_operator(a::GhostBilinearForm; dirichlet = nothing, dirichlet_components = nothing, policy) -> GhostMatrixFreeOperator
+    matrix_free_operator(a::GhostBilinearForm; dirichlet = nothing, dirichlet_components = nothing, policy = execution_policy(Bramble.padded_space(a.trial_space))) -> GhostMatrixFreeOperator
 
 The linear operator of `a`, applied without assembling its matrix: `op * x` agrees with
 `assemble(a; dirichlet, dirichlet_components) * x`.
@@ -1098,10 +1097,9 @@ end
 # they did before.
 #
 # The cached weights are defined at every point, zero where `D₋` has no stencil, so such a
-# unit gathers its shell as well instead of scattering it (`_mf_whole_box`). On #428's form
-# over a graded 64³ grid, against the assembled SpMV's 1.21 ms, the product took 1.68 ms
-# live, 1.49 with 1/h read from a table, 1.39 with the cached factors, and 0.62 gathering
-# the shell too: the shell's 9% of the points had cost 0.19 ms of each `D₋` unit's 0.45.
+# unit gathers its shell as well instead of scattering it (`_mf_whole_box`): the shell is a
+# small share of the points, but its separate scatter pass cost a large share of the unit's
+# time.
 
 """
     _MFGeometry{D, S}
@@ -1767,12 +1765,10 @@ end
 # The region's mechanism. `CpuPolyester` takes `_batch_mf_bands!`, `CpuThreadTeams`
 # `_team_bands!`, any other CPU policy `_run_bands!`, as the engines do. `CpuThreaded`
 # spawns one task per band and walks the first band on the calling task, rather than
-# `_run_bands!`'s `Threads.@threads :static`. On this host a
-# `:static` region costs 25-30 us when it follows another closely (a product repeated in a
-# solver), `:dynamic` about 20 us with the walk, a spawn about 5 us, and at 4096 unknowns the
-# whole serial product is 30 us (2D 64²: 32 us `:static`, 20 us `:dynamic`, 11 us spawned).
-# Nothing on the path reads `threadid()`, so a task may run on, or move to, any thread. A
-# spawn nests inside a user's `Threads.@threads` loop, which `:static` cannot
+# `_run_bands!`'s `Threads.@threads :static`, whose region start costs more than a spawn when
+# it follows another closely (a product repeated in a solver), and is a large part of a small
+# product's time. Nothing on the path reads `threadid()`, so a task may run on, or move to,
+# any thread. A spawn nests inside a user's `Threads.@threads` loop, which `:static` cannot
 # (`_static_or_serial`), so no fallback is needed. `@sync` waits by yielding, and the waiting
 # thread runs the bands itself if every other one is busy. Each band writes only its own
 # rows, in the serial order, so the result does not depend on where a band runs. The

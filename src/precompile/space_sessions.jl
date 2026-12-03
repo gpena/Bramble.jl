@@ -142,8 +142,6 @@ function _pc_space_session(Ωₕ, f, ::Val{3})
     return element(Wₕ, 1.0)
 end
 
-# Cross-mesh interpolation session: pointwise interpolant, in-place and allocating
-# projection, sparse matrix assembly, and form-level integration.
 function _pc_interpolation_session(Ω_src, Ω_dest)
     W_src = gridspace(Ω_src)
     W_dest = gridspace(Ω_dest)
@@ -169,8 +167,6 @@ function _pc_interpolation_session(Ω_src, Ω_dest)
     return nothing
 end
 
-# What 2D adds: the tensor-product interpolant, pointwise, in place and as a matrix, and
-# one form through it.
 function _pc_interpolation_session(Ω_src, Ω_dest, ::Val{2})
     W_src = gridspace(Ω_src)
     W_dest = gridspace(Ω_dest)

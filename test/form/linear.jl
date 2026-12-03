@@ -700,11 +700,10 @@ end
 
     @test lfc(uₕ) ≈ sum(b .* parent(uₕ))
 
-    # The functor takes no `ast` on purpose, so it resolves every call and cannot be
-    # allocation free. What it must not do is build a full-length vector, which is what
-    # this pins: the bound is a fraction of one, not zero. Behind a barrier, because at
-    # top level over globals the call itself reports bytes it does not spend.
-    @test alloc_test(lfc, uₕ) < 8 * n ÷ 100
+    # The form holds its resolved `ast` and the sweep adds as it goes, so the call
+    # allocates nothing: a full-length vector would show as 8n bytes. Behind a barrier,
+    # because at top level over globals the call itself reports bytes it does not spend.
+    @test alloc_test(lfc, uₕ) == 0
     @test assemble(lfc) ≈ b                     # and the vector path still works
 
     # Every arrangement has to agree with assembling and contracting by hand, not just

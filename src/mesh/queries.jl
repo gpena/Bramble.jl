@@ -51,9 +51,9 @@ function is_uniform(Ωₕ::AbstractMeshType{D}; tol = nothing) where {D}
     return all(ntuple(i -> is_uniform(Ωₕ(i); tol = tol), Val(D)))
 end
 
-# Float64 keeps the historical bare `1e-10`: eps(Float64) times a mesh span of order 1 is
-# ~2e-16, so the floor below always wins and nothing changes for an existing Float64 mesh
-# (gpena/Bramble.jl#307's constraint 1).
+# Float64 keeps the bare `1e-10`: eps(Float64) times a mesh span of order 1 is ~2e-16, so
+# the floor below always wins and nothing changes for a Float64 mesh (gpena/Bramble.jl#307's
+# constraint 1).
 #
 # Float32 is Metal's only floating type, and its uniform-mesh construction
 # (`x[i] = a + (i - 1) * h` in `_points!`, then `pts[i] - pts[i - 1]` in `spacing!`,
@@ -66,24 +66,21 @@ end
 # tolerance at `4 * eps(T)` for a sub-unit domain while the mesh's own spacings keep
 # shrinking with it, so a genuinely non-uniform mesh on, say, a micrometre-scale domain
 # would come out uniform. Below span 1, the `1e-10` floor takes over instead, which is
-# already far under any spacing spread worth calling non-uniform (see the b = 1e-6 row in
-# the measurement below).
+# already far under any spacing spread worth calling non-uniform.
 #
-# `c = 4` was picked from measuring this repo's own drift on a uniform Float32 mesh, host
-# backend, `n * abs(h_ref)` in parentheses: 2.24e-8 (n = 10, span 1.0), 6.71e-8 (n = 16, span
-# 1.0), 6.15e-8 (n = 64, span 1.0). `4 * eps(Float32) * 1.0 ≈ 4.77e-7` clears the worst of
-# those (6.71e-8) with over 7x to spare. A genuinely non-uniform Float32 mesh at span 1 sits
-# many orders of magnitude past this floor; at span 1e-6 (n = 16) the eps term itself falls
-# to ~4.8e-13, so the `1e-10` floor takes over, and a non-uniform mesh's spread there
-# (~3.2e-7) clears it by three orders of magnitude.
+# `c = 4` clears the drift of a uniform Float32 mesh on the host backend with over 7x to
+# spare: the worst measured is 6.71e-8 (n = 16, span 1), against 4.77e-7 for
+# `4 * eps(Float32) * 1.0`. A genuinely non-uniform Float32 mesh at span 1 sits many orders
+# of magnitude past this floor. At span 1e-6 (n = 16) the eps term itself falls to ~4.8e-13,
+# so the `1e-10` floor takes over, and a non-uniform mesh's spread there (~3.2e-7) clears it
+# by three orders of magnitude.
 #
 # Far from the origin the drift tracks the coordinates' ulp, not the span: a uniform mesh
 # on [a, a + 1] rounds each point to eps(a), so the eps term scales with the larger of the
-# span estimate and `mag`, the end points' largest magnitude (gpena/Bramble.jl#492).
-# The measured drift sits well under the resulting tolerance (drift vs tolerance): Float32
-# [10, 11] 9.5e-7 vs 5.2e-6, Float32 [1000, 1001] 6.1e-5 vs 4.8e-4, Float64 [1e6, 1e6 + 1]
-# 1.16e-10 vs 8.9e-10, Float64 [3e7, 3e7 + 1] 3.7e-9 vs 2.7e-8. No constant floor clears
-# the last drift and still calls a non-uniform mesh on [0, 1e-8] (spread 2.8e-9)
+# span estimate and `mag`, the end points' largest magnitude (gpena/Bramble.jl#492). The
+# measured drift sits well under the resulting tolerance (drift vs tolerance): Float32
+# [1000, 1001] 6.1e-5 vs 4.8e-4, Float64 [3e7, 3e7 + 1] 3.7e-9 vs 2.7e-8. No constant floor
+# clears the last drift and still calls a non-uniform mesh on [0, 1e-8] (spread 2.8e-9)
 # non-uniform. `mag` comes from the points, not the domain's set, which `change_points!`
 # leaves stale. That term is capped at `abs(h_ref)`. The scan rejects `|h - h_ref| >= tol`,
 # so every accepted spacing lies strictly between 0 and `2h_ref` and keeps `h_ref`'s sign.

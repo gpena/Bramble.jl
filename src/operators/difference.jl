@@ -69,7 +69,6 @@ end
     ::Backward, ::Val{true}, cur, ::Nothing, i
 ) = cur
 
-# Scaled by the grid spacing: the finite difference.
 @inline @propagate_inbounds _compute_difference(::Forward, ::Val{false}, cur, other, h, i) = (other - cur) /
                                                                                              _get_h_val(h, i)
 @inline @propagate_inbounds _compute_difference(
@@ -82,7 +81,6 @@ end
 # on.
 @inline @propagate_inbounds _star_h(h, i) = (_get_h_val(h, i) + _get_h_val(h, i + 1)) / 2
 
-# `D̃`: the forward difference over the averaged spacing.
 @inline @propagate_inbounds _compute_difference(::Star, ::Val{false}, cur, other, h, i) = (other - cur) /
                                                                                           _star_h(h, i)
 
@@ -960,9 +958,10 @@ end
     apply_fn=_apply_spaced!,
     direction=Star(),
     docstring="""
-          forward_star_difference(uₕ::VectorElement, dim_val::Val)
+          forward_star_difference!(vₕ::VectorElement, uₕ::VectorElement, dim_val::Val)
 
-      The forward difference of `uₕ` along `dim_val`, divided by the averaged spacing:
+      The forward difference of `uₕ` along `dim_val`, divided by the averaged spacing and
+      written into `vₕ`:
 
       ```math
       \\tilde{\\textrm{D}}_{+}(\\textrm{u}_h)(i) =
@@ -995,9 +994,9 @@ end
     apply_fn=_apply_spaced!,
     direction=Centered(),
     docstring="""
-          centered_difference(uₕ::VectorElement, dim_val::Val)
+          centered_difference!(vₕ::VectorElement, uₕ::VectorElement, dim_val::Val)
 
-      The centered difference of `uₕ` along `dim_val`:
+      The centered difference of `uₕ` along `dim_val`, written into `vₕ`:
 
       ```math
       \\textrm{Dc}(\\textrm{u}_h)(i) =
@@ -1032,9 +1031,9 @@ end
     apply_fn=_apply_spaced!,
     direction=CrossWeighted(),
     docstring="""
-          cross_weighted_difference(uₕ::VectorElement, dim_val::Val)
+          cross_weighted_difference!(vₕ::VectorElement, uₕ::VectorElement, dim_val::Val)
 
-      The cross-weighted centered difference of `uₕ` along `dim_val`:
+      The cross-weighted centered difference of `uₕ` along `dim_val`, written into `vₕ`:
 
       ```math
       \\overset{\\times}{\\textrm{D}}_{h}(\\textrm{u}_h)(i) =
@@ -1080,9 +1079,9 @@ end
                    "[`∇₊ₕ`](@ref), built from [`D̽ₓ`](@ref) rather than from the one-sided "*
                    "differences. `D̽ₕ(arg, d)` is [`D̽`](@ref)`(arg, d)`.")
 
-# `D̽ₕ(arg, d)` carried the direction before `D̽` was the dispatch name, and callers use it.
-# One method forwards a `Val`, `Int` or `Symbol` to `D̽`, and any other direction is a
-# `MethodError` on `D̽ₕ`. The arity-one tuple method above is untouched.
+# `D̽ₕ(arg, d)` is the spelling callers use for `D̽(arg, d)`. One method forwards a `Val`,
+# `Int` or `Symbol` to `D̽`, and any other direction is a `MethodError` on `D̽ₕ`. The
+# arity-one tuple method above is untouched.
 @inline D̽ₕ(arg, d::Union{Val, Int, Symbol}) = D̽(arg, d)
 
 # ==============================================================================

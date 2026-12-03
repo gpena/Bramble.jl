@@ -280,10 +280,11 @@ end
     # is not loaded in this process, so its cases run in a child process that loads it.
     #
     # The cross-mesh cases put the trial leaf on the moved mesh `Ωb` and the test leaf on a
-    # third mesh `Ωc` of the same shape. The walk visits the test leaf only, so the trial
-    # leaf needs its own check (gpena/Bramble.jl#466). They are bilinear only. Each mesh has
-    # its own local name, since assigning an outer name inside the closure would rebind it
-    # and both leaves would then go stale together.
+    # third mesh `Ωc` built on `Ωb`'s points, since a coupled block needs one point set until
+    # `Ωb` moves. The walk visits the test leaf only, so the trial leaf needs its own check
+    # (gpena/Bramble.jl#466), which runs before the mesh comparison. They are bilinear only.
+    # Each mesh has its own local name, since assigning an outer name inside the closure
+    # would rebind it and both leaves would then go stale together.
     @testset "Assembly entry points throw when stale" begin
         probe = """
         using Bramble, Random
@@ -305,9 +306,12 @@ end
             Random.seed!(437)
             sq = interval(0.0, 1.0) × interval(0.0, 1.0)
             Ωa = mesh(domain(sq), (9, 8), (false, false); backend = backend(policy = policy))
+            Random.seed!(466)
             Ωb = mesh(domain(sq), (7, 10), (false, false); backend = backend(policy = policy))
+            Random.seed!(466)
             Ωc = mesh(domain(sq), (7, 10), (false, false); backend = backend(policy = policy))
             Ωb !== Ωc || error("Ωb and Ωc alias one mesh")
+            Bramble._same_mesh(Ωb, Ωc) || error("Ωb and Ωc must start on the same points")
             Wa, Wb, Wc = gridspace(Ωa), gridspace(Ωb), gridspace(Ωc)
             f = x -> x[1] + 2x[2]
             # (name, trial, test, bilinear, linear or `nothing`)
