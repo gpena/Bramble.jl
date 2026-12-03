@@ -967,8 +967,9 @@ end
                 case = (q, pol) -> _reach_case(q, pol, route)
                 @test all(<=(TOL), _gradients(case, p))
             end
-            # A global reached only inside the closure: the per-slab derivative is its own
-            # Enzyme compilation, which does not see the shadow the caller stored there.
+            # Enzyme gives a silent zero for an array read through a global in a
+            # non-inlined call, with no Bramble code involved (EnzymeAD/Enzyme.jl#635,
+            # reproducer docs/notes/internals/ad_reductions/1418_global_shadow.jl).
             case = (q, pol) -> _reach_case(q, pol, Val(:global))
             @test_broken all(<=(TOL), _gradients(case, p))
             list = _chain(200_000)

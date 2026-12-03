@@ -25,7 +25,8 @@
 #                         #1313 (closed, mixed activity with a global problem), #2194 and
 #                         #2706 (open, unrelated)
 #   "globals"             #4132, #4043, #3269 (open, unrelated)
-# No open issue covers this. The report below is a draft; nothing has been filed.
+# Reported as a comment on EnzymeAD/Enzyme.jl#635. The draft below is the record of what
+# was posted.
 #
 # Draft report:
 #

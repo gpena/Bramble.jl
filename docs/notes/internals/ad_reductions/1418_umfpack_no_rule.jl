@@ -27,8 +27,8 @@
 #                                                       `AssertionError`, not UMFPACK), #2565
 #                                                       (IssmMatrix `\`, same CHOLMOD assertion)
 #   `gh search prs umfpack`                             no hits
-# Neither open hit names UMFPACK or `EnzymeNoDerivativeError`, so the report below is a
-# draft for the user to file (or link). Nothing has been filed.
+# Neither open hit names UMFPACK or `EnzymeNoDerivativeError`, so it is not a duplicate.
+# Filed as EnzymeAD/Enzyme.jl#4160. The draft below is the record of what was posted.
 #
 # Draft report:
 #
