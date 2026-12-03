@@ -535,6 +535,7 @@ end
                 (Bramble.εcₕ!, :strain, :field), (Bramble.ε̽ₕ!, :strain, :field)
             )
             for D in filter(>=(2), TEST_DIMS), s in 1:D
+
                 Ω = D == 2 ? domain(interval(0.0, 1.0) × interval(0.0, 1.0)) :
                     domain(box((0.0, 0.0, 0.0), (1.0, 1.0, 1.0)))
                 Wₕ = gridspace(mesh(Ω, ntuple(d -> d == s ? 2 : 4 + d, D), ntuple(_ -> false, D)))

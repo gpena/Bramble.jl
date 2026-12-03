@@ -1333,8 +1333,10 @@ function ∇̽ₕ!(dest, uₕ::VectorElement)
     return dest
 end
 
-∇̽ₕ!(dest, uₕ::VectorElement{<:CompositeGridSpace}) = _gradient_componentwise!(
-    dest, uₕ, CrossWeighted(), :centered, "∇̽ₕ!")
+function ∇̽ₕ!(dest, uₕ::VectorElement{<:CompositeGridSpace})
+    _gradient_componentwise!(
+        dest, uₕ, CrossWeighted(), :centered, "∇̽ₕ!")
+end
 
 """
     div̽ₕ(uₕ) -> VectorElement
