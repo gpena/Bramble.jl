@@ -487,7 +487,6 @@ end
     return FacetOperator{D, G, typeof(ops)}(ops)
 end
 
-# The value `x` of a `Val{x}`.
 @inline _val(::Val{x}) where {x} = x
 
 # The operator of facet `(d, s)`, `s` 1 for the minimum and 2 for the maximum.

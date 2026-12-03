@@ -744,7 +744,7 @@ rather than an error the caller can read.
 end
 
 """
-    inner₊(left::Tuple{Vararg{Tuple}}, right::Tuple{Vararg{Tuple}})
+    inner₊(left::Tuple{Vararg{Tuple}}, right::Tuple{Vararg{Tuple}}; markers = ())
 
 Vector-field `inner₊`: sums per-component inner products.
 Used when `left` and `right` are **tuples of gradient tuples**, e.g.

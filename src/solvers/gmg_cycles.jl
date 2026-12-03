@@ -16,7 +16,9 @@
 # preconditioner: `x[l]` the correction, `b[l]` the restricted residual, `r[l]` the residual
 # (and then the prolongated correction). The finest level's iterate and right-hand side are
 # the caller's, so `x[L]` is empty unless the hierarchy has one level. A cycle allocates
-# nothing on a serial policy.
+# nothing on a serial policy. On complex vectors the four entry points (`v_cycle!`,
+# `w_cycle!`, `fmg!`, `smooth!`) run on the real and imaginary parts apart
+# (`_gmg_by_parts!`), so the cycles below only ever see the hierarchy's real work vectors.
 #
 # Post-smoothing is the adjoint of pre-smoothing (`_gmg_post_smooth!`: red-black runs
 # reversed), and restriction is `Pᵀ` (`coarsen!`), so with `ν₁ == ν₂` the V- and W-cycles
@@ -384,6 +386,10 @@ zero (an exact solve on the coarsest), then `ν₂` adjoint smoothing steps. All
 on a [`CpuSerial`](@ref) policy. The work vectors live in `P`, so it must not run on one `P`
 from two tasks at once.
 
+A real `P` applied to a complex `x` or `b` runs the cycle on the real and imaginary parts of
+both separately and writes the two results back into `x`, which must be complex. That call
+allocates real copies of both parts of `x` and `b`.
+
 # Arguments
 - `x`: The iterate, overwritten: a vector of length `ndofs`, or a [`VectorElement`](@ref).
 - `P`: The multigrid preconditioner.
@@ -396,6 +402,7 @@ from two tasks at once.
 # Throws
 - `DimensionMismatch`: `x` or `b` has the wrong length.
 - `ArgumentError`: `x` or `b` is not 1-based, or the two may alias.
+- `ArgumentError`: `P` and `x` are real and `b` complex: `x` cannot hold the result.
 
 # Examples
 Each V-cycle divides the residual by more than five.
@@ -421,6 +428,7 @@ See also: [`w_cycle!`](@ref), [`fmg!`](@ref), [`gmg_preconditioner`](@ref).
 """
 function v_cycle!(x::AbstractVector, P::GMGPreconditioner, b::AbstractVector)
     xd, bd = _gmg_cycle_data(:v_cycle!, P, x, b)
+    _gmg_by_parts(P, xd, bd) && return _gmg_by_parts!((y, c) -> v_cycle!(y, P, c), :v_cycle!, P, x, xd, bd)
     _gmg_cycle!(P, length(P.hierarchy), xd, bd, 1)
     return x
 end
@@ -431,6 +439,10 @@ end
 One W-cycle for `A x = b` from the iterate `x`, in place: as [`v_cycle!`](@ref), but the
 coarse correction on every level below the finest runs two cycles in succession (the second
 from the first's result) instead of one. Allocates nothing on a [`CpuSerial`](@ref) policy.
+
+A real `P` applied to a complex `x` or `b` runs the cycle on the real and imaginary parts of
+both separately and writes the two results back into `x`, which must be complex. That call
+allocates real copies of both parts of `x` and `b`.
 
 # Arguments
 - `x`: The iterate, overwritten: a vector of length `ndofs`, or a [`VectorElement`](@ref).
@@ -444,6 +456,7 @@ from the first's result) instead of one. Allocates nothing on a [`CpuSerial`](@r
 # Throws
 - `DimensionMismatch`: `x` or `b` has the wrong length.
 - `ArgumentError`: `x` or `b` is not 1-based, or the two may alias.
+- `ArgumentError`: `P` and `x` are real and `b` complex: `x` cannot hold the result.
 
 # Examples
 On two levels the coarse solve is exact, so the W- and V-cycles agree.
@@ -463,6 +476,7 @@ See also: [`v_cycle!`](@ref), [`fmg!`](@ref), [`gmg_preconditioner`](@ref).
 """
 function w_cycle!(x::AbstractVector, P::GMGPreconditioner, b::AbstractVector)
     xd, bd = _gmg_cycle_data(:w_cycle!, P, x, b)
+    _gmg_by_parts(P, xd, bd) && return _gmg_by_parts!((y, c) -> w_cycle!(y, P, c), :w_cycle!, P, x, xd, bd)
     _gmg_cycle!(P, length(P.hierarchy), xd, bd, 2)
     return x
 end
@@ -474,6 +488,10 @@ Full multigrid for `A x = b`, overwriting `x` (its input is not used): `b` is re
 [`coarsen!`](@ref) to every level, the coarsest is solved exactly, and on each finer level
 the prolongated solution of the level below starts one V-cycle. The result is linear in `b`
 but not symmetric. Allocates nothing on a [`CpuSerial`](@ref) policy.
+
+A real `P` applied to a complex `x` or `b` runs full multigrid on the real and imaginary
+parts of both separately and writes the two results back into `x`, which must be complex.
+That call allocates real copies of both parts of `x` and `b`.
 
 # Arguments
 - `x`: The solution, overwritten: a vector of length `ndofs`, or a [`VectorElement`](@ref).
@@ -487,6 +505,7 @@ but not symmetric. Allocates nothing on a [`CpuSerial`](@ref) policy.
 # Throws
 - `DimensionMismatch`: `x` or `b` has the wrong length.
 - `ArgumentError`: `x` or `b` is not 1-based, or the two may alias.
+- `ArgumentError`: `P` and `x` are real and `b` complex: `x` cannot hold the result.
 
 # Examples
 On a smooth right-hand side, one full multigrid cycle leaves a residual more than ten times
@@ -511,6 +530,7 @@ See also: [`v_cycle!`](@ref), [`w_cycle!`](@ref), [`gmg_preconditioner`](@ref).
 """
 function fmg!(x::AbstractVector, P::GMGPreconditioner, b::AbstractVector)
     xd, bd = _gmg_cycle_data(:fmg!, P, x, b)
+    _gmg_by_parts(P, xd, bd) && return _gmg_by_parts!((y, c) -> fmg!(y, P, c), :fmg!, P, x, xd, bd)
     _gmg_fmg!(P, xd, bd)
     return x
 end

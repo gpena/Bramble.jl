@@ -692,7 +692,7 @@ end
 # sampling would keep `uₕ`'s old values after `uₕ .= ...`, and never see its mesh move.
 @inline _lower_sources(op::SourceFunction{D, <:GridInterpolant}, space) where {D} = op
 
-# The display a closure gave before: the compiler-generated name falls back to "f".
+# `nameof` of a `GridInterpolant` is its type name; show the `"f"` an anonymous source gets.
 expression(::SourceFunction{D, <:GridInterpolant}) where {D} = "f"
 
 #===========================================================================#
@@ -1044,7 +1044,6 @@ _all_interpolated(::_InterpSide, ::DiracSource) = true
 _all_interpolated(::TrialSide, ::Union{TestFunction, IndexedTestFunction}) = true
 _all_interpolated(::TestSide, ::Union{TrialFunction, IndexedTrialFunction}) = true
 
-# A sum requires both summands to interpolate.
 function _all_interpolated(side::_InterpSide, op::OperatorAdd)
     return _all_interpolated(side, op.left_op) && _all_interpolated(side, op.right_op)
 end

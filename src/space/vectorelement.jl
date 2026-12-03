@@ -284,7 +284,6 @@ end
     return uₕ
 end
 
-# Cartesian bounds checks
 @inline function Base.checkbounds(
         ::Type{Bool}, uₕ::VectorElement{<:ScalarGridSpace}, I::CartesianIndex
 )
@@ -373,12 +372,9 @@ end
     return VectorElement{typeof(space(uₕ)), eltype(v), typeof(v)}(v, space(uₕ))
 end
 
-# Broadcasting
-
 # Enable broadcasting capabilities (e.g., uₕ .= vₕ .+ 1) for VectorElement.
 Base.BroadcastStyle(::Type{<:VectorElement}) = Broadcast.ArrayStyle{VectorElement}()
 
-# Define how to create a `similar` container for the broadcast result, preserving the space.
 function Base.similar(
         bc::Broadcast.Broadcasted{Broadcast.ArrayStyle{VectorElement}}, ::Type{ElType}
 ) where {ElType}

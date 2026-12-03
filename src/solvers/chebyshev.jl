@@ -69,7 +69,7 @@ Base.size(P::ChebyshevPreconditioner) = size(P.op)
 
 """
     chebyshev_preconditioner(a::BilinearForm; dirichlet = nothing, dirichlet_components = nothing, policy = execution_policy(trial_space(a)), degree = 4, λmax = nothing, ratio = 30) -> ChebyshevPreconditioner
-    chebyshev_preconditioner(a::Bramble.GhostBilinearForm; dirichlet = nothing, dirichlet_components = nothing, policy, degree = 4, λmax = nothing, ratio = 30) -> ChebyshevPreconditioner
+    chebyshev_preconditioner(a::Bramble.GhostBilinearForm; dirichlet = nothing, dirichlet_components = nothing, policy = execution_policy(Bramble.padded_space(a.trial_space)), degree = 4, λmax = nothing, ratio = 30) -> ChebyshevPreconditioner
     chebyshev_preconditioner(op::MatrixFreeOperator; degree = 4, λmax = nothing, ratio = 30) -> ChebyshevPreconditioner
     chebyshev_preconditioner(op::Bramble.GhostMatrixFreeOperator; degree = 4, λmax = nothing, ratio = 30) -> ChebyshevPreconditioner
 
@@ -340,7 +340,7 @@ function _lanczos_estimate(
     return θ + R(3 // 2) * β[k] * sqrt(s²)
 end
 
-# The estimate before #395, for an operator with Dirichlet rows: `iterations` products
+# The estimate for an operator with Dirichlet rows: `iterations` products
 # `w = A v` (then `w = P⁻¹ w`) from the seeded start, each normalising `v = w / ‖w‖`,
 # returning `1.1 ‖w‖` for the last `w`.
 function _power_estimate(op::_AnyMatrixFreeOperator{T}, iterations::Integer, preconditioner) where {T}

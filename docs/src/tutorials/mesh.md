@@ -31,7 +31,7 @@ import Bramble: cell_measure, change_points!, half_point, half_points, half_spac
 points(Ωₕ)
 ```
 
-The points are equally spaced, ``h = 0.1``, and the largest spacing confirms it:
+The points are equally spaced, ``h = 0.1``, and the largest spacing confirms it. `is_uniform` is `public` but not exported, so the `import Bramble:` line in the first block brings it in. Every block on this page relies on that line, and so does any block you copy from it:
 
 ```@example mesh
 @assert hₘₐₓ(Ωₕ) ≈ 0.1
@@ -60,9 +60,12 @@ The mesh carries more than coordinates. Spacings, half points and cell measures,
 
 ## Non-uniform meshes
 
-Boundary layers and corners need points where the solution changes fast. The third positional argument of `mesh`, or the `uniform` keyword, chooses the distribution per axis. `false` draws interior points at random and sorts them, which the convergence studies in this manual use to expose order reduction on non-uniform grids:
+Boundary layers and corners need points where the solution changes fast. The third positional argument of `mesh`, or the `uniform` keyword, chooses the distribution per axis. `false` draws interior points at random and sorts them, which the convergence studies in this manual use to expose order reduction on non-uniform grids. The draw comes from Julia's global random number generator, so seed it with `Random.seed!` to get the same mesh on every run:
 
 ```@example mesh
+using Random
+
+Random.seed!(20260903)
 Ωₕ_rand = mesh(Ω, 11, false)
 
 @assert !is_uniform(Ωₕ_rand)
@@ -73,7 +76,7 @@ Boundary layers and corners need points where the solution changes fast. The thi
 hₘₐₓ(Ωₕ_rand)
 ```
 
-To place the points yourself, build any mesh and replace its coordinates. [`change_points!`](@ref) keeps the point count, so it can grade a mesh toward the left end:
+To place the points yourself, build any mesh and replace its coordinates. [`change_points!`](@ref) keeps the point count, so it can grade a mesh toward the left end. It is public but not exported, like `is_uniform`; the top block imports it. Above 1D it takes a tuple of per-axis vectors: see [Meshes in two dimensions](#Meshes-in-two-dimensions).
 
 ```@example mesh
 Ωₕ_graded = mesh(Ω, 11)

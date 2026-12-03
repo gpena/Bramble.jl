@@ -42,8 +42,8 @@ ndofs(Wₕ)
 
 # `41^3 = 68921` unknowns, large enough for the memory gap below to be worth looking at,
 # small enough that this page, including both direct solves further down, still runs in
-# seconds. The mesh is uniform only to keep the sizes in the comparison readable; the
-# one-dimensional factors above were built on non-uniform meshes.
+# seconds. This mesh is uniform along all three axes, to keep the sizes in the comparison
+# readable. The small meshes of the next sections are graded along every axis.
 #
 # ## Mathematical background
 #
@@ -194,7 +194,7 @@ Kx = Matrix(assemble(form(Wx, Wx, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))))
 # matching factors on the other axes:
 
 Ωy = mesh(domain(interval(0.0, 1.0)), 3, true)
-Bramble.set_points!(Ωy, [0.0, 0.5, 1.0])
+Bramble.set_points!(Ωy, [0.0, 0.4, 1.0])
 Ωz = mesh(domain(interval(0.0, 1.0)), 3, true)
 Bramble.set_points!(Ωz, [0.0, 0.3, 1.0])
 
@@ -244,10 +244,10 @@ kron_3d = kron(Mz, My, Mx) + kron(Kz, My, Mx) + kron(Mz, Ky, Mx) + kron(Mz, My, 
 @test Matrix(A₃) ≈ kron(Mz, My, Mx) + kron(Kz, My, Mx) + kron(Mz, Ky, Mx) + kron(Mz, My, Kx) #src
 
 # The assembled matrices equal the Kronecker sums of the one-dimensional factors up to
-# rounding, on meshes whose points are unevenly spaced along every axis. This is the
-# structure [`is_separable`](@ref) looks for term by term: each term of the form must split
-# into one factor per axis. A grid-function coefficient varying along both axes does not split, since
-# its values are not a function of one coordinate alone, and that is why it is refused below.
+# rounding, on meshes graded along every axis (``x`` at 0, 0.2, 0.6, 1, ``y`` at 0, 0.4, 1
+# and ``z`` at 0, 0.3, 1). This is the structure [`is_separable`](@ref) looks for term by
+# term: each term of the form must split into one factor per axis. A grid-function
+# coefficient varying along both axes does not split, since its values are not a function of one coordinate alone, and that is why it is refused below.
 
 is_separable(a₂) && is_separable(a₃)
 
@@ -344,8 +344,9 @@ is_separable(form(Wₕ, Wₕ, (u, v) -> innerₕ(fₕ * u, v)))
 @test !is_separable(form(Wₕ, Wₕ, (u, v) -> innerₕ(fₕ * u, v))) #src
 
 # The same refusal covers a region restriction other than `:interior`, an interpolation
-# node, a composite space, a 1D mesh (nothing to factor), and the star and cross-weighted
-# differences. Every one of these is a false negative rather than a wrong answer: `a` would
+# node, a 1D mesh (nothing to factor), a trial and test space on different meshes, a
+# composite space whose leaves sit on different meshes, and the star and cross-weighted
+# differences. A composite space on one shared mesh is separable, block by block. Every one of these is a false negative rather than a wrong answer: `a` would
 # still assemble and solve the ordinary way, just without the fast path below.
 #
 # ## The operator, and what it costs against the matrix it replaces
@@ -374,13 +375,10 @@ bytes_csc = Base.summarysize(A)
 # The operator holds three `41`-length one-dimensional factors per term instead of the
 # assembled matrix's stored nonzeros, so it costs a fraction of a percent of `A` here, and
 # the gap only widens with `n`, since `bytes_csc` grows like `n^3` while `bytes_kronecker`
-# grows like `n`. Measured separately (not by this page, to keep this one fast): on a
-# uniform `60x60x60` mesh with the same mass-plus-stiffness form, `test/form/kronecker.jl`
-# (gpena/Bramble.jl#162) recorded `19,432` bytes for the operator against `61,948,960` bytes
-# for the equivalent `SparseMatrixCSC`, about `0.03%`, for a 216,000-unknown problem this
-# page does not build directly. That matrix figure predates assembly sizing the matrix's
-# arrays exactly to their nonzeros, which on this page's `41x41x41` mesh took `A` from
-# `18,625,640` to `8,109,312` bytes with the same 472,361 nonzeros.
+# grows like `n`. Doubling `n` therefore multiplies `bytes_csc` by about eight and
+# `bytes_kronecker` by about two, so the ratio printed above shrinks roughly in proportion
+# to ``1/n^2``. The page bounds the ratio, not the byte counts: those move with the layout
+# of the structs and the arrays behind them.
 #
 # ## Solving it: iteratively, through the operator itself
 #
@@ -405,11 +403,10 @@ maximum(abs.(sol_cg.u .- xref))
 #
 # A separable, constant-coefficient system like this one also admits a direct solve that
 # never factorises a matrix at all: `fdm_solve` diagonalises each axis's own generalised
-# eigenproblem once and combines the `D` small eigendecompositions instead. It lives in the
-# `Kronecker.jl` extension rather than in `Bramble` itself, since the fast-diagonalisation
-# solve needs that package's types. `Bramble` declares the name and exports it, and the
-# extension attaches its methods to it once `using Kronecker` has loaded, so it is spelled
-# plainly here.
+# eigenproblem once and combines the `D` small eigendecompositions instead. Its methods sit
+# in the `Kronecker.jl` extension, so they exist only once `using Kronecker` has loaded.
+# That is a packaging choice: the solve itself calls LAPACK and uses no `Kronecker.jl`
+# type. `Bramble` declares the name and exports it, so it is spelled plainly here.
 
 x_fdm = fdm_solve(a, F)
 maximum(abs.(x_fdm .- xref))

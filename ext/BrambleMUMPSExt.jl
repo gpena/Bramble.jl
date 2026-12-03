@@ -283,4 +283,4 @@ function LinearAlgebra.factorize(A::SparseMatrixCSC, ::Type{<:MUMPSFactorization
     return Bramble._mumps_factorize(A; kwargs...)
 end
 
-end # module
+end

@@ -193,11 +193,7 @@ Generates a tuple of `D` independent [`Mesh1D`](@ref) objects corresponding to e
   - `backend`: Computational linear algebra [`Backend`](@ref).
 """
 @inline function submeshes(Ω::Domain, npts, unif, backend)
-    # Use ntuple for a type-stable way to generate the tuple of 1D meshes.
-    # For each dimension `i` from 1 to D:
-    # 1. `projection(Ω, i)` gets the i-th 1D interval from the domain's set.
-    # 2. `domain(...)` wraps it in a Domain object.
-    # 3. `mesh(...)` creates the corresponding Mesh1D for that dimension.
+    # `ntuple` over `Val(dim(Ω))` generates the tuple of 1D meshes type-stably.
     return ntuple(
         i -> mesh(domain(projection(Ω, i)), npts[i], unif[i], backend = backend), Val(dim(Ω))
     )
@@ -755,7 +751,6 @@ function Base.show(
         npts_tuple = npoints(Ωₕ, Tuple)
         topodim = topo_dim(Ωₕ)
 
-        # Check if all dimensions are collapsed (topological dimension is 0)
         collapsed = (topodim == 0)
 
         print_mesh_header(pp, "MeshnD", D, T)

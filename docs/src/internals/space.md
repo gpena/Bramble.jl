@@ -63,8 +63,10 @@ A mixed difference at a 2D corner node, or at a 3D edge node, of a ghost mesh wo
 absent padded point: the tap to the facet ghost along one axis re-evaluates the inner
 difference there, whose tap along the other axis lands outside along both. At such a node
 the stencil engine uses the inward one-sided difference along both axes, `D₊` at a first
-node and `D₋` at a last, which reads physical nodes only and is second order. The rule
-applies to a first difference of first differences across two axes, with constant or
+node and `D₋` at a last. That stencil is the product of two two-point differences: it reads
+physical nodes only and is first-order consistent for `u_xy`. The solution still converges
+at second order on graded meshes, and the convergence test holds one closure on such
+meshes to 1.8. The rule applies to a first difference of first differences across two axes, with constant or
 grid-function scales, and it distributes over sums and differences of such terms.
 
 The rule is structural: which stencil a corner node uses depends on the form alone, so the discretisation is continuous in the data. A coefficient
@@ -139,9 +141,10 @@ own contiguous `Vector`, and the ghosts sit in a facet buffer in the order of th
 padded spacings and the ghosted facets. A padded `VectorElement` is the layout of forms:
 `lift(Cₕ, u)` returns `E u + d` on the padded space, ghosts filled and absent points 0, and
 assembly already works on the padded mesh. The padded layout costs a copy in and out of
-about two stencil applications, which is why a time loop keeps the facet buffer. The DOF
-order above is the same for both, the padded layout appending the absent points as a suffix
-that is dropped.
+about two stencil applications, which is why a time loop keeps the facet buffer. The
+padded layout is not the DOF order above. `lift` returns the padded grid in column-major
+order, with the physical nodes and the ghosts at their padded positions and the absent
+points 0.
 
 [`update_ghosts!`](@ref)`(v, Cₕ)` fills the ghost buffer from the closure. The ghost update
 is precomputed when the space is built: the closure's rows for the ghosts that `d` and `E`
@@ -192,7 +195,7 @@ forms.
 | `dirac` | supported, including ghosted facets that meet | `test/ghost/dirac.jl` |
 | `reaction` | refused, naming the plain-space route (`gridspace` and `lift`) | `test/ghost/dirac.jl` |
 | rank-one terms | supported on a scalar ghost space, with the pair load and `dirichlet`; refused on composite ghost spaces | `test/form/ghost_rank_one.jl` |
-| composite spaces `C₁ × C₂`, `C^Val(n)`, `C^N` with `N ≤ 3` | supported for ghost components with the same ghosted facets and mesh size: forms, `assemble`, loads, `lift`, `dirichlet` per component by keyword or relation, relations reading several components (`constrained` of the whole composite), contractions; refused beside a plain component, with different facets per component, and for `semidiscretize`, matrix-free, Kronecker, `fdm_*` and the preconditioners | `test/ghost/composite.jl`, `test/ghost/cross_component.jl` |
+| composite spaces `C₁ × C₂`, `C^Val(n)`, `C^N` with `N ≤ 3` | supported for ghost components with the same ghosted facets and mesh size: forms, `assemble`, loads, `lift`, `dirichlet` per component by keyword or relation, relations reading several components (`constrained` of the whole composite), contractions; refused beside a plain component, with different facets per component, and for `semidiscretize`, matrix-free, Kronecker and `fdm_*`; `amg_`, `chebyshev_`, `jacobi_` and `fdm_preconditioner` refuse with an `ArgumentError`, while `ilu_preconditioner` has no method for a composite form and throws a `MethodError` (untested) | `test/ghost/composite.jl`, `test/ghost/cross_component.jl` |
 
 A mixed difference at a corner takes the corner rule on a composite as on a scalar space.
 On a facet of a composite constrained as a whole whose relations read several components,
@@ -245,16 +248,19 @@ the table. Files are in `test/ghost/` unless a path says otherwise.
 | rank-one terms | throw | `polygon_spaces.jl` ("refusals") |
 | composites `U × U`, `U^Val(n)`, `U^N` (`N ≤ 3`) of the trial spaces, tested by `W × W`, built on one mesh | supported per component, each with its own `g`; each row equals the plain composite's with each block's exterior columns replaced by that block's own (3.2) row; loads and `lift` per component; contractions | `polygon_composite.jl` ("rows match the plain-matrix oracle", "loads and lift per component", "contraction") |
 | a polygon component beside a ghosted space; `dirichlet =` and `constrained` on a composite of polygon spaces | throw, naming polygon spaces | `polygon_composite.jl` ("refusals") |
-| a form that reads an exterior node past the diagonal neighbours of the interior node | throws, naming the node and the equation; `Dcₓ(Dcₓ(u))` is the tested case | `polygon_spaces.jl` ("refusals") |
-| a form that reaches two nodes along an axis and lands on an interior or boundary node | assembles; the V-notch with `Dcᵧ(Dcᵧ(u))` is the probed case | untested |
+| a form that reads an exterior node past the diagonal neighbours of the interior node | `form(U, W, ...)` throws an `ArgumentError`, naming the exterior node and the equation's interior node, not `assemble`; `Dcₓ(Dcₓ(u))`, `Dcᵧ(Dcᵧ(u))`, `Dcₓ(Dcᵧ(Dcₓ(u)))` and `Δₕ(Δₕ(u))` on the two Figure 1 meshes, and all of them but `Dcᵧ(Dcᵧ(u))` on the V-notch | `polygon_oracle.jl` ("Wide stencils: refusals, V-notch rows") |
+| a form that reaches two nodes along an axis and lands on an interior or boundary node | assembles; the V-notch with `Dcᵧ(Dcᵧ(u))` gives an 8×8 matrix with 14 nonzeros that equals the plain space's on the interior nodes | `polygon_oracle.jl` ("Wide stencils: refusals, V-notch rows") |
 
-The last two rows come from one probe on the jittered Figure 1, the integer Figure 1 and the
+The last two rows are pinned on the jittered Figure 1, the integer Figure 1 and the
 integer V-notch. `Dcₓ(Dcₓ(u))`, `Dcᵧ(Dcᵧ(u))`, `Dcₓ(Dcᵧ(Dcₓ(u)))` and `Δₕ(Δₕ(u))` throw on
-the two Figure 1 meshes, each naming an exterior node two nodes from the equation's interior
-node. On the V-notch only `Dcᵧ(Dcᵧ(u))` assembled, as every second node it reads along `y`
-is an interior or boundary node, and the others threw. The guard looks at what each
-equation reads and ignores the width of the stencil: it refuses an exterior node that (3.2)
-gives no value, and a wide stencil that lands on interior or boundary nodes passes.
+both Figure 1 meshes. Each message names an exterior node at least two nodes from the
+equation's interior node. On the V-notch only `Dcᵧ(Dcᵧ(u))` assembles, because every second
+node it reads along `y` is an interior or boundary node; the other three throw. Its rows are
+not a full second difference everywhere. `Dcᵧ` is zero at the box-edge nodes and the matrix
+equals the plain space's there, so the rows at `y = 1` and `y = 3` read
+`±0.25 (w(y+2) - w(y))`. The guard looks at what each equation reads and ignores the width
+of the stencil. It refuses an exterior node that (3.2) gives no value, and a wide stencil
+that lands on interior or boundary nodes passes.
 
 On a level-set mesh the same rows are pinned by `levelset_spaces.jl` (the quadratic solve,
 (3.2) at every extended node, the rows against the plain matrix, warm `assemble!`,

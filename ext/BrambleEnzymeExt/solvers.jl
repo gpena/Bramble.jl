@@ -684,7 +684,6 @@ end
 _gmg_rule_solve(P, b, (cycle, tol, maxiters)) = Bramble._gmg_solve_loop(P, b, cycle, tol,
     maxiters)
 
-# A zero tangent of the solution's type.
 _gmg_zero(u) = (z = similar(u); fill!(parent(z), zero(eltype(z))); z)
 
 # The finest product `A(θ) x`, the one call the nested reverse call differentiates. The

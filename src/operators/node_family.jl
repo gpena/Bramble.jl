@@ -11,10 +11,10 @@ The form layer's counterpart of `operators/stencil.jl`'s `@operator_family`.
 
 Every directional AST node is the same shape: a `struct Node{D, Dim, OpType}` holding one
 `inner_op`, built by a per-coordinate alias, gathered by a tuple-valued one, and rebuilt by
-`resolve_ast`. `difference.jl`, `average.jl` and `jump.jl` wrote those four things out by
-hand, eight times over -- around forty one-line methods whose only variation was which
-struct name appeared in them, and six `resolve_ast` methods that differed in nothing else at
-all. `@node_family` is that text, once (gpena/Bramble.jl#74).
+`resolve_ast`. `difference.jl`, `average.jl` and `jump.jl` each have such families.
+`@node_family` writes that text once (gpena/Bramble.jl#74), so no family repeats the
+one-line methods that differ only in the struct name, or a `resolve_ast` method that differs
+in nothing else.
 
 The aliases themselves are not generated here. `@node_family` puts the node constructor on
 the family's base function, `backward_finite_difference(op::LazyOp{D}, ::Val{Dim})`, beside

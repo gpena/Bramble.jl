@@ -11,15 +11,15 @@ using Test
 using Bramble
 
 # Two Enzyme warnings flood Weekly's `ad-*` shards, hundreds per file, and say nothing a test
-# does not already check:
-# - "Cannot deduce type" means type analysis guessed a type. LLVM.jl logs it with `@warn`. A bad
-#   guess gives a wrong gradient, and every gradient here is checked against a reference.
-# - "Using fallback BLAS replacements" means Enzyme differentiates a BLAS call through a generic
-#   Julia version. Only speed is at stake, and the file times show that.
+# does not already check.
+# - "Cannot deduce type" means type analysis guessed a type. LLVM.jl logs it with `@warn`. A
+#   bad guess gives a wrong gradient, and every gradient here is checked against a reference.
+# - "Using fallback BLAS replacements" means Enzyme differentiates a BLAS call through a
+#   generic Julia version. Only speed is at stake, and the file times show that.
 # This logger drops both and, when the process exits, prints one line with the counts and the
 # BLAS routines involved. The Enzyme child processes run this file too, so each file gets its
 # own line. Enzyme 0.13 sends the BLAS one through GPUCompiler's `@safe_warn`, which writes to
-# `Core.stderr` with a logger of its own, so this filter never sees it there:
+# `Core.stderr` with a logger of its own, so this filter never sees it there.
 # `__bramble_run_enzyme_child` drops it from the child's stderr instead.
 struct __BrambleEnzymeWarningFilter{L <: Base.CoreLogging.AbstractLogger} <:
        Base.CoreLogging.AbstractLogger

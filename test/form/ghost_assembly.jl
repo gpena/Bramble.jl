@@ -303,9 +303,15 @@ end
     @test _bytes(assemble!, b, l1) == 0
 end
 
+# The trial and test spaces sit on one mesh, so the two meshes share graded points,
+# rounded to Float32 first so the two compare equal.
 @testset "Mixed-precision trial and test spaces" begin
+    pts = Float32.(collect(range(0.0, 1.0; length = 9)) .^ 1.5)
     Ω64 = mesh(domain(interval(0.0, 1.0)), 9, false)
+    Bramble.set_points!(Ω64, Float64.(pts))
     Ω32 = mesh(domain(interval(0.0f0, 1.0f0)), 9, false)
+    Bramble.set_points!(Ω32, pts)
+    @test Bramble._same_mesh(Ω64, Ω32)
     f = (u, v) -> innerₕ(u, v) + innerₕ(D₋ₓ(u), v)
     W = gridspace(Ω64; ghosts = :boundary)
     V = gridspace(Ω32; ghosts = :boundary)
