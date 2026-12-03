@@ -358,6 +358,52 @@ end
             sprint(show, MIME"text/plain"(), sd))
     end
 
+    # Two tasks share one time-dependent space and each has a state of its own: the refill
+    # of the state writes a data buffer of the semidiscretization, not the space's, so each
+    # state holds `lift(C, u, t)` at its task's time.
+    @testset "states of two tasks on one space" begin
+        if Threads.nthreads() > 1
+            for policy in (CpuSerial(), CpuThreaded())
+                @testset "$(nameof(typeof(policy)))" begin
+                    W = gridspace(ghost_mesh(policy, (12, 13)); ghosts = GHOSTS2)
+                    C = constrained(W, rel2(nothing))
+                    n = Bramble.ndofs(C)
+                    u = collect(range(-1, 2; length = n)) .^ 2
+                    ts = (1.0, 2.0)
+                    states = ntuple(_ -> element(Bramble.padded_space(C), 1.0), 2)
+                    sds = map(states) do st
+                        semidiscretize(form(C, C, laplacian),
+                            form(C, v -> innerₕ(st, v)); state = st, reassemble = true)
+                    end
+                    refs = map(t -> copy(parent(Bramble.lift(C, u, t))), ts)
+                    @test refs[1] != refs[2]
+                    bad = Threads.Atomic{Int}(0)
+                    Threads.@threads for k in 1:2
+                        du = similar(u)
+                        for _ in 1:1000
+                            sds[k](du, u, nothing, ts[k])
+                            parent(states[k]) == refs[k] || Threads.atomic_add!(bad, 1)
+                        end
+                    end
+                    @test bad[] == 0
+                end
+            end
+        else
+            @test_skip "states of two tasks not exercised: only one thread available"
+        end
+    end
+
+    @testset "state, reassemble: 0 B" begin
+        W = gridspace(ghost_mesh(CpuSerial(), (12, 13)); ghosts = GHOSTS2)
+        C = constrained(W, rel2(nothing))
+        st = element(Bramble.padded_space(C), 1.0)
+        sd = semidiscretize(form(C, C, laplacian), form(C, v -> innerₕ(st, v));
+            state = st, reassemble = true)
+        u = collect(range(-1, 2; length = Bramble.ndofs(C)))
+        du = similar(u)
+        @test alloc(() -> sd(du, u, nothing, 0.3)) == 0
+    end
+
     @testset "state receives lift(C, u, t)" begin
         W = gridspace(ghost_mesh(CpuSerial(), (6, 7)); ghosts = GHOSTS2)
         C = constrained(W, rel2(nothing))

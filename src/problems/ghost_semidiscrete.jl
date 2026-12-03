@@ -26,12 +26,13 @@
 # Buffers. The residual writes the padded load `F_pad`, the data buffer `g` of the closure
 # and, under `reassemble`, the padded matrix `A_pad`, so `semidiscretize` gives each
 # semidiscretisation its own: it stores copies of the two forms (`_private_copy`) with an
-# `A_pad`, an `F_pad` and an assembly cache of their own, and `GhostConstraints` holds the
-# `g` the closure's `_lift_affine!` fills. The padded expression, the spaces and the index
-# maps stay shared and are only read. The mass form is assembled once, and copied too when
-# the user passed it. Two tasks may so call `semidiscretize` and the residual on one pair of
-# forms, as on plain forms; `state`, `coefficients` and `update_coefficients!` still write
-# data the forms read, and stay one per task.
+# `A_pad`, an `F_pad` and an assembly cache of their own, and `GhostConstraints` and the
+# `state` (`_GhostState`) each hold a `g` for the data at `t`, so the space's stored `g` is
+# never written. The padded expression, the spaces and the index maps stay shared and are
+# only read. The mass form is assembled once, and copied too when the user passed it. Two
+# tasks may so call `semidiscretize` and the residual on one pair of forms, as on plain
+# forms; the `state` itself, `coefficients` and `update_coefficients!` write data the forms
+# read, and stay one per task.
 #
 # Refused, each naming the alternative: the `dirichlet` keyword, a space keeping ghosts as
 # unknowns, a time-dependent operator built by a function, a form on a ghost space with
@@ -57,21 +58,25 @@ struct GhostConstraints{DV <: AbstractVector, G}
 end
 
 # The padded state a ghost form's coefficients read: `lift(Cₕ, u, t)`, refilled in place.
-struct _GhostState{V <: VectorElement, W <: GhostGridSpace}
+# `g` is its own buffer for the data at `t`, so the refill never writes the space's stored one.
+struct _GhostState{V <: VectorElement, W <: GhostGridSpace, G}
     v::V
     space::W
+    g::G
 end
 
 function _sync_state!(s::_GhostState, u, t)
-    S = promote_type(eltype(u), _affine_eltype(s.space, t))
+    A = _affine_eltype(s.space, t)
+    S = promote_type(eltype(u), A)
     promote_type(eltype(s.v), S) === eltype(s.v) ||
         _throw_ghost_state_eltype(s.v, u, eltype(s.space.d), S)
-    lift!(s.v, s.space, u, t)
+    # A time wider than the data (a `Dual`) takes the buffer `lift!` builds for it.
+    A === eltype(s.space.d) ? lift!(s.v, s.space, u, t, s.g) : lift!(s.v, s.space, u, t)
     return nothing
 end
 
 @inline _state_element(s::_GhostState) = s.v
-@inline _twin_state(s::_GhostState, v::VectorElement) = _GhostState(v, s.space)
+@inline _twin_state(s::_GhostState, v::VectorElement) = _GhostState(v, s.space, s.g)
 
 # A ghost form assembles without the `dirichlet` keywords: its relations hold them.
 _twin_matrix(sd, ::Val{true}, a::GhostBilinearForm) = assemble(a)
@@ -225,7 +230,7 @@ end
 function _ghost_state(state, Cₕ::GhostGridSpace)
     state isa VectorElement && state.space === padded_space(Cₕ) ||
         _throw_ghost_state_space(state)
-    return _GhostState(state, Cₕ)
+    return _GhostState(state, Cₕ, _affine_buffer(Cₕ))
 end
 
 @noinline function _throw_ghost_state_space(state)
