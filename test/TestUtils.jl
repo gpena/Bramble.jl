@@ -407,9 +407,15 @@ struct _WatchdogFile
     id::Int
 end
 
+# `last` is written through `tmp` from `buf`. `wid` and `wdesc` are the file id and the
+# description object it holds (`nothing` for none), so an unchanged round writes nothing.
 mutable struct _Watchdog
     dir::String
     last::String
+    tmp::String
+    buf::Vector{UInt8}
+    wid::Int
+    wdesc::Union{String, Nothing}
     cur::_WatchdogFile
     stop::Threads.Atomic{Bool}
     exited::Threads.Atomic{Bool}
@@ -444,47 +450,71 @@ function _result_count(testset)::Int
     return @lock testset.results_lock length(testset.results)
 end
 
-# The description of the last top-level testset `testset` finished after its first `n0`
-# results, `none` if there is none, and `nothing` where the results could not be read now
-# (a lock held, or any error): the caller then keeps what it had. `Test` has no hook at
-# testset start, so a testset still running is not in the results, and the one before it is
-# named. A description is cut at the first line and at 200 characters.
-function _last_finished(
-        testset::Union{Test.DefaultTestSet, Nothing}, n0::Int)::Union{String, Nothing}
-    testset === nothing && return "none"
-    try
-        lk = testset.results_lock
-        trylock(lk) || return nothing
-        found = "none"
-        try
-            results = testset.results
-            for i in lastindex(results):-1:(n0 + 1)
-                r = results[i]
-                if r isa Test.DefaultTestSet
-                    found = r.description
-                    break
-                end
-            end
-        finally
-            unlock(lk)
-        end
-        line = first(split(found, '\n'; limit = 2))
-        return String(first(line, 200))
-    catch
-        return nothing
+# Writes `id`, a space, `desc` (`none` for `nothing`) and a newline into `last`, through
+# `buf` and plain libc so that nothing is allocated. The description stops before its first
+# newline and within 200 bytes, never inside a character. False if the file can't be opened.
+function _write_last(w::_Watchdog, id::Int, desc::Union{String, Nothing})::Bool
+    buf = w.buf
+    k = ndigits(id)
+    x = id
+    for i in k:-1:1
+        buf[i] = UInt8('0') + (x % 10) % UInt8
+        x ÷= 10
     end
+    buf[k += 1] = UInt8(' ')
+    s = desc === nothing ? "none" : desc
+    m = ncodeunits(s)
+    n = 0
+    while n < m && n < 200 && codeunit(s, n + 1) != UInt8('\n')
+        n += 1
+    end
+    while 0 < n < m && codeunit(s, n + 1) & 0xc0 == 0x80
+        n -= 1
+    end
+    for i in 1:n
+        buf[k + i] = codeunit(s, i)
+    end
+    k += n
+    buf[k += 1] = UInt8('\n')
+    f = ccall(:fopen, Ptr{Cvoid}, (Cstring, Cstring), w.tmp, "w")
+    f == C_NULL && return false
+    GC.@preserve buf ccall(:fwrite, Csize_t, (Ptr{UInt8}, Csize_t, Csize_t, Ptr{Cvoid}),
+        pointer(buf), 1, k, f)
+    ccall(:fclose, Cint, (Ptr{Cvoid},), f)
+    ccall(:rename, Cint, (Cstring, Cstring), w.tmp, w.last)
+    return true
 end
 
-# One round of the updating thread: writes the `last` file if the description or the file
-# has changed since the last round. Never throws.
-function _watchdog_update(w::_Watchdog, written::Ref{Tuple{Int, String}})::Nothing
+# One round of the updating thread. It finds the last top-level testset the current file has
+# finished, after the first `n0` results of the testset it began in. `Test` has no hook at
+# testset start, so a testset still running is not in the results and the one before it is
+# named. `last` is rewritten only when the file or that description object has changed, and
+# a held lock skips the round. Allocates nothing when nothing changed. Never throws.
+function _watchdog_update(w::_Watchdog)::Nothing
     try
         cur = w.cur
-        d = _last_finished(cur.testset, cur.n0)
-        d === nothing && return nothing
-        written[] == (cur.id, d) && return nothing
-        _put_file(w.last, string(cur.id, ' ', d, '\n'))
-        written[] = (cur.id, d)
+        testset = cur.testset
+        found = nothing
+        if testset !== nothing
+            lk = testset.results_lock
+            trylock(lk) || return nothing
+            try
+                results = testset.results
+                for i in lastindex(results):-1:(cur.n0 + 1)
+                    r = results[i]
+                    if r isa Test.DefaultTestSet
+                        found = r.description
+                        break
+                    end
+                end
+            finally
+                unlock(lk)
+            end
+        end
+        cur.id == w.wid && found === w.wdesc && return nothing
+        _write_last(w, cur.id, found) || return nothing
+        w.wid = cur.id
+        w.wdesc = found
     catch
     end
     return nothing
@@ -494,11 +524,10 @@ end
 # way, until `stop` is set.
 function _watchdog_main(arg::Ptr{Cvoid})::Ptr{Cvoid}
     w = unsafe_pointer_to_objref(arg)::_Watchdog
-    written = Ref((0, ""))
     try
         while !w.stop[]
             @ccall gc_safe = true usleep(50_000::Cuint)::Cint
-            _watchdog_update(w, written)
+            _watchdog_update(w)
         end
     catch
     end
@@ -572,12 +601,13 @@ function _watchdog_enter(rel::String, testset)
         w = WATCHDOG[]
         if w === nothing
             dir = mktempdir()
-            w = _Watchdog(dir, joinpath(dir, "last"), cur, Threads.Atomic{Bool}(false),
-                Threads.Atomic{Bool}(false), nothing)
+            last = joinpath(dir, "last")
+            w = _Watchdog(dir, last, last * ".tmp", Vector{UInt8}(undef, 256), 0, nothing,
+                cur, Threads.Atomic{Bool}(false), Threads.Atomic{Bool}(false), nothing)
             WATCHDOG[] = w
             _watchdog_ctl(w, id, now, now, rel)
             # compiles what the updating thread runs, before it runs it
-            _watchdog_update(w, Ref((0, "")))
+            _watchdog_update(w)
             _watchdog_launch!(w)
         else
             w.cur = cur
