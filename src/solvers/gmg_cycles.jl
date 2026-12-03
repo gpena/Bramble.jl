@@ -16,7 +16,10 @@
 # preconditioner: `x[l]` the correction, `b[l]` the restricted residual, `r[l]` the residual
 # (and then the prolongated correction). The finest level's iterate and right-hand side are
 # the caller's, so `x[L]` is empty unless the hierarchy has one level. A cycle allocates
-# nothing on a serial policy.
+# nothing on a serial policy. On complex or `Dual` vectors the four entry points
+# (`v_cycle!`, `w_cycle!`, `fmg!`, `smooth!`) run on the real and imaginary parts, or on
+# the value and each partial, apart (`_run_by_parts!`), so the cycles below only ever see
+# the hierarchy's real work vectors.
 #
 # Post-smoothing is the adjoint of pre-smoothing (`_gmg_post_smooth!`: red-black runs
 # reversed), and restriction is `Pᵀ` (`coarsen!`), so with `ν₁ == ν₂` the V- and W-cycles
@@ -165,7 +168,9 @@ to the value of the vector and to each of its partials, and combine the results:
 cycle is linear in its vector, so this is the `Dual` result. That path allocates the real
 parts and the combined vector on every call; a real vector still allocates nothing. A
 hierarchy built with `Dual` coefficients applies a `Dual` vector of the same tag
-directly. A real iterate cannot hold the result of a `Dual` right-hand side.
+directly. A real iterate cannot hold the result of a `Dual` right-hand side. A complex
+`Dual` vector is split into its real and imaginary parts first, and each part goes as
+above.
 
 # Arguments
 - `build`: A function of a [`ScalarGridSpace`](@ref) `W` returning a square
@@ -394,9 +399,14 @@ zero (an exact solve on the coarsest), then `ν₂` adjoint smoothing steps. All
 on a [`CpuSerial`](@ref) policy. The work vectors live in `P`, so it must not run on one `P`
 from two tasks at once.
 
-A `ForwardDiff.Dual` `x`, `b` or both on a real `P` are cycled by parts: the cycle is
-affine in the pair `(x, b)`, so the value and each partial of the pair are cycled apart
-and combined. That path allocates, and the work vectors of `P` stay real.
+A real `P` applied to a complex `x` or `b` runs the cycle on the real and imaginary parts of
+both separately and writes the two results back into `x`, which must be complex. That call
+allocates real copies of both parts of `x` and `b`.
+
+A `ForwardDiff.Dual` `x`, `b` or both on a real `P` are cycled by parts: the cycle is affine
+in the pair `(x, b)`, so the value and each partial of the pair are cycled apart and
+combined. A complex `Dual` is split into real and imaginary parts first. Either path
+allocates, and the work vectors of `P` stay real.
 
 # Arguments
 - `x`: The iterate, overwritten: a vector of length `ndofs`, or a [`VectorElement`](@ref).
@@ -410,8 +420,8 @@ and combined. That path allocates, and the work vectors of `P` stay real.
 # Throws
 - `DimensionMismatch`: `x` or `b` has the wrong length.
 - `ArgumentError`: `x` or `b` is not 1-based, or the two may alias.
-- `ArgumentError`: `b` is a `ForwardDiff.Dual` vector and `x` a vector whose element type
-  cannot hold it, a `Float64` one say.
+- `ArgumentError`: `b` is complex or a `ForwardDiff.Dual` vector, `P` is real, and the
+  element type of `x` cannot hold the result, a `Float64` one say.
 
 # Examples
 Each V-cycle divides the residual by more than five.
@@ -447,8 +457,11 @@ end
 One W-cycle for `A x = b` from the iterate `x`, in place: as [`v_cycle!`](@ref), but the
 coarse correction on every level below the finest runs two cycles in succession (the second
 from the first's result) instead of one. Allocates nothing on a [`CpuSerial`](@ref) policy.
-A `ForwardDiff.Dual` `x` or `b` on a real `P` is cycled by parts and allocates, as for
-[`v_cycle!`](@ref).
+
+A real `P` applied to a complex `x` or `b` runs the cycle on the real and imaginary parts of
+both separately and writes the two results back into `x`, which must be complex. That call
+allocates real copies of both parts of `x` and `b`. A `ForwardDiff.Dual` `x` or `b`, complex
+or not, is cycled by parts and allocates, as for [`v_cycle!`](@ref).
 
 # Arguments
 - `x`: The iterate, overwritten: a vector of length `ndofs`, or a [`VectorElement`](@ref).
@@ -462,8 +475,8 @@ A `ForwardDiff.Dual` `x` or `b` on a real `P` is cycled by parts and allocates, 
 # Throws
 - `DimensionMismatch`: `x` or `b` has the wrong length.
 - `ArgumentError`: `x` or `b` is not 1-based, or the two may alias.
-- `ArgumentError`: `b` is a `ForwardDiff.Dual` vector and `x` a vector whose element type
-  cannot hold it, a `Float64` one say.
+- `ArgumentError`: `b` is complex or a `ForwardDiff.Dual` vector, `P` is real, and the
+  element type of `x` cannot hold the result, a `Float64` one say.
 
 # Examples
 On two levels the coarse solve is exact, so the W- and V-cycles agree.
@@ -493,9 +506,13 @@ end
 Full multigrid for `A x = b`, overwriting `x` (its input is not used): `b` is restricted by
 [`coarsen!`](@ref) to every level, the coarsest is solved exactly, and on each finer level
 the prolongated solution of the level below starts one V-cycle. The result is linear in `b`
-but not symmetric. Allocates nothing on a [`CpuSerial`](@ref) policy. A `ForwardDiff.Dual`
-`b` on a real `P` is solved by parts, its value and each partial apart, and that path
-allocates; `x` must then hold a `Dual` too.
+but not symmetric. Allocates nothing on a [`CpuSerial`](@ref) policy.
+
+A real `P` applied to a complex `x` or `b` runs full multigrid on the real and imaginary
+parts of both separately and writes the two results back into `x`, which must be complex.
+That call allocates real copies of both parts of `x` and `b`. A `ForwardDiff.Dual` `b`,
+complex or not, is solved by parts, its value and each partial apart; that path allocates
+too, and `x` must then hold a `Dual`.
 
 # Arguments
 - `x`: The solution, overwritten: a vector of length `ndofs`, or a [`VectorElement`](@ref).
@@ -509,8 +526,8 @@ allocates; `x` must then hold a `Dual` too.
 # Throws
 - `DimensionMismatch`: `x` or `b` has the wrong length.
 - `ArgumentError`: `x` or `b` is not 1-based, or the two may alias.
-- `ArgumentError`: `b` is a `ForwardDiff.Dual` vector and `x` a vector whose element type
-  cannot hold it, a `Float64` one say.
+- `ArgumentError`: `b` is complex or a `ForwardDiff.Dual` vector, `P` is real, and the
+  element type of `x` cannot hold the result, a `Float64` one say.
 
 # Examples
 On a smooth right-hand side, one full multigrid cycle leaves a residual more than ten times
@@ -535,12 +552,7 @@ See also: [`v_cycle!`](@ref), [`w_cycle!`](@ref), [`gmg_preconditioner`](@ref).
 """
 function fmg!(x::AbstractVector, P::GMGPreconditioner, b::AbstractVector)
     xd, bd = _gmg_cycle_data(:fmg!, P, x, b)
-    if _dual_by_parts(eltype(P), eltype(xd)) || _dual_by_parts(eltype(P), eltype(bd))
-        _apply_by_parts!((xr, w) -> _gmg_fmg!(P, xr, w), eltype(P), "fmg!",
-            ("the solution `x`", "the right-hand side `b`"), xd, bd)
-    else
-        _gmg_fmg!(P, xd, bd)
-    end
+    _run_by_parts!((xr, br) -> _gmg_fmg!(P, xr, br), eltype(P), "fmg!", xd, bd)
     return x
 end
 
@@ -586,17 +598,12 @@ ldiv!(P::GMGPreconditioner, x::AbstractVector) = ldiv!(x, P, x)
     return xd, bd
 end
 
-# `γ` coarse cycles per level on the finest level's iterate and right-hand side. A `Dual`
-# iterate or right-hand side on a real hierarchy goes by parts (`_pair_by_parts!`), as the
-# cycle is affine in the pair.
+# `γ` coarse cycles per level on the finest level's iterate and right-hand side. A complex
+# or `Dual` pair on a real hierarchy goes by parts (`_run_by_parts!`), as the cycle is
+# affine in the pair.
 @inline function _gmg_run!(fname, P::GMGPreconditioner, xd, bd, γ::Int)
     L = length(P.hierarchy)
-    if _dual_by_parts(eltype(P), eltype(xd)) || _dual_by_parts(eltype(P), eltype(bd))
-        _pair_by_parts!((xr, br) -> _gmg_cycle!(P, L, xr, br, γ), eltype(P), fname, xd, bd)
-    else
-        _gmg_cycle!(P, L, xd, bd, γ)
-    end
-    return xd
+    return _run_by_parts!((xr, br) -> _gmg_cycle!(P, L, xr, br, γ), eltype(P), fname, xd, bd)
 end
 
 # One cycle on level `l` for `A_l x = b` from the iterate `x`, with `γ` coarse cycles per

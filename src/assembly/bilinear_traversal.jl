@@ -122,32 +122,31 @@ end
 # --- device-resident CSR: search and scatter without scalar indexing (gpena/Bramble.jl#94,
 # gpena/Bramble.jl#313) --------------------------------------------------------------- #
 #
-# A Bramble-owned device CSR (`BrambleMetalExt.MetalSparseMatrixCSR` today, a future
-# `CuSparseMatrixCSR`/etc. tomorrow) is not a `SparseMatrixCSC`, so unmodified it fell into
-# the generic `AbstractMatrix` fallbacks above, which scalar-index the backing array and
-# throw `Scalar indexing is disallowed` the moment `assemble!`/`assemble_parallel!` reach it.
+# A Bramble-owned device CSR (`BrambleMetalExt.MetalSparseMatrixCSR`, say) is not a
+# `SparseMatrixCSC`, so the generic `AbstractMatrix` fallbacks above would scalar-index its
+# backing array and throw `Scalar indexing is disallowed` once `assemble!` or
+# `assemble_parallel!` reach it.
 #
 # This file has no dependency on Metal (or on `GPUArrays`), so it cannot name
-# `MetalSparseMatrixCSR` and dispatch on it directly -- exactly the reason every new device
-# method in this milestone keys on `::DeviceLocality` (derived from storage,
-# `Bramble.locality`), never on a concrete backend type. What *is* named here is a field
-# layout, not a type: a device sparse matrix that wants to plug into assembly carries a field
-# named `mirror`, of type [`_DeviceSparseMirror`](@ref) (below), holding the host staging
-# copies the search and the scatter need. `docs/notes/internals/gpu.md` states this contract
-# for a reader without this file open.
+# `MetalSparseMatrixCSR`. Every device method keys on `::DeviceLocality` (derived from
+# storage, `Bramble.locality`), never on a concrete backend type. What *is* named here is a
+# field layout, not a type: a device sparse matrix that wants to plug into assembly carries
+# a field named `mirror`, of type [`_DeviceSparseMirror`](@ref) (below), holding the host
+# staging copies the search and the scatter need. `docs/notes/internals/gpu.md` states this
+# contract for a reader without this file open.
 #
 # The mirror is built once, when the matrix itself is (`BrambleMetalExt.metal_sparse_csr`).
-# The host CSR arrays it needs are already ordinary `Vector{Ti}`s at that point, on their way
-# to being uploaded with `mtl(...)`, so `rowptr`/`colval` are reused outright, with no
+# The host CSR arrays it needs are ordinary `Vector{Ti}`s at that point, on their way to
+# being uploaded with `mtl(...)`, so `rowptr`/`colval` are reused outright, with no
 # conversion and no separate device-to-host transfer. Only `nzval` is a new allocation. It
-# starts at all zeros; `_zero_stored!` (below) resets it the same way before every later
-# `assemble!`, and `A.nzVal` on the device side is never touched until
+# starts at all zeros; `_zero_stored!` (below) resets it the same way before every
+# `assemble!`, and `A.nzVal` on the device side is not touched until
 # `_flush_device_scatter!` copies `nzval` across in one bulk `copyto!`.
 #
 # `visit_bilinear_stencil`'s own sinks (`ReplaySink` and its kin) write
 # `_scatter_storage(A)`, which for a device matrix is `A.mirror.nzval`, the same vector. A
-# `GpuPolicy` backend's assembly is forced into the threaded path (see
-# `_coerce_serial_to_threaded` below). Its recording fill searches the mirror once per matrix
+# `GpuPolicy` backend's assembly runs on the threaded path (see `_coerce_serial_to_threaded`
+# below). Its recording fill searches the mirror once per matrix
 # (`_coordinates_to_positions!`), and every later fill replays those mirror positions through
 # the same band-coloured sweep, writing `_scatter_add!` only.
 #
@@ -278,34 +277,28 @@ end
 @inline _scatter_storage(::DeviceLocality, A::AbstractMatrix) = A.mirror.nzval
 
 # The other half of `_zero_stored!`'s matrix-type seam (`bilinear.jl`): any
-# `AbstractSparseMatrix` that is not the concrete `SparseMatrixCSC` above -- a device CSR
-# included, since `MetalSparseMatrixCSR <: ... <: AbstractSparseMatrix` through
-# `GPUArrays.AbstractGPUSparseArray` -- zeros its stored values, generically. The plain
-# `AbstractMatrix` fallback in `bilinear.jl` would otherwise reach `fill!(A, ...)`, which
-# tries `setindex!` at every `(i, j)` including positions no sparse format stores at all --
-# wrong for any sparse matrix, not only a device one, and the reason this needs to be its own
-# method.
+# `AbstractSparseMatrix` that is not the concrete `SparseMatrixCSC` above zeros its stored
+# values, generically. That includes a device CSR, since `MetalSparseMatrixCSR <: ... <:
+# AbstractSparseMatrix` through `GPUArrays.AbstractGPUSparseArray`. The plain
+# `AbstractMatrix` fallback in `bilinear.jl` would reach `fill!(A, ...)`, which tries
+# `setindex!` at every `(i, j)`, including positions no sparse format stores at all. That is
+# wrong for any sparse matrix, not only a device one, so this needs its own method.
 #
-# This DOES need a `DeviceLocality` split, unlike the first two attempts at the device
-# scatter assumed: `nonzeros(A)` resolves to `A.nzVal` on a device matrix, and `fill!` on an
-# `MtlVector` is an asynchronous device kernel -- a second, unordered writer racing
-# `_flush_device_scatter!`'s `copyto!` at the end of the same assembly. Nothing orders
-# "queue the zeroing kernel" against "sweep the host mirror, then blit it over `A.nzVal`",
-# so the zero-fill could land *after* the flush and silently wipe entries the sweep had just
-# written correctly -- reproduced at `n = 1025` (2-3 wrong matrices per 40, worst element
-# error `2048.0`, matching `2/h` at `h = 1/1024`), invisible at small `n` only because the
-# fill kernel happens to finish before the host-side sweep does. `ka_synchronize` after the
-# flush does not touch this: the corruption is already committed to `A.nzVal` before
-# anything reads it, so no amount of synchronising a *read* afterwards helps.
+# A device matrix needs a `DeviceLocality` split: `nonzeros(A)` resolves to `A.nzVal`, and
+# `fill!` on an `MtlVector` is an asynchronous device kernel, a second, unordered writer
+# racing `_flush_device_scatter!`'s `copyto!` at the end of the same assembly. Nothing
+# orders "queue the zeroing kernel" against "sweep the host mirror, then blit it over
+# `A.nzVal`", so the zero-fill could land *after* the flush and silently wipe entries the
+# sweep had just written correctly. `ka_synchronize` after the flush does not help: the
+# corruption is already committed to `A.nzVal` before anything reads it.
 #
-# The fix removes the second writer instead of ordering the two: `_flush_device_scatter!`
-# unconditionally overwrites every stored entry of `A.nzVal` from `mirror.nzval`, so zeroing
-# the device array first is redundant work as well as the race's other half. Zeroing the
-# *mirror* -- host memory, no device kernel, no timing to get wrong -- is what the sweep
-# actually reads and writes, so that alone is both correct and one fewer device kernel per
-# assembly. `_scatter_add!` accumulates into it with `+=`, so a second `assemble!` on the
-# same `A` would double the first assembly's contribution at every entry the new one also
-# touches, without this reset.
+# So the assembly has one writer, not two ordered ones: `_flush_device_scatter!`
+# unconditionally overwrites every stored entry of `A.nzVal` from `mirror.nzval`, which
+# makes zeroing the device array redundant. Zeroing the *mirror* (host memory, no device
+# kernel, no timing to get wrong) is what the sweep reads and writes, so that alone is
+# correct and costs no device kernel per assembly. `_scatter_add!` accumulates into it with
+# `+=`, so without this reset a second `assemble!` on the same `A` would double the first
+# assembly's contribution at every entry the new one also touches.
 @inline _zero_stored!(A::SparseArrays.AbstractSparseMatrix) = _zero_stored!(locality(typeof(A)), A)
 @inline function _zero_stored!(::HostLocality, A::SparseArrays.AbstractSparseMatrix)
     fill!(nonzeros(A), zero(eltype(A)))
@@ -424,19 +417,19 @@ Base.@propagate_inbounds _trial_column_unguarded(lin_indices, I::CartesianIndex,
 # --- one traversal, pluggable sinks (gpena/Bramble.jl#50) -------------------------- #
 
 #=
-Five sweeps used to re-derive this same walk: `mesh` -> `markers` -> `LinearIndices`, loop
-the grid, evaluate `local_stencil`, decide each entry's (row, col), guard it, act. Two of
-them recorded the sparsity pattern and three wrote values into it, and the property that
-matters -- *every (row, col) the scatter touches is present in the pattern* -- held only
-because two independently written traversals agreed.
+Every traversal that builds or fills a matrix is this one walk: `mesh` -> `markers` ->
+`LinearIndices`, loop the grid, evaluate `local_stencil`, decide each entry's (row, col),
+guard it, act. Recording the sparsity pattern and writing values into it share the walk, so
+the property that matters -- *every (row, col) the scatter touches is present in the
+pattern* -- holds by construction, not because independently written traversals agree.
 
-The walk is now written once. A sink says what to do per entry; repeated offsets within
-one point's stencil are all delivered, because value sinks must accumulate them.
+A sink says what to do per entry; repeated offsets within one point's stencil are all
+delivered, because value sinks must accumulate them.
 
-Every rule that used to live in five places lives here: which entries are dropped
-(out-of-range rows, and `_trial_column` answering 0), that `off_u` may be an
-`AbsoluteColumn` while `off_v` never is, and that the fifth argument to `local_stencil` is
-the *leaf's* linear index -- the wrong leaf reads the wrong `SourceVector`, silently.
+The rules live here once: which entries are dropped (out-of-range rows, and `_trial_column`
+answering 0), that `off_u` may be an `AbsoluteColumn` while `off_v` never is, and that the
+fifth argument to `local_stencil` is the *leaf's* linear index -- the wrong leaf reads the
+wrong `SourceVector`, silently.
 =#
 
 """
@@ -599,18 +592,16 @@ end
 # first, as `scale_stencil` applies them. A symmetric product (`_same_operator_shape` with
 # `_SameStencil()`) evaluates its one factor once, as `multiply_stencils_bilinear_symmetric`
 # does, and its mirrored entry `r * l` is `l * r` bit for bit, since floating-point
-# multiplication commutes. So the matrix is unchanged, bit for bit. Warm `assemble!` of the
-# 3D elasticity form on 31x30x29 points, one thread: 1674 ns per unknown with the product
-# stencil, 839 factored; 46x45x44 points: 1736 and 920 (#765).
+# multiplication commutes. So the matrix is the same as the stencil walk gives, bit for bit.
 #
 # Taken by the recording and the value replays only (`_factored_walk`): the coordinate walk
 # and the replays must enumerate one unit's entries identically, and they do either way, but
 # a walk that compiles one path for both compiles the product stencil for neither.
 # `matrix_free_operator`'s sinks keep the stencil walk, so the two stay independent checks
 # of each other. Off for a term that may restrict (a restriction's stencil length varies by
-# point) and an interpolating term (absolute rows or columns): each keeps the stencil walk
-# unchanged. On a ghost space each product makes the absent-read check its stencil method
-# makes (`_check_product_reads`, `stencil_eval.jl`), at the same points and before the same
+# point) and an interpolating term (absolute rows or columns): each keeps the stencil walk.
+# On a ghost space each product makes the absent-read check its stencil method makes
+# (`_check_product_reads`, `stencil_eval.jl`), at the same points and before the same
 # reads, so a refused read throws on either walk (#876).
 
 # Whether `T` is products of factor stencils under constant or pointwise scales and sums,
@@ -837,21 +828,20 @@ end
 
 # --- interior/boundary geometry (gpena/Bramble.jl#160) ----------------------------- #
 #
-# `visit_bilinear_stencil` used to guard every point alike: a `checkbounds` and a
-# `_trial_column` lookup per entry, everywhere, even though on a 200x200 grid 98% of points
-# (every one at least `_stencil_margin(term)` cells from every face) can never fail either
-# guard. That thrashes the branch predictor and stops LLVM from unrolling the inner
-# accumulation, for a check whose answer is "yes" almost everywhere it runs.
+# Guarding every point alike, with a `checkbounds` and a `_trial_column` lookup per entry,
+# is wasted work: on a 200x200 grid 98% of points (every one at least
+# `_stencil_margin(term)` cells from every face) can never fail either guard. The checks
+# thrash the branch predictor and stop LLVM from unrolling the inner accumulation, for a
+# test whose answer is "yes" almost everywhere it runs.
 #
-# The fix is geometric, not a per-point shortcut: split `indices(Ωₕ)` into a rectangular
+# The remedy is geometric, not a per-point shortcut: split `indices(Ωₕ)` into a rectangular
 # interior box, `margin` cells in from every face, where every offset the term can produce is
 # statically guaranteed in bounds, and a boundary shell outside it, where the guarded path
-# from before still runs unchanged. `margin` is `_stencil_margin(term)` (`stencil_pattern.jl`)
-# -- the widest offset the term's whole AST can reach (a marked function aside, whose margin
-# is its function's), trial and test sides combined, not a hardcoded 1: a nested difference
-# or a multi-cell `Shift` reaches further than a single tap, and treating a 1-cell rim as
-# always safe for those would silently corrupt the boundary rows instead of merely running
-# slower.
+# runs. `margin` is `_stencil_margin(term)` (`stencil_pattern.jl`), the widest offset the
+# term's whole AST can reach (a marked function aside, whose margin is its function's), with
+# trial and test sides combined. It is not a hardcoded 1: a nested difference or a
+# multi-cell `Shift` reaches further than a single tap, and treating a 1-cell rim as always
+# safe for those would silently corrupt the boundary rows instead of merely running slower.
 #
 # The shell is walked as `2D` axis-aligned slabs, one per `(dimension, low/high face)` pair.
 # Slab `2d-1`/`2d` covers dimension `d`'s low/high margin, at the box's full extent in every
@@ -864,9 +854,8 @@ end
 # Peeling only happens when it is geometrically sound: `_peelable` requires every axis to be
 # at least `2 * margin` points wide, or a term's own margin could make its low and high rim
 # overlap (a 3-point axis with a margin-2 term has no way to keep them apart) and a shared
-# point would be scattered into twice. A term or grid that fails this falls back to the one
-# guarded loop over the whole grid this file always ran before -- unchanged behaviour, not a
-# regression, for exactly the sizes where peeling would not be safe.
+# point would be scattered into twice. A term or grid that fails this takes the one guarded
+# loop over the whole grid, which is correct at every size and only slower.
 
 @inline _interior_range(r::AbstractUnitRange{Int}, margin::Int) = (first(r) + margin):(last(r) - margin)
 # A margin per face, `(low, high)` (`_face_margins`), today the term's one margin on every
@@ -1042,9 +1031,8 @@ See also: [`allocate_system_matrix`](@ref), [`_scatter_position`](@ref).
 end
 
 # The space a walk of a term of type `T` reads: its walk space, whatever `T`. A component
-# leaf (`u(i)`) once read `sp` instead, its taps called out of line with the space passed to
-# each (#876); they relabel inline now, as a scalar leaf's do (#995). `T` is not
-# specialized on, so the method infers once per space, not once per term type (21
+# leaf (`u(i)`) reads it too: its taps relabel inline, as a scalar leaf's do (#995). `T` is
+# not specialized on, so the method infers once per space, not once per term type (21
 # instances of the 3D elasticity's first `assemble`, #855).
 Base.@nospecializeinfer @inline _walk_space(sp, @nospecialize(T::Type)) = _walk_space(sp)
 
@@ -1529,20 +1517,16 @@ end
 
 # `n` is mutable, unlike every other field: `_sink_point!` sets it once per point and
 # `_sink_entry!` reads it for every one of that point's `P` taps, recovering the tap number
-# as `slot - n * P` (a multiply and a subtract). The alternative -- reconstructing `n` from
-# `slot` alone via `divrem(slot, P)` -- needs a genuine integer division every entry, because
-# `P` is a runtime field (it varies per term/segment, so it cannot be a type parameter
-# without reopening the boxing `Segment`'s docstring already describes for a
-# per-element-varying parameter). Measured: the `divrem` version replayed a 1D interior
-# 30-40% *slower* than the flat `ReplaySink` it was meant to beat, even though it read no
-# `positions` array at all -- division dominated the saving.
+# as `slot - n * P` (a multiply and a subtract). Reconstructing `n` from `slot` alone via
+# `divrem(slot, P)` needs a genuine integer division every entry, because `P` is a runtime
+# field (it varies per term/segment, so it cannot be a type parameter without reopening the
+# boxing `Segment`'s docstring already describes for a per-element-varying parameter). That
+# version replayed a 1D interior 30-40% *slower* than the flat `ReplaySink`, though it reads
+# no `positions` array at all: division dominates the saving.
 #
-# A comment block here, between the docstring below and the struct it documents, silently
-# detaches the docstring from `DiagonalReplaySink` entirely -- `Docs.doc` and every `@ref`
-# to it then resolve to nothing, with no error at load time to catch it (found only by
-# building the docs: `docs/make.jl` reported four unresolved `@ref`s this struct's own
-# docstring and others' made to it and to its neighbours, all silently broken the same way).
-# The docstring must be the last thing before the struct, so this note moved above it.
+# This note sits above the docstring below, not between it and the struct: a comment block
+# there silently detaches the docstring from `DiagonalReplaySink`, and `Docs.doc` and every
+# `@ref` to it then resolve to nothing, with no error at load time.
 """
     DiagonalReplaySink(A::AbstractMatrix, interior::CartesianIndices, base::Vector{Int}, stride::Vector{Int}, P::Int, α)
 
@@ -1575,17 +1559,15 @@ end
 
 # `interior::CartesianIndices{D,R}` on the struct names *both* type parameters deliberately:
 # `CartesianIndices{D}` alone is still a `UnionAll` over the ranges-tuple type `R`, not a
-# concrete type, and a struct field declared that way is stored boxed -- this is what made
-# every `DiagonalReplaySink`/`Segment` built from it allocate (measured 144-384 B per replay
-# before this was named).
+# concrete type, and a struct field declared that way is stored boxed, so every
+# `DiagonalReplaySink`/`Segment` built from it would allocate.
 #
-# `_sink_point!` no longer derives a point's rank from `I` at all (that used to be
-# `_interior_rank`, an O(D) recompute of `interior`'s per-axis strides on every call,
-# gpena/Bramble.jl#290): `_visit_interior!` (above) always walks this same `interior` in the
-# same column-major order (`for I in interior`), and a fresh sink is built once per
-# `_replay_segment!` call with no concurrent access, so the rank a point gets is simply its
-# 0-based position in that walk -- an incrementing counter on the sink, starting at `-1` so
-# the first call lands on `0`.
+# `_sink_point!` does not derive a point's rank from `I` (that is an O(D) recompute of
+# `interior`'s per-axis strides on every call, gpena/Bramble.jl#290): `_visit_interior!`
+# (above) always walks this same `interior` in the same column-major order
+# (`for I in interior`), and a fresh sink is built once per `_replay_segment!` call with no
+# concurrent access, so the rank a point gets is simply its 0-based position in that walk:
+# an incrementing counter on the sink, starting at `-1` so the first call lands on `0`.
 @inline _sink_needs_coordinates(::DiagonalReplaySink) = false
 @inline function _sink_point!(sink::DiagonalReplaySink, ::Int, ::CartesianIndex)
     sink.n += 1

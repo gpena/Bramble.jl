@@ -155,7 +155,8 @@ Use `\addplot table[x=x, y=u] {curve.dat};` to pick a column. A composite field 
 one column per component, named `u_1`, `u_2`, and so on.
 
 On a 2D mesh the file holds `x y z` triples for `\addplot3[surf] table`. Points are
-grouped in scan lines of constant `x`, and a blank line ends each one: it tells
+grouped in scan lines of constant `x`. A blank line separates one scan line from the
+next, so the last one has none after it. The blank line tells
 `pgfplots` where a grid row ends.
 
 ```@example plotting_export

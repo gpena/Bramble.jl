@@ -15,6 +15,11 @@ refactors that keep behaviour do not.
 - `CpuThreadTeams`, a third CPU execution policy built on ThreadTeams.jl, loaded as a
   package extension (#1348).
 - Documentation comparing the four CPU execution policies (#1370).
+- `D̽` is a public direction-taking stem like `Dc` and `D̃`; `D̽ₕ(u, d)` still works and
+  forwards to it (#951, #1326).
+- On a composite whose leaves differ in element type, `element`, `Rₕ` and `avgₕ` store the
+  coefficients in the promoted type, so a `Float64` leaf beside a `Float32` one is no longer
+  rounded (#1400).
 
 ### Changed
 
@@ -44,7 +49,19 @@ refactors that keep behaviour do not.
 - Enzyme differentiates the ghost-space matrix-free product under `CpuThreaded` in forward
   and reverse mode; forward mode used to abort (#1345).
 - The docstrings of `semidiscretize` and `semidiscretize_rhs` say that a semidiscretisation
-  serves one task at a time, and what each task must own (#1352).
+  serves one task at a time, and what each task must own. Tasks may share the forms and the
+  space of a plain pair, but a ghost pair never shares: each task builds its own forms on a
+  constrained space of its own (#1352).
+- `v_cycle!`, `w_cycle!`, `fmg!` and `smooth!` accept complex vectors on a real operator,
+  splitting them into real and imaginary parts as `ldiv!` does. The real path still
+  allocates nothing.
+- A bilinear block that couples two different meshes with the same number of points is
+  refused with an `ArgumentError`. It used to assemble a wrong coupling, because only the
+  point counts were compared.
+- `∇cₕ!`, `∇̃ₕ!` and `∇̽ₕ!` write every leaf of a composite grid function. Later leaves
+  used to keep stale values.
+- `norm(u, "∞")` on a composite with leaves of different element types returns the type
+  promoted over every leaf.
 - Three lower bounds were too low, found by a new Weekly job that tests the lowest versions.
   PrecompileTools needs 1.3.3, since earlier versions reach for `Base.StaticData`, which
   Julia 1.13 renamed. The Sparspak extension needs Sparspak 0.3.10, the first with the

@@ -1,5 +1,3 @@
-# shift.jl
-#
 # The file holds both halves of the shift family: the numerical operators, which act on grid
 # functions and build matrices, and then the AST nodes that the same names build when handed
 # a `LazyOp`. It is included after the AST core (`ast/ast.jl`, `common.jl`,

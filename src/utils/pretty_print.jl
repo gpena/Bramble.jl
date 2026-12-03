@@ -199,7 +199,6 @@ function print_marker_summary(
     printstyled(pp.io, "$total marker$(total == 1 ? "" : "s")"; color = :yellow)
     print(pp.io, " (")
 
-    # Only the non-empty groups.
     groups = ((n_sym, "symbol"), (n_tup, "tuple"), (n_cond, "function"), (n_poly, "polygon"),
         (n_ls, "levelset"))
     print_joined(pp, Iterators.filter(g -> first(g) > 0, groups)) do (n, name)

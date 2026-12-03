@@ -336,7 +336,6 @@ const _AVERAGE_OP_CONFIGS = [
     )
 ]
 
-# Metaprogramming loop to generate all specified average operators.
 for config in _AVERAGE_OP_CONFIGS
     # Extract ALL values from `config` to avoid scope issues with @eval.
     average_name = config.average_name

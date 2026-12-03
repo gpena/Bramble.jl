@@ -64,7 +64,7 @@ convection-dominated forms, where AMG is this issue's own worked counter-example
 should not be the only option offered -- see [`amg_preconditioner`](@ref) for the elliptic
 case.
 
-Requires [ILUZero.jl](https://github.com/mohamed82008/ILUZero.jl).
+Requires [ILUZero.jl](https://github.com/mcovalt/ILUZero.jl).
 
 ```@docs
 ilu_preconditioner

@@ -587,4 +587,4 @@ function LinearAlgebra.factorize(A::SparseMatrixCSC, ::Type{<:AccelerateFactoriz
     return Bramble._accelerate_factorize(A; kwargs...)
 end
 
-end # module
+end

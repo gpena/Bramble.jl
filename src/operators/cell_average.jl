@@ -156,7 +156,6 @@ Base.@constprop :aggressive function avgₕ!(
     return project!(uₕ, _average_rule(f, nq))
 end
 
-# A tuple of functions is a rule per leaf; anything else is one rule.
 @inline _average_rule(f::Tuple, nq::Val) = map(g -> CellAverage(g, nq), f)
 @inline _average_rule(f, nq::Val) = CellAverage(f, nq)
 

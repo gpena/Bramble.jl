@@ -11,7 +11,7 @@
 """
     SparspakFactorization{T} <: Factorization{T}
 
-Wrapper type representing a factorized [Sparspak.jl](https://github.com/JuliaSparse/Sparspak.jl)
+Wrapper type representing a factorized [Sparspak.jl](https://github.com/PetrKryslUCSD/Sparspak.jl)
 sparse LU system, supporting in-place solves via `LinearAlgebra.ldiv!`, back-substitution via
 `\\`, and non-allocating reuse for transient PDE time stepping.
 """
@@ -29,7 +29,7 @@ _linear_in_parts(S::Type) = S <: Complex
     sparspak_factorize(a::BilinearForm; dirichlet = nothing, dirichlet_components = nothing) -> SparspakFactorization
 
 Compute the pure-Julia sparse direct LU factorization of `A` (or the assembled matrix of `a`)
-using [Sparspak.jl](https://github.com/JuliaSparse/Sparspak.jl).
+using [Sparspak.jl](https://github.com/PetrKryslUCSD/Sparspak.jl).
 
 Sparspak has no binary dependency, so it factors matrices whose entries are not
 `Float64`/`ComplexF64` -- `Float32`, `BigFloat`, or a `ForwardDiff.Dual` -- where SuiteSparse
@@ -46,7 +46,7 @@ a misleading `ErrorException` or an `Inf` in the solution. The index of the
 
 A `BilinearForm` on a dense or CSR backend is converted to `SparseMatrixCSC` first.
 
-Requires [Sparspak.jl](https://github.com/JuliaSparse/Sparspak.jl); call `using Sparspak`
+Requires [Sparspak.jl](https://github.com/PetrKryslUCSD/Sparspak.jl); call `using Sparspak`
 before calling this function.
 
 # Examples
@@ -93,7 +93,7 @@ throws an `ArgumentError`.
 
 A `BilinearForm` on a dense or CSR backend is converted to `SparseMatrixCSC` first.
 
-Requires [Sparspak.jl](https://github.com/JuliaSparse/Sparspak.jl); call `using Sparspak`
+Requires [Sparspak.jl](https://github.com/PetrKryslUCSD/Sparspak.jl); call `using Sparspak`
 before calling this function.
 
 # Examples
