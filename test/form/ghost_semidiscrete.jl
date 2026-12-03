@@ -496,6 +496,59 @@ end
         @test f1.ghost <= f1.plain + 4 * f1.spawn + 2 * Threads.nthreads() * 592
     end
 
+    # The residual under `reassemble` refills the padded matrix and the padded load at each
+    # call, in buffers of the semidiscretisation, and allocates nothing.
+    @testset "reassemble: residual allocates nothing" begin
+        for ns in ((6, 7), (30, 33))
+            W = gridspace(ghost_mesh(CpuSerial(), ns); ghosts = GHOSTS2)
+            C, sd, _ = build(W, rel2; reassemble = true)
+            u = collect(range(-1, 2; length = Bramble.ndofs(C)))
+            du = similar(u)
+            @test alloc(() -> sd(du, u, nothing, 0.3)) == 0
+            @test alloc(() -> sd(du, u, nothing, 1.3)) == 0
+        end
+    end
+
+    # A semidiscretisation serves one task at a time, and each task builds its own from the
+    # same two forms: the residual writes the padded load, the data buffer and, under
+    # `reassemble`, the padded matrix, so the forms the call keeps are copies. Each task gets
+    # the residual its own call gave when it ran alone, bit for bit, at equal and at unequal
+    # times, whether the operator is reassembled or not.
+    @testset "one semidiscretization per task" begin
+        if Threads.nthreads() > 1
+            for policy in (CpuSerial(), CpuThreaded()),
+                reassemble in (false, true),
+                ts in ((0.7, 0.7), (1.0, 2.0))
+                @testset "$(nameof(typeof(policy))), reassemble = $reassemble, t = $ts" begin
+                    W = gridspace(ghost_mesh(policy, (30, 33)); ghosts = GHOSTS2)
+                    C = constrained(W, rel2(nothing))
+                    a, l = form(C, C, laplacian), form(C, source)
+                    sds = ntuple(_ -> semidiscretize(a, l; reassemble), 2)
+                    u = collect(range(-1, 2; length = Bramble.ndofs(C))) .^ 2
+                    refs = map(sds, ts) do sd, t
+                        du = similar(u)
+                        sd(du, u, nothing, t)
+                        du
+                    end
+                    bad = Threads.Atomic{Int}(0)
+                    Threads.@threads for k in 1:2
+                        du = similar(u)
+                        for _ in 1:200
+                            sds[k](du, u, nothing, ts[k])
+                            du == refs[k] || Threads.atomic_add!(bad, 1)
+                        end
+                    end
+                    @test bad[] == 0
+                    # The user's padded matrix and load are not the ones the call fills.
+                    @test all(sd -> sd.operator.A_pad !== a.A_pad &&
+                                    sd.source.F_pad !== l.F_pad, sds)
+                end
+            end
+        else
+            @test_skip "one semidiscretization per task not exercised: only one thread available"
+        end
+    end
+
     # The residual refreshes the operator before the source, so a `build` whose `refill!`
     # sets a coefficient the source also reads gives `F(t)` at `t`, not at the previous
     # call's time; `semidiscretize_rhs` keeps the same order and agrees with it.

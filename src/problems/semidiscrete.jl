@@ -145,6 +145,11 @@ matrix when it is reassembled, the state), so it serves one task at a time: call
 the forms read (`state`, `coefficients`, `update_coefficients!`), and then give each task
 forms and data of its own.
 
+Ghost pairs are shared like plain ones. The semidiscretisation keeps copies of the two
+forms with a padded matrix, a padded load and an assembly cache of their own, and reads the
+padded operator as `semidiscretize` assembled it: an `assemble(a)` called afterwards, after
+refilling a coefficient, does not reach it unless `reassemble` is `true`.
+
 # Keywords
 - `mass`: [`BilinearForm`](@ref) defining `M` (default `innerₕ(u, v)`, the discrete `L²` inner product, which is diagonal).
 - `dirichlet`: constrained labels and, where they carry values, the values -- every form [`assemble`](@ref) accepts, including time-dependent constraints from [`dirichlet_constraints`](@ref)`(Ωₕ, I, :label => (x, t) -> ...)`, or parameter-dependent ones from `(x, t, p) -> ...` for a value reached by the residual's own `p` (default `nothing`).
