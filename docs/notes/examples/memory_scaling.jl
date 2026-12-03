@@ -475,7 +475,7 @@ normₕ(u_d .- Rₕ(Wₕ, sol_d))
 #     [`KroneckerLinearOperator`](@ref) and [`fdm_solve`](@ref).
 #   - [Linear Poisson](poisson_linear.md) assembles the same discrete Laplacian into a
 #     `SparseMatrixCSC` directly, with Dirichlet conditions from the start.
-#   - The [matrix-free operator](matrix_free_operator.md) page applies a form that is not
+#   - The [matrix-free operator](matrix_free_operator.jl) page applies a form that is not
 #     separable, and compares it with this Kronecker route.
 #   - The [forms tutorial](../tutorials/form.md) introduces `innerₕ`, `inner₊` and `∇ₕ` one
 #     at a time.
