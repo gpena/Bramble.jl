@@ -73,7 +73,7 @@ ilu_preconditioner
 ## Matrix-free preconditioners
 
 AMG and ILU(0) need the assembled matrix. The preconditioners here need only a
-[`matrix_free_operator`](@ref), which the [matrix-free operator page](examples/matrix_free_operator.md) explains. Each is a subtype of `Bramble.AbstractMatrixFreePreconditioner`
+[`matrix_free_operator`](@ref), which the [matrix-free operator page](examples/matrix_free_operator.jl) explains. Each is a subtype of `Bramble.AbstractMatrixFreePreconditioner`
 with `ldiv!`, so it goes straight to `Pl` in `LinearSolve`. `jacobi_preconditioner` reads the
 diagonal off one walk of the form's stencil. `chebyshev_preconditioner` is a fixed polynomial
 in `D⁻¹A`, Jacobi-scaled, with `D = diag(A)`: unscaled, the top of `A`'s spectrum on a
