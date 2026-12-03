@@ -223,5 +223,5 @@ end
 #     which kind of problem.
 #   - [Linear Poisson](poisson_linear.md) solves the same Dirichlet and Robin problem with
 #     the default direct solve, and checks its order on random grids.
-#   - The [matrix-free operator](matrix_free_operator.md) page applies a form without
+#   - The [matrix-free operator](matrix_free_operator.jl) page applies a form without
 #     assembling the matrix, which is the other way to save memory on a large system.
