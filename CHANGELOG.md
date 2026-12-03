@@ -79,5 +79,11 @@ refactors that keep behaviour do not.
   Julia 1.13 renamed. The Sparspak extension needs Sparspak 0.3.10, the first with the
   `allow_pattern_change` keyword it passes, and the MUMPS extension needs MUMPS 1.7, the
   first whose `Mumps` type has the three parameters it names.
+- An in-place operator that throws an `ArgumentError` leaves its destination as it was.
+  On a composite, the difference, average and shift operators and `∇cₕ!`, `∇̃ₕ!` and `∇̽ₕ!`
+  used to write the leaves before the one that failed its check. On a mesh with 2 points
+  along a direction, `∇cₕ!`, `∇̽ₕ!`, `divcₕ!`, `div̽ₕ!`, `curlcₕ!`, `curl̽ₕ!`, `εcₕ!` and
+  `ε̽ₕ!` used to write the other directions, or zero the destination, before throwing
+  (#1430).
 
 [Unreleased]: https://github.com/gpena/Bramble.jl/compare/v4.3.0...HEAD
