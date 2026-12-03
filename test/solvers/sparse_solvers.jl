@@ -9,7 +9,7 @@ using SuiteSparse
 import ForwardDiff
 using DifferentiationInterface: AutoForwardDiff
 import DifferentiationInterface as DI
-using ..TestUtils: WITH_SLOW_TESTS, WITH_ACCELERATE
+using ..TestUtils: WITH_SLOW_TESTS, WITH_ACCELERATE, child_output
 using Bramble: refactor!, sparse_factorize, sparse_refactor!, sparspak_factorize, sparspak_solve,
                sparspak_refactor!, mumps_factorize, mumps_solve, mumps_refactor!, suitesparse_factorize,
                suitesparse_solve, suitesparse_refactor!, suitesparse_qr_factorize, suitesparse_qr_solve,
@@ -68,7 +68,10 @@ WITH_SLOW_TESTS && @testset "suitesparse_factorize, CSR input" begin
     println(Bramble.sparse_factorize(C; solver = :suitesparse) isa Bramble.SuiteSparseFactorization)
     """
     cmd = `$(Base.julia_cmd()) --project=$(dirname(something(Base.active_project()))) --startup-file=no --threads=1 -e $code`
-    lines = split(read(setenv(cmd, "JULIA_PKG_PRECOMPILE_AUTO" => "0"), String), '\n'; keepempty = false)
+    r = child_output(setenv(cmd, "JULIA_PKG_PRECOMPILE_AUTO" => "0"); timeout = 600)
+    @test r.exited
+    r.exited || println(r.out)
+    lines = split(r.out, '\n'; keepempty = false)
     @test lines == ["MethodError", "MethodError", "true"]
 end
 
@@ -146,7 +149,10 @@ probe("sparse_factorize_suitesparse", () -> sparse_factorize(A; solver = :suites
 function _fallback_messages()
     root = pkgdir(Bramble)
     cmd = `$(Base.julia_cmd()) --project=$root --startup-file=no --threads=1 -e $FALLBACK_CHILD`
-    out = read(setenv(cmd, "JULIA_PKG_PRECOMPILE_AUTO" => "0"), String)
+    r = child_output(setenv(cmd, "JULIA_PKG_PRECOMPILE_AUTO" => "0"); timeout = 600)
+    @test r.exited
+    r.exited || println(r.out)
+    out = r.out
     return Dict(Pair(split(l, '\t'; limit = 2)...) for l in split(out, '\n'; keepempty = false))
 end
 
@@ -369,7 +375,10 @@ end
             println(pde_solve(A, F) == Bramble.accelerate_solve(A, F))
             """
             cmd = `$(Base.julia_cmd()) --project=$(dirname(something(Base.active_project()))) --startup-file=no --threads=1 -e $code`
-            lines = split(read(cmd, String), '\n'; keepempty = false)
+            r = child_output(cmd; timeout = 600)
+            @test r.exited
+            r.exited || println(r.out)
+            lines = split(r.out, '\n'; keepempty = false)
             u_acc = parse.(Float64, split(lines[1]))
             u_ref = parse.(Float64, split(lines[2]))    # dense LU: not the Accelerate path
             @test u_acc ≈ u_ref rtol = 1e-10

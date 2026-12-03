@@ -1103,14 +1103,17 @@ end
 # `inner₊ₓ`/`inner₊ᵧ`/`inner₊₂` are spliced in as literals, so `inner₊[2]` is a call to a
 # `@inline` function of a literal `Int` against literal comparisons -- the compiler
 # constant-folds it to the concrete function. Written by hand, following the vectorial
-# operator aliases `@operator_family` builds.
+# operator aliases `@operator_family` builds, `Tuple` and `collect` included. No
+# `Base.eltype` method, as there: it would be an invalidation root (#1416).
 @inline Base.iterate(::typeof(inner₊)) = (inner₊ₓ, 2)
 @inline Base.iterate(::typeof(inner₊), state::Int) = state == 2 ? (inner₊ᵧ, 3) :
                                                      state == 3 ? (inner₊₂, 4) : nothing
 @inline Base.length(::typeof(inner₊)) = 3
-@inline Base.eltype(::Type{typeof(inner₊)}) = Function
 @inline Base.firstindex(::typeof(inner₊)) = 1
 @inline Base.lastindex(::typeof(inner₊)) = 3
+@inline Base.Tuple(::typeof(inner₊)) = (inner₊ₓ, inner₊ᵧ, inner₊₂)
+@inline Base.collect(::typeof(inner₊)) = Union{
+    typeof(inner₊ₓ), typeof(inner₊ᵧ), typeof(inner₊₂)}[inner₊ₓ, inner₊ᵧ, inner₊₂]
 @inline function Base.getindex(::typeof(inner₊), i::Integer)
     i == 1 && return inner₊ₓ
     i == 2 && return inner₊ᵧ

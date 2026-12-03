@@ -455,11 +455,11 @@ function form(Wₕ, f)
     E = eltype(Wₕ)
     # Signs lowered and real coefficients made `Float64` where that keeps the bits, in one
     # walk (bilinear.jl, #912).
-    ast = _split_restricted_products(
+    ast = _split_linear_sum(
         _normalise_scalars(
             simplify_ast(_resolve_surfaces_for_space(resolve_ast(raw_ast), Wₕ)),
             _leaf_eltype(Wₕ)),
-        E)
+        Val(E))
     _check_centered_meshes(ast, Wₕ)
     ast = _lower_sources_for_space(ast, Wₕ)
     _check_source_meshes(ast, Wₕ)
@@ -541,6 +541,26 @@ function _split_restricted_products(op::LinearProduct{D, W}, ::Type{E}) where {D
     end
     return _linear_product_sum(op, rs)
 end
+
+# A linear form's sum split one summand at a time, each out of line, from one generated body
+# (`_lowered_sum_expr`, common.jl). bilinear.jl's walk compiles one method per partial sum
+# and inlines them into each other, 3.0 s of `form` at n = 65 restricted products
+# (gpena/Bramble.jl#1419). A sum `_needs_rewrite` lets through is returned as it was, as
+# there, and a sum whose type is not concrete takes that walk.
+function _split_linear_sum(op::OperatorAdd, e::Val{E}) where {E}
+    _needs_rewrite(op, e) || return op
+    return _split_summands(op, e)
+end
+_split_linear_sum(op, ::Val{E}) where {E} = _split_restricted_products(op, E)
+
+function _split_summands(op::OperatorAdd, e::Val{E}) where {E}
+    if @generated
+        return _lowered_sum_expr(:_split_summand, :e, op, :op)
+    else
+        return _split_restricted_products(op, E)
+    end
+end
+@noinline _split_summand(op, ::Val{E}) where {E} = _split_restricted_products(op, E)
 
 function _widened_product(op::LinearProduct{D, W}, ::Type{E}) where {D, W, E}
     r = _bits_uniform_scales(op.right_op, E)
@@ -699,18 +719,16 @@ function _check_walked_meshes(check::C, ast, Wₕ, Vₕ) where {C}
     end
 end
 
-# The field paths from a sum of type `T`, reached as `path`, to each of its summands.
-function _summand_paths(@nospecialize(T), path)
-    T <: OperatorAdd || return Any[path]
-    return vcat(_summand_paths(fieldtype(T, :left_op), :($path.left_op)),
-        _summand_paths(fieldtype(T, :right_op), :($path.right_op)))
-end
-
 # The summands of `op`, as `_summands` gives them, gathered by one generated tuple of field
-# reads (`op.left_op.right_op`, ...). `form` runs the mesh checks before any assembly, and
-# `_summands` there compiled one instance of itself and of `concatenate_stencils` per
-# partial sum: 91 more method instances at the first `form` of 3D elasticity.
-@generated _summands_by_path(op) = Expr(:tuple, _summand_paths(op, :op)...)
+# reads, each node read once (`_bound_summands!`, common.jl). `form` runs the mesh checks
+# before any assembly, and `_summands` there compiled one instance of itself and of
+# `concatenate_stencils` per partial sum: 91 more method instances at the first `form` of
+# 3D elasticity.
+@generated function _summands_by_path(op)
+    body = Expr[]
+    leaves = _bound_summands!(body, [], op, :op, _is_sum)
+    return Expr(:block, body..., Expr(:tuple, first.(leaves)...))
+end
 
 # Whether a node of type `T` may hold one the checks above read: a centered or
 # cross-weighted difference (`_check_centered_mesh`), or a field holding a `VectorElement`
@@ -1180,11 +1198,46 @@ end
     return groups
 end
 
+# The body that gathers the summands of a sum of type `T`, read at `op`, left to right
+# (`_bound_summands!`, common.jl). Consecutive summands that walk whole (`_walks_whole`) go
+# into one `tuple(...)`, never a splat, and any other summand into a runtime
+# `_walk_summands` call, the pieces joined by `concatenate_stencils`.
+function _walk_summands_expr(@nospecialize(T))
+    body, pieces, run = Expr[], Any[], Expr(:tuple)
+    for (s, S) in _bound_summands!(body, [], T, :op, _is_concrete_sum)
+        if _walks_whole(S)
+            push!(run.args, s)
+        else
+            isempty(run.args) || push!(pieces, run)
+            run = Expr(:tuple)
+            push!(pieces, :(_walk_summands($s)))
+        end
+    end
+    isempty(run.args) || push!(pieces, run)
+    result = foldl((l, r) -> :(concatenate_stencils($l, $r)), pieces)
+    return Expr(:block, body..., result)
+end
+
+# Whether `_walk_summands` of a node of type `T` is `(node,)`: no sum reached through scales.
+function _walks_whole(@nospecialize(T))
+    isconcretetype(T) && !(T <: OperatorAdd) &&
+        (!(T <: _Scale) || _walks_whole(fieldtype(T, :inner_op)))
+end
+
 # The summands walked apart: a scale over a sum (`2.0 * (l₁ + l₂ + l₃)`, `-(l₁ + l₂ + l₃)`)
 # is looked through, each summand walked under its own copy of the scale. The tree `form`
 # stored is not changed, so the scale is rebuilt per summand only here, in the walk.
-@inline _walk_summands(op::OperatorAdd) = concatenate_stencils(
-    _walk_summands(op.left_op), _walk_summands(op.right_op))
+# A sum's summands go into one tuple from one generated body (`_walk_summands_expr`): a
+# concatenation per partial sum compiled one `_concatenate_outlined` per length past
+# `_INLINED_ENTRIES`, about 1.0 s of the first `assemble` at n = 65 restricted products
+# (gpena/Bramble.jl#1419).
+@inline function _walk_summands(op::OperatorAdd)
+    if @generated
+        return _walk_summands_expr(op)
+    else
+        return concatenate_stencils(_walk_summands(op.left_op), _walk_summands(op.right_op))
+    end
+end
 @inline function _walk_summands(op::_Scale)
     ts = _walk_summands(op.inner_op)
     return ts isa Tuple{Any} ? (op,) : _each_entry(t -> _rewrap_inner(op, t), ts)

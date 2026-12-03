@@ -924,6 +924,7 @@ end
             @test all(<=(TOL), _bands_errors(wrapped, [0.7, -0.4]))
             err, ran = _reverse_error(wrapped, p, "_batch_run_bands!")
             @test ran
+            # Float32 padding bug: gpena/Bramble.jl#1280, upstream EnzymeAD/Enzyme.jl#3849
             @test_broken err <= 1e-4
             byref = (q, pol) -> _f32_bands_case(q, pol, Val(:ref))
             @test byref(p, CpuPolyester()) ≈ byref(p, CpuSerial())
@@ -935,6 +936,7 @@ end
             padded = (q, pol) -> _f32_bands_case(q, pol, Val(:isbits))
             err, ran = _reverse_error(padded, p, "_batch_run_bands!")
             @test ran
+            # Float32 padding bug: gpena/Bramble.jl#1280, upstream EnzymeAD/Enzyme.jl#3849
             @test_broken err <= 1e-4
         end
 
@@ -965,8 +967,9 @@ end
                 case = (q, pol) -> _reach_case(q, pol, route)
                 @test all(<=(TOL), _gradients(case, p))
             end
-            # A global reached only inside the closure: the per-slab derivative is its own
-            # Enzyme compilation, which does not see the shadow the caller stored there.
+            # Enzyme gives a silent zero for an array read through a global in a
+            # non-inlined call, with no Bramble code involved (EnzymeAD/Enzyme.jl#635,
+            # reproducer docs/notes/internals/ad_reductions/1418_global_shadow.jl).
             case = (q, pol) -> _reach_case(q, pol, Val(:global))
             @test_broken all(<=(TOL), _gradients(case, p))
             list = _chain(200_000)

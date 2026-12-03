@@ -76,8 +76,8 @@ end
 
 # gpena/Bramble.jl#1168: `_mf_run_bands!(::CpuThreaded, ...)` in src/assembly/matrix_free.jl
 # stays `@noinline`. Inlined into its caller, Enzyme's reverse mode drops the derivative the
-# rule writes into the parts' `Ref` for a scalar the AST holds by value: zero for `c` in
-# `c * inner₊(∇ₕ(u), ∇ₕ(v))`. The cause is Bramble's, not Enzyme's: `_mf_plan` is marked
+# rule writes into the parts' `Ref` for a scalar the AST holds by value, giving zero for `c` in
+# `c * inner₊(∇ₕ(u), ∇ₕ(v))`. The cause is Bramble's, not Enzyme's. `_mf_plan` is marked
 # inactive yet its plan holds the form by value, and after `_mf_product!`'s `plan.form === a`
 # the compiler may read the form's fields from the plan
 # (docs/notes/internals/ad_reductions/1168_inactive_plan_alias.md). An Enzyme release will
@@ -136,9 +136,9 @@ const _GHOST_FORM_UNSPECIALISED = raw"""
 
 # gpena/Bramble.jl#1226: `_composite_relations` in src/assembly/ghost_relations.jl is
 # `@inline`. Kept a call, Enzyme's forward mode gives the data of the third and fourth of
-# four tractions a tangent equal to their value, a wrong gradient with no error: 4.5 and 4.3
-# for a derivative of 4.0 on Enzyme 0.13.221. The cells are slots 3 and 4 of `_TractionsX`
-# in test/ext/enzyme_relations_corner.jl, callable structs as there: written as a closure,
+# four tractions a tangent equal to their value, a wrong gradient with no error (4.5 and 4.3
+# for a derivative of 4.0 on Enzyme 0.13.221). The cells are slots 3 and 4 of `_TractionsX`
+# in test/ext/enzyme_relations_corner.jl, callable structs as there. Written as a closure,
 # the same relations give the right tangent. Slots 3 and 4 put their datum past Enzyme's
 # 512-byte type-analysis offset; the bare pin `_rel_slot` below reproduces that without
 # Bramble.
@@ -351,10 +351,13 @@ end
 @testset verbose=true "Enzyme upstream pins" begin
     if RUN_ENZYME
         @testset "revert: $name" for (name, script, threads) in (
-            ("inlined _mf_run_bands!, CpuThreaded reverse (#1168)", _MF_INLINE, 2),
-            ("unspecialised ghost form, forward (#1159)", _GHOST_FORM_UNSPECIALISED, 1),
-            ("_composite_relations kept a call, forward (#1226)", _COMPOSITE_RELATIONS_CALL, 1),
-            ("corner rules deleted, λ reverse (#1180)", _CORNER_REVERSE, 1))
+            ("inlined _mf_run_bands!, CpuThreaded reverse (#1168, Bramble.jl#1338)",
+            _MF_INLINE, 2),
+            ("unspecialised ghost form, forward (#1159, Enzyme.jl#4142)",
+            _GHOST_FORM_UNSPECIALISED, 1),
+            ("_composite_relations kept a call, forward (#1226, Enzyme.jl#4142)",
+            _COMPOSITE_RELATIONS_CALL, 1),
+            ("corner rules deleted, λ reverse (#1180, Enzyme.jl#4143)", _CORNER_REVERSE, 1))
             replaced, ok = _pin(script; threads)
             @test replaced
             @test_broken ok
