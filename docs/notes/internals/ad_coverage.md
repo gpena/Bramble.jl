@@ -197,7 +197,7 @@ so a sparse cell's verdict is its inner backend's.
 
 ## Accepted limits
 
-- **Forward mode ends the process when the call to a ghost semidiscretisation's residual is dynamic.** The `ghost_residual` cell calls `sd(du, u, p, t)` with every type inferred and matches ForwardDiff to 3e-16 in both modes. Through a value Julia cannot infer, the same residual aborts forward mode with a segmentation fault (gpena/Bramble.jl#1434). `test/ext/enzyme_upstream_pins.jl` pins that call (EnzymeAD/Enzyme.jl#4142).
+- **Forward mode ends the process when the call to a ghost semidiscretisation's residual is dynamic.** The `ghost_residual` cell infers every type in `sd(du, u, p, t)` and matches ForwardDiff to 3e-16 in both modes. Called through a value Julia cannot infer, the same residual segfaults in forward mode (gpena/Bramble.jl#1434). `test/ext/enzyme_upstream_pins.jl` pins that call (EnzymeAD/Enzyme.jl#4142).
 - **`idxs` must be unique.** A sweep over repeated indices has no defined reverse.
 - **A closure that reaches `v` only through a global gets no gradient.** Per-slab Enzyme
   compilations treat a global as constant. `test/ext/enzyme_threaded_ext.jl` pins it with a
