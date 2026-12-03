@@ -172,16 +172,20 @@ end
     @test blk(Aop, 1, 2) ≈ H
     @test all(iszero, blk(Aop, 2, 2))
 
-    # Leaves of different types, a Float64 leaf beside a Float32 one on different graded
-    # meshes, and a third leaf of the first's type, so a named block sits past a leaf of
-    # another type. Every block is the static walk's (#553), checked against the same
-    # form assembled on the scalar leaf spaces.
+    # Leaves of different types, a Float64 leaf beside a Float32 one, and a third leaf of
+    # the first's type, so a named block sits past a leaf of another type. Every block is
+    # the static walk's (#553), checked against the same form assembled on the scalar leaf
+    # spaces. A coupled block needs its two leaves on one mesh, so the Float32 leaf takes
+    # the Float64 leaf's points, rounded to Float32 first so the two compare equal; the
+    # third leaf, on its own graded mesh, only sits on diagonal blocks.
     @testset "Mixed-type leaves (#553)" begin
         m = 7
+        pts = Float32.(collect(range(0.0, 1.0; length = m)) .^ 1.5)
         Ω1 = mesh(domain(interval(0.0, 1.0)), m, false)
-        set_points!(Ω1, collect(range(0.0, 1.0; length = m)) .^ 1.5)
+        set_points!(Ω1, Float64.(pts))
         Ω2 = mesh(domain(interval(0.0f0, 1.0f0)), m, false; backend = backend(Float32))
-        set_points!(Ω2, Float32.(collect(range(0.0, 1.0; length = m)) .^ 2))
+        set_points!(Ω2, pts)
+        @test Bramble._same_mesh(Ω1, Ω2)
         Ω3 = mesh(domain(interval(0.0, 1.0)), m, false)
         set_points!(Ω3, collect(range(0.0, 1.0; length = m)) .^ 3)
         W1, W2, W3 = gridspace(Ω1), gridspace(Ω2), gridspace(Ω3)
@@ -201,11 +205,12 @@ end
                 ((1, 1) => ref(k, W1, W1), (2, 2) => ref(k, W2, W2),
                     (3, 3) => ref(k, W3, W3))),
             # a transposed pair across the Float64 and Float32 leaves, then a named
-            # block after it, distinct scales so no block passes for another
+            # block after it, on the third leaf's own mesh, distinct scales so no block
+            # passes for another
             ((u, v) -> innerₕ(u(1), v(2)) + 3 * innerₕ(u(2), v(1)) +
-                       100 * innerₕ(u(3), v(2)),
+                       100 * innerₕ(u(3), v(3)),
                 ((2, 1) => ref(innerₕ, W1, W2), (1, 2) => 3 * ref(innerₕ, W2, W1),
-                    (2, 3) => 100 * ref(innerₕ, W3, W2))),
+                    (3, 3) => 100 * ref(innerₕ, W3, W3))),
             # one named block, on the last leaf
             ((u, v) -> inner₊ₓ(D₋ₓ(u(3)), D₋ₓ(v(3))),
                 ((3, 3) => ref((u, v) -> inner₊ₓ(D₋ₓ(u), D₋ₓ(v)), W3, W3),))

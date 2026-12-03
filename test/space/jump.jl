@@ -1,10 +1,15 @@
+# `setup_test_grid` comes from the vector-element tests. `runtests.jl` includes them first;
+# a standalone run of this file does not, so it loads them when they are missing.
+isdefined(@__MODULE__, :SpaceVectorElementsTests) ||
+    include(joinpath(@__DIR__, "vector_elements.jl"))
+
 module SpaceJumpTests
 
 using Test
 using Bramble
 using Bramble: VectorElement, jumpᵧ, jump₂, jumpₓ
 import Bramble: forward_difference, jump, diff₊ₓ, M₊ₓ, M₊ᵧ
-using LinearAlgebra: norm
+using LinearAlgebra: norm, Diagonal, diag
 using Supposition
 using ..TestUtils: WITH_SLOW_TESTS, TEST_DIMS
 using ..SpaceVectorElementsTests: setup_test_grid
@@ -80,6 +85,33 @@ using ..SpaceVectorElementsTests: setup_test_grid
         for name in (:jumpₓ, :jumpᵧ, :jump₂)
             @test !Base.isexported(Bramble, name)
         end
+    end
+
+    @testset "Symbolic node: stencil and rendering" begin
+        # The node's stencil takes the forward neighbour and the point itself with weights 1
+        # and -1, and at the last point along the direction the forward term goes: -uₙ, as
+        # in the matrix. A `Ref{Any}` makes each call compile out of line, on a mesh no other
+        # test builds, so the one-line and multi-line methods are each counted.
+        Wₕ = gridspace(mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (4, 5), (false, false)))
+        node = Ref{Any}(jumpₓ(Bramble.trial_function(Wₕ)))[]
+        @test node isa Bramble.JumpNode
+        @test Bramble._stencil_taps(node) == (Val(1), Val(0))
+        @test Bramble._stencil_weights(node, Wₕ, CartesianIndex(2, 3)) == (1, -1)
+        @test Bramble._stencil_weights(node, Wₕ, CartesianIndex(4, 3)) == (0, -1)
+        @test Bramble._stencil_weights(node, Wₕ, CartesianIndex(4, 1)) == (0, -1)
+        nodeᵧ = Ref{Any}(jumpᵧ(Bramble.trial_function(Wₕ)))[]
+        @test Bramble._stencil_weights(nodeᵧ, Wₕ, CartesianIndex(4, 4)) == (1, -1)
+        @test Bramble._stencil_weights(nodeᵧ, Wₕ, CartesianIndex(1, 5)) == (0, -1)
+        @test Bramble._expression_stem(node) == "jump"
+
+        # through the public call: the rendering names the jump, and each row of the
+        # assembled matrix is the weight of its point times the row of the jump matrix
+        f = form(Wₕ, Wₕ, (u, v) -> innerₕ(jumpₓ(u), v))
+        @test expression(f) == "innerₕ(jumpₓ(u), v)"
+        J = Matrix(assemble(f))
+        Jₘ = Matrix(jumpₓ(Wₕ))
+        @test all(<(0), diag(J))
+        @test J ≈ Diagonal(-diag(J)) * Jₘ
     end
 
     WITH_SLOW_TESTS && @testset "Leibniz product rule" begin

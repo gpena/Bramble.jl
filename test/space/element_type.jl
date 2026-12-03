@@ -185,6 +185,14 @@ storage_allocs(f::F, args...) where {F} = (f(args...); @allocated f(args...))
             @test eltype(parent(Rₕ(V, x -> ntuple(_ -> x[1] / 3, nl)))) === Float64
             @test eltype(parent(avgₕ(V, fs))) === Float64
             @test collect(parent(Bramble.components(u)[k])) == r64
+            # Every kind returns the type promoted over all leaves (R18).
+            for T in (Float32, Float64)
+                v = fill!(element(V, T), 1)
+                @test norm(v, "∞") isa Float64
+                @test norm(v, "∞") == 1
+                @test norm(v, "h") isa Float64
+                @test norm(v, "1h") isa Float64
+            end
         end
 
         # Nested: the promotion recurses through an inner composite.
@@ -194,6 +202,7 @@ storage_allocs(f::F, args...) where {F} = (f(args...); @allocated f(args...))
 
         V32 = W32 × W32
         @test eltype(V32) === Float32
+        @test norm(fill!(element(V32, Float32), 1), "∞") isa Float32
         @test eltype(parent(element(V32))) === Float32
         @test eltype(parent(Rₕ(V32, (third, third)))) === Float32
 

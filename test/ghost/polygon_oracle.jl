@@ -14,7 +14,7 @@ module GhostPolygonOracleTests
 
 using Test
 using Random
-using LinearAlgebra: opnorm
+using LinearAlgebra: opnorm, norm, diag
 using Bramble
 import Bramble
 using Bramble: polygon, polygon_spaces, Dcₓ, Dcᵧ, D₋ₓ, D₋ᵧ, inner₊ₓ, inner₊ᵧ
@@ -254,6 +254,90 @@ end
         @test relerr(r.u, exact) < 1e-6
         @test r.reads[1] > 0
         @test opnorm(r.A - r.Az, Inf) > 1e-3
+    end
+
+    # The polygon table of docs/src/internals/space.md: the guard looks at what each
+    # equation reads, not at the width of the stencil. A form that reads an exterior node
+    # beyond the diagonal neighbours of the interior node throws, naming the node and the
+    # equation; one that reaches two nodes along an axis and lands on interior or boundary
+    # nodes assembles, and equals the plain space's rows and columns of those nodes.
+    @testset "Wide stencils: refusals, V-notch rows" begin
+        wide = (xx = w -> Dcₓ(Dcₓ(w)), yy = w -> Dcᵧ(Dcᵧ(w)),
+            xyx = w -> Dcₓ(Dcᵧ(Dcₓ(w))), lap2 = w -> Δₕ(Δₕ(w)))
+
+        # The refusal of `op`: the equation node and the exterior node the message names.
+        function refusal(Ωₕ, cls, op)
+            U, W = polygon_spaces(Ωₕ, :P, g_var)
+            e = @test_throws ArgumentError form(U, W, (w, v) -> innerₕ(op(w), v))
+            e isa Test.Pass || return nothing
+            m = match(
+                r"in the equation of the interior node \((\d+), (\d+)\), the " *
+                r"exterior node \((\d+), (\d+)\), to which the trial space gives " *
+                r"no value: only the trial space of polygon_spaces extends " *
+                r"exterior nodes, by \(3\.2\), and only the diagonal neighbours of " *
+                r"interior nodes",
+                e.value.msg)
+            @test m !== nothing
+            m === nothing && return nothing
+            i, p = (CartesianIndex(parse(Int, m[1]), parse(Int, m[2])),
+                CartesianIndex(parse(Int, m[3]), parse(Int, m[4])))
+            # The named node is exterior, the equation interior, and the read is no
+            # diagonal neighbour, the one exterior read (3.2) gives a value to.
+            @test cls[i] == 1
+            @test cls[p] == -1
+            d = Tuple(p - i)
+            @test !(abs(d[1]) == 1 && abs(d[2]) == 1)
+            return d
+        end
+
+        Random.seed!(2)
+        Mj = polygon_mesh(FIG1, FIG1_BOX, (10, 9), (false, false))
+        Mi = polygon_mesh(FIG1, FIG1_BOX, (7, 6), (true, true))
+        Mn = polygon_mesh(VNOTCH, VNOTCH_BOX, (5, 5), (true, true))
+
+        for (name, M) in (("jittered Figure 1", Mj), ("integer Figure 1", Mi))
+            @testset "$name" begin
+                cls = library_classes(M)
+                dx = refusal(M, cls, wide.xx)
+                dx === nothing || @test dx[2] == 0 && abs(dx[1]) >= 2
+                dy = refusal(M, cls, wide.yy)
+                dy === nothing || @test dy[1] == 0 && abs(dy[2]) >= 2
+                refusal(M, cls, wide.xyx)
+                refusal(M, cls, wide.lap2)
+            end
+        end
+
+        @testset "integer V-notch" begin
+            cls = library_classes(Mn)
+            refusal(Mn, cls, wide.xx)
+            refusal(Mn, cls, wide.xyx)
+            refusal(Mn, cls, wide.lap2)
+
+            # Only Dcᵧ(Dcᵧ(u)) assembles: every second node it reads along y is an
+            # interior or boundary node. The reference is the plain space's matrix on the
+            # interior nodes I, its boundary columns times g moved to the load.
+            U, W = polygon_spaces(Mn, :P, g_var)
+            fa(w, v) = innerₕ(wide.yy(w), v)
+            fl(v) = innerₕ(x -> 1.0, v)
+            A, F = assemble(form(U, W, fa), form(W, fl))
+            Wp = gridspace(Mn)
+            Ap = Matrix(assemble(form(Wp, Wp, fa)))
+            Fp = assemble(form(Wp, fl))
+            I = vec(cls .== 1)
+            Γ = vec(cls .== 0)
+            gv = vec([Γ[k] ? g_var(Bramble.point(Mn, c)) : 0.0
+                      for (k, c) in enumerate(CartesianIndices(size(cls)))])
+            @test size(A) == (8, 8)
+            @test Matrix(A) == Ap[I, I]
+            @test F ≈ Fp[I] .- Ap[I, Γ] * gv[Γ] rtol = 1e-14
+            # The positive control: g enters the load.
+            @test norm(Ap[I, Γ] * gv[Γ], Inf) > 1
+            # By hand, on the unit grid: (w₅ - 2w₃ + w₁) / 4 at y = 2, whose neighbours
+            # at y = 0 and 4 are boundary nodes.
+            Am = Matrix(A)
+            @test count(!iszero, Am) == 14
+            @test diag(Am)[4:5] == [-0.5, -0.5]
+        end
     end
 
     # Whether a form reads the conflict node is decided by `form` (#902): the contraction of

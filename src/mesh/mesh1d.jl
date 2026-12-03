@@ -787,7 +787,7 @@ end
 
 @inline function _generate_random_points!(v)
     _draw_random_points!(v)
-    sort!(v)  # In-place sort
+    sort!(v)
     return nothing
 end
 
@@ -992,7 +992,6 @@ _launch_refine_indices!(new_points, old_points, N_old, dev) = _throw_no_ka_mesh_
 
 # Internal function to populate a vector `x` with grid point coordinates over a 1D interval `I`.
 @inline function _points!(x, I::CartesianProduct{1}, unif::Bool)
-    # Get the number of points and the interval's element type and bounds.
     npts = length(x)
     T = eltype(I)
     a, b = extrema(I)
@@ -1004,7 +1003,6 @@ _launch_refine_indices!(new_points, old_points, N_old, dev) = _throw_no_ka_mesh_
         return nothing
     end
 
-    # Check if the point distribution should be uniform.
     if unif
         # For a uniform grid, calculate the constant step size `h`. The arithmetic runs in
         # the wider of the set and storage eltypes, then rounds once into `x`: a narrower
@@ -1017,7 +1015,6 @@ _launch_refine_indices!(new_points, old_points, N_old, dev) = _throw_no_ka_mesh_
         S = promote_type(T, eltype(x))
         aₛ, bₛ = convert(S, a), convert(S, b)
         h = (bₛ - aₛ) / (npts - 1)
-        # Populate the grid points using an arithmetic progression.
         @simd ivdep for i in eachindex(x)
             x[i] = aₛ + (i - 1) * h
         end
@@ -1029,11 +1026,9 @@ _launch_refine_indices!(new_points, old_points, N_old, dev) = _throw_no_ka_mesh_
         x[1] = zero(T)
         x[npts] = one(T)
 
-        # Generate random points for the interior of the [0, 1] interval.
         v = view(x, 2:(npts - 1))
         _generate_random_points!(v)
 
-        # Scale and shift the points from [0, 1] to the target interval [a, b].
         @. x = a + x * (b - a)
 
         # `a + 1 * (b - a)` can miss `b` by an ulp: pin both ends (gpena/Bramble.jl#695).
@@ -1061,7 +1056,6 @@ function _points!(x::AbstractVector, I::CartesianProduct{1}, unif::Bool, backend
     return nothing
 end
 
-# Calculates the "half points" (cell boundaries) for a 1D mesh.
 @inline function half_points!(x::Array, Ωₕ)
     n = npoints(Ωₕ)
     pts = points(Ωₕ)
@@ -1071,7 +1065,6 @@ end
     x[1] = pts[1]
     x[n + 1] = pts[n]
 
-    # For the interior, each half-point is the midpoint between two adjacent grid points.
     @simd ivdep for i in 2:n
         x[i] = (pts[i] + pts[i - 1]) * 0.5
     end
@@ -1200,7 +1193,6 @@ end
     throw(ArgumentError("a mesh needs at least one point per axis; got $n"))
 end
 
-# Internal constructor function for creating a 1D mesh.
 function _mesh(
         Ω::Domain{CartesianProduct{1, T}},
         npts::Tuple{Int},
@@ -1208,7 +1200,6 @@ function _mesh(
         backend;
         warn_marker_mismatch::Bool = true
 ) where {T}
-    # Unpack the domain's set and markers, and the number of points.
     (; set, markers) = Ω
     n_points, = npts
     n_points >= 1 || _throw_no_mesh_points(n_points)
@@ -1216,18 +1207,14 @@ function _mesh(
     # Check if the domain is a single point in the storage eltype.
     is_collapsed = _storage_collapsed(extrema(set)..., backend)
 
-    # If the domain is collapsed, force the number of points to be 1.
     if is_collapsed
         n_points = 1
     end
 
-    # Unpack the uniformity flag.
     is_uniform, = unif
 
-    # Allocate a vector for the grid points using the specified backend.
     pts = vector(backend, n_points)
 
-    # Allocate vectors for derived quantities (cell boundaries and widths).
     _half_pts = vector(backend, n_points + 1)
     _half_spacings = vector(backend, n_points)
     _spacings = vector(backend, n_points)
@@ -1259,7 +1246,6 @@ function _mesh(
             ka_device(backend)
         )
     elseif pts isa Array
-        # Populate the vector with coordinates, either uniformly or non-uniformly.
         _points!(pts, set, is_uniform)
     else
         # The device method needs `backend` itself (to reach `ka_device`), which `pts`
@@ -1308,7 +1294,6 @@ function _mesh(
         _throw_mesh_overflow("cell measure", n_points, a, b, eltype(pts))
     end
 
-    # Finally, apply the domain markers to the mesh points.
     set_markers!(mesh, markers; warn_marker_mismatch)
     return mesh
 end
@@ -1348,10 +1333,8 @@ function _refined_points(Ωₕ::Mesh1D)
 
     N_old = npoints(Ωₕ)
 
-    # Calculate the number of points in the new, refined mesh.
     N_new = 2 * N_old - 1
 
-    # Allocate a new vector for the refined grid points.
     new_points = vector(backend(Ωₕ), N_new)
     old_points = points(Ωₕ)
 
@@ -1483,22 +1466,17 @@ function Base.show(io::IO, ::MIME"text/plain", Ωₕ::Mesh1D{BT, CI, VT, T}) whe
         topodim = topo_dim(Ωₕ)
         collapsed = is_collapsed(Ωₕ)
 
-        # Header
         print_mesh_header(pp, "Mesh1D", 1, T)
         println(io)
 
-        # Summary line
         print_mesh_summary(pp, n_pts, topodim, collapsed)
 
-        # Domain information
         print_mesh_domain_info(pp, set(Ωₕ))
 
-        # Spacing information
         if !collapsed
             print_mesh_spacing_info(pp, is_uniform(Ωₕ), hₘₐₓ(Ωₕ))
         end
 
-        # Markers information
         print_mesh_markers(pp, markers(Ωₕ))
         return nothing
     end

@@ -1977,9 +1977,10 @@ See also: [`Δₕ`](@ref), [`update_ghosts!`](@ref)
 <no docstring>
 ### end forward_finite_difference!
 ### forward_star_difference!
-    forward_star_difference(uₕ::VectorElement, dim_val::Val)
+    forward_star_difference!(vₕ::VectorElement, uₕ::VectorElement, dim_val::Val)
 
-The forward difference of `uₕ` along `dim_val`, divided by the averaged spacing:
+The forward difference of `uₕ` along `dim_val`, divided by the averaged spacing and
+written into `vₕ`:
 
 ```math
 \tilde{\textrm{D}}_{+}(\textrm{u}_h)(i) =
@@ -1996,9 +1997,9 @@ See also: [`star_spacings`](@ref), [`D₊ₓ`](@ref).
 
 ### end forward_star_difference!
 ### centered_difference!
-    centered_difference(uₕ::VectorElement, dim_val::Val)
+    centered_difference!(vₕ::VectorElement, uₕ::VectorElement, dim_val::Val)
 
-The centered difference of `uₕ` along `dim_val`:
+The centered difference of `uₕ` along `dim_val`, written into `vₕ`:
 
 ```math
 \textrm{Dc}(\textrm{u}_h)(i) =
@@ -2016,9 +2017,9 @@ See also: [`star_spacings`](@ref), [`D₋ₓ`](@ref), [`D₊ₓ`](@ref).
 
 ### end centered_difference!
 ### cross_weighted_difference!
-    cross_weighted_difference(uₕ::VectorElement, dim_val::Val)
+    cross_weighted_difference!(vₕ::VectorElement, uₕ::VectorElement, dim_val::Val)
 
-The cross-weighted centered difference of `uₕ` along `dim_val`:
+The cross-weighted centered difference of `uₕ` along `dim_val`, written into `vₕ`:
 
 ```math
 \overset{\times}{\textrm{D}}_{h}(\textrm{u}_h)(i) =

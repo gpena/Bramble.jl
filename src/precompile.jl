@@ -155,7 +155,6 @@ if PRECOMPILE_WORKLOAD
             _pc_interpolation_session(Ωₕ1, Ωₕ1_fine)
             _pc_interpolation_session(Ωₕ2, Ωₕ2_fine, Val(2))
 
-            # Exporters session (PGFPlots 1D and 2D).
             _pc_exporters_session(Ωₕ1, Ωₕ2)
 
             for X in (I1, S2)
@@ -179,7 +178,6 @@ if PRECOMPILE_WORKLOAD
             # The polygon mesh and its spaces (Figure 1).
             _pc_polygon()
 
-            # The positional `mesh` methods with no `backend` keyword.
             mesh(domain(I1), 5)
             mesh(domain(S2), (4, 4))
             mesh(I1, 5)

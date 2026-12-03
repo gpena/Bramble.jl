@@ -201,7 +201,6 @@ end
 # boundary slice, where it does not. Only the per-point kernel differs, so the traversal
 # is written once here and both engines using it (difference.jl, average.jl) share it.
 
-# The unit step along `DIM`.
 @inline _stencil_step(::Val{DIM}, ::Val{D}) where {DIM, D} = CartesianIndex(ntuple(i -> i == DIM ? 1 : 0, Val(D)))
 
 @inline _neighbour(::Forward, I, step) = I + step

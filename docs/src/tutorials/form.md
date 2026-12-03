@@ -96,7 +96,8 @@ l(oneₕ), sum(b)
 ```
 
 Against the all-ones grid function a linear form is the sum of its assembled vector.
-`l(oneₕ)` builds no vector and allocates nothing; prefer it when the result is a scalar.
+`l(oneₕ)` never forms the vector, so it allocates nothing however fine the grid. Prefer it
+when the result is a scalar.
 
 `evaluate!` is the middle case. It takes a scratch vector, fills it with the assembled
 vector and returns the contraction:

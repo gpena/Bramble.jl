@@ -33,6 +33,7 @@ _mg_axes(p::Tuple) = p
 _mg_palloc(xf, H, l, xc) = (prolongate!(xf, H, l, xc); @allocated prolongate!(xf, H, l, xc))
 _mg_calloc(xc, H, l, xf) = (coarsen!(xc, H, l, xf); @allocated coarsen!(xc, H, l, xf))
 _mg_lalloc(y, P, x) = (ldiv!(y, P, x); @allocated ldiv!(y, P, x))
+_mg_falloc(f!, x, b) = (f!(x, b); @allocated f!(x, b))
 
 # The oracle `P`.
 _mg_oracle(Ωf, Ωc) = interpolation_matrix(gridspace(Ωf), gridspace(Ωc))
@@ -869,6 +870,45 @@ end
         @test _mg_lalloc(yr, P, xr) == 0
         @test yr == P \ xr
     end
+end
+
+@testset "gmg: cycles and smoothers, complex" begin
+    # A real cycle or smoother runs on the real and imaginary parts of both x and b apart:
+    # from zero and from a complex start whose imaginary part is far from the real one's.
+    Ω = _mg_jitter_mesh(2, 17)
+    n = npoints(Ω)
+    b = [complex(sin(i), cos(2i)) for i in 1:n]
+    x0 = [complex(cos(3i), sin(i) / 2) for i in 1:n]
+    by_parts(f!, x, b) = complex.(f!(real.(x), real.(b)), f!(imag.(x), imag.(b)))
+    function check(f!, start, b)
+        ref = by_parts(f!, start, b)
+        x = copy(start)
+        @test f!(x, b) === x
+        @test ref != start
+        # fmg! ignores the start, so a real b gives it a real result.
+        eltype(b) <: Complex && @test norm(imag.(ref)) > 0
+        @test x == ref
+    end
+    P = gmg_preconditioner(_mg_spd, Ω)
+    a = _mg_spd(gridspace(Ω))
+    runs = Any[(x, c) -> v_cycle!(x, P, c), (x, c) -> w_cycle!(x, P, c), (x, c) -> fmg!(x, P, c)]
+    for s in (jacobi_smoother(a), chebyshev_smoother(a), red_black_gauss_seidel(a))
+        push!(runs, (x, c) -> smooth!(s, x, c))
+    end
+    rb = red_black_gauss_seidel(a)
+    push!(runs, (x, c) -> smooth!(rb, x, c; reverse = true))
+    for f! in runs
+        check(f!, zeros(ComplexF64, n), b)
+        check(f!, x0, b)
+        check(f!, x0, real.(b))   # a complex x and a real b
+        check(f!, x0, ComplexF32.(b))
+        @test_throws ArgumentError f!(zeros(n), b)
+        # The real path still allocates nothing afterwards.
+        xr, br = real.(x0), real.(b)
+        @test alloc_ok(_mg_falloc(f!, xr, br))
+    end
+    # reverse is passed to both parts: a forward sweep differs from a reverse one.
+    @test smooth!(rb, copy(x0), b) != smooth!(rb, copy(x0), b; reverse = true)
 end
 
 # The tag of the Dual hierarchy built in the testset below.

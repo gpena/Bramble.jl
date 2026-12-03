@@ -83,7 +83,7 @@ Base.size(P::JacobiPreconditioner) = (n = length(P.inv_diagonal); (n, n))
 
 """
     jacobi_preconditioner(a::BilinearForm; dirichlet = nothing, dirichlet_components = nothing, policy = execution_policy(trial_space(a))) -> JacobiPreconditioner
-    jacobi_preconditioner(a::Bramble.GhostBilinearForm; dirichlet = nothing, dirichlet_components = nothing, policy) -> JacobiPreconditioner
+    jacobi_preconditioner(a::Bramble.GhostBilinearForm; dirichlet = nothing, dirichlet_components = nothing, policy = execution_policy(Bramble.padded_space(a.trial_space))) -> JacobiPreconditioner
     jacobi_preconditioner(op::MatrixFreeOperator) -> JacobiPreconditioner
     jacobi_preconditioner(op::Bramble.GhostMatrixFreeOperator) -> JacobiPreconditioner
 
