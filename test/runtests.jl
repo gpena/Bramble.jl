@@ -12,9 +12,9 @@ using Bramble
 
 # Two Enzyme warnings flood Weekly's `ad-*` shards, hundreds per file, and say nothing a test
 # does not already check:
-# - "Cannot deduce type": type analysis guessed a type. LLVM.jl logs it with `@warn`. A bad
+# - "Cannot deduce type" means type analysis guessed a type. LLVM.jl logs it with `@warn`. A bad
 #   guess gives a wrong gradient, and every gradient here is checked against a reference.
-# - "Using fallback BLAS replacements": Enzyme differentiates a BLAS call through a generic
+# - "Using fallback BLAS replacements" means Enzyme differentiates a BLAS call through a generic
 #   Julia version. Only speed is at stake, and the file times show that.
 # This logger drops both and, when the process exits, prints one line with the counts and the
 # BLAS routines involved. The Enzyme child processes run this file too, so each file gets its
