@@ -58,6 +58,8 @@ function _pc_solver_session()
     Ω₂ₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (9, 9), (true, true))
     P = gmg_preconditioner(_pc_mass_stiffness, Ω₂ₕ)
     P \ ones(npoints(Ω₂ₕ))
+    # `P \ x` reaches the cycle through `ldiv!`; call `v_cycle!` itself to cache its entry.
+    v_cycle!(zeros(npoints(Ω₂ₕ)), P, ones(npoints(Ω₂ₕ)))
     return nothing
 end
 
