@@ -1151,7 +1151,6 @@ end
 # that second method here invalidates every existing caller of the generic one, which the
 # invalidation gate (gpena/Bramble.jl#198) rejects.
 Base.size(K::KroneckerLinearOperator) = (K.n, K.n)
-Base.eltype(::KroneckerLinearOperator{T}) where {T} = T
 
 """
     getindex(K::KroneckerLinearOperator, i::Int, j::Int) -> Number

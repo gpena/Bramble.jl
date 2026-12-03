@@ -2,8 +2,8 @@ module ExtEnzymeThreadTeamsExtTests
 
 # BrambleEnzymeExt's rules under `CpuThreadTeams` (gpena/Bramble.jl#1293): the `CpuThreaded`
 # rules, widened to the team's runners, run again on the team. Split out of
-# test/ext/enzyme_threaded_ext.jl so the two run on separate `ad-*` shards: together they
-# took Weekly's `ad-3` past 3.5 hours. Enzyme is not in test/Project.toml: load it first,
+# test/ext/enzyme_threaded_ext.jl so the two run on separate `ad-*` shards, since together they
+# took Weekly's `ad-3` past 3.5 hours. Enzyme is not in test/Project.toml, so load it first,
 # through a temporary environment (test/ext/enzyme_policy_cases.jl says how), with at least
 # 2 threads. Without it the file runs nothing.
 
