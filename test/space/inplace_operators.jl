@@ -4,7 +4,8 @@ using Test
 using Bramble
 using Bramble: D₋ₓ!, VectorElement
 using Random
-using ..TestUtils: alloc_test, @test_allocs, TEST_DIMS, WITH_3D_TESTS, WITH_SLOW_TESTS
+using ..TestUtils: alloc_test, @test_allocs, TEST_DIMS, WITH_3D_TESTS, WITH_SLOW_TESTS,
+                   _stencil_op!, _STENCIL_FAMILIES
 
 # The in-place forms of every directional operator.
 #
@@ -476,6 +477,75 @@ end
                     end
                 end
                 @test alloc_test(g!, dest, uₕ) == 0
+            end
+        end
+
+        # Throws an `ArgumentError` and leaves every destination leaf bitwise as it was.
+        function untouched(f!, dest, uₕ)
+            outs = leaves(dest)
+            before = map(v -> copy(parent(v)), outs)
+            @test_throws ArgumentError f!(dest, uₕ)
+            return all(map((v, b) -> all(map(===, parent(v), b)), outs, before))
+        end
+
+        # A composite is checked leaf by leaf before its first leaf is written, so a later
+        # leaf failing a check leaves the destination unchanged (#1430). The leaves sit on
+        # non-uniform meshes. The second has 2 points, too few for a centered stencil; or a
+        # later destination leaf is on another grid with the same total; or the direction
+        # is past the second leaf's dimension.
+        @testset "Composite, later leaf fails" begin
+            rng = Xoshiro(1430)
+            rnd(Wₕ) = VectorElement(rand(rng, ndofs(Wₕ)), Wₕ)
+            line(n) = gridspace(mesh(domain(interval(0.0, 1.0)), n, false))
+            plane(n) = gridspace(mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), n,
+                (false, false)))
+            A, B, C = line(9), line(13), line(2)
+            P46, P64 = plane((4, 6)), plane((6, 4))
+            # one operator per family reaching `_apply_componentwise!`, two centered
+            fams = WITH_SLOW_TESTS ? (_STENCIL_FAMILIES..., :S₊, :S₋) :
+                   (:D₋, :diff₋, :M, :Mc, :S₊, :Dc, :D̽)
+            for fam in fams
+                @testset "$fam" begin
+                    @test untouched(_stencil_op!(fam, 1), rnd(A × A × B), rnd(A × B × A))
+                    @test untouched(_stencil_op!(fam, 2), rnd(P46 × P64), rnd(P46 × P46))
+                    fam in (:Dc, :D̽) &&
+                        @test untouched(_stencil_op!(fam, 1), rnd(A × C), rnd(A × C))
+                end
+            end
+            for g! in (Bramble.∇cₕ!, Bramble.∇̃ₕ!, Bramble.∇̽ₕ!)
+                @testset "$g!" begin
+                    @test untouched(g!, rnd(A × A × B), rnd(A × B × A))
+                    @test untouched(g!, (rnd(P46 × P64), rnd(P46 × P46)), rnd(P46 × P46))
+                    g! === Bramble.∇̃ₕ! || @test untouched(g!, rnd(A × C), rnd(A × C))
+                end
+            end
+            L24 = line(24)
+            @test untouched(Bramble.D₋ᵧ!, rnd(P46 × L24), rnd(P46 × L24))
+        end
+
+        # The same one level down: with 2 points along one direction, the centered and
+        # cross-weighted gradient, divergence, curl and strain throw before writing any
+        # destination, whichever direction is the short one (#1430).
+        @testset "Short direction, nothing written" begin
+            rng = Xoshiro(1431)
+            short_forms = (
+                (Bramble.∇cₕ!, :grad, :scalar), (Bramble.∇̽ₕ!, :grad, :scalar),
+                (Bramble.divcₕ!, :scalar, :field), (Bramble.div̽ₕ!, :scalar, :field),
+                (Bramble.curlcₕ!, :curl, :field), (Bramble.curl̽ₕ!, :curl, :field),
+                (Bramble.εcₕ!, :strain, :field), (Bramble.ε̽ₕ!, :strain, :field)
+            )
+            for D in filter(>=(2), TEST_DIMS), s in 1:D
+
+                Ω = D == 2 ? domain(interval(0.0, 1.0) × interval(0.0, 1.0)) :
+                    domain(box((0.0, 0.0, 0.0), (1.0, 1.0, 1.0)))
+                Wₕ = gridspace(mesh(Ω, ntuple(d -> d == s ? 2 : 4 + d, D), ntuple(_ -> false, D)))
+                rnd() = VectorElement(rand(rng, ndofs(Wₕ)), Wₕ)
+                u, F = rnd(), ntuple(_ -> rnd(), D)
+                for (f!, kind, src) in short_forms
+                    @testset "$f! $(D)D, 2 points along $s" begin
+                        @test untouched(f!, build(rnd, shape(kind, D)), src === :scalar ? u : F)
+                    end
+                end
             end
         end
 

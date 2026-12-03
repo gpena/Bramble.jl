@@ -63,35 +63,48 @@ end
     policy, _shift_band!, out, in_ref, dims, dir, dim_val)
 @noinline _shift_engine!(::GpuPolicy, out, in_ref, dims, dir, dim_val) = _throw_no_device_kernel(:shift)
 
-# The applicator `@operator_family` calls. A device-backed element on a host policy is
-# refused here too, before the host loop scalar-indexes it; a `GpuPolicy` space reaches
-# `_shift_engine!`'s refusal. The direction check matters because a `Val` past the mesh
-# dimension would otherwise make `_stencil_ranges` treat every point as both interior and
-# boundary and return all zeros.
+# The applicator `@operator_family` calls: `_check_shifted`, then the engine. A
+# device-backed element on a host policy is refused in the check, before the host loop
+# scalar-indexes it, and so is a `GpuPolicy` space, whose `_shift_engine!` refuses too. The
+# direction check matters because a `Val` past the mesh dimension would otherwise make
+# `_stencil_ranges` treat every point as both interior and boundary and return all zeros.
+@inline function _check_shifted(vₕ, uₕ, ::Val{DIM}) where {DIM}
+    _check_no_alias(vₕ, uₕ)
+    _check_same_grid(vₕ, uₕ)
+    (execution_policy(space(uₕ)) isa GpuPolicy ||
+     locality(typeof(vₕ.data)) isa DeviceLocality ||
+     locality(typeof(uₕ.data)) isa DeviceLocality) && _throw_no_device_kernel(:shift)
+    _check_stencil_dim(DIM, length(_grid_dims(uₕ)))
+    return nothing
+end
+
+@inline function _shifted_unchecked!(vₕ, uₕ, dir::GridDirection, dim_val::Val)
+    _shift_engine!(execution_policy(space(uₕ)), vₕ.data, uₕ.data, _grid_dims(uₕ), dir, dim_val)
+    return vₕ
+end
+
 @inline function _apply_shifted!(
         vₕ::VectorElement{<:ScalarGridSpace},
         uₕ::VectorElement{<:ScalarGridSpace},
         dir::GridDirection,
-        ::Val{DIM}
-) where {DIM}
-    _check_no_alias(vₕ, uₕ)
-    _check_same_grid(vₕ, uₕ)
-    (locality(typeof(vₕ.data)) isa DeviceLocality ||
-     locality(typeof(uₕ.data)) isa DeviceLocality) && _throw_no_device_kernel(:shift)
-    dims = _grid_dims(uₕ)
-    _check_stencil_dim(DIM, length(dims))
-    _shift_engine!(execution_policy(space(uₕ)), vₕ.data, uₕ.data, dims, dir, Val(DIM))
-    return vₕ
+        dim_val::Val
+)
+    _check_shifted(vₕ, uₕ, dim_val)
+    return _shifted_unchecked!(vₕ, uₕ, dir, dim_val)
 end
 
-# Componentwise, re-deriving each leaf's grid, as `_apply_averaged!` does.
+# Componentwise, re-deriving each leaf's grid and checking every leaf before the first is
+# written, as `_apply_averaged!` does.
 @inline function _apply_shifted!(
         vₕ::VectorElement{<:CompositeGridSpace},
         uₕ::VectorElement{<:CompositeGridSpace},
         dir::GridDirection,
         dim_val::Val
 )
-    _apply_componentwise!((v, u) -> _apply_shifted!(v, u, dir, dim_val), vₕ, uₕ)
+    _apply_componentwise!(
+        (v, u) -> _check_shifted(v, u, dim_val),
+        (v, u) -> _shifted_unchecked!(v, u, dir, dim_val), vₕ, uₕ
+    )
     return vₕ
 end
 

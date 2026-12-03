@@ -26,7 +26,7 @@ failures that have no cell are under "Open failures". A cell never reads `works`
 
 | Item | Value |
 |:--|:--|
-| Date | 2026-11-03 for the first matrix; the three-summand cells 2026-11-04; the cells changed in v4.2.2 and the compile table 2026-11-07; the ghost load and `Δₕ!` cells and the new `centered_difference!` cell 2026-11-08 and 2026-11-09; the cells changed in v4.2.4 2026-11-10, by the reproducers of the notes in `ad_reductions/` (the same calls as the cells); the geometric-input cells (`polygon`, `dirac`, `levelset`) and the ghost relation cells (`ghost_data`, `ghost_robin`) 2026-11-11, by the cells themselves, one child per policy and group; the solver cells (`factor_*`, `rank_one`, `fdm_*`, `gmg_*`, `chebyshev`) 2026-11-13, by the cells themselves, one child per policy and group; the cells of the v4.2.4 rest plan (`ghost_conormal`, `ghost_composite_relation`, `ghost_assemble_3d`, the polygon forward cells, `ghost_data` and `ghost_robin` under `CpuThreaded`, the level-set cells, the mesh copy cells) 2026-11-14, by the cells themselves; the forward halves of `gmg_load` and `gmg_coefficient` under `CpuThreaded` and `CpuPolyester` 2026-11-16 (v4.2.7), by the cells themselves |
+| Date | 2026-11-03 for the first matrix; the three-summand cells 2026-11-04; the cells changed in v4.2.2 and the compile table 2026-11-07; the ghost load and `Δₕ!` cells and the new `centered_difference!` cell 2026-11-08 and 2026-11-09; the cells changed in v4.2.4 2026-11-10, by the reproducers of the notes in `ad_reductions/` (the same calls as the cells); the geometric-input cells (`polygon`, `dirac`, `levelset`) and the ghost relation cells (`ghost_data`, `ghost_robin`) 2026-11-11, by the cells themselves, one child per policy and group; the solver cells (`factor_*`, `rank_one`, `fdm_*`, `gmg_*`, `chebyshev`) 2026-11-13, by the cells themselves, one child per policy and group; the cells of the v4.2.4 rest plan (`ghost_conormal`, `ghost_composite_relation`, `ghost_assemble_3d`, the polygon forward cells, `ghost_data` and `ghost_robin` under `CpuThreaded`, the level-set cells, the mesh copy cells) 2026-11-14, by the cells themselves; the forward halves of `gmg_load` and `gmg_coefficient` under `CpuThreaded` and `CpuPolyester` 2026-11-16 (v4.2.7), by the cells themselves; the `ghost_residual` cell 2026-12-03 (v4.3.2), by the cell itself |
 | Tree | branch `v4-2-4`, with the v4.2.4 AD fixes (the v4.2.2 cells were measured on `v4-2-2`); the 2026-11-11 cells on branch `v4-2-4-geometry` at 39f604bf, macbook; the solver cells on branch `v4-2-4-solvers` at 87a509f4, macbook; the 2026-11-14 cells on branch `v4-2-4-rest` at 4cbf6709 plus the cells' own commit, macbook |
 | Machine | Apple M2, Julia 1.13.3, on mains power |
 | Enzyme | 0.13.219 for the 2026-11-14 cells, the solver cells (2026-11-13), the 2026-11-11 cells, the v4.2.4 cells (2026-11-10) and for the ghost load, `Δₕ!` and `centered_difference!` cells (2026-11-08); 0.13.218 for the other v4.2.2 cells (2026-11-07), the newest in the depot, which a temporary environment without a manifest loads; 0.13.216 for the 2026-11-03 cells |
@@ -94,6 +94,7 @@ policy. Each Enzyme cell holds both modes, reverse then forward, unless it says 
 | ghost | `C^2` of a 2D ghost space, `Δₕ` on both components and a coupling term | works | works (was `IllegalTypeAnalysisException`, #1229) | not run | not run |
 | ghost | `Δₕ!` on a `GhostVector` | works | works | works | works |
 | ghost | `centered_difference!` on a `GhostVector` | works | works | works | works |
+| ghost | the residual `sd(du, u, p, t)` of a ghost `semidiscretize`, time-dependent relation data, `Δₕ` in the form | works | works | works | works |
 | sparse Jacobian | `AutoSparse` with `ast_sparsity_detector`, 1D diffusion residual | works | works | works | works |
 | polygon | the datum `p₁ x₁ + p₂ x₂²` of `polygon_spaces`, mesh built outside the function | works | works (forward was `MethodError`, #1212) | works | works |
 | polygon | the coefficient and load of a form on the `polygon_spaces`, datum fixed | works | works (forward was `MethodError`, #1212) | works | works |
@@ -196,6 +197,7 @@ so a sparse cell's verdict is its inner backend's.
 
 ## Accepted limits
 
+- **Forward mode ends the process when the call to a ghost semidiscretisation's residual is dynamic.** The `ghost_residual` cell infers every type in `sd(du, u, p, t)` and matches ForwardDiff to 3e-16 in both modes. Called through a value Julia cannot infer, the same residual segfaults in forward mode (gpena/Bramble.jl#1434). `test/ext/enzyme_upstream_pins.jl` pins that call (EnzymeAD/Enzyme.jl#4142).
 - **`idxs` must be unique.** A sweep over repeated indices has no defined reverse.
 - **A closure that reaches `v` only through a global gets no gradient.** Per-slab Enzyme
   compilations treat a global as constant. `test/ext/enzyme_threaded_ext.jl` pins it with a

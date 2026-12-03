@@ -320,6 +320,7 @@ function _divergence_entry!(vₕ, uₕ, dir, op::String)
     _check_field_grid(comps)
     _check_dest_grid(vₕ, first(comps))
     _check_dest_alias(vₕ, comps)
+    _precheck_all(dir, mesh(Wₕ), Val(D))
     _divergence!(vₕ, comps, Wₕ, dir, Val(D))
     return vₕ
 end
@@ -352,14 +353,26 @@ end
 
 @inline _accumulate_direction!(pol, vₕ, comps, Ωₕ, dims, dir, ::Val{0}, ::Val{D}) where {D} = nothing
 
-# One direction's term `s * D(u)`, added into `out` over the bands of `pol`.
+# One direction's term `s * D(u)`, added into `out` over the bands of `pol`. Its point
+# check has been run by `_precheck_all` at the entry point, before anything was written.
 @inline function _accumulate_one!(
         pol, out, u, Ωₕ, dims, dir::GridDirection, ::Val{d}, s) where {d}
-    sub = Ωₕ(d)
-    _precheck(dir, sub, d)
-    return _run_bands!(pol, _difference_band!, out, u, _derivative_spacings(dir, sub), dims,
+    return _run_bands!(pol, _difference_band!, out, u, _derivative_spacings(dir, Ωₕ(d)), dims,
         dir, Val(d), _AddScaled(s))
 end
+
+# The point check of every direction of `Ωₕ`, run where the scalar-source operators enter,
+# beside their destination checks and before any `fill!` or engine call: checking a
+# direction only on reaching it left the directions before it written, or the destination
+# zeroed, when it threw (gpena/Bramble.jl#1430). Only `Centered` and `CrossWeighted` have a
+# check (`_precheck`). Recursion on `Val(d)`, as in `_accumulate_direction!`.
+@inline function _precheck_all(dir, Ωₕ, ::Val{d}) where {d}
+    _precheck(dir, Ωₕ(d), d)
+    _precheck_all(dir, Ωₕ, Val(d - 1))
+    return nothing
+end
+
+@inline _precheck_all(dir, Ωₕ, ::Val{0}) = nothing
 
 # --- Curl ----------------------------------------------------------------------------- #
 
@@ -441,6 +454,7 @@ function _curl!(vₕ::VectorElement, uₕ, dir, op::String)
     dims = npoints(Ωₕ, Tuple)
     _check_field_arity(comps, Val(2), op)
     _check_field_grid(comps)
+    _precheck_all(dir, Ωₕ, Val(2))
 
     out = parent(vₕ)
     if _is_device(out)
@@ -465,6 +479,7 @@ function _curl!(vₕ::NTuple{3, VectorElement}, uₕ, dir, op::String)
     dims = npoints(Ωₕ, Tuple)
     _check_field_arity(comps, Val(3), op)
     _check_field_grid(comps)
+    _precheck_all(dir, Ωₕ, Val(3))
 
     outs = map(parent, vₕ)
     if _is_device(outs[1])
@@ -680,12 +695,11 @@ end
     return nothing
 end
 
-# `ε_ii = D_i(u_i)` for the host-only families, after the direction's own point check.
+# `ε_ii = D_i(u_i)` for the host-only families. `_strain_entry!` has run every direction's
+# point check.
 @inline function _strain_diag!(pol, dest, comps, Ωₕ, dims, dir, ::Val{i}) where {i}
-    sub = Ωₕ(i)
-    _precheck(dir, sub, i)
     _difference_engine!(
-        pol, parent(dest[i][i]), parent(comps[i]), _derivative_spacings(dir, sub), dims, dir, Val(i)
+        pol, parent(dest[i][i]), parent(comps[i]), _derivative_spacings(dir, Ωₕ(i)), dims, dir, Val(i)
     )
     return nothing
 end
@@ -725,8 +739,7 @@ end
 # One row (fixed `i`) of the tensor: the diagonal entry, then every off-diagonal pair
 # `(i, j)` with `j > i` (the mirror `(j, i)` is filled by the same call, `_strain_pair!`
 # writing both). Recursion on `Val(d)` rather than a loop over `1:D`, for the same boxing
-# reason `_accumulate_direction!` above is written this way. Rows run from `D` down, so
-# every direction a pair reads has passed its point check in an earlier diagonal.
+# reason `_accumulate_direction!` above is written this way.
 @inline function _strain_offdiag!(pol, dest, comps, Ωₕ, dims, dir, ::Val{i}, ::Val{j}) where {i, j}
     j > i && _strain_pair!(pol, dest, comps, Ωₕ, dims, dir, Val(i), Val(j))
     _strain_offdiag!(pol, dest, comps, Ωₕ, dims, dir, Val(i), Val(j - 1))
@@ -817,6 +830,7 @@ function _strain_entry!(dest::NTuple{D, NTuple{D, VectorElement}}, uₕ, dir, op
     _check_dest_grid(dest, first(comps))
     _check_dest_alias(dest, comps)
     _check_dest_distinct(dest, op)
+    _precheck_all(dir, Ωₕ, Val(D))
     _strain_rows!(execution_policy(Wₕ), dest, comps, Ωₕ, npoints(Ωₕ, Tuple), dir, Val(D), Val(D))
     return dest
 end
@@ -871,28 +885,43 @@ A composite `uₕ` is differenced one leaf at a time, each leaf on its own mesh,
 does. Allocates nothing. No destination may alias `uₕ` or another destination.
 """
 function ∇cₕ!(dest, uₕ::VectorElement)
-    _check_host_only(dest, :centered, "∇cₕ!")
-    Ωₕ = mesh(space(uₕ))
-    D = dim(Ωₕ)
-    outs = dest isa VectorElement ? (dest,) : dest
-    length(outs) == D || _throw_field_arity(length(outs), D, "∇cₕ!")
-    _check_dest_distinct(outs, "∇cₕ!")
-    _check_dest_grid(dest, uₕ)
-    _check_dest_alias(dest, (uₕ,))
-    _centered_gradient!(
-        execution_policy(space(uₕ)), outs, parent(uₕ), Ωₕ, npoints(Ωₕ, Tuple), Centered(), Val(D)
-    )
+    _check_gradient(dest, uₕ, Centered(), :centered, "∇cₕ!")
+    _gradient_unchecked!(dest, uₕ, Centered())
     return dest
 end
 
-∇cₕ!(dest, uₕ::VectorElement{<:CompositeGridSpace}) = _gradient_componentwise!(∇cₕ!, dest, uₕ, "∇cₕ!")
+∇cₕ!(dest, uₕ::VectorElement{<:CompositeGridSpace}) = _gradient_componentwise!(
+    dest, uₕ, Centered(), :centered, "∇cₕ!")
+
+# The checks `∇cₕ!`, `∇̽ₕ!` and `∇̃ₕ!` run on a scalar `uₕ` before they write, every
+# direction's point check included. A composite runs them on every leaf before writing any.
+# `family` and `op` name the operator in the errors.
+@inline function _check_gradient(dest, uₕ, dir, family::Symbol, op::String)
+    _check_host_only(dest, family, op)
+    Ωₕ = mesh(space(uₕ))
+    D = dim(Ωₕ)
+    outs = dest isa VectorElement ? (dest,) : dest
+    length(outs) == D || _throw_field_arity(length(outs), D, op)
+    _check_dest_distinct(outs, op)
+    _check_dest_grid(dest, uₕ)
+    _check_dest_alias(dest, (uₕ,))
+    _precheck_all(dir, Ωₕ, Val(D))
+    return nothing
+end
+
+@inline function _gradient_unchecked!(dest, uₕ, dir)
+    Ωₕ = mesh(space(uₕ))
+    outs = dest isa VectorElement ? (dest,) : dest
+    _centered_gradient!(
+        execution_policy(space(uₕ)), outs, parent(uₕ), Ωₕ, npoints(Ωₕ, Tuple), dir, Val(dim(Ωₕ))
+    )
+    return nothing
+end
 
 # Shared by `∇cₕ!`, `∇̽ₕ!` and `∇̃ₕ!`: `dir` is `Centered()`, `CrossWeighted()` or `Star()`,
-# all over the raw spacings. `Star` has no point check.
+# all over the raw spacings. `_check_gradient` has run the point checks.
 @inline function _centered_gradient!(pol, outs, u, Ωₕ, dims, dir, ::Val{d}) where {d}
-    sub = Ωₕ(d)
-    _precheck(dir, sub, d)
-    _difference_engine!(pol, parent(outs[d]), u, spacings(sub), dims, dir, Val(d))
+    _difference_engine!(pol, parent(outs[d]), u, spacings(Ωₕ(d)), dims, dir, Val(d))
     _centered_gradient!(pol, outs, u, Ωₕ, dims, dir, Val(d - 1))
     return nothing
 end
@@ -900,18 +929,27 @@ end
 @inline _centered_gradient!(pol, outs, u, Ωₕ, dims, dir, ::Val{0}) = nothing
 
 # A composite's leaves may sit on different meshes, so `mesh(space(uₕ))`, the first leaf's,
-# cannot difference the whole parent. The parents are checked here, then each leaf goes
-# through `g!`'s scalar method with the matching leaf of every destination, and that call
-# checks the leaf grids and fetches each leaf's own mesh (gpena/Bramble.jl#79).
-@inline function _gradient_componentwise!(g!::F, dest, uₕ, op::String) where {F}
+# cannot difference the whole parent. The parents are checked here, then each leaf, with
+# the matching leaf of every destination, goes through the scalar method's checks, which
+# check the leaf grids and every direction of each leaf's own mesh (gpena/Bramble.jl#79).
+# Only once every leaf has passed is the first one written, so a call that throws leaves
+# every destination as it was (gpena/Bramble.jl#1430).
+@inline function _gradient_componentwise!(dest, uₕ, dir, family::Symbol, op::String)
     outs = dest isa VectorElement ? (dest,) : dest
     D = dim(mesh(space(uₕ)))
     length(outs) == D || _throw_field_arity(length(outs), D, op)
     _check_dest_distinct(outs, op)
     _check_dest_grid(dest, uₕ)
     _check_dest_alias(dest, (uₕ,))
-    map(components(uₕ), map(components, outs)...) do u, vs...
-        g!(dest isa VectorElement ? first(vs) : vs, u)
+    us, vss = components(uₕ), map(components, outs)
+    all(vs -> length(vs) == length(us), vss) || _throw_grid_mismatch_error(
+        length(parent(first(outs))), _grid_dims(first(outs)), length(parent(uₕ)), _grid_dims(uₕ)
+    )
+    map(us, vss...) do u, vs...
+        _check_gradient(dest isa VectorElement ? first(vs) : vs, u, dir, family, op)
+    end
+    map(us, vss...) do u, vs...
+        _gradient_unchecked!(dest isa VectorElement ? first(vs) : vs, u, dir)
     end
     return dest
 end
@@ -1081,19 +1119,13 @@ A composite `uₕ` is differenced one leaf at a time, each leaf on its own mesh,
 does. Allocates nothing. No destination may alias `uₕ` or another destination.
 """
 function ∇̃ₕ!(dest, uₕ::VectorElement)
-    _check_host_only(dest, :star, "∇̃ₕ!")
-    Ωₕ = mesh(space(uₕ))
-    D = dim(Ωₕ)
-    outs = dest isa VectorElement ? (dest,) : dest
-    length(outs) == D || _throw_field_arity(length(outs), D, "∇̃ₕ!")
-    _check_dest_distinct(outs, "∇̃ₕ!")
-    _check_dest_grid(dest, uₕ)
-    _check_dest_alias(dest, (uₕ,))
-    _centered_gradient!(execution_policy(space(uₕ)), outs, parent(uₕ), Ωₕ, npoints(Ωₕ, Tuple), Star(), Val(D))
+    _check_gradient(dest, uₕ, Star(), :star, "∇̃ₕ!")
+    _gradient_unchecked!(dest, uₕ, Star())
     return dest
 end
 
-∇̃ₕ!(dest, uₕ::VectorElement{<:CompositeGridSpace}) = _gradient_componentwise!(∇̃ₕ!, dest, uₕ, "∇̃ₕ!")
+∇̃ₕ!(dest, uₕ::VectorElement{<:CompositeGridSpace}) = _gradient_componentwise!(
+    dest, uₕ, Star(), :star, "∇̃ₕ!")
 
 """
     diṽₕ(uₕ) -> VectorElement
@@ -1296,21 +1328,15 @@ A composite `uₕ` is differenced one leaf at a time, each leaf on its own mesh,
 does. Allocates nothing. No destination may alias `uₕ` or another destination.
 """
 function ∇̽ₕ!(dest, uₕ::VectorElement)
-    _check_host_only(dest, :centered, "∇̽ₕ!")
-    Ωₕ = mesh(space(uₕ))
-    D = dim(Ωₕ)
-    outs = dest isa VectorElement ? (dest,) : dest
-    length(outs) == D || _throw_field_arity(length(outs), D, "∇̽ₕ!")
-    _check_dest_distinct(outs, "∇̽ₕ!")
-    _check_dest_grid(dest, uₕ)
-    _check_dest_alias(dest, (uₕ,))
-    _centered_gradient!(
-        execution_policy(space(uₕ)), outs, parent(uₕ), Ωₕ, npoints(Ωₕ, Tuple), CrossWeighted(), Val(D)
-    )
+    _check_gradient(dest, uₕ, CrossWeighted(), :centered, "∇̽ₕ!")
+    _gradient_unchecked!(dest, uₕ, CrossWeighted())
     return dest
 end
 
-∇̽ₕ!(dest, uₕ::VectorElement{<:CompositeGridSpace}) = _gradient_componentwise!(∇̽ₕ!, dest, uₕ, "∇̽ₕ!")
+function ∇̽ₕ!(dest, uₕ::VectorElement{<:CompositeGridSpace})
+    _gradient_componentwise!(
+        dest, uₕ, CrossWeighted(), :centered, "∇̽ₕ!")
+end
 
 """
     div̽ₕ(uₕ) -> VectorElement
