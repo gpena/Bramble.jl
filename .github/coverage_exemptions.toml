@@ -150,6 +150,15 @@ methods = ["_probe_point_value(pts::AbstractVector"]
 reason = "device-only: the non-Array method of the probe, reached only when points(Ωₕ) is device-resident; a host mesh's Array takes the _probe_point_value(::Array, ...) method."
 
 [[exempt_function]]
+path = "src/operators/restriction.jl"
+methods = [
+    "_no_device_kernel_error(::Val{:centered}",
+    "_no_device_kernel_error(::Val{:star}",
+    "_no_device_kernel_error(::Val{:centered_average}",
+]
+reason = "device-only: the refusal messages of the centered, tilde and centered-average operators, thrown only by _throw_no_device_kernel on a device-resident grid function; no device array is in the test environment. The :shift method stays measured, as the shift tests reach it."
+
+[[exempt_function]]
 path = "src/utils/device_kernels.jl"
 methods = ["_host_array(::DeviceLocality, v::AbstractArray"]
 reason = "device-only: the ::DeviceLocality method takes device-resident storage (the HostLocality method serves every host array); no device array is in the test environment."
@@ -279,6 +288,23 @@ reason = "uncounted: Julia's line table has no counter for a one-line inlined me
 path = "src/ast/stencil_pattern.jl"
 methods = ["_stencil_margin(op::_LeafNode)"]
 reason = "uncounted: Julia's line table has no counter for a one-line inlined method returning a constant; a test calls it on the trial and test leaves (test/form/bilinear.jl, `_stencil_margin reads composed reach`)"
+
+[[exempt_function]]
+path = "src/ast/simplifier.jl"
+methods = [
+    "_folds(::_MinusOne)",
+    "_fold_mul(::_MinusOne, ::_MinusOne)",
+    "_unsigned_parts(::Type)",
+    "_unsigned_parts(::Type{<:Union",
+    "_signed_parts(::Type)",
+    "_signed_parts(::Type{<:Union",
+    "_integer_complex(::Type)",
+    "_integer_complex(::Type{<:Complex",
+    "_any_dirac(::DiracSource)",
+    "_any_dirac(::Any)",
+    "_lowered_scalar(::_MinusOne",
+]
+reason = "uncounted: Julia's line table has no counter for a one-line inlined method returning a constant, and each is called with its own answer asserted (test/form/simplifier.jl, `fold helpers called out of line`), as well as by every form with a sign, an unsigned scale or a dirac source."
 
 [[exempt_function]]
 path = "src/operators/projection.jl"
