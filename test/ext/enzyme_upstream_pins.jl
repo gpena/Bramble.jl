@@ -7,7 +7,7 @@ module ExtEnzymeUpstreamPinsTests
 # worktree, run the test file that pinned it, and only then delete it and its pin
 # (.claude/skills/bramble-code-review/upstream-workarounds.md).
 #
-# Two kinds of pin:
+# Three kinds of pin:
 #
 # - A revert pin runs Bramble in a child process with one workaround undone at load time,
 #   and checks the call that needed it. It flips only when Bramble itself no longer needs
@@ -15,6 +15,9 @@ module ExtEnzymeUpstreamPinsTests
 #   loop passed on Enzyme 0.13.219 while Bramble's own entries still aborted.
 # - A bare pin runs an upstream reproducer with no Bramble in it, the one an upstream issue
 #   quotes.
+# - A limit pin has no workaround to revert: it runs a Bramble case that crashes today as a
+#   `@test_broken`, and the same case with the upstream limit raised as a plain `@test`,
+#   which keeps the pin from passing for the wrong reason.
 #
 # A revert pin redefines one method inside `Bramble`, changing only the annotation or the
 # signature the workaround added; each names the line it copies. The child prints
@@ -225,6 +228,40 @@ const _CORNER_REVERSE = raw"""
     _report(_relerr(g, ref) <= 1e-8, "enzyme=$g forwarddiff=$ref")
     """
 
+# gpena/Bramble.jl#1434: nothing to revert. Forward mode through the residual of a ghost
+# semidiscretisation ends the process (signal 11, in `_lift_affine!`) when the closure's call
+# `sd(du, B * p, nothing, 0.7)` is dynamic, here because `n` is reassigned after the capture
+# and so boxed. `sd` is 1640 bytes: past byte 512 the type analysis gives the shadow that
+# `runtime_generic_fwd` builds for the call NULL where the space and the constraints sit
+# (EnzymeAD/Enzyme.jl#4142, the cause of #1159 and #1226). Inferred, the call is exact.
+# A user today keeps the call to the semidiscretisation inferred (no reassigned captures; a
+# function that returns the closure) or raises `Enzyme.API.maxtypeoffset!`. The control
+# runs the same script after `maxtypeoffset!(4096)` and must match ForwardDiff, so a script
+# that dies of a typo fails it. The child prints `PIN_REPLACED true` once its setup ran,
+# just before the Enzyme call. Copied from
+# docs/notes/internals/ad_reductions/1434_ghost_residual_forward.jl, which says more.
+const _GHOST_RESIDUAL_DYNAMIC = raw"""
+    rels(u) = (:xmin => ∂ₙ(u) => 0.0, :xmax => u + ∂ₙ(u) => (x, t) -> t * x[2],
+        :ymin => u => (x, t) -> sin(t) * x[1], :ymax => ∂ₙ(u) => 1.0)
+    function boxed_residual()
+        C = constrained(gridspace(_ghost_mesh(Serial(), (12, 13)); ghosts = (:xmin, :xmax, :ymax)),
+            rels)
+        sd = semidiscretize(form(C, C, (u, v) -> innerₕ(-Δₕ(u), v)),
+            form(C, v -> innerₕ(x -> 1.0 + x[1], v)))
+        n = Bramble.ndofs(C)
+        B = [sin(i + 3j) for i in 1:n, j in 1:4]
+        g = p -> (du = zeros(eltype(p), n); sd(du, B * p, nothing, 0.7); sum(abs2, du))
+        n = n + 0
+        return g
+    end
+    x = [0.5 + 0.3 * sin(k) for k in 1:4]
+    g = boxed_residual()
+    ref = ForwardDiff.gradient(g, x)
+    _replaced(true)
+    got = only(Enzyme.gradient(set_runtime_activity(Enzyme.Forward), Enzyme.Const(g), x))
+    _report(_relerr(got, ref) <= 1e-8, "relerr=$(_relerr(got, ref))")
+    """
+
 # Bare reproducer of #1159, in a child because it segfaults: a closure captures a struct
 # placed past byte 512, where Enzyme's type analysis stops (`maxtypeoffset`), and a dynamic
 # call reads a mutable object through it. Copied from
@@ -361,6 +398,16 @@ end
             replaced, ok = _pin(script; threads)
             @test replaced
             @test_broken ok
+        end
+
+        # gpena/Bramble.jl#1434, EnzymeAD/Enzyme.jl#4142: see `_GHOST_RESIDUAL_DYNAMIC`.
+        @testset "ghost residual, dynamic call (#1434)" begin
+            replaced, ok = _pin(_GHOST_RESIDUAL_DYNAMIC)
+            @test replaced
+            @test_broken ok
+            replaced, ok = _pin("Enzyme.API.maxtypeoffset!(4096)\n" * _GHOST_RESIDUAL_DYNAMIC)
+            @test replaced
+            @test ok
         end
 
         # --- Bare pins --------------------------------------------------------------------- #
