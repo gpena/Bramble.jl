@@ -1380,4 +1380,155 @@ _sum_terms(op) = 1
                       innerₕ(u(2), v(2)))
 end
 
+# A sum holding a Dirac source splits so each term keeps its own weight: the Dirac term takes
+# none, the smooth one the cell measure (`_split_dirac_sum`). A scale left around the sum
+# after the lift, as in `-(a + b) / 2`, splits the same way. The reference is each source in
+# its own inner product, never the split itself.
+@testset "a sum holding a dirac splits per term" begin
+    Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (5, 6), (true, true))
+    Wₕ = gridspace(Ωₕ)
+    sf = source_function(x -> x[1] + 1, Val(2))
+    d = dirac((0.3, 0.4), 1.0)
+    part(s) = assemble(form(Wₕ, v -> innerₕ(s, v)))
+
+    l = form(Wₕ, v -> innerₕ(sf + d, v))
+    ast = resolve_form_ast(l)
+    @test ast isa OperatorAdd
+    @test ast.left_op isa LinearProduct && ast.right_op isa LinearProduct
+    @test assemble(l) ≈ part(sf) + part(d)
+    @test !(assemble(l) ≈ 2 .* part(sf))
+
+    # a scale around the sum: the whole sum splits and the scale stays outside it
+    scaled = form(Wₕ, v -> innerₕ(2 * (sf + 3 * d), v))
+    @test resolve_form_ast(scaled) isa OperatorScale
+    @test assemble(scaled) ≈ 2 .* (part(sf) .+ 3 .* part(d))
+
+    # two scales: the lift peels the sign, and the `1 // 2` stays around the sum
+    halved = form(Wₕ, v -> innerₕ(-(sf + d) / 2, v))
+    @test resolve_form_ast(halved) isa OperatorScale
+    @test assemble(halved) ≈ -(part(sf) .+ part(d)) ./ 2
+end
+
+# A shift is kept as built, but its operand is simplified first: when that changes the
+# operand, the shift is rebuilt around the new one with the same amount.
+@testset "shift rebuilt around its operand" begin
+    Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (5, 6), (true, true))
+    A = IdentityOperator(gridspace(Ωₕ))
+    s = simplify_ast(shift_op(2 * (3 * A), 1, 1))
+    @test s isa ShiftNode
+    @test s.inner_op isa OperatorScale && s.inner_op.scalar == 6
+    @test s.inner_op.inner_op === A
+    @test s.shift_amount == 1
+end
+
+# The sign survives `simplify_ast` inside a difference, which it does not descend into, and
+# `form` lowers it to `-1` there, in a linear product as in a bilinear one.
+@testset "sign inside a difference, linear form" begin
+    Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (5, 6), (true, true))
+    Wₕ = gridspace(Ωₕ)
+    sf = source_function(x -> x[1] + 1, Val(2))
+    lin(f) = assemble(form(Wₕ, v -> innerₕ(sf, f(v))))
+    @test lin(v -> D₋ₓ(-v)) ≈ -lin(D₋ₓ)
+    @test !(lin(v -> D₋ₓ(-v)) ≈ lin(D₋ₓ))
+end
+
+# The helpers that decide folding read the types alone, so a form reaches them inlined or
+# folded away and a one-line body leaves no counter. Calls through a `Ref{Any}` compile each
+# out of line, on types no form here builds, and pin what they answer.
+@testset "fold helpers called out of line" begin
+    dyn(x) = Ref{Any}(x)[]
+    m = dyn(Bramble._MinusOne())
+    folds, fold_mul = Bramble._folds, Bramble._fold_mul
+
+    @test folds(dyn(Float32(1))) === true
+    @test folds(dyn(Complex{Int8}(1, 2))) === true
+    @test folds(dyn(1 // 3)) === false
+    @test folds(dyn(Ref(1.0))) === false
+    @test folds(m) === true
+    @test folds(dyn(Int8(1)), dyn(Int16(2))) === true
+    @test folds(dyn(Int8(1)), dyn(UInt8(2))) === false
+    @test folds(m, dyn(UInt16(2))) === false
+    @test folds(m, dyn(Int16(2))) === true
+    @test folds(dyn(1 // 3), dyn(Int16(2))) === false
+
+    @test fold_mul(dyn(Float32(1.5)), dyn(Float32(2))) === Float32(3)
+    @test fold_mul(dyn(Int16(3)), dyn(Int16(4))) === Int16(12)
+    @test_throws OverflowError fold_mul(dyn(typemax(Int16)), dyn(Int16(2)))
+    @test fold_mul(m, m) === 1
+    @test fold_mul(m, dyn(Float32(3.5))) === Float32(-3.5)
+    @test fold_mul(dyn(Float32(2.5)), m) === Float32(-2.5)
+    @test fold_mul(m, dyn(Int16(5))) === -5  # the sign is the `Int` -1, so `Int` out
+
+    for T in (UInt8, UInt16, Complex{UInt8})
+        @test Bramble._unsigned_parts(dyn(T)) === true
+        @test Bramble._signed_parts(dyn(T)) === false
+    end
+    for T in (Int8, Int16, Complex{Int8}, typeof(m))
+        @test Bramble._unsigned_parts(dyn(T)) === false
+        @test Bramble._signed_parts(dyn(T)) === true
+    end
+    for T in (Float32, Bool, ComplexF32)
+        @test Bramble._unsigned_parts(dyn(T)) === false
+        @test Bramble._signed_parts(dyn(T)) === false
+    end
+    @test Bramble._integer_complex(dyn(Complex{Int8})) === true
+    @test Bramble._integer_complex(dyn(Complex{UInt8})) === true
+    @test Bramble._integer_complex(dyn(Int8)) === false
+    @test Bramble._integer_complex(dyn(ComplexF32)) === false
+
+    clash = Bramble._sign_clash_types
+    @test clash(dyn(Int8), dyn(UInt8)) === true
+    @test clash(dyn(UInt8), dyn(typeof(m))) === true
+    @test clash(dyn(Complex{Int8}), dyn(Complex{UInt8})) === true
+    @test clash(dyn(Int8), dyn(Int16)) === false
+    @test clash(dyn(Float32), dyn(UInt8)) === false
+    @test clash(dyn(Complex{Int8}), dyn(Complex{Int16})) === false
+
+    # the class of a subtree that names no component, and the dirac test on a plain node
+    @test Bramble._component_class(dyn(Bramble.TestSide()), dyn(3)) === nothing
+    @test Bramble._component_class(dyn(Bramble.TrialSide()), dyn("x")) === nothing
+    @test Bramble._any_dirac(dyn(dirac((0.3, 0.4), 1.0))) === true
+    @test Bramble._any_dirac(dyn(3)) === false
+    @test Bramble._is_dirac(dyn(dirac((0.3, 0.4), 1.0) + dirac((0.6, 0.2), 2.0))) === true
+    @test Bramble._is_dirac(dyn(dirac((0.3, 0.4), 1.0) + source_function(x -> x[1], Val(2)))) ===
+          false
+
+    # the component a class names, or the class itself when it names none
+    @test Bramble._class_index(dyn(Bramble._ComponentClass{3}())) === 3
+    @test Bramble._class_index(dyn(nothing)) === nothing
+    @test Bramble._class_index(dyn(Bramble._MixedComponents())) isa Bramble._MixedComponents
+
+    # a zero piece stays zero under a grid-function scale, anything else is scaled
+    Ωₕ = mesh(domain(interval(0.0, 1.0)), 6, true)
+    W = gridspace(Ωₕ)
+    gₕ = Rₕ(W, x -> 1.0 + x[1])
+    A = IdentityOperator(W)
+    @test Bramble._grid_scale_piece(dyn(gₕ), dyn(ZeroOperator(W))) isa ZeroOperator
+    @test Bramble._grid_scale_piece(dyn(gₕ), dyn(A)) isa GridFunctionScale
+
+    # the sign lowers to the `Int` -1, any other scalar stays as it is
+    @test Bramble._lowered_scalar(m, dyn(Val(false))) === -1
+    @test Bramble._lowered_scalar(dyn(2.5f0), dyn(Val(false))) === 2.5f0
+end
+
+# A grid-function coefficient over a sum of products naming different components, where a
+# product keeps a scale after the lift (`r * (2 * v(1))` leaves `2 * v(1)` inside): the pieces
+# are simplified again, one `GridFunctionScale` over each. The reference scales each
+# product's trial function itself and writes the coefficient `6` out.
+@testset "grid scale over mixing sum of products" begin
+    Ωₕ = mesh(domain(interval(0.0, 1.0)), 8, true)
+    Bramble.change_points!(Ωₕ, collect(range(0.0, 1.0; length = 8)) .^ 1.4)
+    W = gridspace(Ωₕ)
+    V = W^Val(2)
+    gₕ = Rₕ(W, x -> 1.0 + x[1]^2)
+    r = Ref(3.0)
+    M(f) = Matrix(assemble(form(V, V, f)))
+    scaled = M((u, v) -> gₕ * (innerₕ(u(1), r * (2 * v(1))) + innerₕ(u(2), v(1))))
+    @test scaled ≈ M((u, v) -> innerₕ(gₕ * u(1), 6.0 * v(1)) + innerₕ(gₕ * u(2), v(1)))
+    @test !(scaled ≈ M((u, v) -> innerₕ(u(1), 6.0 * v(1)) + innerₕ(u(2), v(1))))
+    r[] = 5.0   # the `Ref` is read when assembling, so the form follows it
+    @test M((u, v) -> gₕ * (innerₕ(u(1), r * (2 * v(1))) + innerₕ(u(2), v(1)))) ≈
+          M((u, v) -> innerₕ(gₕ * u(1), 10.0 * v(1)) + innerₕ(gₕ * u(2), v(1)))
+end
+
 end # module FormSimplifierTests
