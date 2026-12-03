@@ -534,6 +534,10 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
             code, d_ad, d_cd, text = _child_gradient("loss_no_rule"; losses = CHILD_LOSS_NO_RULE)
             @test code == 0 || occursin("function failed verification", text) ||
                   occursin("No augmented forward pass found", text)
+            # Open upstream: EnzymeAD/Enzyme.jl#4160, reverse mode through sparse `A \ b`
+            # with no augmented forward pass for `umfpack_dl_defaults`. The reproducer is
+            # docs/notes/internals/ad_reductions/1418_umfpack_no_rule.jl. Closed history,
+            # gpena/Bramble.jl#1135 and EnzymeAD/Enzyme.jl#3961 (the CHOLMOD abort).
             @test_broken code == 0 && isapprox(d_ad, d_cd; rtol = 1e-3)
 
             # With keywords the rule keeps no factorisation, so it keeps `A` itself when the

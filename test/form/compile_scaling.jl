@@ -130,6 +130,46 @@ println(n, " ", a isa Bramble.BilinearForm)
     @test out[2] == "true"
 end
 
+# gpena/Bramble.jl#1419. A linear form of n restricted products took 3.8 s to compile at
+# n = 33 and 93 s at n = 65 (a90ed66d, `@snoop_inference` in a fresh process). Two
+# causes are pinned here. `_lower_sources` spliced each summand's whole field path into
+# its generated body, about n²/2 field reads: 691 lowered statements at n = 33 and 2403 at
+# n = 65, against 322 and 642 with each node read once. `form`'s split and `assemble`'s
+# walk recursed over the sum, one instance of `_split_restricted_products`,
+# `_needs_rewrite` and `_walk_summands` per partial sum: n = 65 after n = 33 added 96, and
+# 3 once both became generated bodies. A count cannot see the third cause, the inlined
+# sampling of every summand in one body, now out of line (`_lowered_summand`).
+const RESTRICTED_SUM_COUNT = raw"""
+using Bramble, Random
+using Bramble: restrict_to
+nspec(f) = sum(m -> count(!isnothing, Base.specializations(m)), methods(f); init = 0)
+walks = (Bramble._split_restricted_products, Bramble._needs_rewrite, Bramble._walk_summands)
+Random.seed!(774)
+W = gridspace(mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (9, 11), (false, false)))
+src(x) = 1.0 + x[1]
+mk(::Val{n}) where {n} = form(W,
+    v -> foldl(+, ntuple(k -> (k + 0.5) * innerₕ(src, restrict_to(:boundary, v)), Val(n))))
+go(n) = (l = mk(Val(n)); F = assemble(l); Bramble.assemble!(F, l); (l, F))
+go(3)
+l33, _ = go(33)
+c = sum(nspec, walks)
+l65, F = go(65)
+body(l) = length(only(code_lowered(Bramble._lower_sources, (typeof(l.ast), typeof(W)))).code)
+one = assemble(form(W, v -> innerₕ(src, restrict_to(:boundary, v))))
+println(sum(nspec, walks) - c, " ", body(l33), " ", body(l65), " ",
+    isapprox(F, sum(k -> k + 0.5, 1:65) .* one; rtol = 1e-12))
+"""
+
+@testset "Restricted sum walks stay flat (#1419)" begin
+    project = Base.active_project()
+    cmd = `$(Base.julia_cmd()) --startup-file=no --threads=1 --project=$project
+        -e $RESTRICTED_SUM_COUNT`
+    out = split(readchomp(cmd))
+    @test parse(Int, out[1]) <= 16
+    @test parse(Int, out[3]) <= 2.5 * parse(Int, out[2])
+    @test out[4] == "true"
+end
+
 # What #763's changes to `form` must not move. A scale over a sum whose terms name different
 # components is distributed by `_scale_over_sum` in one generated body, and the mesh checks
 # skip a term that holds nothing they read (`_reads_meshes`). Each form below is compared

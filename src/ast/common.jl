@@ -743,19 +743,52 @@ end
 # uses it too. Generators run in the world they were defined in, so it comes before both.
 function _lowered_sum_expr(f::Symbol, arg::Symbol, @nospecialize(T), path,
         kept = Returns(false))
+    body = Expr[]
+    result = _lowered_sum_expr!(body, f, arg, T, path, kept)
+    return Expr(:block, body..., result)
+end
+
+# Each node is read once into a local, from its parent's local: splicing the whole field
+# path into every summand's call gave a left-nested sum of n terms about n²/2 `getfield`s
+# on types of size up to n, and inference grew as n³ and more (gpena/Bramble.jl#1419).
+# `_bound_summands!` (below) reads a sum's nodes the same way for the flat walks.
+function _lowered_sum_expr!(body, f::Symbol, arg::Symbol, @nospecialize(T), path, kept)
     kept(T) && return path
     T <: OperatorAdd || return :($f($path, $arg))
-    return :(OperatorAdd(
-        $(_lowered_sum_expr(f, arg, fieldtype(T, :left_op), :($path.left_op), kept)),
-        $(_lowered_sum_expr(f, arg, fieldtype(T, :right_op), :($path.right_op), kept))))
+    k = length(body)
+    l, r, s = Symbol(:left_, k), Symbol(:right_, k), Symbol(:sum_, k)
+    push!(body, :($l = $path.left_op), :($r = $path.right_op))
+    left = _lowered_sum_expr!(body, f, arg, fieldtype(T, :left_op), l, kept)
+    right = _lowered_sum_expr!(body, f, arg, fieldtype(T, :right_op), r, kept)
+    push!(body, :($s = OperatorAdd($left, $right)))
+    return s
 end
+
+# Statements pushed to `body` that read the nodes of a sum of type `T`, reached as `path`,
+# into locals, each node once, and `leaves`, the `(local, type)` of each summand left to
+# right. A node is entered when `descend(type)` holds.
+function _bound_summands!(body, leaves, @nospecialize(T), path, descend)
+    descend(T) || return push!(leaves, (path, T))
+    k = length(body)
+    l, r = Symbol(:left_, k), Symbol(:right_, k)
+    push!(body, :($l = $path.left_op), :($r = $path.right_op))
+    _bound_summands!(body, leaves, fieldtype(T, :left_op), l, descend)
+    return _bound_summands!(body, leaves, fieldtype(T, :right_op), r, descend)
+end
+_is_concrete_sum(@nospecialize(T)) = isconcretetype(T) && T <: OperatorAdd
+
+# One summand lowered out of line. Inlined, the n summands' sampling made one body that
+# escape analysis and LLVM ran over whole: `_lower_sources` and `_lower_term` took 5.4 s
+# and 5.1 s of `@snoop_inference` at n = 65 restricted products, 0.24 s and 0.16 s out
+# of line (gpena/Bramble.jl#1419).
+@noinline _lowered_summand(op, space) = _lower_sources(op, space)
 
 # A sum whose type is not concrete cannot run the generator and takes the recursion, which
 # hands back `op` itself when no summand changed. The generated body needs no such check: a
 # sum rebuilt from unchanged summands is `===` to `op`.
 function _lower_sources(op::OperatorAdd, space)
     if @generated
-        return _lowered_sum_expr(:_lower_sources, :space, op, :op)
+        return _lowered_sum_expr(:_lowered_summand, :space, op, :op)
     else
         left = _lower_sources(op.left_op, space)
         right = _lower_sources(op.right_op, space)

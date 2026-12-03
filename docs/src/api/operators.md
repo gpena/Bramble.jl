@@ -12,6 +12,9 @@ A direction held in a variable indexes the vectorial operator: `∇ₕ[2]`, `∇
 `D₋ᵧ` are the same function, so `sum(innerₕ(∇ₕ[d](uₕ), ∇ₕ[d](uₕ)) for d in 1:D)` reads the
 same in 1D, 2D and 3D, and `dx, dy = ∇ₕ` destructures it. Indexing and destructuring work
 for `∇ₕ`, `∇₊ₕ`, `∇̃ₕ`, `∇cₕ`, `∇̽ₕ`, `jumpₕ`, `Mₕ`, `M₊ₕ`, `Mcₕ`, `S₊ₕ` and `S₋ₕ`.
+`Tuple(∇ₕ)` gives the three coordinate operators as a tuple and `collect(∇ₕ)` as a vector;
+`eltype(∇ₕ)` is `Any`. That vector holds only the three operators; use
+`collect(Function, ∇ₕ)` for one that takes more.
 With `⋅` and `×` from `LinearAlgebra`, the five gradients `∇ₕ`, `∇₊ₕ`, `∇̃ₕ`, `∇cₕ` and
 `∇̽ₕ` contract with a vector field to the divergence and the curl of their own family:
 `∇ₕ ⋅ uₕ` is `divₕ(uₕ)` and `∇ₕ × uₕ` is `curlₕ(uₕ)`. Inside a form only `∇ₕ`, `∇cₕ` and

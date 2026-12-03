@@ -311,8 +311,13 @@ end
 
         @test ∇ₕ[1] === Dₓ && ∇ₕ[2] === Dᵧ && ∇ₕ[3] === D₂
         @test firstindex(∇ₕ) == 1 && lastindex(∇ₕ) == 3
-        @test eltype(∇ₕ) === Function
+        # No `eltype` method: it would be an invalidation root (#1416).
+        @test eltype(∇ₕ) === Any
         @test collect(∇ₕ) == [Dₓ, Dᵧ, D₂]
+        @test collect(∇ₕ) isa Vector{Union{typeof(Dₓ), typeof(Dᵧ), typeof(D₂)}}
+        @test Tuple(∇ₕ) === (Dₓ, Dᵧ, D₂)
+        @test inner₊[2] === collect(inner₊)[2]
+        @test Tuple(inner₊) === (inner₊[1], inner₊[2], inner₊[3])
 
         @test_throws BoundsError ∇ₕ[0]
         @test_throws BoundsError ∇ₕ[4]
@@ -347,7 +352,22 @@ end
             @test (V[1], V[2], V[3]) === ops
             @test (V[:x], V[:y], V[:z]) === ops
             @test length(V) == 3
+            @test Tuple(V) === ops
+            @test collect(V) == collect(ops)
+            @test collect(V) isa Vector{Union{map(typeof, ops)...}}
+            # concrete results, inferred from the alias type alone
+            @test isconcretetype(only(Base.return_types(Tuple, (typeof(V),))))
+            @test only(Base.return_types(Tuple, (typeof(V),))) === typeof(ops)
+            Vc = only(Base.return_types(collect, (typeof(V),)))
+            @test isconcretetype(Vc) && eltype(Vc) === Union{map(typeof, ops)...}
         end
+        # `inner₊` is written by hand, not generated
+        ops = (Bramble.inner₊ₓ, Bramble.inner₊ᵧ, Bramble.inner₊₂)
+        @test Tuple(inner₊) === ops
+        @test only(Base.return_types(Tuple, (typeof(inner₊),))) === typeof(ops)
+        @test collect(inner₊) isa Vector{Union{map(typeof, ops)...}}
+        Vc = only(Base.return_types(collect, (typeof(inner₊),)))
+        @test isconcretetype(Vc) && eltype(Vc) === Union{map(typeof, ops)...}
     end
 end
 
