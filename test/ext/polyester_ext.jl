@@ -1233,13 +1233,14 @@ end
 # Mixed leaf policies, CpuThreaded beside CpuPolyester (the Threaded + Serial case
 # lives in test/form/threaded_replay.jl): whether a unit replays
 # is decided from the leaf its sweep walks, so a composite's leaves, or a cross-mesh form's two
-# meshes, may carry different policies. Each refill records, then replays, and agrees with the
-# same form on all-serial leaves over the same non-uniform meshes.
+# meshes, may carry different policies. The composite's leaves are distinct meshes on the same
+# points, since a pair across leaves needs one point set. Each refill records, then replays, and
+# agrees with the same form on all-serial leaves over the same non-uniform meshes.
 @testset "mixed policies: Threaded + Polyester" begin
     _rmesh(n, policy, seed) = (Random.seed!(seed);
         mesh(domain(interval(0.0, 1.0)), n, false; backend = backend(policy = policy)))
-    leaf(policy, seed) = gridspace(_rmesh(33, policy, seed))
-    comp(p1, p2) = Bramble.CompositeGridSpace((leaf(p1, 1), leaf(p2, 2)))
+    leaf(policy) = gridspace(_rmesh(33, policy, 1))
+    comp(p1, p2) = Bramble.CompositeGridSpace((leaf(p1), leaf(p2)))
     f(u, v) = innerₕ(u(1), v(1)) + innerₕ(D₋ₓ(u(2)), D₋ₓ(v(2))) +
               innerₕ(D₋ₓ(u(1)), v(2)) + innerₕ(u(2), D₋ₓ(v(1))) +   # pair across leaves
               innerₕ(D₋ₓ(u(2)), v(2)) + innerₕ(u(2), D₋ₓ(v(2)))     # pair on leaf 2
