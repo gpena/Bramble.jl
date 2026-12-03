@@ -1016,6 +1016,78 @@ end
     @test isapprox(d, 2.8 * S; rtol = 1e-6)
 end
 
+@testset "gmg: Dual vectors (#1413)" begin
+    # A Dual vector on a real hierarchy, through `ldiv!` and `\`, every cycle and every
+    # smoother: the value and each partial are run apart, so each equals the real run on that
+    # part, and a cycle or a sweep acts on the pair (iterate, right-hand side) part by part.
+    dual(v, p1, p2) = [ForwardDiff.Dual{_MGTag}(v[i], (p1[i], p2[i])) for i in eachindex(v)]
+    parts(y) = (ForwardDiff.value.(y), ForwardDiff.partials.(y, 1), ForwardDiff.partials.(y, 2))
+    DT = ForwardDiff.Dual{_MGTag, Float64, 2}
+    for policy in (Bramble.CpuSerial(), Bramble.CpuThreaded())
+        Ω = _mg_jitter_mesh(2, 17; bk = backend(; policy))
+        n = npoints(Ω)
+        Random.seed!(MG_SEED)
+        v, p1, p2, b0, q1, q2 = (randn(n) for _ in 1:6)
+        xD, bD = dual(v, p1, p2), dual(b0, q1, q2)
+        for cycle in (:V, :W, :FMG)
+            P = gmg_preconditioner(_mg_spd, Ω; cycle = cycle)
+            ref = (P \ v, P \ p1, P \ p2)
+            y = P \ xD
+            @test y isa Vector{DT} && parts(y) == ref
+            z = similar(xD)
+            @test ldiv!(z, P, xD) === z && parts(z) == ref
+            w = copy(xD)
+            @test ldiv!(P, w) === w && parts(w) == ref
+            @test_throws ArgumentError ldiv!(zeros(n), P, xD)
+            policy isa Bramble.CpuSerial && (yr = zeros(n); @test _mg_lalloc(yr, P, v) == 0 && yr == ref[1])
+        end
+        P = gmg_preconditioner(_mg_spd, Ω)
+        @test isapprox(ForwardDiff.jacobian(x -> P \ x, v), _mg_dense_inverse(P); rtol = 1e-11)
+        # fmg! ignores the iterate; v_cycle! and w_cycle! are affine in (x, b).
+        zD = zeros(DT, n)
+        @test parts(fmg!(zD, P, bD)) == (fmg!(zeros(n), P, b0), fmg!(zeros(n), P, q1), fmg!(zeros(n), P, q2))
+        for cyc in (v_cycle!, w_cycle!)
+            # right-hand side only
+            @test parts(cyc(zeros(DT, n), P, bD)) ==
+                  (cyc(zeros(n), P, b0), cyc(zeros(n), P, q1), cyc(zeros(n), P, q2))
+            # iterate only
+            @test parts(cyc(copy(xD), P, b0)) ==
+                  (cyc(copy(v), P, b0), cyc(copy(p1), P, zeros(n)), cyc(copy(p2), P, zeros(n)))
+            # both
+            @test parts(cyc(copy(xD), P, bD)) ==
+                  (cyc(copy(v), P, b0), cyc(copy(p1), P, q1), cyc(copy(p2), P, q2))
+            xs = copy(xD)
+            @test cyc(xs, P, bD) === xs
+        end
+        # A real iterate cannot hold the result of a Dual right-hand side.
+        for f in (v_cycle!, w_cycle!, fmg!)
+            @test_throws ArgumentError f(zeros(n), P, bD)
+        end
+        # Smoothers, on a non-uniform form with variable diffusion.
+        a = _mg_smoother_form(2, (17, 13))
+        m = ndofs(trial_space(a))
+        v, p1, p2, b0, q1, q2 = (randn(m) for _ in 1:6)
+        xD, bD = dual(v, p1, p2), dual(b0, q1, q2)
+        op = matrix_free_operator(a; policy)
+        for s in (jacobi_smoother(op; sweeps = 2), chebyshev_smoother(op; degree = 3), red_black_gauss_seidel(op))
+            ref = (smooth!(s, copy(v), b0), smooth!(s, copy(p1), q1), smooth!(s, copy(p2), q2))
+            @test parts(smooth!(s, copy(xD), bD)) == ref
+            @test parts(smooth!(s, copy(xD), b0)) ==
+                  (ref[1], smooth!(s, copy(p1), zeros(m)), smooth!(s, copy(p2), zeros(m)))
+            @test parts(smooth!(s, zeros(DT, m), bD)) ==
+                  (smooth!(s, zeros(m), b0), smooth!(s, zeros(m), q1), smooth!(s, zeros(m), q2))
+            xs = copy(xD)
+            @test smooth!(s, xs, bD) === xs
+            @test_throws ArgumentError smooth!(s, zeros(m), bD)
+            policy isa Bramble.CpuSerial && @test _mg_salloc(s, copy(v), b0) == 0
+        end
+        s = red_black_gauss_seidel(op)
+        @test parts(smooth!(s, copy(xD), bD; reverse = true)) ==
+              (smooth!(s, copy(v), b0; reverse = true), smooth!(s, copy(p1), q1; reverse = true),
+            smooth!(s, copy(p2), q2; reverse = true))
+    end
+end
+
 @testset "gmg: threaded cycles agree" begin
     policies = (Parallel(),)
     for policy in policies, (D, n) in filter(c -> c[1] in TEST_DIMS, ((2, 33), (3, 9)))
