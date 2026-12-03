@@ -551,7 +551,7 @@ function ldiv!(y::AbstractVector, P::GMGPreconditioner, x::AbstractVector)
     _ldiv_by_parts(P, y, x) && return _ldiv_by_parts!(y, P, x)
     yd, xd = _mf_data(y), _mf_data(x)
     Base.require_one_based_indexing(yd, xd)
-    if _dual_by_parts(eltype(P), eltype(xd))
+    if _dual_by_parts(eltype(P), eltype(xd)) || _dual_by_parts(eltype(P), eltype(yd))
         return _apply_by_parts!((yr, w) -> _gmg_ldiv!(yr, P, w), eltype(P), "ldiv!",
             ("`y`", "`x`"), y, x)
     end

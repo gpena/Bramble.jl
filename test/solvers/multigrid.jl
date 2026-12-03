@@ -1039,6 +1039,9 @@ end
             w = copy(xD)
             @test ldiv!(P, w) === w && parts(w) == ref
             @test_throws ArgumentError ldiv!(zeros(n), P, xD)
+            # A Dual y takes the result of a real x: the real work vectors never hold y.
+            zD = zeros(DT, n)
+            @test ldiv!(zD, P, v) === zD && parts(zD) == (ref[1], zeros(n), zeros(n))
             policy isa Bramble.CpuSerial && (yr = zeros(n); @test _mg_lalloc(yr, P, v) == 0 && yr == ref[1])
         end
         P = gmg_preconditioner(_mg_spd, Ω)
