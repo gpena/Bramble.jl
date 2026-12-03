@@ -477,6 +477,10 @@ Apply the smoother `s` to the iterate `x` for `A x = b`, in place: the sweeps of
 one, only the task launches of each product with `A`. The work vectors live in `s`, so one
 smoother must not be used from two tasks at once.
 
+A `ForwardDiff.Dual` `x`, `b` or both on a real smoother are swept by parts: a sweep is
+affine in the pair `(x, b)`, so the value and each partial of the pair are swept apart and
+combined. That path allocates, and the work vectors of `s` stay real.
+
 The Jacobi and Chebyshev error propagators are polynomials in `D⁻¹A`, self-adjoint in the
 `A` inner product. A red-black sweep is forward Gauss-Seidel in the red-then-black ordering,
 and `reverse = true` runs each sweep black then red, its adjoint (backward Gauss-Seidel in
@@ -498,6 +502,8 @@ the same ordering).
 # Throws
 - `DimensionMismatch`: `x` or `b` has the wrong length.
 - `ArgumentError`: `x` or `b` is not 1-based, or the two may alias.
+- `ArgumentError`: `b` is a `ForwardDiff.Dual` vector and `x` a vector whose element type
+  cannot hold it, a `Float64` one say.
 
 # Examples
 One damped Jacobi sweep with `ω = 1/2` on the 1D Laplacian with its highest-frequency error
@@ -520,31 +526,52 @@ See also: [`AbstractSmoother`](@ref), [`jacobi_smoother`](@ref), [`chebyshev_smo
 function smooth! end
 
 function smooth!(s::JacobiSmoother, x::AbstractVector, b::AbstractVector)
-    xd, bd = _smoother_data(s, x, b)
+    return _smooth!(_jacobi_sweeps!, s, x, b)
+end
+
+function _jacobi_sweeps!(s::JacobiSmoother, xd, bd)
     op, dinv, r, ω = s.op, s.inv_diagonal, s.r, s.ω
     for _ in 1:(s.sweeps)
         _residual!(r, op, xd, bd)
         xd .+= ω .* dinv .* r
     end
-    return x
+    return xd
 end
 
 function smooth!(s::ChebyshevSmoother, x::AbstractVector, b::AbstractVector)
-    xd, bd = _smoother_data(s, x, b)
-    _chebyshev!(xd, s.op, bd, s.inv_diagonal, s.r, s.d, s.λmin, s.λmax, s.degree, false)
-    return x
+    return _smooth!(_chebyshev_sweep!, s, x, b)
+end
+
+function _chebyshev_sweep!(s::ChebyshevSmoother, xd, bd)
+    return _chebyshev!(xd, s.op, bd, s.inv_diagonal, s.r, s.d, s.λmin, s.λmax, s.degree, false)
 end
 
 function smooth!(
         s::RedBlackGaussSeidel, x::AbstractVector, b::AbstractVector; reverse::Bool = false
 )
-    xd, bd = _smoother_data(s, x, b)
+    return _smooth!(_rb_sweeps!, s, x, b, reverse)
+end
+
+function _rb_sweeps!(s::RedBlackGaussSeidel, xd, bd, reverse::Bool)
     op, dinv, r = s.op, s.inv_diagonal, s.r
     order = reverse ? (1, 0) : (0, 1)
     for _ in 1:(s.sweeps), colour in order
 
         _residual!(r, op, xd, bd)
         _rb_update!(xd, dinv, r, s.dims, colour)
+    end
+    return xd
+end
+
+# `sweep!(s, xd, bd, extra...)` on the raw storage of `x` and `b`. A `Dual` iterate or
+# right-hand side on a real smoother goes by parts (`_pair_by_parts!`): a sweep is affine in
+# the pair `(x, b)`, so the value and each partial are swept apart.
+@inline function _smooth!(sweep!::F, s::AbstractSmoother, x, b, extra...) where {F}
+    xd, bd = _smoother_data(s, x, b)
+    if _dual_by_parts(eltype(s), eltype(xd)) || _dual_by_parts(eltype(s), eltype(bd))
+        _pair_by_parts!((xr, br) -> sweep!(s, xr, br, extra...), eltype(s), "smooth!", xd, bd)
+    else
+        sweep!(s, xd, bd, extra...)
     end
     return x
 end

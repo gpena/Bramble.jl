@@ -54,6 +54,58 @@ function _ldiv_by_parts!(y::AbstractVector, P::AbstractMatrixFreePreconditioner,
     return y
 end
 
+# A vector the hierarchy's real work vectors cannot hold (#1413): a `ForwardDiff.Dual` one
+# on a real `P` or smoother. `T` is the element type of that preconditioner or smoother,
+# `X` that of the vector. A plain number always copies in as it is (`copyto!` converts), so
+# only a non-plain one is asked, and only against `promote_type`. Types only, so the real
+# path folds it away.
+@inline _dual_by_parts(::Type{T}, ::Type{X}) where {T, X} = !_plain_number(X) && !_holds(T, X)
+
+# `kernel!(yr, w)` is the real application, writing its result into `yr` and linear in `w`
+# (`ldiv!`, `fmg!`). `_solve_by_parts` runs it on the value and on each partial of the
+# `Dual` vector `x`, and `y` takes the recombined result: the `Dual` vector is never in the
+# real work vectors. `x` is read in full before `y` is written, so `y === x` is right. The
+# scratch `yr` takes the type of `T` and the part promoted, as the complex split does. `T`
+# is the preconditioner's element type; `what` and `roles` (the names of `y` and `x`) go in
+# the error a `y` that cannot hold `x` gets. Allocates.
+@noinline function _apply_by_parts!(kernel!::K, T::Type, what, roles, y, x) where {K}
+    yd, xd = _mf_data(y), _mf_data(x)
+    _holds(eltype(yd), eltype(xd)) || _throw_dual_into_real(what, roles, eltype(yd), eltype(xd))
+    sol = _solve_by_parts(xd) do w
+        yr = similar(w, promote_type(T, eltype(w)))
+        kernel!(yr, w)
+        return yr
+    end
+    copyto!(yd, sol)
+    return y
+end
+
+# `run!(xr, br)` is the real update of the iterate `xr` for the right-hand side `br`, in
+# place and affine in the pair with no constant (a cycle, a sweep). The pair is stacked in
+# one vector, so that `_solve_by_parts` splits the iterate and the right-hand side together:
+# the result is the value's run plus, in each partial, the run on the partials of both. A
+# real iterate cannot hold a `Dual` right-hand side's result. Allocates.
+@noinline function _pair_by_parts!(run!::K, T::Type, what, x, b) where {K}
+    _holds(eltype(x), eltype(b)) ||
+        _throw_dual_into_real(what, ("the iterate `x`", "the right-hand side `b`"), eltype(x), eltype(b))
+    n = length(x)
+    sol = _solve_by_parts(vcat(x, b)) do w
+        xr = similar(w, promote_type(T, eltype(w)), n)
+        copyto!(xr, 1, w, 1, n)
+        run!(xr, w[(n + 1):end])
+        return xr
+    end
+    copyto!(x, sol)
+    return x
+end
+
+@noinline function _throw_dual_into_real(what, roles, Y, X)
+    throw(ArgumentError(
+        "$what: $(roles[2]) has element type $X, which $(roles[1]), of element type $Y, " *
+        "cannot hold. Pass one whose element type holds $X.",
+    ))
+end
+
 """
     JacobiPreconditioner{T, V <: AbstractVector{T}} <: AbstractMatrixFreePreconditioner{T}
 

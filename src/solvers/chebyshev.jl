@@ -44,6 +44,8 @@ vectors are stored in `P`, so one `P` must not be applied from two tasks at once
 
 A real `P` applied to a complex `x` acts on its real and imaginary parts separately,
 `P⁻¹ x = P⁻¹ re(x) + i P⁻¹ im(x)`, and that application allocates its real scratch vectors.
+A `ForwardDiff.Dual` `x` is applied to its value and to each partial apart, likewise (see
+[`chebyshev_preconditioner`](@ref)).
 
 # Type parameters
 - `T`: The element type of `A`.
@@ -87,6 +89,12 @@ Eigenvalues below `λmax / ratio` are damped less, not lost, so `ratio` trades h
 polynomial reaches into the low spectrum against how flat it is on its interval. Construction
 allocates three vectors of length `ndofs` and, when `λmax` is not given, the four of
 [`max_eigenvalue_estimate`](@ref) with a preconditioner (two with Dirichlet rows).
+
+A `ForwardDiff.Dual` vector on a real `P` is not copied into the work vectors, which are
+real: `P \\ x` and `ldiv!` apply `P` to the value and to each partial and combine the
+results, which is the `Dual` result since `P⁻¹` is linear. That path allocates the real
+parts and the combined vector on every call; a real vector still allocates nothing.
+`ldiv!(y, P, x)` with a `Dual` `x` needs a `y` whose element type holds it.
 
 On a form over ghost spaces ([`GhostGridSpace`](@ref)), `A` is the reduced matrix
 `assemble(a)` returns, applied by [`matrix_free_operator`](@ref)`(a)`, and `D` its diagonal
@@ -187,8 +195,16 @@ function ldiv!(y::AbstractVector, P::ChebyshevPreconditioner, x::AbstractVector)
     yd = _mf_data(y)
     xd = _mf_data(x)
     Base.require_one_based_indexing(yd, xd)
-    _chebyshev!(yd, P.op, xd, P.inv_diagonal, P.r, P.d, P.λmin, P.λmax, P.degree, true)
+    if _dual_by_parts(eltype(P), eltype(xd))
+        return _apply_by_parts!((yr, w) -> _chebyshev_ldiv!(yr, P, w), eltype(P), "ldiv!",
+            ("`y`", "`x`"), y, x)
+    end
+    _chebyshev_ldiv!(yd, P, xd)
     return y
+end
+
+@inline function _chebyshev_ldiv!(yd, P::ChebyshevPreconditioner, xd)
+    return _chebyshev!(yd, P.op, xd, P.inv_diagonal, P.r, P.d, P.λmin, P.λmax, P.degree, true)
 end
 
 ldiv!(P::ChebyshevPreconditioner, x::AbstractVector) = ldiv!(x, P, x)
