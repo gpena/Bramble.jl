@@ -66,7 +66,7 @@ BrambleVTKSciMLExt = ["WriteVTK", "SciMLBase"]
 [compat]
 ADTypes = "1"
 AlgebraicMultigrid = "1, 2"
-AppleAccelerate = "0.7"
+AppleAccelerate = "0.7, 0.8"
 Aqua = "0.8"
 ChainRulesCore = "1"
 Enzyme = "0.13.220"
@@ -96,8 +96,8 @@ SparseMatricesCSR = "0.6"
 Sparspak = "0.3.10"
 SuiteSparse = "1"
 Supposition = "0.3"
-ThreadTeams = "2"
 Test = "1"
+ThreadTeams = "2"
 WriteVTK = "1"
 julia = "1.13"
 
