@@ -441,6 +441,27 @@ function build_ghost_load(policy, kind)
     return f, _start()
 end
 
+# The residual `sd(du, u, p, t)` of a ghost semidiscretisation, which a stiff integrator's
+# Jacobian differentiates, with time-dependent relation data (gpena/Bramble.jl#1434). The
+# call is inferred here, as in every cell. With a dynamic call, forward mode ends the
+# process; test/ext/enzyme_upstream_pins.jl pins that (EnzymeAD/Enzyme.jl#4142).
+function build_ghost_residual(policy, kind)
+    Ωₕ = ghost_mesh(policy, (7, 6))
+    C = constrained(gridspace(Ωₕ; ghosts = (:xmin, :xmax, :ymax)),
+        u -> (:xmin => ∂ₙ(u) => 0.0, :xmax => u + ∂ₙ(u) => (x, t) -> t * x[2],
+            :ymin => u => (x, t) -> sin(t) * x[1], :ymax => ∂ₙ(u) => 1.0))
+    sd = semidiscretize(form(C, C, (u, v) -> innerₕ(-Δₕ(u), v)),
+        form(C, v -> innerₕ(x -> 1.0 + x[1], v)))
+    n = ndofs(C)
+    B = _basis(n)
+    function f(p)
+        du = zeros(eltype(p), n)
+        sd(du, B * p, nothing, 0.7)
+        return sum(abs2, du)
+    end
+    return f, _start()
+end
+
 # The runtime operators on a `GhostVector`, in place.
 function build_ghost_runtime(policy, kind)
     C = _ghost_space(policy, kind)
@@ -824,6 +845,8 @@ const CELLS = (
     # Forward was `EnzymeNoDerivativeError` (gpena/Bramble.jl#1129), fixed in v4.2.2.
     cell(:pde_solve, "pde_solve", :solve, build_pde_solve),
     cell(:semidiscretize, "semidiscretize", :solve, build_semidiscretize),
+    # The ghost residual (gpena/Bramble.jl#1434), both modes under the three policies.
+    cell(:ghost_residual, "semidiscretize", :solve, build_ghost_residual, kinds = (:nonuniform,)),
     cell(:matrix_free, "matrix_free", :operators, build_matrix_free),
     cell(:kronecker, "kronecker", :operators, build_kronecker),
     # `Δₕ` in the form and the parameters in its coefficients (gpena/Bramble.jl#1152): both
