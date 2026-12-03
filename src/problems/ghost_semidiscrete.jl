@@ -23,6 +23,16 @@
 # state cannot hold (a `Dual`) goes to a twin, as on a plain space: a padded state of its
 # type, the forms rebound to it, and the operator's own `A` and `A_pad`, which the load reads.
 #
+# Buffers. The residual writes the padded load `F_pad`, the data buffer `g` of the closure
+# and, under `reassemble`, the padded matrix `A_pad`, so `semidiscretize` gives each
+# semidiscretisation its own: it stores copies of the two forms (`_private_copy`) with an
+# `A_pad`, an `F_pad` and an assembly cache of their own, and `GhostConstraints` holds the
+# `g` the closure's `_lift_affine!` fills. The padded expression, the spaces and the index
+# maps stay shared and are only read. The mass form is assembled once, and copied too when
+# the user passed it. Two tasks may so call `semidiscretize` and the residual on one pair of
+# forms, as on plain forms; `state`, `coefficients` and `update_coefficients!` still write
+# data the forms read, and stay one per task.
+#
 # Refused, each naming the alternative: the `dirichlet` keyword, a space keeping ghosts as
 # unknowns, a time-dependent operator built by a function, a form on a ghost space with
 # one on a plain space, and `semidiscretize_rhs`.
@@ -36,10 +46,13 @@ Source constraint carrier of a [`Semidiscretization`](@ref) on a constrained gho
 the source at `t` is `Eᵀ (F_pad(t) − A_pad d(t))`, `d(t)` written into the padded buffer `d`
 (unused on a space whose data do not depend on time, whose `d` is read directly). A time
 `d` cannot hold (a `ForwardDiff.Dual`) writes into a padded buffer and a data buffer of its
-own type in `promoted`, built at the first call at that type.
+own type in `promoted`, built at the first call at that type. The data buffer `g` is the
+carrier's own, so the space's stored one is never written.
 """
-struct GhostConstraints{DV <: AbstractVector}
+struct GhostConstraints{DV <: AbstractVector, G}
     d::DV
+    "the buffer for the data at `t`, at the space's element type; `nothing` on a static space."
+    g::G
     promoted::Dict{Type, Any}
 end
 
@@ -124,11 +137,18 @@ Base.@constprop :aggressive function semidiscretize(
     _check_ghost_semidiscrete_space(a, Cₕ, "a")
     _check_ghost_unknowns(Cₕ)
 
+    # The forms are copies with buffers of their own: the residual writes the padded load
+    # and, under `reassemble`, the padded matrix, and `assemble` refills the padded matrix
+    # below, so the user's forms may serve another semidiscretisation in another task.
+    a = _private_copy(a)
+    l = _private_copy(l)
     A = assemble(a)
     mform = mass === nothing ? _default_mass_form(Cₕ) : mass
     mform isa GhostBilinearForm ||
         _throw_ghost_semidiscrete_mixed(("a", a), ("l", l), ("mass", mform))
     _check_ghost_semidiscrete_space(mform, Cₕ, "mass")
+    # The default mass is built here; a given one may be assembled in another task.
+    mform = mass === nothing ? mform : _private_copy(mform)
     M = assemble(mform)
     _check_ghost_mass(mform.A_pad, Cₕ)
 
@@ -137,7 +157,7 @@ Base.@constprop :aggressive function semidiscretize(
     # a `Dual` or a complex number, widens it as `_closure_data_eltype` widens `d`.
     F = similar(l.F_pad, _closure_data_eltype(eltype(A), _pair_load_eltype(a, l, A)),
         ndofs(Cₕ))
-    constraints = GhostConstraints(similar(Cₕ.d), Dict{Type, Any}())
+    constraints = GhostConstraints(similar(Cₕ.d), _affine_buffer(Cₕ), Dict{Type, Any}())
 
     return Semidiscretization(
         a,
@@ -172,7 +192,7 @@ end
 # buffer `g`, both of its type, kept in `c.promoted`, so a warm call allocates nothing.
 @inline function _ghost_affine!(c::GhostConstraints, Cₕ::GhostGridSpace, td, t)
     S = _affine_eltype(Cₕ, t)
-    S === eltype(c.d) && return _lift_affine!(c.d, Cₕ, t)
+    S === eltype(c.d) && return _lift_affine!(c.d, Cₕ, t, c.g)
     D = Base.promote_op(similar, typeof(c.d), Type{S})
     G = Base.promote_op(similar, typeof(td.g0), Type{S})
     d, g = _promoted_affine(c, td, S)::Tuple{D, G}
