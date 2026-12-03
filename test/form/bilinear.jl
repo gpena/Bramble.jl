@@ -1513,12 +1513,22 @@ end
         end
     end
 
+    # A fixed stencil shifts a scale over a restriction by the restriction
+    # rule, which zeroes it outside the region before the scale: shifted as a
+    # scaled sum, an infinite scale gave 99 NaN entries, not 18.
+    let Iv = interval(zero(Float64), one(Float64))
+        W = gridspace(mesh(domain(Iv × Iv, :l => :left, :r => :right,
+                :c => _x1_lt_half),
+            (7, 9), (false, false); backend = backend(Float64)))
+        A = assemble(form(W, W, (u, v) -> innerₕ(u, Mₓ(Mₓ(Inf * R(:l, v))))))
+        @test count(isnan, nonzeros(A)) <= 18
+    end
     # A `BigFloat` scale allocates at every product, so no form holding one refills
     # 0 B; a sum's scalars are not converted to one (71808 B with `1 // 3` converted
     # to a `BigFloat`), and a `BigFloat` grid function over a restricted sum is not
     # padded to one length (816576 B padded against 557808 B on 7x9).
     for T in (Float32, Float64)
-        WITH_SLOW_TESTS || T === Float64 || continue
+        WITH_SLOW_TESTS || continue
         Iv = interval(zero(T), one(T))
         Random.seed!(20261017)
         W = gridspace(mesh(domain(Iv × Iv, :l => :left, :r => :right,
@@ -1550,11 +1560,6 @@ end
                 @test isapprox(Matrix(A), want; rtol = tol)
                 @test bytes(A, a) <= cap + 8000
             end
-            # A fixed stencil shifts a scale over a restriction by the restriction
-            # rule, which zeroes it outside the region before the scale: shifted as a
-            # scaled sum, an infinite scale gave 99 NaN entries, not 18.
-            A = assemble(form(W, W, (u, v) -> innerₕ(u, Mₓ(Mₓ(Inf * R(:l, v))))))
-            @test count(isnan, nonzeros(A)) <= 18
         end
         # A sum under a `BigFloat` scale is still made one type (78144 B left mixed).
         a = form(W, W,
