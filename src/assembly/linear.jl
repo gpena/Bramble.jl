@@ -1219,8 +1219,10 @@ function _walk_summands_expr(@nospecialize(T))
 end
 
 # Whether `_walk_summands` of a node of type `T` is `(node,)`: no sum reached through scales.
-_walks_whole(@nospecialize(T)) = isconcretetype(T) && !(T <: OperatorAdd) &&
-                                 (!(T <: _Scale) || _walks_whole(fieldtype(T, :inner_op)))
+function _walks_whole(@nospecialize(T))
+    isconcretetype(T) && !(T <: OperatorAdd) &&
+        (!(T <: _Scale) || _walks_whole(fieldtype(T, :inner_op)))
+end
 
 # The summands walked apart: a scale over a sum (`2.0 * (l₁ + l₂ + l₃)`, `-(l₁ + l₂ + l₃)`)
 # is looked through, each summand walked under its own copy of the scale. The tree `form`

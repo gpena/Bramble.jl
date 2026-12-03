@@ -352,11 +352,11 @@ end
     if RUN_ENZYME
         @testset "revert: $name" for (name, script, threads) in (
             ("inlined _mf_run_bands!, CpuThreaded reverse (#1168, Bramble.jl#1338)",
-                _MF_INLINE, 2),
+            _MF_INLINE, 2),
             ("unspecialised ghost form, forward (#1159, Enzyme.jl#4142)",
-                _GHOST_FORM_UNSPECIALISED, 1),
+            _GHOST_FORM_UNSPECIALISED, 1),
             ("_composite_relations kept a call, forward (#1226, Enzyme.jl#4142)",
-                _COMPOSITE_RELATIONS_CALL, 1),
+            _COMPOSITE_RELATIONS_CALL, 1),
             ("corner rules deleted, λ reverse (#1180, Enzyme.jl#4143)", _CORNER_REVERSE, 1))
             replaced, ok = _pin(script; threads)
             @test replaced
