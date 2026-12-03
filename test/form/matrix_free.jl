@@ -652,16 +652,20 @@ _mf_mat(a, dl) = dl === nothing ? assemble(a) : assemble(a; dirichlet = dl)
             as; dirichlet = :boundary, dirichlet_components = 2)
     end
 
-    # Leaves of different types, a Float64 leaf beside a Float32 one on different graded
-    # meshes: every block is reached by a static walk over the leaf tuple, not a runtime
-    # index into it (#553). Each block row of `op * x` is checked against the forms on the
-    # scalar leaf spaces; the Dirichlet rows, on the second leaf only, are the identity.
+    # Leaves of different types, a Float64 leaf beside a Float32 one: every block is reached
+    # by a static walk over the leaf tuple, not a runtime index into it (#553). Each block
+    # row of `op * x` is checked against the forms on the scalar leaf spaces; the Dirichlet
+    # rows, on the second leaf only, are the identity. A coupled block needs its two leaves
+    # on one mesh, so the Float32 leaf takes the Float64 leaf's graded points, rounded to
+    # Float32 first so the two compare equal.
     @testset "mixed-type leaves (#553)" begin
         m = 9
+        pts = Float32.(collect(range(0.0, 1.0; length = m)) .^ 1.5)
         Ω1 = mesh(domain(interval(0.0, 1.0)), m, false)
-        Bramble.set_points!(Ω1, collect(range(0.0, 1.0; length = m)) .^ 1.5)
+        Bramble.set_points!(Ω1, Float64.(pts))
         Ω2 = mesh(domain(interval(0.0f0, 1.0f0)), m, false; backend = backend(Float32))
-        Bramble.set_points!(Ω2, Float32.(collect(range(0.0, 1.0; length = m)) .^ 2))
+        Bramble.set_points!(Ω2, pts)
+        @test Bramble._same_mesh(Ω1, Ω2)
         W1, W2 = gridspace(Ω1), gridspace(Ω2)
         V = W1 × W2
         k(u, v) = innerₕ(u, v) + Bramble.inner₊ₓ(D₋ₓ(u), D₋ₓ(v))

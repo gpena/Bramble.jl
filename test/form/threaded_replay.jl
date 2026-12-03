@@ -165,11 +165,12 @@ const _ALL_FORMS = WITH_SLOW_TESTS ? ((("scalar", _scalar, 1), ("pair", _pair, 1
     # Whether a unit replays is decided from the leaf its sweep walks, not from the form's
     # trial space: a composite's leaves, or a cross-mesh form's two meshes, can carry
     # different policies. `other` is the second leaf's (or the test mesh's) policy; every
-    # case is checked against the same form with every leaf serial.
+    # case is checked against the same form with every leaf serial. The composite's leaves
+    # are distinct meshes on the same points, since a pair across leaves needs one point set.
     function _mixed_cases(other)
         n = 33
-        leaf(policy, seed) = gridspace(_mesh(1, n, policy; seed = seed))
-        comp(p1, p2) = CompositeGridSpace((leaf(p1, 1), leaf(p2, 2)))
+        leaf(policy) = gridspace(_mesh(1, n, policy; seed = 1))
+        comp(p1, p2) = CompositeGridSpace((leaf(p1), leaf(p2)))
         f(u, v) = innerₕ(u(1), v(1)) + innerₕ(D₋ₓ(u(2)), D₋ₓ(v(2))) +
                   innerₕ(D₋ₓ(u(1)), v(2)) + innerₕ(u(2), D₋ₓ(v(1))) +   # pair across leaves
                   innerₕ(D₋ₓ(u(2)), v(2)) + innerₕ(u(2), D₋ₓ(v(2)))     # pair on leaf 2
