@@ -696,6 +696,30 @@ function _assemble_ghost!(A::SparseMatrixCSC, a::_AnyGhostBilinearForm)
     return A
 end
 
+# A copy of `a` that fills buffers of its own: the same padded expression, spaces, index
+# maps and walk, all read-only once the form is built, and an `A_pad` and an assembly cache
+# of its own. The cache is keyed on the matrix it recorded (`_AssemblyCache.A_id`), so a
+# second `A_pad` beside the original's cache would re-record on every call. The stored
+# values start at zero: they are never read before an assembly, and the original's may be
+# mid-refill in another task. Only `semidiscretize` copies a form.
+function _private_copy(a::GhostBilinearForm)
+    A_pad = similar(a.A_pad)
+    _zero_stored!(A_pad)
+    return GhostBilinearForm(_private_padded(a.padded), a.trial_space, a.test_space, A_pad,
+        a.src, a.dst, a.coef, a.colptr, a.rowval, a.liftptr, a.liftsrc, a.liftcol, a.rows,
+        a.walk)
+end
+
+# As `_private_copy(::GhostBilinearForm)`, for the load: a padded vector of its own.
+function _private_copy(l::GhostLinearForm)
+    return GhostLinearForm(l.padded, l.test_space, similar(l.F_pad), l.rows)
+end
+
+function _private_padded(p::BilinearForm{D}) where {D}
+    return BilinearForm{D, typeof(p.trial_space), typeof(p.test_space), typeof(p.ast)}(
+        p.trial_space, p.test_space, p.ast, _AssemblyCache{D}(p.ast))
+end
+
 # The walk a cut grid takes (`_WalkRows`), or `nothing` for the whole grid.
 @inline _cut_walk(::Nothing) = nothing
 @inline _cut_walk(w::_WalkRows) = w.whole ? nothing : w

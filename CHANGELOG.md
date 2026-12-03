@@ -50,11 +50,23 @@ refactors that keep behaviour do not.
   and reverse mode; forward mode used to abort (#1345).
 - The docstrings of `semidiscretize` and `semidiscretize_rhs` say that a semidiscretisation
   serves one task at a time, and what each task must own. Tasks may share the forms and the
-  space of a plain pair, but a ghost pair never shares: each task builds its own forms on a
-  constrained space of its own (#1352).
+  space of a plain pair or of a ghost pair (#1352, #1414).
+- Two tasks that each semidiscretise the same ghost pair no longer get wrong residuals. The
+  semidiscretisation keeps its own copies of the padded matrix, the padded load and the
+  assembly cache, and its own buffer for the data at `t`, so it no longer writes buffers
+  that belong to the forms or the space. An `assemble(a)` called afterwards no longer
+  reaches a semidiscretisation built without `reassemble` (#1414).
 - `v_cycle!`, `w_cycle!`, `fmg!` and `smooth!` accept complex vectors on a real operator,
   splitting them into real and imaginary parts as `ldiv!` does. The real path still
   allocates nothing.
+- `\`, `ldiv!`, `v_cycle!`, `w_cycle!`, `fmg!` and `smooth!` on a real Chebyshev or
+  multigrid preconditioner and on the Jacobi, Chebyshev and red-black smoothers take a
+  ForwardDiff `Dual` vector, so `ForwardDiff.jacobian(x -> P \ x, x0)` returns the matrix of
+  `P⁻¹`. The vector is split into its value and partials, each run on the real hierarchy;
+  this path allocates. A real iterate with a `Dual` right-hand side throws an
+  `ArgumentError` (#1413).
+- The first calls of `v_cycle!`, of a shift on a grid function (`S₊ₕ[1](uₕ)`) and of
+  `suitesparse_solve(A, F)` without keywords are precompiled (#1415).
 - A bilinear block that couples two different meshes with the same number of points is
   refused with an `ArgumentError`. It used to assemble a wrong coupling, because only the
   point counts were compared.

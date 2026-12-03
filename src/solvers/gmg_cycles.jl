@@ -16,9 +16,10 @@
 # preconditioner: `x[l]` the correction, `b[l]` the restricted residual, `r[l]` the residual
 # (and then the prolongated correction). The finest level's iterate and right-hand side are
 # the caller's, so `x[L]` is empty unless the hierarchy has one level. A cycle allocates
-# nothing on a serial policy. On complex vectors the four entry points (`v_cycle!`,
-# `w_cycle!`, `fmg!`, `smooth!`) run on the real and imaginary parts apart
-# (`_gmg_by_parts!`), so the cycles below only ever see the hierarchy's real work vectors.
+# nothing on a serial policy. On complex or `Dual` vectors the four entry points
+# (`v_cycle!`, `w_cycle!`, `fmg!`, `smooth!`) run on the real and imaginary parts, or on
+# the value and each partial, apart (`_run_by_parts!`), so the cycles below only ever see
+# the hierarchy's real work vectors.
 #
 # Post-smoothing is the adjoint of pre-smoothing (`_gmg_post_smooth!`: red-black runs
 # reversed), and restriction is `Pᵀ` (`coarsen!`), so with `ν₁ == ν₂` the V- and W-cycles
@@ -38,6 +39,8 @@ with [`gmg_preconditioner`](@ref); the cycles themselves are [`v_cycle!`](@ref),
 
 A real `P` applied to a complex `x` acts on its real and imaginary parts separately,
 `P⁻¹ x = P⁻¹ re(x) + i P⁻¹ im(x)`, and that application allocates its real scratch vectors.
+A [`ForwardDiff.Dual`](https://juliadiff.org/ForwardDiff.jl/stable/) `x` is applied to its
+value and to each partial apart, in the same way (see [`gmg_preconditioner`](@ref)).
 
 # Type parameters
 - `T`: The element type of `A`.
@@ -158,6 +161,16 @@ preconditioner must not be applied from two tasks at once. On a threaded policy 
 application allocates only the task launches of its products with `A` and its transfers:
 that grows with the number of products (a W-cycle doubles the cycles per level) but not with
 the grid size.
+
+A `ForwardDiff.Dual` vector on a real `P` is not copied into the work vectors, which are
+real. `P \\ x`, `ldiv!`, [`v_cycle!`](@ref), [`w_cycle!`](@ref) and [`fmg!`](@ref) apply `P`
+to the value of the vector and to each of its partials, and combine the results: the
+cycle is linear in its vector, so this is the `Dual` result. That path allocates the real
+parts and the combined vector on every call; a real vector still allocates nothing. A
+hierarchy built with `Dual` coefficients applies a `Dual` vector of the same tag
+directly. A real iterate cannot hold the result of a `Dual` right-hand side. A complex
+`Dual` vector is split into its real and imaginary parts first, and each part goes as
+above.
 
 # Arguments
 - `build`: A function of a [`ScalarGridSpace`](@ref) `W` returning a square
@@ -390,6 +403,11 @@ A real `P` applied to a complex `x` or `b` runs the cycle on the real and imagin
 both separately and writes the two results back into `x`, which must be complex. That call
 allocates real copies of both parts of `x` and `b`.
 
+A `ForwardDiff.Dual` `x`, `b` or both on a real `P` are cycled by parts: the cycle is affine
+in the pair `(x, b)`, so the value and each partial of the pair are cycled apart and
+combined. A complex `Dual` is split into real and imaginary parts first. Either path
+allocates, and the work vectors of `P` stay real.
+
 # Arguments
 - `x`: The iterate, overwritten: a vector of length `ndofs`, or a [`VectorElement`](@ref).
 - `P`: The multigrid preconditioner.
@@ -402,7 +420,8 @@ allocates real copies of both parts of `x` and `b`.
 # Throws
 - `DimensionMismatch`: `x` or `b` has the wrong length.
 - `ArgumentError`: `x` or `b` is not 1-based, or the two may alias.
-- `ArgumentError`: `P` and `x` are real and `b` complex: `x` cannot hold the result.
+- `ArgumentError`: `b` is complex or a `ForwardDiff.Dual` vector, `P` is real, and the
+  element type of `x` cannot hold the result, a `Float64` one say.
 
 # Examples
 Each V-cycle divides the residual by more than five.
@@ -428,8 +447,7 @@ See also: [`w_cycle!`](@ref), [`fmg!`](@ref), [`gmg_preconditioner`](@ref).
 """
 function v_cycle!(x::AbstractVector, P::GMGPreconditioner, b::AbstractVector)
     xd, bd = _gmg_cycle_data(:v_cycle!, P, x, b)
-    _gmg_by_parts(P, xd, bd) && return _gmg_by_parts!((y, c) -> v_cycle!(y, P, c), :v_cycle!, P, x, xd, bd)
-    _gmg_cycle!(P, length(P.hierarchy), xd, bd, 1)
+    _gmg_run!("v_cycle!", P, xd, bd, 1)
     return x
 end
 
@@ -442,7 +460,8 @@ from the first's result) instead of one. Allocates nothing on a [`CpuSerial`](@r
 
 A real `P` applied to a complex `x` or `b` runs the cycle on the real and imaginary parts of
 both separately and writes the two results back into `x`, which must be complex. That call
-allocates real copies of both parts of `x` and `b`.
+allocates real copies of both parts of `x` and `b`. A `ForwardDiff.Dual` `x` or `b`, complex
+or not, is cycled by parts and allocates, as for [`v_cycle!`](@ref).
 
 # Arguments
 - `x`: The iterate, overwritten: a vector of length `ndofs`, or a [`VectorElement`](@ref).
@@ -456,7 +475,8 @@ allocates real copies of both parts of `x` and `b`.
 # Throws
 - `DimensionMismatch`: `x` or `b` has the wrong length.
 - `ArgumentError`: `x` or `b` is not 1-based, or the two may alias.
-- `ArgumentError`: `P` and `x` are real and `b` complex: `x` cannot hold the result.
+- `ArgumentError`: `b` is complex or a `ForwardDiff.Dual` vector, `P` is real, and the
+  element type of `x` cannot hold the result, a `Float64` one say.
 
 # Examples
 On two levels the coarse solve is exact, so the W- and V-cycles agree.
@@ -476,8 +496,7 @@ See also: [`v_cycle!`](@ref), [`fmg!`](@ref), [`gmg_preconditioner`](@ref).
 """
 function w_cycle!(x::AbstractVector, P::GMGPreconditioner, b::AbstractVector)
     xd, bd = _gmg_cycle_data(:w_cycle!, P, x, b)
-    _gmg_by_parts(P, xd, bd) && return _gmg_by_parts!((y, c) -> w_cycle!(y, P, c), :w_cycle!, P, x, xd, bd)
-    _gmg_cycle!(P, length(P.hierarchy), xd, bd, 2)
+    _gmg_run!("w_cycle!", P, xd, bd, 2)
     return x
 end
 
@@ -491,7 +510,9 @@ but not symmetric. Allocates nothing on a [`CpuSerial`](@ref) policy.
 
 A real `P` applied to a complex `x` or `b` runs full multigrid on the real and imaginary
 parts of both separately and writes the two results back into `x`, which must be complex.
-That call allocates real copies of both parts of `x` and `b`.
+That call allocates real copies of both parts of `x` and `b`. A `ForwardDiff.Dual` `b`,
+complex or not, is solved by parts, its value and each partial apart; that path allocates
+too, and `x` must then hold a `Dual`.
 
 # Arguments
 - `x`: The solution, overwritten: a vector of length `ndofs`, or a [`VectorElement`](@ref).
@@ -505,7 +526,8 @@ That call allocates real copies of both parts of `x` and `b`.
 # Throws
 - `DimensionMismatch`: `x` or `b` has the wrong length.
 - `ArgumentError`: `x` or `b` is not 1-based, or the two may alias.
-- `ArgumentError`: `P` and `x` are real and `b` complex: `x` cannot hold the result.
+- `ArgumentError`: `b` is complex or a `ForwardDiff.Dual` vector, `P` is real, and the
+  element type of `x` cannot hold the result, a `Float64` one say.
 
 # Examples
 On a smooth right-hand side, one full multigrid cycle leaves a residual more than ten times
@@ -530,8 +552,7 @@ See also: [`v_cycle!`](@ref), [`w_cycle!`](@ref), [`gmg_preconditioner`](@ref).
 """
 function fmg!(x::AbstractVector, P::GMGPreconditioner, b::AbstractVector)
     xd, bd = _gmg_cycle_data(:fmg!, P, x, b)
-    _gmg_by_parts(P, xd, bd) && return _gmg_by_parts!((y, c) -> fmg!(y, P, c), :fmg!, P, x, xd, bd)
-    _gmg_fmg!(P, xd, bd)
+    _run_by_parts!((xr, br) -> _gmg_fmg!(P, xr, br), eltype(P), "fmg!", xd, bd)
     return x
 end
 
@@ -542,6 +563,15 @@ function ldiv!(y::AbstractVector, P::GMGPreconditioner, x::AbstractVector)
     _ldiv_by_parts(P, y, x) && return _ldiv_by_parts!(y, P, x)
     yd, xd = _mf_data(y), _mf_data(x)
     Base.require_one_based_indexing(yd, xd)
+    if _dual_by_parts(eltype(P), eltype(xd)) || _dual_by_parts(eltype(P), eltype(yd))
+        return _apply_by_parts!((yr, w) -> _gmg_ldiv!(yr, P, w), eltype(P), "ldiv!",
+            ("`y`", "`x`"), y, x)
+    end
+    _gmg_ldiv!(yd, P, xd)
+    return y
+end
+
+function _gmg_ldiv!(yd, P::GMGPreconditioner, xd)
     L = length(P.hierarchy)
     bL = P.b[L]
     copyto!(bL, xd)
@@ -551,7 +581,7 @@ function ldiv!(y::AbstractVector, P::GMGPreconditioner, x::AbstractVector)
         fill!(yd, zero(eltype(yd)))
         _gmg_cycle!(P, L, yd, bL, P.cycle === :W ? 2 : 1)
     end
-    return y
+    return yd
 end
 
 ldiv!(P::GMGPreconditioner, x::AbstractVector) = ldiv!(x, P, x)
@@ -566,6 +596,14 @@ ldiv!(P::GMGPreconditioner, x::AbstractVector) = ldiv!(x, P, x)
     Base.require_one_based_indexing(xd, bd)
     Base.mightalias(xd, bd) && throw(ArgumentError("$fname: x and b must not alias"))
     return xd, bd
+end
+
+# `γ` coarse cycles per level on the finest level's iterate and right-hand side. A complex
+# or `Dual` pair on a real hierarchy goes by parts (`_run_by_parts!`), as the cycle is
+# affine in the pair.
+@inline function _gmg_run!(fname, P::GMGPreconditioner, xd, bd, γ::Int)
+    L = length(P.hierarchy)
+    return _run_by_parts!((xr, br) -> _gmg_cycle!(P, L, xr, br, γ), eltype(P), fname, xd, bd)
 end
 
 # One cycle on level `l` for `A_l x = b` from the iterate `x`, with `γ` coarse cycles per

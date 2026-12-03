@@ -305,6 +305,39 @@ end
         @test _pc_alloc3(yr, P, xr) == 0 && yr == P \ xr
     end
 
+    @testset "chebyshev: Dual vectors (#1413)" begin
+        # A Dual vector on a real P: the value and each partial are applied apart, so each
+        # equals the real application to that part, bit for bit, and the dense P⁻¹ is the oracle.
+        for policy in (CpuSerial(), CpuThreaded())
+            a = _pc_cheb_form(2, 9)
+            P = chebyshev_preconditioner(a; policy)
+            n = first(size(P))
+            M = _pc_cheb_matrix(P, n)
+            v, p1, p2 = randn(n), randn(n), randn(n)
+            xD = [ForwardDiff.Dual{Nothing}(v[i], (p1[i], p2[i])) for i in 1:n]
+            ref = (P \ v, P \ p1, P \ p2)
+            parts(y) = (ForwardDiff.value.(y), ForwardDiff.partials.(y, 1), ForwardDiff.partials.(y, 2))
+            y = P \ xD
+            @test y isa Vector{ForwardDiff.Dual{Nothing, Float64, 2}}
+            @test parts(y) == ref
+            @test isapprox(parts(y)[2], M * p1; rtol = 1e-12)
+            z = similar(xD)
+            @test ldiv!(z, P, xD) === z && parts(z) == ref
+            w = copy(xD)
+            @test ldiv!(P, w) === w && parts(w) == ref
+            # The Jacobian of x -> P⁻¹ x is P⁻¹ itself.
+            @test isapprox(ForwardDiff.jacobian(x -> P \ x, v), M; rtol = 1e-11)
+            # Nested tags recurse: ∂ₛ ∂ₜ wᵀ P⁻¹ (s t v) = wᵀ P⁻¹ v.
+            dot2(s, t) = sum(P \ ((s * t) .* v) .* p1)
+            @test isapprox(ForwardDiff.derivative(s -> ForwardDiff.derivative(t -> dot2(s, t), 0.5), 0.7),
+                sum((M * v) .* p1); rtol = 1e-11)
+            # A real y cannot hold a Dual result.
+            @test_throws ArgumentError ldiv!(zeros(n), P, xD)
+            # The real path still allocates nothing after a Dual application.
+            policy isa CpuSerial && (yr = zeros(n); @test _pc_alloc3(yr, P, v) == 0 && yr == ref[1])
+        end
+    end
+
     @testset "chebyshev: dirichlet_components" begin
         W = _pc_spaces()[1]
         V = W × W
