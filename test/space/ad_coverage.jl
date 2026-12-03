@@ -443,8 +443,8 @@ end
 
 # The residual `sd(du, u, p, t)` of a ghost semidiscretisation, which a stiff integrator's
 # Jacobian differentiates, with time-dependent relation data (gpena/Bramble.jl#1434). The
-# call is inferred here, as in every cell. With a dynamic call, forward mode ends the
-# process; test/ext/enzyme_upstream_pins.jl pins that (EnzymeAD/Enzyme.jl#4142).
+# call is inferred here, as in every cell. A dynamic call ends the process in forward mode;
+# test/ext/enzyme_upstream_pins.jl pins it (EnzymeAD/Enzyme.jl#4142).
 function build_ghost_residual(policy, kind)
     Ωₕ = ghost_mesh(policy, (7, 6))
     C = constrained(gridspace(Ωₕ; ghosts = (:xmin, :xmax, :ymax)),
