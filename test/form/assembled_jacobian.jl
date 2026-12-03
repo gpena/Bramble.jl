@@ -45,19 +45,22 @@ function _has_node(x, ::Type{T}) where {T}
          any(k -> _has_node(getfield(x, k), T), 1:nfields(x)))
 end
 
-# `build(cs...)` builds the form from coefficients `cs[k] == fs[k].(uₕ)` (dependency
-# `U -> U`). Returns the errors of the assembled Jacobian and of the Picard matrix against
-# the oracle, and the form.
+# `build(S, cs...)` builds the form on the space `S` from coefficients `cs[k] == fs[k].(uₕ)`
+# (dependency `U -> U`). Returns the errors of the assembled Jacobian and of the Picard
+# matrix against the oracle, and the form. The oracle runs on a serial space (same seeded
+# mesh as `W`), so its `Dual` assembly compiles once and never under a threaded policy;
+# the Jacobian and the Picard matrix are built on `W`.
 function _errors(W, build, fs; dirichlet = nothing)
-    u = _state(W)
+    Wᵣ = _space()
     function R(x)
         T = eltype(x)
-        cs = map(f -> (c = element(W, T); c .= f.(x); c), fs)
-        return assemble(build(cs...); dirichlet = dirichlet) * x
+        cs = map(f -> (c = element(Wᵣ, T); c .= f.(x); c), fs)
+        return assemble(build(Wᵣ, cs...); dirichlet = dirichlet) * x
     end
+    u = _state(W)
     Jfd = _jac(R, u)
     cs = map(_ -> element(W, 0.0), fs)
-    a = build(cs...)
+    a = build(W, cs...)
     jf = jacobian_form(a, map((c, f) -> c => (U -> U, f), cs, fs)...; dirichlet = dirichlet)
     J = jacobian_prototype(jf)
     jacobian!(J, jf, u)
@@ -67,22 +70,24 @@ function _errors(W, build, fs; dirichlet = nothing)
 end
 
 # The `:flux` diffusion form with `αx` reading the y-average and `αy` the x-average, so
-# `a + ∂a` has a wider pattern than `a`. The oracle computes the averages with `Mₓ!`/`Mᵧ!`.
+# `a + ∂a` has a wider pattern than `a`. The oracle computes the averages with `Mₓ!`/`Mᵧ!`,
+# on a serial space like `_errors`'s.
 _flux(W, ax, ay) = form(W, W, (U, V) -> inner₊((ax * ∇ₕ(U)[1], ay * ∇ₕ(U)[2]), ∇ₕ(V)))
 
 function _flux_errors(W; dirichlet = :boundary)
-    u = _state(W)
+    Wᵣ = _space()
     function R(x)
         T = eltype(x)
-        uₕ = element(W, T)
+        uₕ = element(Wᵣ, T)
         uₕ .= x
-        Mx, My, ax, ay = element(W, T), element(W, T), element(W, T), element(W, T)
+        Mx, My, ax, ay = element(Wᵣ, T), element(Wᵣ, T), element(Wᵣ, T), element(Wᵣ, T)
         Mₓ!(Mx, uₕ)
         Mᵧ!(My, uₕ)
         ax .= _α.(My)
         ay .= _α.(Mx)
-        return assemble(_flux(W, ax, ay); dirichlet = dirichlet) * x
+        return assemble(_flux(Wᵣ, ax, ay); dirichlet = dirichlet) * x
     end
+    u = _state(W)
     Jfd = _jac(R, u)
     ax, ay = element(W, 0.0), element(W, 0.0)
     a = _flux(W, ax, ay)
@@ -139,7 +144,7 @@ const _RULES = (
 @testset "jacobian_form: one rule each" begin
     W = _space()
     for (name, node, mk) in _RULES
-        r = _errors(W, c -> form(W, W, mk(c)), (_r,))
+        r = _errors(W, (S, c) -> form(S, S, mk(c)), (_r,))
         @test _has_node(r.ast, node)
         @test r.jac < 1e-12
         @test r.picard > 1e-3
@@ -180,7 +185,7 @@ const _TEST_SIDE = (
 @testset "jacobian_form: Robin, test side" begin
     W = _space()
     for (name, node, mk) in (_BOUNDARY..., _TEST_SIDE...)
-        r = _errors(W, c -> form(W, W, mk(c)), (_r,))
+        r = _errors(W, (S, c) -> form(S, S, mk(c)), (_r,))
         @test _has_node(r.ast, node)
         @test r.jac < 1e-12
         @test r.picard > 1e-3
@@ -188,14 +193,15 @@ const _TEST_SIDE = (
     end
     for policy in (CpuSerial(), CpuThreaded(), CpuPolyester())
         W = _space(policy)
-        robin(c, d) = form(W, W, (U, V) -> inner₊(∇ₕ(U), ∇ₕ(V)) +
-                                           inner_Γ(c * U, V; markers = :boundary) +
-                                           inner₊(∇ₕ(U)[1], d * ∇ₕ(V)[1]))
+        robin(S, c, d) = form(S, S,
+            (U, V) -> inner₊(∇ₕ(U), ∇ₕ(V)) +
+                      inner_Γ(c * U, V; markers = :boundary) +
+                      inner₊(∇ₕ(U)[1], d * ∇ₕ(V)[1]))
         r = _errors(W, robin, (_r, _α))
         @test r.jac < 1e-12
         @test r.picard > 1e-3
-        r = _errors(W, c -> form(W, W, (U, V) -> inner₊(∇ₕ(U)[1], c * ∇ₕ(V)[1])), (_α,);
-            dirichlet = :boundary)
+        r = _errors(W, (S, c) -> form(S, S, (U, V) -> inner₊(∇ₕ(U)[1], c * ∇ₕ(V)[1])),
+            (_α,); dirichlet = :boundary)
         @test r.jac < 1e-12
         @test r.picard > 1e-3
     end
@@ -214,7 +220,7 @@ const _NESTED = (
     for policy in (CpuSerial(), CpuThreaded(), CpuPolyester()), mk in _NESTED
 
         W = _space(policy)
-        r = _errors(W, (c, d) -> mk(W, c, d), (_r, _α))
+        r = _errors(W, mk, (_r, _α))
         @test r.jac < 1e-12
         @test r.picard > 1e-3
     end
@@ -257,8 +263,8 @@ end
     for policy in (CpuThreaded(), CpuPolyester())
         W = _space(policy)
         r = _errors(
-            W, c -> form(W, W, (U, V) -> -innerₕ(D₊ₓ(c * ∇ₕ(U)[1]), V) +
-                                         innerₕ(U, V)), (_r,); dirichlet = :boundary)
+            W, (S, c) -> form(S, S, (U, V) -> -innerₕ(D₊ₓ(c * ∇ₕ(U)[1]), V) +
+                                              innerₕ(U, V)), (_r,); dirichlet = :boundary)
         @test r.jac < 1e-12
     end
 end
