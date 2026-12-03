@@ -527,8 +527,18 @@ end
 
 Returns the expressions giving one family's vectorial alias (`∇ₕ`, `Mₕ`, `jumpₕ`, ...)
 Julia's iteration and indexing protocol, as a `Vector{Expr}` (gpena/Bramble.jl#340):
-`Base.iterate` (one- and two-argument), `Base.length`, `Base.eltype`, `Base.firstindex`,
-`Base.lastindex` and `Base.getindex` on an `Integer` or a `Symbol` (`:x`/`:y`/`:z`).
+`Base.iterate` (one- and two-argument), `Base.length`, `Base.firstindex`, `Base.lastindex`
+and `Base.getindex` on an `Integer` or a `Symbol` (`:x`/`:y`/`:z`), plus the two ways out
+that keep the operator types: `Tuple(alias_name)`, a concrete tuple, and
+`collect(alias_name)`, a vector whose element type is the union of the three operator types.
+
+There is no `Base.eltype` method, so `eltype(∇ₕ)` is `Any`. A method on `Type{typeof(alias)}`
+is a Base method on a function type, and each such method is an invalidation root when a
+package loaded after Bramble (SciMLBase, AlgebraicMultigrid) adds a method `eltype` callers
+were compiled against. The two methods above are defined in their place: without
+`collect`, `collect(∇ₕ)` would be a `Vector{Any}`. The vector's element type is the union,
+so it holds only these three operators: `push!` of another operator throws a `MethodError`.
+`collect(Function, ∇ₕ)` gives the `Vector{Function}` that accepts any.
 
 Every method reads off the same three per-coordinate aliases (`D₋ₓ`, `D₋ᵧ`, `D₋₂`, from
 `alias_stem`) that `alias_name(arg)` itself calls through `_vectorial_apply`, so
@@ -552,9 +562,11 @@ function _vectorial_index_expr(alias_name, alias_stem, source)
         :(@inline Base.iterate(::typeof($alias_name), state::Int) = state == 2 ? ($stem_y, 3) :
                                                                     state == 3 ? ($stem_z, 4) : nothing),
         :(@inline Base.length(::typeof($alias_name)) = 3),
-        :(@inline Base.eltype(::Type{typeof($alias_name)}) = Function),
         :(@inline Base.firstindex(::typeof($alias_name)) = 1),
         :(@inline Base.lastindex(::typeof($alias_name)) = 3),
+        :(@inline Base.Tuple(::typeof($alias_name)) = ($stem_x, $stem_y, $stem_z)),
+        :(@inline Base.collect(::typeof($alias_name)) = Union{
+            typeof($stem_x), typeof($stem_y), typeof($stem_z)}[$stem_x, $stem_y, $stem_z]),
         :(@inline function Base.getindex(::typeof($alias_name), i::Integer)
             $(_check_direction_type)(i)
             i == 1 && return $stem_x

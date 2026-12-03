@@ -31,6 +31,14 @@ refactors that keep behaviour do not.
 
 ### Fixed
 
+- Loading SciMLBase or AlgebraicMultigrid after Bramble no longer invalidates compiled
+  Bramble code. `eltype(∇ₕ)`, and the same for `Mₕ`, `jumpₕ`, `inner₊` and the other
+  vectorial operators, is now `Any` instead of `Function`. `Tuple(∇ₕ)` and `collect(∇ₕ)`
+  keep the operator types (#1416). This changes behaviour: `collect(∇ₕ)` is typed by the
+  union of the three operators instead of `Vector{Function}`, so `push!`, `setindex!` or
+  `append!` of any other operator throws a `MethodError`, and `Set(∇ₕ)`,
+  `collect(zip(∇ₕ, Mₕ))`, `collect(enumerate(∇ₕ))` and `collect(Iterators.take(∇ₕ, 2))`
+  have element type `Any`. `collect(Function, ∇ₕ)` still returns a `Vector{Function}`.
 - The Chebyshev and Jacobi smoothers, the Chebyshev preconditioner and multigrid work on
   complex Hermitian operators: the eigenvalue bound and the smoother scalars are real (#1189).
 - `gmg_solve` and `gmg_preconditioner` handle pure-Neumann forms on plain spaces by bordering

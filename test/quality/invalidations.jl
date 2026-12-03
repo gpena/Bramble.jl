@@ -77,9 +77,9 @@ end
 
 # SciMLBase loaded first, so `using Bramble` also loads BrambleSciMLExt. Before #755 the
 # extension's `element(::AbstractSpaceType, ::LinearSolution)` alone invalidated 238
-# MethodInstances, 249 in all. The bound is the 11 left after it (the two `eltype` trees
-# #755 also names) plus 10.
-const _SCIML_INVALIDATION_BOUND = 21
+# MethodInstances, 249 in all. The 11 left after it were the two `eltype` trees #755 names;
+# #1416 deleted those methods and the snoop now counts 0. The bound is that 0 plus 10.
+const _SCIML_INVALIDATION_BOUND = 10
 
 @testset "SciMLBase-loaded invalidations" begin
     if isempty(VERSION.prerelease)
@@ -105,6 +105,33 @@ const _SCIML_INVALIDATION_BOUND = 21
         end
     else
         @test_skip "SciMLBase-loaded invalidation check skipped on prerelease Julia"
+    end
+end
+
+# The reverse order: Bramble loaded first, then the package. Each Base method Bramble defines
+# on a function type (`eltype`) was an invalidation root when one of these loaded (#1416).
+@testset "Loading $pkg after Bramble" for pkg in ("SciMLBase", "AlgebraicMultigrid")
+    if isempty(VERSION.prerelease)
+        script = joinpath(@__DIR__, "invalidations_trigger_snoop.jl")
+        jl = Base.julia_cmd()
+        project = Base.active_project()
+
+        out = _subprocess_output(
+            `$jl --project=$project --startup-file=no $script $pkg`, "$pkg trigger snoop"
+        )
+
+        if out !== nothing
+            @test occursin("TRIGGER_LOADED=true", out)
+            m = match(r"TRIGGER_OWNED_TREES=(\d+)", out)
+            @test m !== nothing
+            if m !== nothing
+                n_owned = parse(Int, something(m.captures[1]))
+                @test n_owned == 0
+                n_owned > 0 && @info "Package-owned invalidations found (using $pkg after Bramble):\n$out"
+            end
+        end
+    else
+        @test_skip "$pkg trigger invalidation check skipped on prerelease Julia"
     end
 end
 

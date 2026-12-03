@@ -370,6 +370,277 @@ function _trace_cut(s, width)
     return first(s, head) * "…" * last(s, tail)
 end
 
+# Watchdog for a file that runs past its limit. It prints a line naming the file and the last
+# testset it finished while the job is still stuck, and Julia cannot print that line itself.
+# A file stuck in C code (a solver) holds its thread, libuv's event loop runs on the main
+# thread, and a stop-the-world GC that a worker asks for waits on the stuck thread. Any
+# Julia code that has to run while the hang lasts may never run. A `sh` process prints the
+# line instead. It sleeps in a loop, reads two small state files and writes to the job's own
+# standard output. `test/timing.jl` parses `▸` and `✓` lines, and the `⏱` line is neither. It
+# prints and never kills, since the job's own timeout does that.
+#
+# Julia keeps the state files current. `ctl`, written by the including thread alone, names
+# the innermost file, when it began its own code and when it began at all. `last` holds the
+# description of the last testset the file finished. A POSIX thread that Julia adopts for its
+# callback writes it, so it takes none of the workers the tests use. That thread may itself
+# stall in a GC, and the file then keeps the last state, which stays right because nothing
+# finishes while the including thread is stuck. Everything it runs is concrete and compiled
+# by a call on the including thread first, and it catches every exception, since an
+# uncaught one in an adopted thread ends the process.
+#
+# One watchdog serves an outermost traced include and every file nested in it. Windows has no
+# watchdog.
+
+# Seconds a file's own code may run before a line is printed, and the interval it is printed
+# again at (`BRAMBLE_TEST_WATCHDOG_S`, default 600). Read when a watchdog starts, and a
+# value that is not a positive number is the default.
+function _watchdog_seconds()
+    v = tryparse(Float64, get(ENV, "BRAMBLE_TEST_WATCHDOG_S", ""))
+    return v === nothing || !isfinite(v) || v <= 0 ? 600.0 : v
+end
+
+# What the updating thread reads: the testset that was current when a file began (only a
+# `DefaultTestSet` is described), how many results it held then, and the file's id.
+struct _WatchdogFile
+    testset::Union{Test.DefaultTestSet, Nothing}
+    n0::Int
+    id::Int
+end
+
+# `last` is written through `tmp` from `buf`. `wid` and `wdesc` are the file id and the
+# description object it holds (`nothing` for none), so an unchanged round writes nothing.
+mutable struct _Watchdog
+    dir::String
+    last::String
+    tmp::String
+    buf::Vector{UInt8}
+    wid::Int
+    wdesc::Union{String, Nothing}
+    cur::_WatchdogFile
+    stop::Threads.Atomic{Bool}
+    exited::Threads.Atomic{Bool}
+    printer::Union{Base.Process, Nothing}
+end
+
+# The files being included, innermost last: each one's id, start (whole seconds), name as the
+# trace shows it, and what the updating thread reads for it. And the running watchdog.
+const WATCHDOG_FILES = Tuple{Int, Int, String, _WatchdogFile}[]
+const WATCHDOG = Ref{Union{Nothing, _Watchdog}}(nothing)
+const WATCHDOG_ID = Ref(0)
+
+# Watchdogs whose thread has not yet said it left, kept reachable for that thread.
+const WATCHDOGS = _Watchdog[]
+
+# `text` into `path` by writing a neighbour and renaming it, so a reader never sees half of
+# it. Plain libc, no Julia IO: the updating thread must not wait on libuv.
+function _put_file(path::String, text::String)::Nothing
+    tmp = path * ".tmp"
+    f = ccall(:fopen, Ptr{Cvoid}, (Cstring, Cstring), tmp, "w")
+    f == C_NULL && return nothing
+    GC.@preserve text ccall(:fwrite, Csize_t, (Ptr{UInt8}, Csize_t, Csize_t, Ptr{Cvoid}),
+        pointer(text), 1, sizeof(text), f)
+    ccall(:fclose, Cint, (Ptr{Cvoid},), f)
+    ccall(:rename, Cint, (Cstring, Cstring), tmp, path)
+    return nothing
+end
+
+# The results `testset` holds, or 0 where it keeps none, read under its lock.
+function _result_count(testset)::Int
+    testset isa Test.DefaultTestSet || return 0
+    return @lock testset.results_lock length(testset.results)
+end
+
+# Writes `id`, a space, `desc` (`none` for `nothing`) and a newline into `last`, through
+# `buf` and plain libc so that nothing is allocated. The description stops before its first
+# newline and within 200 bytes, never inside a character. False if the file can't be opened.
+function _write_last(w::_Watchdog, id::Int, desc::Union{String, Nothing})::Bool
+    buf = w.buf
+    k = ndigits(id)
+    x = id
+    for i in k:-1:1
+        buf[i] = UInt8('0') + (x % 10) % UInt8
+        x ÷= 10
+    end
+    buf[k += 1] = UInt8(' ')
+    s = desc === nothing ? "none" : desc
+    m = ncodeunits(s)
+    n = 0
+    while n < m && n < 200 && codeunit(s, n + 1) != UInt8('\n')
+        n += 1
+    end
+    while 0 < n < m && codeunit(s, n + 1) & 0xc0 == 0x80
+        n -= 1
+    end
+    for i in 1:n
+        buf[k + i] = codeunit(s, i)
+    end
+    k += n
+    buf[k += 1] = UInt8('\n')
+    f = ccall(:fopen, Ptr{Cvoid}, (Cstring, Cstring), w.tmp, "w")
+    f == C_NULL && return false
+    GC.@preserve buf ccall(:fwrite, Csize_t, (Ptr{UInt8}, Csize_t, Csize_t, Ptr{Cvoid}),
+        pointer(buf), 1, k, f)
+    ccall(:fclose, Cint, (Ptr{Cvoid},), f)
+    ccall(:rename, Cint, (Cstring, Cstring), w.tmp, w.last)
+    return true
+end
+
+# One round of the updating thread. It finds the last top-level testset the current file has
+# finished, after the first `n0` results of the testset it began in. `Test` has no hook at
+# testset start, so a testset still running is not in the results and the one before it is
+# named. `last` is rewritten only when the file or that description object has changed, and
+# a held lock skips the round. Allocates nothing when nothing changed. Never throws.
+function _watchdog_update(w::_Watchdog)::Nothing
+    try
+        cur = w.cur
+        testset = cur.testset
+        found = nothing
+        if testset !== nothing
+            lk = testset.results_lock
+            trylock(lk) || return nothing
+            try
+                results = testset.results
+                for i in lastindex(results):-1:(cur.n0 + 1)
+                    r = results[i]
+                    if r isa Test.DefaultTestSet
+                        found = r.description
+                        break
+                    end
+                end
+            finally
+                unlock(lk)
+            end
+        end
+        cur.id == w.wid && found === w.wdesc && return nothing
+        _write_last(w, cur.id, found) || return nothing
+        w.wid = cur.id
+        w.wdesc = found
+    catch
+    end
+    return nothing
+end
+
+# The updating thread: every 0.05 s, in a nap in C that stays out of the garbage collector's
+# way, until `stop` is set.
+function _watchdog_main(arg::Ptr{Cvoid})::Ptr{Cvoid}
+    w = unsafe_pointer_to_objref(arg)::_Watchdog
+    try
+        while !w.stop[]
+            @ccall gc_safe = true usleep(50_000::Cuint)::Cint
+            _watchdog_update(w)
+        end
+    catch
+    end
+    w.exited[] = true
+    return C_NULL
+end
+
+# The printer, run by `sh`. Once the innermost file has run `s` seconds of its own code it
+# prints a line, then again every `s` seconds; it ends when `ctl` says `x` or when the Julia
+# process is gone. For the testset it prints `last`'s text if that file is the innermost
+# one's, else `none`. `$4` is the Julia pid, `$5` is 1 on a terminal, where the line starts
+# a fresh line.
+const WATCHDOG_PRINTER = raw"""
+ctl=$1; last=$2; s=$3; p=$4; tty=$5; cur=; due=0
+while kill -0 "$p" 2>/dev/null; do
+  sleep 1
+  read -r id since start rel < "$ctl" 2>/dev/null || continue
+  [ "$id" = x ] && exit 0
+  [ "$id:$since" = "$cur" ] || { cur="$id:$since"; due=$((since + s)); }
+  now=$(date +%s)
+  [ "$now" -ge "$due" ] || continue
+  d=none
+  read -r lid ld < "$last" 2>/dev/null && [ "$lid" = "$id" ] && d=$ld
+  [ "$tty" = 1 ] && printf '\n'
+  printf '⏱ %s  running %ss, last finished testset: %s\n' "$rel" "$((now - start))" "$d"
+  due=$((now + s))
+done
+"""
+
+# `ctl` for the innermost file: its id, when it began its own code, when it began, its name.
+function _watchdog_ctl(w::_Watchdog, id, since, start, rel)
+    return _put_file(joinpath(w.dir, "ctl"), string(id, ' ', since, ' ', start, ' ', rel, '\n'))
+end
+
+# Starts the printer and the updating thread of `w`, which is already `WATCHDOG[]`.
+function _watchdog_launch!(w::_Watchdog)
+    secs = max(1, ceil(Int, _watchdog_seconds()))
+    cmd = Cmd(["sh", "-c", WATCHDOG_PRINTER, "sh", joinpath(w.dir, "ctl"), w.last,
+        string(secs), string(getpid()), stdout isa Base.TTY ? "1" : "0"])
+    w.printer = run(
+        pipeline(cmd; stdin = devnull, stdout = stdout, stderr = stderr); wait = false)
+    filter!(x -> !x.exited[], WATCHDOGS)
+    push!(WATCHDOGS, w)
+    tid = Ref{UInt}(0)
+    entry = @cfunction(_watchdog_main, Ptr{Cvoid}, (Ptr{Cvoid},))
+    rc = GC.@preserve w ccall(:pthread_create, Cint,
+        (Ptr{UInt}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
+        tid, C_NULL, entry, pointer_from_objref(w))
+    if rc == 0
+        ccall(:pthread_detach, Cint, (UInt,), tid[])
+    else
+        w.exited[] = true
+    end
+    return nothing
+end
+
+# A file begins: starts the watchdog if it is the outermost one, else hands it the file.
+# Never throws, and always leaves `WATCHDOG_FILES` one longer.
+function _watchdog_enter(rel::String, testset)
+    id = (WATCHDOG_ID[] += 1)
+    now = floor(Int, time())
+    n0 = try
+        _result_count(testset)
+    catch
+        0
+    end
+    cur = _WatchdogFile(testset isa Test.DefaultTestSet ? testset : nothing, n0, id)
+    push!(WATCHDOG_FILES, (id, now, rel, cur))
+    Sys.iswindows() && return nothing
+    try
+        w = WATCHDOG[]
+        if w === nothing
+            dir = mktempdir()
+            last = joinpath(dir, "last")
+            w = _Watchdog(dir, last, last * ".tmp", Vector{UInt8}(undef, 256), 0, nothing,
+                cur, Threads.Atomic{Bool}(false), Threads.Atomic{Bool}(false), nothing)
+            WATCHDOG[] = w
+            _watchdog_ctl(w, id, now, now, rel)
+            # compiles what the updating thread runs, before it runs it
+            _watchdog_update(w)
+            _watchdog_launch!(w)
+        else
+            w.cur = cur
+            _watchdog_ctl(w, id, now, now, rel)
+        end
+    catch
+    end
+    return nothing
+end
+
+# A file ends: hands the watchdog back to the file that holds it, or stops it if none is
+# left. Never throws.
+function _watchdog_leave()
+    pop!(WATCHDOG_FILES)
+    w = WATCHDOG[]
+    w === nothing && return nothing
+    try
+        if isempty(WATCHDOG_FILES)
+            WATCHDOG[] = nothing
+            _put_file(joinpath(w.dir, "ctl"), "x\n")
+            w.stop[] = true
+            w.printer === nothing || kill(w.printer)
+            rm(w.dir; recursive = true, force = true)
+        else
+            id, start, rel, cur = WATCHDOG_FILES[end]
+            w.cur = cur
+            _watchdog_ctl(w, id, floor(Int, time()), start, rel)
+        end
+    catch
+    end
+    return nothing
+end
+
 function traced_include(real_include::F, path) where {F}
     TRACE_TESTS || return real_include(Main, path)
     indent = "  "^TRACE_DEPTH[]
@@ -397,7 +668,9 @@ function traced_include(real_include::F, path) where {F}
     compile0 = Base.cumulative_compile_time_ns()[1]
     t0 = time()
     TRACE_DEPTH[] += 1
-    push!(INCLUDE_STACK, (full_rel, Test.get_testset()))
+    testset = Test.get_testset()
+    push!(INCLUDE_STACK, (full_rel, testset))
+    _watchdog_enter(rel, testset)
     result = try
         real_include(Main, path)
     catch
@@ -405,6 +678,7 @@ function traced_include(real_include::F, path) where {F}
         TRACE_PENDING[] = false
         rethrow()
     finally
+        _watchdog_leave()
         pop!(INCLUDE_STACK)
         TRACE_DEPTH[] -= 1
     end
@@ -1229,6 +1503,21 @@ function random_mesh(ns::NTuple{D, Int}; seed = 11, lengths = ntuple(_ -> 1.0, D
     end
     foreach(_ -> iterative_refinement!(Ω), 1:level)
     return Ω
+end
+
+"""
+    seeded_mesh(ns; seed, T = Float64)
+
+A random non-uniform mesh of `ns` points per axis on the unit cube, with intervals of type
+`T` and `backend(T)`. It seeds the global RNG with `seed` and draws from it, so what a test
+draws next from the global stream is fixed too. `random_mesh` draws from the package RNG.
+"""
+function seeded_mesh(ns::NTuple{D, Int}; seed, T = Float64) where {D}
+    Random.seed!(seed)
+    I = interval(zero(T), one(T))
+    Ω = D == 1 ? domain(I) : domain(foldl(×, ntuple(_ -> I, D)))
+    return mesh(Ω, D == 1 ? ns[1] : ns, D == 1 ? false : ntuple(_ -> false, D);
+        backend = backend(T))
 end
 
 # The ends of axis `d` an accumulating difference leaves alone: the slice a one-sided
