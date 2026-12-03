@@ -54,6 +54,89 @@ function _ldiv_by_parts!(y::AbstractVector, P::AbstractMatrixFreePreconditioner,
     return y
 end
 
+# A vector the hierarchy's real work vectors cannot hold (#1413): a `ForwardDiff.Dual` one
+# on a real `P` or smoother. `T` is the element type of that preconditioner or smoother,
+# `X` that of the vector. A plain number always copies in as it is (`copyto!` converts), so
+# only a non-plain one is asked, and only against `promote_type`. Types only, so the real
+# path folds it away.
+@inline _dual_by_parts(::Type{T}, ::Type{X}) where {T, X} = !_plain_number(X) && !_holds(T, X)
+
+# `kernel!(yr, w)` is the real application, writing its result into `yr` and linear in `w`
+# (`ldiv!`). `_solve_by_parts` runs it on the value and on each partial of the
+# `Dual` vector `x`, and `y` takes the recombined result: the `Dual` vector is never in the
+# real work vectors. `x` is read in full before `y` is written, so `y === x` is right. The
+# scratch `yr` takes the type of `T` and the part promoted, as the complex split does. `T`
+# is the preconditioner's element type; `what` and `roles` (the names of `y` and `x`) go in
+# the error a `y` that cannot hold `x` gets. Allocates.
+@noinline function _apply_by_parts!(kernel!::K, T::Type, what, roles, y, x) where {K}
+    yd, xd = _mf_data(y), _mf_data(x)
+    _holds(eltype(yd), eltype(xd)) || _throw_cannot_hold(what, roles, eltype(yd), eltype(xd))
+    sol = _solve_by_parts(xd) do w
+        yr = similar(w, promote_type(T, eltype(w)))
+        kernel!(yr, w)
+        return yr
+    end
+    copyto!(yd, sol)
+    return y
+end
+
+# The one dispatch point of a cycle or a sweep: `run!(xr, br)` is the real update of the
+# iterate `xr` for the right-hand side `br`, in place and affine in the pair with no
+# constant. A real `T` (the element type of the preconditioner or smoother) on complex
+# vectors runs on the real and imaginary parts apart (`_complex_pair_by_parts!`), and a
+# part that is a `Dual` comes back here and goes by parts again, so a complex `Dual`
+# composes. A `Dual` pair goes by parts (`_pair_by_parts!`). The tests read types only, so
+# the real path folds them away and allocates nothing.
+@inline function _run_by_parts!(run!::K, T::Type, what, xd, bd) where {K}
+    if T <: Real && (eltype(xd) <: Complex || eltype(bd) <: Complex)
+        _complex_pair_by_parts!(run!, T, what, xd, bd)
+    elseif _dual_by_parts(T, eltype(xd)) || _dual_by_parts(T, eltype(bd))
+        _pair_by_parts!(run!, T, what, xd, bd)
+    else
+        run!(xd, bd)
+    end
+    return xd
+end
+
+# The real and imaginary parts of the pair, each copied to scratch of its real type
+# promoted with `T`, so a part is run in `T`'s precision, as `_ldiv_by_parts!` does. A
+# real `x` cannot hold the result of a complex `b`. Allocates.
+@noinline function _complex_pair_by_parts!(run!::K, T::Type, what, xd, bd) where {K}
+    eltype(xd) <: Complex ||
+        _throw_cannot_hold(what, ("the iterate `x`", "the right-hand side `b`"), eltype(xd), eltype(bd))
+    Sx, Sb = real(promote_type(T, eltype(xd))), real(promote_type(T, eltype(bd)))
+    xr, xi = Sx.(real.(xd)), Sx.(imag.(xd))
+    _run_by_parts!(run!, T, what, xr, Sb.(real.(bd)))
+    _run_by_parts!(run!, T, what, xi, Sb.(imag.(bd)))
+    xd .= complex.(xr, xi)
+    return xd
+end
+
+# A `Dual` pair, `run!` as above. The pair is stacked in one vector, so `_solve_by_parts`
+# splits the iterate and the right-hand side together: the result is the value's run plus,
+# in each partial, the run on the partials of both. A real iterate cannot hold a `Dual`
+# right-hand side's result. Allocates.
+@noinline function _pair_by_parts!(run!::K, T::Type, what, x, b) where {K}
+    _holds(eltype(x), eltype(b)) ||
+        _throw_cannot_hold(what, ("the iterate `x`", "the right-hand side `b`"), eltype(x), eltype(b))
+    n = length(x)
+    sol = _solve_by_parts(vcat(x, b)) do w
+        xr = similar(w, promote_type(T, eltype(w)), n)
+        copyto!(xr, 1, w, 1, n)
+        run!(xr, w[(n + 1):end])
+        return xr
+    end
+    copyto!(x, sol)
+    return x
+end
+
+@noinline function _throw_cannot_hold(what, roles, Y, X)
+    throw(ArgumentError(
+        "$what: $(roles[2]) has element type $X, which $(roles[1]), of element type $Y, " *
+        "cannot hold. Pass one whose element type holds $X.",
+    ))
+end
+
 """
     JacobiPreconditioner{T, V <: AbstractVector{T}} <: AbstractMatrixFreePreconditioner{T}
 

@@ -144,7 +144,11 @@ matrix when it is reassembled, the state), so it serves one task at a time: call
 `semidiscretize` once per task. Tasks may share the forms and the space of a
 [`BilinearForm`](@ref) and [`LinearForm`](@ref) pair, unless a call writes data the forms
 read (`state`, `coefficients`, `update_coefficients!`), and then each task gets forms and
-data of its own. A ghost pair never shares: see the ghost method below.
+data of its own. Ghost pairs are shared the same way. For them the semidiscretisation keeps
+copies of the two forms with a padded matrix, a padded load and an assembly cache of their
+own, and reads the padded operator as `semidiscretize` assembled it: an `assemble(a)`
+called afterwards, after refilling a coefficient, does not reach it unless `reassemble` is
+`true`.
 
 # Keywords
 - `mass`: [`BilinearForm`](@ref) defining `M` (default `innerₕ(u, v)`, the discrete `L²` inner product, which is diagonal).
@@ -190,10 +194,9 @@ Forms posed on a constrained ghost space, whose relation data may depend on time
 `semidiscretize(a::GhostBilinearForm, l::GhostLinearForm; mass, state,
 update_coefficients!, hook_reads_state, reassemble)`: the relations eliminate the ghosts and the Dirichlet
 nodes, so the mass has no zero rows, and the source at `t` carries the lift of the data at
-`t`. Each residual call writes the load's padded vector, the space's affine data and, with
-`reassemble = true`, the operator's padded matrix, so tasks must not share them: each task
-builds its own forms on a constrained space of its own, with its own `constrained` call.
-That method refuses the `dirichlet` keyword (give `:F => u => g(x, t)` in
+`t`. The residual writes only the semidiscretisation's own copies of the padded matrix,
+the padded load and the affine data of the constraints, so tasks share the ghost forms and
+space as they share plain ones (see above). That method refuses the `dirichlet` keyword (give `:F => u => g(x, t)` in
 `constrained`), a space keeping ghosts as unknowns, a mass coupling a degree of freedom to a
 point whose data depend on time, `semidiscretize(build, l)` with a ghost load, and
 [`semidiscretize_rhs`](@ref), each with an `ArgumentError` naming the alternative.

@@ -20,8 +20,8 @@ A multigrid smoother for the matrix `A` of a [`BilinearForm`](@ref): [`smooth!`]
 b)` moves the iterate `x` towards the solution of `A x = b` in place, damping the
 high-frequency part of its error. A subtype stores its operator, the Jacobi diagonal and its
 work vectors, so `smooth!` allocates nothing on a serial policy (except a real smoother on
-complex vectors, see [`smooth!`](@ref)), and one smoother must not be used from two tasks
-at once.
+complex or `Dual` vectors, see [`smooth!`](@ref)), and one smoother must not be used from
+two tasks at once.
 
 All three smoothers are point smoothers: each unknown is updated from its own equation. They
 damp the high frequencies of an isotropic problem, but where cells are stretched the error
@@ -51,8 +51,8 @@ Base.size(s::AbstractSmoother, d::Integer) = d <= 2 ? size(s)[d] : 1
 
 Damped Jacobi: one sweep of [`smooth!`](@ref) sets `x ← x + ω D⁻¹ (b - A x)`, with `D` the
 diagonal of `A`. A sweep costs one product with `A` and allocates nothing (a real `A` on
-complex vectors aside, see [`smooth!`](@ref)): the residual vector is stored in the
-smoother, so one smoother must not be used from two tasks at once.
+complex or `Dual` vectors aside, see [`smooth!`](@ref)): the residual vector is stored in
+the smoother, so one smoother must not be used from two tasks at once.
 `A` is SPD or complex Hermitian positive definite, and `ω` is real. Build one with
 [`jacobi_smoother`](@ref).
 
@@ -81,10 +81,10 @@ spectrum of `D⁻¹A` (the recurrence of [`ChebyshevPreconditioner`](@ref)). The
 `x - A⁻¹ b` is multiplied by ``T_k((θ - D⁻¹A) / δ) / T_k(θ / δ)``, with ``θ = 5 λ_{\\max} /
 8``, ``δ = 3 λ_{\\max} / 8`` and ``k`` the degree, whose modulus on the interval is at most
 ``1 / T_k(5 / 3)``. An application costs `degree` products with `A` and allocates nothing
-(a real `A` on complex vectors aside, see [`smooth!`](@ref)): the two work vectors are
-stored in the smoother, so one smoother must not be used from two tasks at once. `A` is SPD
-or complex Hermitian positive definite, and the interval ends are real. Build one with
-[`chebyshev_smoother`](@ref).
+(a real `A` on complex or `Dual` vectors aside, see [`smooth!`](@ref)): the two work
+vectors are stored in the smoother, so one smoother must not be used from two tasks at
+once. `A` is SPD or complex Hermitian positive definite, and the interval ends are real.
+Build one with [`chebyshev_smoother`](@ref).
 
 # Type parameters
 - `T`: The element type of `A`.
@@ -114,7 +114,7 @@ sweep of [`smooth!`](@ref) updates the red points, then the black ones, each by
 of `A` couples two distinct points of one colour (checked by
 [`red_black_gauss_seidel`](@ref)), each half-sweep is exact Gauss-Seidel on its colour, and
 a sweep equals forward Gauss-Seidel in the red-then-black ordering. A sweep costs two
-products with `A` and allocates nothing (a real `A` on complex vectors aside, see
+products with `A` and allocates nothing (a real `A` on complex or `Dual` vectors aside, see
 [`smooth!`](@ref)): the residual vector is stored in the smoother, so one smoother must not
 be used from two tasks at once. `smooth!(s, x, b; reverse = true)`
 updates the black points first, and that sweep is backward Gauss-Seidel in the red-then-black
@@ -489,7 +489,10 @@ the same ordering).
 
 A real smoother applied to a complex `x` or `b` smooths the real and imaginary parts of both
 separately and writes the two results back into `x`, which must be complex. That call
-allocates real copies of both parts of `x` and `b`.
+allocates real copies of both parts of `x` and `b`. A `ForwardDiff.Dual` `x`, `b` or both on
+a real smoother are swept by parts: a sweep is affine in the pair `(x, b)`, so the value and
+each partial of the pair are swept apart and combined. A complex `Dual` is split into real
+and imaginary parts first. These paths allocate, and the work vectors of `s` stay real.
 
 # Arguments
 - `s`: The smoother.
@@ -507,7 +510,8 @@ allocates real copies of both parts of `x` and `b`.
 # Throws
 - `DimensionMismatch`: `x` or `b` has the wrong length.
 - `ArgumentError`: `x` or `b` is not 1-based, or the two may alias.
-- `ArgumentError`: `s` and `x` are real and `b` complex: `x` cannot hold the result.
+- `ArgumentError`: `b` is complex or a `ForwardDiff.Dual` vector, `s` is real, and the
+  element type of `x` cannot hold the result, a `Float64` one say.
 
 # Examples
 One damped Jacobi sweep with `ω = 1/2` on the 1D Laplacian with its highest-frequency error
@@ -530,29 +534,33 @@ See also: [`AbstractSmoother`](@ref), [`jacobi_smoother`](@ref), [`chebyshev_smo
 function smooth! end
 
 function smooth!(s::JacobiSmoother, x::AbstractVector, b::AbstractVector)
-    xd, bd = _smoother_data(s, x, b)
-    _gmg_by_parts(s, xd, bd) && return _gmg_by_parts!((y, c) -> smooth!(s, y, c), :smooth!, s, x, xd, bd)
+    return _smooth!(_jacobi_sweeps!, s, x, b)
+end
+
+function _jacobi_sweeps!(s::JacobiSmoother, xd, bd)
     op, dinv, r, ω = s.op, s.inv_diagonal, s.r, s.ω
     for _ in 1:(s.sweeps)
         _residual!(r, op, xd, bd)
         xd .+= ω .* dinv .* r
     end
-    return x
+    return xd
 end
 
 function smooth!(s::ChebyshevSmoother, x::AbstractVector, b::AbstractVector)
-    xd, bd = _smoother_data(s, x, b)
-    _gmg_by_parts(s, xd, bd) && return _gmg_by_parts!((y, c) -> smooth!(s, y, c), :smooth!, s, x, xd, bd)
-    _chebyshev!(xd, s.op, bd, s.inv_diagonal, s.r, s.d, s.λmin, s.λmax, s.degree, false)
-    return x
+    return _smooth!(_chebyshev_sweep!, s, x, b)
+end
+
+function _chebyshev_sweep!(s::ChebyshevSmoother, xd, bd)
+    return _chebyshev!(xd, s.op, bd, s.inv_diagonal, s.r, s.d, s.λmin, s.λmax, s.degree, false)
 end
 
 function smooth!(
         s::RedBlackGaussSeidel, x::AbstractVector, b::AbstractVector; reverse::Bool = false
 )
-    xd, bd = _smoother_data(s, x, b)
-    _gmg_by_parts(s, xd, bd) &&
-        return _gmg_by_parts!((y, c) -> smooth!(s, y, c; reverse), :smooth!, s, x, xd, bd)
+    return _smooth!(_rb_sweeps!, s, x, b, reverse)
+end
+
+function _rb_sweeps!(s::RedBlackGaussSeidel, xd, bd, reverse::Bool)
     op, dinv, r = s.op, s.inv_diagonal, s.r
     order = reverse ? (1, 0) : (0, 1)
     for _ in 1:(s.sweeps), colour in order
@@ -560,6 +568,15 @@ function smooth!(
         _residual!(r, op, xd, bd)
         _rb_update!(xd, dinv, r, s.dims, colour)
     end
+    return xd
+end
+
+# `sweep!(s, xd, bd, extra...)` on the raw storage of `x` and `b`. A complex or `Dual` pair
+# on a real smoother goes by parts (`_run_by_parts!`): a sweep is affine in the pair
+# `(x, b)` with real coefficients.
+@inline function _smooth!(sweep!::F, s::AbstractSmoother, x, b, extra...) where {F}
+    xd, bd = _smoother_data(s, x, b)
+    _run_by_parts!((xr, br) -> sweep!(s, xr, br, extra...), eltype(s), "smooth!", xd, bd)
     return x
 end
 
@@ -584,30 +601,6 @@ end
         end
     end
     return nothing
-end
-
-# A real smoother or multigrid cycle applied to complex vectors: its update of `x` is
-# affine in `x` and `b` with real coefficients, so it runs on the real and imaginary parts
-# of both apart. As `_ldiv_by_parts` (matrix_free_preconditioners.jl), the test reads types
-# only, so the real path folds it away. `_gmg_by_parts!` runs `f!` on real scratch of the
-# real type of `s`, `x` and `b` promoted, then writes the parts back to `x`; only it
-# allocates. Unlike `ldiv!`, the iterate `x` is an input, so its parts are split too, and a
-# real `x` cannot hold the result of a complex `b`.
-_gmg_by_parts(s, xd, bd) = eltype(s) <: Real && (eltype(xd) <: Complex || eltype(bd) <: Complex)
-
-function _gmg_by_parts!(f!::F, fname::Symbol, s, x, xd, bd) where {F}
-    eltype(xd) <: Complex || throw(
-        ArgumentError(
-        "$fname: a complex b needs a complex x to hold the result, got x of element type $(eltype(xd))"
-    ),
-    )
-    S = real(promote_type(eltype(s), eltype(xd), eltype(bd)))
-    xr, xi = S.(real.(xd)), S.(imag.(xd))
-    br, bi = S.(real.(bd)), S.(imag.(bd))
-    f!(xr, br)
-    f!(xi, bi)
-    xd .= complex.(xr, xi)
-    return x
 end
 
 # The raw storage of `x` and `b`, once their lengths, indexing and aliasing are checked.

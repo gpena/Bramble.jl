@@ -358,6 +358,52 @@ end
             sprint(show, MIME"text/plain"(), sd))
     end
 
+    # Two tasks share one time-dependent space and each has a state of its own: the refill
+    # of the state writes a data buffer of the semidiscretization, not the space's, so each
+    # state holds `lift(C, u, t)` at its task's time.
+    @testset "states of two tasks on one space" begin
+        if Threads.nthreads() > 1
+            for policy in (CpuSerial(), CpuThreaded())
+                @testset "$(nameof(typeof(policy)))" begin
+                    W = gridspace(ghost_mesh(policy, (12, 13)); ghosts = GHOSTS2)
+                    C = constrained(W, rel2(nothing))
+                    n = Bramble.ndofs(C)
+                    u = collect(range(-1, 2; length = n)) .^ 2
+                    ts = (1.0, 2.0)
+                    states = ntuple(_ -> element(Bramble.padded_space(C), 1.0), 2)
+                    sds = map(states) do st
+                        semidiscretize(form(C, C, laplacian),
+                            form(C, v -> innerₕ(st, v)); state = st, reassemble = true)
+                    end
+                    refs = map(t -> copy(parent(Bramble.lift(C, u, t))), ts)
+                    @test refs[1] != refs[2]
+                    bad = Threads.Atomic{Int}(0)
+                    Threads.@threads for k in 1:2
+                        du = similar(u)
+                        for _ in 1:1000
+                            sds[k](du, u, nothing, ts[k])
+                            parent(states[k]) == refs[k] || Threads.atomic_add!(bad, 1)
+                        end
+                    end
+                    @test bad[] == 0
+                end
+            end
+        else
+            @test_skip "states of two tasks not exercised: only one thread available"
+        end
+    end
+
+    @testset "state, reassemble: 0 B" begin
+        W = gridspace(ghost_mesh(CpuSerial(), (12, 13)); ghosts = GHOSTS2)
+        C = constrained(W, rel2(nothing))
+        st = element(Bramble.padded_space(C), 1.0)
+        sd = semidiscretize(form(C, C, laplacian), form(C, v -> innerₕ(st, v));
+            state = st, reassemble = true)
+        u = collect(range(-1, 2; length = Bramble.ndofs(C)))
+        du = similar(u)
+        @test alloc(() -> sd(du, u, nothing, 0.3)) == 0
+    end
+
     @testset "state receives lift(C, u, t)" begin
         W = gridspace(ghost_mesh(CpuSerial(), (6, 7)); ghosts = GHOSTS2)
         C = constrained(W, rel2(nothing))
@@ -494,6 +540,59 @@ end
         # against 6272 when idle (3 × 2 × 256). Under 8 spinners locally at 4 threads, it
         # was 11696 against 8112 (4 × 2 × (256 + 128 + 64)), with plain 3808 against 1760.
         @test f1.ghost <= f1.plain + 4 * f1.spawn + 2 * Threads.nthreads() * 592
+    end
+
+    # The residual under `reassemble` refills the padded matrix and the padded load at each
+    # call, in buffers of the semidiscretisation, and allocates nothing.
+    @testset "reassemble: residual allocates nothing" begin
+        for ns in ((6, 7), (30, 33))
+            W = gridspace(ghost_mesh(CpuSerial(), ns); ghosts = GHOSTS2)
+            C, sd, _ = build(W, rel2; reassemble = true)
+            u = collect(range(-1, 2; length = Bramble.ndofs(C)))
+            du = similar(u)
+            @test alloc(() -> sd(du, u, nothing, 0.3)) == 0
+            @test alloc(() -> sd(du, u, nothing, 1.3)) == 0
+        end
+    end
+
+    # A semidiscretisation serves one task at a time, and each task builds its own from the
+    # same two forms: the residual writes the padded load, the data buffer and, under
+    # `reassemble`, the padded matrix, so the forms the call keeps are copies. Each task gets
+    # the residual its own call gave when it ran alone, bit for bit, at equal and at unequal
+    # times, whether the operator is reassembled or not.
+    @testset "one semidiscretization per task" begin
+        if Threads.nthreads() > 1
+            for policy in (CpuSerial(), CpuThreaded()),
+                reassemble in (false, true),
+                ts in ((0.7, 0.7), (1.0, 2.0))
+                @testset "$(nameof(typeof(policy))), reassemble = $reassemble, t = $ts" begin
+                    W = gridspace(ghost_mesh(policy, (30, 33)); ghosts = GHOSTS2)
+                    C = constrained(W, rel2(nothing))
+                    a, l = form(C, C, laplacian), form(C, source)
+                    sds = ntuple(_ -> semidiscretize(a, l; reassemble), 2)
+                    u = collect(range(-1, 2; length = Bramble.ndofs(C))) .^ 2
+                    refs = map(sds, ts) do sd, t
+                        du = similar(u)
+                        sd(du, u, nothing, t)
+                        du
+                    end
+                    bad = Threads.Atomic{Int}(0)
+                    Threads.@threads for k in 1:2
+                        du = similar(u)
+                        for _ in 1:200
+                            sds[k](du, u, nothing, ts[k])
+                            du == refs[k] || Threads.atomic_add!(bad, 1)
+                        end
+                    end
+                    @test bad[] == 0
+                    # The user's padded matrix and load are not the ones the call fills.
+                    @test all(sd -> sd.operator.A_pad !== a.A_pad &&
+                                    sd.source.F_pad !== l.F_pad, sds)
+                end
+            end
+        else
+            @test_skip "one semidiscretization per task not exercised: only one thread available"
+        end
     end
 
     # The residual refreshes the operator before the source, so a `build` whose `refill!`

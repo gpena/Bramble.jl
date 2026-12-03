@@ -158,9 +158,9 @@ function _pc_strain_tensor_session()
     return nothing
 end
 
-# The index shifts. Only the form session below is cached: a first call of a shift on a grid
-# function costs about 7 ms, too little to pay for its share of the package build, so the
-# grid-function shifts are left to first use.
+# The index shifts. A first call of a shift on a grid function costs about 40 ms, so the 2D
+# session applies one, `S₊ₕ[1](uₕ)`, through the vectorial alias. The other grid-function
+# shifts are left to first use.
 #
 # The index shifts inside a form. The form session reaches no `ShiftNode` otherwise, only
 # `shift_op(id, 1, 1)` as a stencil that is never assembled. On a non-uniform mesh. Two
@@ -185,6 +185,7 @@ function _pc_shift_form_session(::Val{2})
     _pc_neighbour_sum(Wₕ, Val(1))
     _pc_shift_form(Wₕ, S₊ₓ)
     _pc_shift_form(Wₕ, S₊ᵧ)
+    S₊ₕ[1](element(Wₕ, 1.0))
     return nothing
 end
 
