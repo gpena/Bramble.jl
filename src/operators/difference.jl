@@ -231,8 +231,6 @@ end
         dir::GridDirection,
         dim_val::Val
 )
-    _check_no_alias(vₕ, uₕ)
-    _check_same_grid(vₕ, uₕ)
     sp = space(uₕ)
     if execution_policy(sp) isa GpuPolicy
         dev = ka_device(backend(sp))
@@ -273,31 +271,50 @@ end
 @inline _precheck(::Union{Centered, CrossWeighted}, sub, dim::Int) = _check_centered_points(
     sub, dim)
 
+# Each applicator is its checks, then `_apply_stencil!`, which checks nothing itself. The
+# checks are functions of their own so that a composite runs them on every leaf before it
+# writes any (`_apply_componentwise!`), and the scalar and composite paths share them.
+@inline function _check_spaced(vₕ, uₕ, dir::GridDirection, ::Val{DIM}) where {DIM}
+    # The direction check matters because a `Val` past the mesh dimension would otherwise
+    # reach the stencil and fault or return all zeros. It comes before `_op_mesh(uₕ)(DIM)`:
+    # on a 1D mesh `Ωₕ(2) === Ωₕ` passes, and the index `I[DIM]` faults only later.
+    _check_stencil_dim(DIM, length(_grid_dims(uₕ)))
+    _precheck(dir, _op_mesh(uₕ)(DIM), DIM)
+    _check_no_alias(vₕ, uₕ)
+    _check_same_grid(vₕ, uₕ)
+    return nothing
+end
+
+@inline function _spaced_unchecked!(vₕ, uₕ, dir::GridDirection, dim_val::Val{DIM}) where {DIM}
+    _apply_stencil!(vₕ, uₕ, _derivative_spacings(dir, _op_mesh(uₕ)(DIM)), dir, dim_val)
+    return vₕ
+end
+
 @inline function _apply_spaced!(
         vₕ::VectorElement{<:ScalarGridSpace},
         uₕ::VectorElement{<:ScalarGridSpace},
         dir::GridDirection,
-        dim_val::Val{DIM}
-) where {DIM}
-    # The direction check matters because a `Val` past the mesh dimension would otherwise
-    # reach the stencil and fault or return all zeros. It comes before `_op_mesh(uₕ)(DIM)`:
-    # on a 1D mesh `Ωₕ(2) === Ωₕ` passes, and the index `I[DIM]` faults only later.
-    D = length(_grid_dims(uₕ))
-    _check_stencil_dim(DIM, D)
-    sub = _op_mesh(uₕ)(DIM)
-    _precheck(dir, sub, DIM)
-    _apply_stencil!(vₕ, uₕ, _derivative_spacings(dir, sub), dir, dim_val)
-    return vₕ
+        dim_val::Val
+)
+    _check_spaced(vₕ, uₕ, dir, dim_val)
+    return _spaced_unchecked!(vₕ, uₕ, dir, dim_val)
 end
 
 # The unscaled differences: the same stencil with `h = nothing`, so no submesh to read.
+@inline function _check_unscaled(vₕ, uₕ, ::Val{DIM}) where {DIM}
+    _check_stencil_dim(DIM, length(_grid_dims(uₕ)))
+    _check_no_alias(vₕ, uₕ)
+    _check_same_grid(vₕ, uₕ)
+    return nothing
+end
+
 @inline function _apply_unscaled!(
         vₕ::VectorElement{<:ScalarGridSpace},
         uₕ::VectorElement{<:ScalarGridSpace},
         dir::GridDirection,
-        dim_val::Val{DIM}
-) where {DIM}
-    _check_stencil_dim(DIM, length(_grid_dims(uₕ)))
+        dim_val::Val
+)
+    _check_unscaled(vₕ, uₕ, dim_val)
     _apply_stencil!(vₕ, uₕ, nothing, dir, dim_val)
     return vₕ
 end
@@ -306,15 +323,18 @@ end
 # necessarily the whole composite's, so `sub` (and whatever it derives) has to be
 # re-evaluated per leaf rather than once from `uₕ` -- checking or fetching it once only
 # validated leaf 1, and reused its value on every other leaf (gpena/Bramble.jl#79).
-# Recursing into the scalar methods above does that for free, since each leaf is itself a
-# scalar space.
+# The scalar methods' checks and writes do that for free, since each leaf is itself a
+# scalar space; every leaf is checked before the first is written (gpena/Bramble.jl#1430).
 @inline function _apply_spaced!(
         vₕ::VectorElement{<:CompositeGridSpace},
         uₕ::VectorElement{<:CompositeGridSpace},
         dir::GridDirection,
         dim_val::Val
 )
-    _apply_componentwise!((v, u) -> _apply_spaced!(v, u, dir, dim_val), vₕ, uₕ)
+    _apply_componentwise!(
+        (v, u) -> _check_spaced(v, u, dir, dim_val),
+        (v, u) -> _spaced_unchecked!(v, u, dir, dim_val), vₕ, uₕ
+    )
     return vₕ
 end
 
@@ -324,7 +344,10 @@ end
         dir::GridDirection,
         dim_val::Val
 )
-    _apply_componentwise!((v, u) -> _apply_unscaled!(v, u, dir, dim_val), vₕ, uₕ)
+    _apply_componentwise!(
+        (v, u) -> _check_unscaled(v, u, dim_val),
+        (v, u) -> _apply_stencil!(v, u, nothing, dir, dim_val), vₕ, uₕ
+    )
     return vₕ
 end
 
