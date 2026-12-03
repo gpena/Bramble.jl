@@ -78,9 +78,10 @@ end
     return nothing
 end
 
-# A composite's leaves may sit on different meshes, so each leaf is checked by the scalar
-# method as it is applied. What has to be checked here, before `components` slices the
-# parents, is that each parent holds exactly its own space's dofs and that the two agree:
+# A composite's leaves may sit on different meshes, so each leaf pair is put through the
+# scalar method's checks before any leaf is written (`_apply_componentwise!`). What has to
+# be checked here, before `components` slices the parents, is that each parent holds
+# exactly its own space's dofs and that the two agree:
 # slicing a short parent into leaves would throw a `BoundsError` rather than say what is
 # wrong. Equal totals then leave no way for the leaf counts to differ unnoticed, as the
 # leaves are checked pairwise and every leaf holds at least one point.
@@ -184,14 +185,22 @@ end
 # space addressed 13824 slots into 72, which segfaulted under the engines' @inbounds.
 @inline _grid_dims(uₕ::VectorElement) = npoints(_op_mesh(uₕ), Tuple)
 
-# `f!` is the single-component applicator; it is called once per *leaf* (`components`
-# flattens any nesting), so this needs no component count of its own: `map` over the two
-# tuples `components` returns stays correct regardless of how deeply either space nests.
+# `check` runs the checks of the single-component applicator and `f!` its unchecked write;
+# both are called once per *leaf* (`components` flattens any nesting), so `map` over the two
+# tuples `components` returns stays correct however deeply either space nests. Every leaf
+# pair passes `check` before `f!` writes the first leaf, so a call that throws leaves the
+# whole destination as it was (gpena/Bramble.jl#1430).
 @inline function _apply_componentwise!(
-        f!, vₕ::VectorElement{<:CompositeGridSpace}, uₕ::VectorElement{<:CompositeGridSpace}
-)
+        check::C, f!::F, vₕ::VectorElement{<:CompositeGridSpace},
+        uₕ::VectorElement{<:CompositeGridSpace}
+) where {C, F}
     _check_same_grid(vₕ, uₕ)
-    map(f!, components(vₕ), components(uₕ))
+    vs, us = components(vₕ), components(uₕ)
+    length(vs) == length(us) || _throw_grid_mismatch_error(
+        length(parent(vₕ)), _grid_dims(vₕ), length(parent(uₕ)), _grid_dims(uₕ)
+    )
+    map(check, vs, us)
+    map(f!, vs, us)
     return nothing
 end
 

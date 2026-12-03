@@ -52,7 +52,10 @@ function _launch_average_engine!(out, in_ref, dims, dir, dim_val, dev)
     _throw_no_device_kernel(:average, "_launch_average_engine!")
 end
 
-# The checks both scalar `_apply_averaged!` methods make before their engine call.
+# The checks both scalar `_apply_averaged!` methods make before their engine call (the
+# centered one adds its device refusal), apart from it so that a composite runs them on
+# every leaf before it writes any.
+@inline _check_averaged(vₕ, uₕ, ::GridDirection, dim_val::Val) = _check_averaged(vₕ, uₕ, dim_val)
 @inline function _check_averaged(vₕ, uₕ, ::Val{DIM}) where {DIM}
     _check_no_alias(vₕ, uₕ)
     _check_same_grid(vₕ, uₕ)
@@ -71,7 +74,11 @@ end
         dir::GridDirection,
         dim_val::Val
 )
-    _check_averaged(vₕ, uₕ, dim_val)
+    _check_averaged(vₕ, uₕ, dir, dim_val)
+    return _averaged_unchecked!(vₕ, uₕ, dir, dim_val)
+end
+
+@inline function _averaged_unchecked!(vₕ, uₕ, dir::GridDirection, dim_val::Val)
     sp = space(uₕ)
     if execution_policy(sp) isa GpuPolicy
         dev = ka_device(backend(sp))
@@ -82,16 +89,20 @@ end
     return vₕ
 end
 
-# A composite grid function is averaged one component at a time. Recursing into the scalar
-# method above re-checks aliasing and re-derives `_grid_dims` per leaf, same as the
-# difference operators' `_apply_spaced!` (operators/difference.jl).
+# A composite grid function is averaged one component at a time. The scalar method's checks
+# and write re-check aliasing and re-derive `_grid_dims` per leaf, every leaf checked before
+# the first is written, same as the difference operators' `_apply_spaced!`
+# (operators/difference.jl).
 @inline function _apply_averaged!(
         vₕ::VectorElement{<:CompositeGridSpace},
         uₕ::VectorElement{<:CompositeGridSpace},
         dir::GridDirection,
         dim_val::Val
 )
-    _apply_componentwise!((v, u) -> _apply_averaged!(v, u, dir, dim_val), vₕ, uₕ)
+    _apply_componentwise!(
+        (v, u) -> _check_averaged(v, u, dir, dim_val),
+        (v, u) -> _averaged_unchecked!(v, u, dir, dim_val), vₕ, uₕ
+    )
     return vₕ
 end
 
@@ -304,13 +315,22 @@ end
 @inline function _apply_averaged!(
         vₕ::VectorElement{<:ScalarGridSpace},
         uₕ::VectorElement{<:ScalarGridSpace},
-        ::Centered,
+        dir::Centered,
         dim_val::Val
 )
+    _check_averaged(vₕ, uₕ, dir, dim_val)
+    return _averaged_unchecked!(vₕ, uₕ, dir, dim_val)
+end
+
+@inline function _check_averaged(vₕ, uₕ, ::Centered, dim_val::Val)
     _check_averaged(vₕ, uₕ, dim_val)
-    sp = space(uₕ)
-    (execution_policy(sp) isa GpuPolicy || locality(typeof(vₕ.data)) isa DeviceLocality ||
+    (execution_policy(space(uₕ)) isa GpuPolicy || locality(typeof(vₕ.data)) isa DeviceLocality ||
      locality(typeof(uₕ.data)) isa DeviceLocality) && _throw_no_device_kernel(:centered_average)
+    return nothing
+end
+
+@inline function _averaged_unchecked!(vₕ, uₕ, ::Centered, dim_val::Val)
+    sp = space(uₕ)
     _centered_average_engine!(execution_policy(sp), vₕ.data, uₕ.data, _grid_dims(uₕ), dim_val)
     return vₕ
 end
