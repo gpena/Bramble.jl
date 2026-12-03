@@ -193,9 +193,10 @@ const _TEST_SIDE = (
     end
     for policy in (CpuSerial(), CpuThreaded(), CpuPolyester())
         W = _space(policy)
-        robin(S, c, d) = form(S, S, (U, V) -> inner₊(∇ₕ(U), ∇ₕ(V)) +
-                                              inner_Γ(c * U, V; markers = :boundary) +
-                                              inner₊(∇ₕ(U)[1], d * ∇ₕ(V)[1]))
+        robin(S, c, d) = form(S, S,
+            (U, V) -> inner₊(∇ₕ(U), ∇ₕ(V)) +
+                      inner_Γ(c * U, V; markers = :boundary) +
+                      inner₊(∇ₕ(U)[1], d * ∇ₕ(V)[1]))
         r = _errors(W, robin, (_r, _α))
         @test r.jac < 1e-12
         @test r.picard > 1e-3
@@ -263,7 +264,7 @@ end
         W = _space(policy)
         r = _errors(
             W, (S, c) -> form(S, S, (U, V) -> -innerₕ(D₊ₓ(c * ∇ₕ(U)[1]), V) +
-                                            innerₕ(U, V)), (_r,); dirichlet = :boundary)
+                                              innerₕ(U, V)), (_r,); dirichlet = :boundary)
         @test r.jac < 1e-12
     end
 end
