@@ -1298,7 +1298,7 @@ end
     _batch_bilinear_band_replay!(target, sp, term, ax, bidx, nbands, rest, lin_indices, mesh_markers, row_offset, col_offset) -> Nothing
 
 [`CpuPolyester`](@ref)'s counterpart of the `Threads.@threads` body in
-[`_launch_band_colour!`](@ref) when it replays: for each band `b` in
+`_launch_band_colour!` when it replays: for each band `b` in
 `bidx`, every `I` in `CartesianIndices((rest..., _band_range(ax, nbands, b)))` gets
 [`_replay_point!`](@ref)`(target, term, sp, I, lin_indices, mesh_markers, row_offset,
 col_offset)`. `target` is a [`_ReplayTarget`](@ref) or an action target, crossing `@batch`

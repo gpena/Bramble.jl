@@ -1412,7 +1412,7 @@ end
     _batch_linear_band_sweep!(b, sp, term, ax, bidx, nbands, rest, lin_indices, mesh_markers, offset, α) -> Nothing
 
 [`CpuPolyester`](@ref)'s counterpart of the `Threads.@threads` body in
-[`_launch_band_colour!`](@ref), filled by `BramblePolyesterExt`.
+`_launch_band_colour!`, filled by `BramblePolyesterExt`.
 Its `src/` method only throws, naming Polyester; `BramblePolyesterExt` defines the one that
 runs.
 """
