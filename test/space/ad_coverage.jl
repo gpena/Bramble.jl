@@ -15,8 +15,8 @@ using SparseArrays: nonzeros, sparse
 using SparseConnectivityTracer: TracerSparsityDetector
 using SparseMatrixColorings: GreedyColoringAlgorithm
 using SuiteSparse: SuiteSparse
-using ..TestUtils: _fd, _have, ghost_mesh, AD_COVERAGE_SHARDS, AD_COVERAGE_B_GROUPS, TEST_FILE,
-                   TEST_SHARD, WITH_3D_TESTS
+using ..TestUtils: _fd, _have, _grid_sample, ghost_mesh, AD_COVERAGE_SHARDS, AD_COVERAGE_B_GROUPS,
+                   TEST_FILE, TEST_SHARD, WITH_3D_TESTS
 
 # The AD coverage matrix of docs/notes/internals/ad_coverage.md: each public feature's
 # smallest differentiable call, through DifferentiationInterface with ForwardDiff and with
@@ -1299,12 +1299,37 @@ function in_this_shard(pname, half)
     return !haskey(AD_COVERAGE_SHARDS, TEST_SHARD) || AD_COVERAGE_SHARDS[TEST_SHARD] == (pname, half)
 end
 
+# The cells that `unit` runs on every policy in the ForwardDiff half. AD_PINNED are the cells
+# whose comment names an issue, a bug or fix a policy once met, so they keep all three. The
+# rest of AD_GROUP_COVER is one cell for each group the pinned ones leave out.
+const AD_PINNED = (:assemble_three, :assemble_dirichlet_2d, :pde_solve, :ghost_residual,
+    :ghost_assemble, :ghost_data, :ghost_robin, :ghost_conormal, :ghost_composite_relation,
+    :ghost_assemble_3d, :ghost_composite, :ghost_load, :ghost_runtime, :ghost_stencil,
+    :assemble_linear_3d, :assemble_diffusion_3d, :difference_3d, :average_z_3d, :polygon_datum,
+    :polygon_coefficient, :factor_matrix, :gmg_load, :chebyshev)
+const AD_GROUP_COVER = (:laplacian, :assemble_diffusion, :assemble_mesh, :matrix_free,
+    :dirac_strength, :levelset_box_constant, :factor_load, :fdm_load, :gmg_coefficient)
+
 if CHILD == "" && in_this_shard(:CpuSerial, :a)
     @testset "AD coverage, ForwardDiff" begin
-        for c in CELLS, (pname, policy) in pairs(POLICIES), kind in c.kinds
-            c.fd === :ok || continue
-            (c.group === :threed && !WITH_3D_TESTS) && continue
-            pname === :CpuSerial || THREADED || continue
+        # `unit` runs every cell on CpuSerial in each kind, every cell whose comment names an
+        # issue (AD_PINNED) on all three policies, and one cell per group on CpuThreaded and
+        # CpuPolyester (AD_GROUP_COVER), each compared with its serial build. `slow` adds a
+        # seeded draw of the rest and `grids` runs them all (`TestUtils._grid_sample`,
+        # gpena/Bramble.jl#789).
+        @testset "AD cover, cells and groups" begin
+            @test all(n -> any(c -> c.name === n, CELLS), (AD_PINNED..., AD_GROUP_COVER...))
+            covered = Set(c.group for c in CELLS if c.name in AD_PINNED || c.name in AD_GROUP_COVER)
+            for g in unique(c.group for c in CELLS if c.fd === :ok && (c.group !== :threed || WITH_3D_TESTS))
+                @test g in covered
+            end
+        end
+        fd_cells = [(c, pname, policy, kind) for c in CELLS for (pname, policy) in pairs(POLICIES)
+                    for kind in c.kinds if c.fd === :ok && (c.group !== :threed || WITH_3D_TESTS) &&
+                    (pname === :CpuSerial || THREADED)]
+        in_cover = ((c, pname, _, _),) -> pname === :CpuSerial || c.name in AD_PINNED ||
+                                          c.name in AD_GROUP_COVER
+        for (c, pname, policy, kind) in _grid_sample("ad cells", fd_cells, in_cover, 10)
             @testset "$(c.name), $pname, $kind" begin
                 f, x = c.build(policy, kind)
                 g = DifferentiationInterface.gradient(f, AutoForwardDiff(), x)
@@ -1326,9 +1351,17 @@ if CHILD == "" && in_this_shard(:CpuSerial, :a)
         end
         # A cell the page records as throwing under ForwardDiff: the call throws an error
         # whose message contains `fd_err`, and never returns.
-        for c in CELLS, (pname, policy) in pairs(POLICIES), kind in c.kinds
-            c.fd === :throws || continue
-            pname === :CpuSerial || THREADED || continue
+        # `unit` keeps the first cell of each error message on CpuSerial and one call on
+        # CpuPolyester; the other policies and cells are drawn in `slow` and all run in `grids`.
+        throw_cells = [c for c in CELLS if c.fd === :throws]
+        msg_first = [c.name for c in throw_cells
+                     if c === throw_cells[findfirst(d -> d.fd_err == c.fd_err, throw_cells)]]
+        throw_items = [(c, pname, policy, kind) for c in throw_cells
+                       for (pname, policy) in pairs(POLICIES) for kind in c.kinds
+                       if pname === :CpuSerial || THREADED]
+        throw_cover = ((c, pname, _, kind),) -> pname === :CpuSerial ? c.name in msg_first :
+                      pname === :CpuPolyester && c === first(throw_cells) && kind === first(c.kinds)
+        for (c, pname, policy, kind) in _grid_sample("ad throws", throw_items, throw_cover, 2)
             @testset "$(c.name), $pname, $kind, throws" begin
                 f, x = c.build(policy, kind)
                 err = try
