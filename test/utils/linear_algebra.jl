@@ -455,14 +455,14 @@ _sw(w) = Bramble.SeparableWeights((w,), (length(w),))
     end
 
     # Invariants tested:
-    # 1. The `(Locality, policy)` reduction methods of a host destination give the hand-written
-    #    sums, for `_dot` and for `_dot_masked` with a `BitVector` and a union mask.
-    # 2. A mismatched pairing (a device locality under a CpuPolicy, a host one under a
-    #    GpuPolicy) is refused, naming which half disagreed.
+    # 1. The policy-keyed reduction methods give the hand-written sums, for `_dot` and for
+    #    `_dot_masked` with a `BitVector` and a union mask.
+    # 2. No reduction method is keyed on a locality: each policy has its own method, and a
+    #    locality in the policy slot is a `MethodError`.
     # 3. The device reductions (`sum` of a broadcast, the mask copied next to `u`) run on any
     #    `AbstractVector`, so on host storage they match the hand-written sums too, and refuse
     #    mismatched lengths.
-    @testset "Locality-keyed reductions" begin
+    @testset "Policy-keyed reductions" begin
         H, D = Bramble.HostLocality(), Bramble.DeviceLocality()
         n = 70
         u = [1.0 + 0.3 * i for i in 1:n]
@@ -484,45 +484,36 @@ _sw(w) = Bramble.SeparableWeights((w,), (length(w),))
         unioned = masked + u[3] * v[3] * w[3]
 
         for policy in (CpuSerial(), CpuThreaded())
-            @test _dot(H, policy, u, _sw(v), w) ≈ full
-            @test _dot_masked(H, policy, u, _sw(v), w, bits) ≈ masked
-            @test _dot_masked(H, policy, u, _sw(v), w, U) ≈ unioned
-        end
-
-        # Every CPU policy reaches the `ExecutionPolicy` method, so the locality methods
-        # carry the CPU dispatch once: no policy-level method sits in front of it.
-        V = Vector{Float64}
-        for P in (Bramble.CpuSerial, Bramble.CpuThreaded, Bramble.CpuPolyester)
-            @test which(_dot, Tuple{P, V, V, V}).sig.parameters[2] === Bramble.ExecutionPolicy
-            @test which(_dot_masked, Tuple{P, V, V, V, BitVector}).sig.parameters[2] ===
-                  Bramble.ExecutionPolicy
-        end
-        for policy in (CpuSerial(), CpuThreaded())
             @test _dot(policy, u, _sw(v), w) ≈ full
             @test _dot_masked(policy, u, _sw(v), w, bits) ≈ masked
             @test _dot_masked(policy, u, _sw(v), w, U) ≈ unioned
         end
 
-        msg(f) = sprint(showerror, try
-            f()
-            nothing
-        catch e
-            e
-        end)
-        @test occursin("array has device locality", msg(() -> _dot(D, CpuSerial(), u, _sw(v), w)))
-        @test occursin("array has host locality", msg(() -> _dot(H, GpuKernel(), u, _sw(v), w)))
-        @test occursin("array has device locality", msg(() -> _dot_masked(D, CpuSerial(), u, _sw(v), w, bits)))
-        @test occursin("array has host locality", msg(() -> _dot_masked(H, GpuKernel(), u, _sw(v), w, bits)))
-        @test_throws ArgumentError _dot(D, CpuSerial(), u, _sw(v), w)
-        @test_throws ArgumentError _dot_masked(H, GpuKernel(), u, _sw(v), w, bits)
+        # Each policy owns its method: none takes a locality, and none is a catch-all on
+        # `ExecutionPolicy`.
+        V = Vector{Float64}
+        for P in (Bramble.CpuSerial, Bramble.CpuThreaded, Bramble.CpuPolyester,
+            Bramble.CpuThreadTeams)
+            @test which(_dot_masked, Tuple{P, V, V, V, BitVector}).sig.parameters[2] === P
+        end
+        for P in (Bramble.CpuSerial, Bramble.CpuThreaded, Bramble.CpuPolyester)
+            @test which(_dot, Tuple{P, V, V, V}).sig.parameters[2] === P
+        end
+        for f in (_dot, _dot_masked), m in methods(f)
+            @test !(Base.unwrap_unionall(m.sig).parameters[2] <: Bramble.Locality)
+        end
+        @test_throws MethodError _dot(D, CpuSerial(), u, _sw(v), w)
+        @test_throws MethodError _dot(H, GpuKernel(), u, _sw(v), w)
+        @test_throws MethodError _dot_masked(D, CpuSerial(), u, _sw(v), w, bits)
+        @test_throws MethodError _dot_masked(H, GpuKernel(), u, _sw(v), w, bits)
 
         # GpuKernel() derives DeviceLocality() from itself and reaches the device methods.
         @test _dot(GpuKernel(), u, _sw(v), w) ≈ full
         @test _dot_masked(GpuKernel(), u, _sw(v), w, bits) ≈ masked
         @test _dot_masked(GpuKernel(), u, _sw(v), w, U) ≈ unioned
-        @test_throws DimensionMismatch _dot(D, GpuKernel(), u[1:3], _sw(v), w)
-        @test_throws DimensionMismatch _dot_masked(D, GpuKernel(), u, _sw(v[1:3]), w, bits)
-        @test_throws DimensionMismatch _dot_masked(D, GpuKernel(), u, _sw(v), w[1:3], U)
+        @test_throws DimensionMismatch _dot(GpuKernel(), u[1:3], _sw(v), w)
+        @test_throws DimensionMismatch _dot_masked(GpuKernel(), u, _sw(v[1:3]), w, bits)
+        @test_throws DimensionMismatch _dot_masked(GpuKernel(), u, _sw(v), w[1:3], U)
     end
 
     # The CpuPolyester and GpuPolicy hooks error, naming what to load, when their extension is
@@ -555,8 +546,8 @@ _sw(w) = Bramble.SeparableWeights((w,), (length(w),))
                 CartesianIndices((2, 3)), I -> 1.0),
             "scatter" => () -> B._sweep_scatter_for!(B.CpuPolyester(), (zeros(3),), 1:3,
                 i -> (1.0,)),
-            "dot" => () -> B._dot(B.HostLocality(), B.CpuPolyester(), u, u, u),
-            "dot_masked" => () -> B._dot_masked(B.HostLocality(), B.CpuPolyester(), u, u, u,
+            "dot" => () -> B._dot(B.CpuPolyester(), u, u, u),
+            "dot_masked" => () -> B._dot_masked(B.CpuPolyester(), u, u, u,
                 mask),
             "gpu_sweep" => () -> B._sweep_for!(B.GpuKernel(), FakeDev(zeros(3)), 1:3, float),
             "gpu_scatter" => () -> B._sweep_scatter_for!(B.GpuKernel(), (FakeDev(zeros(3)),),

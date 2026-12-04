@@ -1310,8 +1310,8 @@ end
 # The device reductions (`_surface_sum`, `_dot`, `_dot_masked`, `_sum_dirs_device` on
 # `DeviceLocality()`/`GpuKernel()`) are plain broadcasts and `sum`s, so they run on host
 # arrays too; called directly here, on non-uniform meshes, against sums written out by hand
-# from `points` alone. The policy-dispatched `_surface_sum` methods and its locality
-# mismatch are checked on the same data.
+# from `points` alone. The policy-dispatched `_surface_sum` methods and the refusal of a
+# locality in the policy slot are checked on the same data.
 @testset "Device reductions on host storage" begin
     axes_of(Ωₕ, D) = D == 1 ? (collect(Bramble.points(Ωₕ)),) :
                      ntuple(d -> collect(Bramble.points(Ωₕ(d))), D)
@@ -1345,7 +1345,7 @@ end
         return s
     end
 
-    dev, gpu = Bramble.DeviceLocality(), Bramble.GpuKernel()
+    gpu = Bramble.GpuKernel()
     sets = Dict(
         1 => domain(interval(-1.0, 2.0)),
         2 => domain(interval(0.0, 1.0) × interval(0.0, 2.0)),
@@ -1368,17 +1368,16 @@ end
             for mask in masks
                 byhand = surface_byhand(xs, mask, u, v)
                 @test byhand != 0
-                @test Bramble._surface_sum(dev, gpu, Ωₕ, mask, u, v) ≈ byhand
                 @test Bramble._surface_sum(gpu, Ωₕ, mask, u, v) ≈ byhand
                 for policy in (Bramble.CpuThreaded(), Bramble.CpuPolyester())
                     @test Bramble._surface_sum(policy, Ωₕ, mask, u, v) ≈ byhand
                 end
             end
             mask = first(masks)
-            @test_throws ArgumentError Bramble._surface_sum(
+            @test_throws MethodError Bramble._surface_sum(
                 Bramble.HostLocality(), gpu, Ωₕ, mask, u, v)
-            @test_throws ArgumentError Bramble._surface_sum(
-                dev, Bramble.CpuSerial(), Ωₕ, mask, u, v)
+            @test_throws MethodError Bramble._surface_sum(
+                Bramble.DeviceLocality(), Bramble.CpuSerial(), Ωₕ, mask, u, v)
 
             # The separable weights of every staggered set, unmasked and masked, the mask
             # both a `BitVector` and a lazy two-mask `MarkedIndicesUnion`.
@@ -1398,9 +1397,9 @@ end
                 justfirst = sum(wt(I) * u[lin[I]] * v[lin[I]]
                 for I in CartesianIndices(n) if I[1] == 1)
                 if w isa Bramble.SeparableWeights
-                    @test Bramble._dot(dev, gpu, u, w, v) ≈ full
-                    @test Bramble._dot_masked(dev, gpu, u, w, v, first_face) ≈ justfirst
-                    @test Bramble._dot_masked(dev, gpu, u, w, v, union) ≈ part
+                    @test Bramble._dot(gpu, u, w, v) ≈ full
+                    @test Bramble._dot_masked(gpu, u, w, v, first_face) ≈ justfirst
+                    @test Bramble._dot_masked(gpu, u, w, v, union) ≈ part
                 end
                 @test Bramble._dot_masked(u, w, v, union) ≈ part
             end
