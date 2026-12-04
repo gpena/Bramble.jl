@@ -7,13 +7,14 @@ into pieces, and a padded slot would add nothing, so an `Inf` beside padding sta
 (#795). This note weighs two designs. It rejects one from a count of the stencil types it
 needs, prototypes the other in two scopes, and measures both against the reference tree.
 
-| Tree | Branch | Commit | Worktree |
-| --- | --- | --- | --- |
-| reference | `alloc-guarantees-2` | `6bf0ea71` (`main` at `a0ca3a40` plus this branch's fixes) | `~/worktrees/Bramble/alloc-guarantees-2` |
-| full prototype | `eval/padding` | `aeff58bc` | detached copy at `~/bramble-scratch/s61-padding/full` |
-| scoped prototype | `eval/padding` | `af13c791` (tip; timed at `24b358ca`) | `~/worktrees/Bramble/eval-padding` |
+| Tree | Ref | Commit |
+| --- | --- | --- |
+| reference | `main` | `6bf0ea71` (`main` at `a0ca3a40` plus the `alloc-guarantees-2` fixes) |
+| full prototype | `archive/eval-padding` | `aeff58bc` |
+| scoped prototype | `archive/eval-padding` | `af13c791` (tip; timed at `24b358ca`) |
 
-`eval/padding` is local and never pushed. It holds four commits over `6bf0ea71`:
+The tag `archive/eval-padding` keeps the prototype branch, which was never merged. It holds
+four commits over `6bf0ea71`:
 `adbc288d` (padding, products whole), `aeff58bc` (the reference's grouping kept, the groups
 summed into one product: the full prototype), `24b358ca` (padding scoped to products
 holding two restrictions or more) and `af13c791` (that scope without a `BigFloat` weight
