@@ -821,21 +821,8 @@ end
 Base.IteratorSize(::Type{<:MarkedIndicesUnion}) = Base.SizeUnknown()
 Base.eltype(::Type{<:MarkedIndicesUnion}) = Int
 
-# One term of the weighted trilinear sum, `s + conj(u[i]) * w[i] * v[i]` in the common
-# element type `T`: the line every `_dot`, `_dot_masked` and band below accumulates with.
-@inline function _dot_term(s, u, w, v, i, ::Type{T}) where {T}
-    return muladd(conj(T(u[i])) * T(w[i]), T(v[i]), s)
-end
-
-# The masked bands read the weight through `_masked_cart(w)`: `nothing` for a vector, which
-# `_masked_term` reads as `_dot_term` does, and the `CartesianIndices` of a
-# `SeparableWeights` (`src/space/inner_product.jl`), which `w` is read through instead of its
-# linear `getindex`. One band and one driver then serve both.
-@inline _masked_cart(::AbstractVector) = nothing
-@inline _masked_term(s, u, w, v, i, ::Type{T}, ::Nothing) where {T} = _dot_term(s, u, w, v, i, T)
-
-# The dense bands' sum (`_dot_band` below, `_separable_line_band` and
-# `_separable_block_band` in src/space/inner_product.jl). `step(s, i)` adds the `i`-th term
+# The bands' sum (`_separable_line_band` and `_separable_block_band` in
+# src/space/inner_product.jl). `step(s, i)` adds the `i`-th term
 # to `s` through `_band_madd`. Eight running sums take every eighth index, the leftover
 # indices go on the first in turn, and the eight are combined as a fixed tree. There is no
 # `@simd` and no `muladd`. LLVM reassociates a `@simd` sum when it vectorizes it, at `-O2`
@@ -870,110 +857,13 @@ end
 # multiply and add.
 @inline _band_madd(s, a, b) = s + a * b
 
-"""
-    _dot(u::AbstractVector, w::AbstractVector, v::AbstractVector) -> Number
-
-Compute the weighted trilinear dot product
-```math
-\\sum_{i=1}^n \\overline{u_i} w_i v_i
-```
-
-Accumulates via fused multiply-add operations (`muladd`) with `@simd` vectorization.
-
-The first argument is conjugated (gpena/Bramble.jl#644), and so is `u` in every policy and
-device counterpart below; the weight is the second argument, as in every caller. `conj` of a `Real` is the identity, so real data, `Dual`s
-included, gives the same bits as the unconjugated product.
-
-A same-eltype specialization used to sit alongside this one, skipping the `promote_type`
-call and the `T(...)` conversions on the (dispatch-favoured) assumption that they cost
-something. Compared by `@code_llvm`/`@code_native` with matching element types
-(gpena/Bramble.jl#71): identical generated code, since `promote_type(T, T, T) === T` and
-`T(x::T)` is an identity conversion the compiler elides. One method now covers both cases.
-
-# Arguments
-- `u`: First vector, the one that is conjugated.
-- `w`: The weights, second in the call as at every caller.
-- `v`: Third vector.
-
-# Throws
-- `DimensionMismatch`: If `length(u)`, `length(w)`, and `length(v)` do not match.
-"""
-@inline function _dot(u::AbstractVector, w::AbstractVector, v::AbstractVector)
-    (length(u) == length(w) == length(v)) ||
-        _throw_dot_dim_error(length(u), length(w), length(v))
-    T = promote_type(eltype(u), eltype(w), eltype(v))
-    s = zero(T)
-
-    @inbounds @simd for i in 1:length(u)
-        s = _dot_term(s, u, w, v, i, T)
-    end
-
-    return s
-end
-
-"""
-    _dot_masked(u::AbstractVector, w::AbstractVector, v::AbstractVector, mask::BitVector) -> Number
-
-Compute the weighted dot product restricted to indices where `mask` is true:
-```math
-\\sum_{i \\in \\mathrm{supp}(\\mathrm{mask})} \\overline{u_i} w_i v_i
-```
-
-Walks `MarkedIndices(mask)`, so the work is proportional to the number of set bits
-rather than to `length(mask)`.
-
-As with `_dot`, a same-eltype specialization used to sit alongside this one;
-`@code_llvm`/`@code_native` with matching element types (gpena/Bramble.jl#71) showed
-identical generated code, so one method now covers both cases.
-
-# Arguments
-- `u`: First vector, the one that is conjugated.
-- `w`: The weights, second in the call as at every caller.
-- `v`: Third vector.
-- `mask`: Boolean selection mask.
-
-# Throws
-- `DimensionMismatch`: If vector or mask lengths do not match.
-"""
-@inline function _dot_masked(
-        u::AbstractVector, w::AbstractVector, v::AbstractVector, mask::BitVector
-)
-    (length(u) == length(w) == length(v) == length(mask)) ||
-        _throw_dot_dim_error(length(u), length(w), length(v), length(mask))
-    T = promote_type(eltype(u), eltype(w), eltype(v))
-    s = zero(T)
-
-    @inbounds for i in MarkedIndices(mask)
-        s = _dot_term(s, u, w, v, i, T)
-    end
-
-    return s
-end
-
-# The multi-marker counterpart, walking a `MarkedIndicesUnion` (gpena/Bramble.jl#149)
-# instead of a `BitVector`: `_combined_marked_indices` builds the union directly, with no
-# intermediate combined mask to check the length of, so the guard reads `mask.len`.
-@inline function _dot_masked(
-        u::AbstractVector, w::AbstractVector, v::AbstractVector, mask::MarkedIndicesUnion
-)
-    (length(u) == length(w) == length(v) == mask.len) ||
-        _throw_dot_dim_error(length(u), length(w), length(v), mask.len)
-    T = promote_type(eltype(u), eltype(w), eltype(v))
-    s = zero(T)
-
-    @inbounds for i in mask
-        s = _dot_term(s, u, w, v, i, T)
-    end
-
-    return s
-end
-
 # --- Execution-policy-dispatched reduction entries (gpena/Bramble.jl#190, #301) #
 #
-# `inner₊` (`src/space/inner_product.jl`) passes a policy into `_dot`/`_dot_masked`.
-# `CpuSerial` runs the single vectorised serial kernel. `CpuThreaded` reduces over
-# `Threads.nthreads()` static chunks (`_threaded_dot`, `_threaded_dot_masked`) into a buffer
-# sized by the thread count and sums it serially. `CpuPolyester` reaches the
+# `inner₊` (`src/space/inner_product.jl`) passes a policy into `_dot`/`_dot_masked`, always
+# with a `SeparableWeights` weight, whose methods are in that file. `CpuSerial` runs the
+# serial kernel. `CpuThreaded` reduces over `Threads.nthreads()` static chunks
+# (`_threaded_dot`, `_threaded_dot_masked`) into a buffer sized by the thread count and
+# sums it serially. `CpuPolyester` reaches the
 # `_batch_dot`/`_batch_dot_masked` hooks below, which `BramblePolyesterExt` supplies,
 # `CpuThreadTeams` runs `CpuThreaded`'s bands on the team (`_team_partials!`), and
 # `GpuPolicy` the device methods further down.
@@ -998,67 +888,9 @@ end
 end
 
 """
-    _threaded_dot(u::AbstractVector, w::AbstractVector, v::AbstractVector) -> Number
-
-[`CpuThreaded`](@ref)'s own counterpart of [`_dot`](@ref): partitions `1:length(u)` into
-`Threads.nthreads()` static bands via [`_band_range`](@ref), each `Threads.@threads :static`
-task accumulating its own partial sum in a fixed order, landed in a fixed
-`Threads.nthreads()`-length buffer and summed serially once every task has returned. Where
-a `:static` loop cannot start ([`_static_or_serial`](@ref)) the same bands run in turn on
-the calling task, through the same [`_dot_band`](@ref), so the value is unchanged bitwise.
-At one thread there is a single band, and it returns [`_dot`](@ref)`(u, w, v)` itself, so
-`CpuSerial`, `CpuThreaded` and `CpuPolyester` agree bitwise there.
-
-The buffer's size depends only on the thread count, never on `length(u)`, so allocation is
-independent of vector length rather than zero. No size threshold falls back to the serial
-kernel below a cutoff, and no new dependency is pulled in to avoid the buffer.
-
-Kept in an isolated function, the same reason [`_threaded_for!`](@ref) is, to keep
-`Threads.@threads` from boxing a closure over `u`/`w`/`v` on paths that execute serially.
-
-# Throws
-- `DimensionMismatch`: If `length(u)`, `length(w)`, and `length(v)` do not match.
-"""
-@noinline function _threaded_dot(u::AbstractVector, w::AbstractVector, v::AbstractVector)
-    (length(u) == length(w) == length(v)) ||
-        _throw_dot_dim_error(length(u), length(w), length(v))
-    T = promote_type(eltype(u), eltype(w), eltype(v))
-    n = length(u)
-    nchunks = Threads.nthreads()
-    nchunks == 1 && return _dot(u, w, v)
-    partials = zeros(T, nchunks)
-    ax = 1:n
-    _static_or_serial(
-        _static_partials!, _serial_partials!, partials, nchunks, _dot_band, u, w, v, ax, nchunks)
-    return sum(partials)
-end
-
-"""
-    _dot_band(u, w, v, ax, nchunks::Int, k::Int) -> Number
-
-The `k`-th of `nchunks` partial sums of [`_threaded_dot`](@ref), over the band
-[`_band_range`](@ref)`(ax, nchunks, k)`. One compiled body serves both the threaded loop and
-the serial one [`_static_or_serial`](@ref) falls back to, so the two return the same partial
-sums bitwise. `BramblePolyesterExt` runs `_dot_band` and keeps a copy of
-[`_dot_masked_band`](@ref) over the mask's words (`_masked_words_band`), so a change here
-must be made there too (gpena/Bramble.jl#473).
-
-The band sums through `_fixed_order_sum`, so its value does not depend on the optimisation
-level of the package image (gpena/Bramble.jl#942), and can differ in the last bit from
-[`_dot`](@ref)'s `@simd` sum.
-"""
-@noinline function _dot_band(u, w, v, ax, nchunks::Int, k::Int)
-    T = promote_type(eltype(u), eltype(w), eltype(v))
-    rng = _band_range(ax, nchunks, k)
-    return _fixed_order_sum(rng, T) do s, i
-        return @inbounds _band_madd(s, conj(T(u[i])) * T(w[i]), T(v[i]))
-    end
-end
-
-"""
     _threaded_dot_masked(u::AbstractVector, w::AbstractVector, v::AbstractVector, mask::Union{BitVector, MarkedIndicesUnion}) -> Number
 
-[`CpuThreaded`](@ref)'s own counterpart of [`_dot_masked`](@ref): partitions the mask's
+[`CpuThreaded`](@ref)'s own counterpart of `_dot_masked`: partitions the mask's
 64-bit *words* (not `1:length(u)`) into `Threads.nthreads()` static bands, so the work stays
 proportional to the number of set bits rather than to `length(u)` -- masks here are typically
 a mesh marker such as `:boundary`, `O(perimeter)` set bits inside an `O(n^D)` index range, and
@@ -1095,12 +927,12 @@ end
     _dot_masked_band(u, w, v, mask::Union{BitVector, MarkedIndicesUnion}, ax, nchunks::Int, k::Int) -> Number
 
 The `k`-th of `nchunks` partial sums of [`_threaded_dot_masked`](@ref), over the mask words
-[`_band_range`](@ref)`(ax, nchunks, k)`. As [`_dot_band`](@ref), one compiled body serves the
-threaded loop and the serial one. A `SeparableWeights` weight goes through it too. The band
-reads such a weight through its `CartesianIndices` (`_masked_cart`, `_masked_term`) and never
-through the linear `getindex`. `BramblePolyesterExt` runs [`_dot_band`](@ref) and keeps a copy
-of `_dot_masked_band` over the mask's words (`_masked_words_band` and
-`_separable_masked_words_band`), so a change here must be made there too
+[`_band_range`](@ref)`(ax, nchunks, k)`. One compiled body serves the
+threaded loop and the serial one [`_static_or_serial`](@ref) falls back to. The weight is a
+`SeparableWeights` (`src/space/inner_product.jl`), read through its `CartesianIndices`
+(`_masked_cart`, `_masked_term`) and never through the linear `getindex`.
+`BramblePolyesterExt` keeps a copy of `_dot_masked_band` over the mask's words
+(`_separable_masked_words_band`), so a change here must be made there too
 (gpena/Bramble.jl#473).
 """
 @noinline function _dot_masked_band(
@@ -1124,7 +956,7 @@ end
 """
     _batch_dot(u, w, v) -> Number
 
-[`CpuPolyester`](@ref)'s counterpart of [`_dot`](@ref), filled by `BramblePolyesterExt`.
+[`CpuPolyester`](@ref)'s counterpart of `_dot`, filled by `BramblePolyesterExt`.
 Its `src/` method only throws, naming Polyester; `BramblePolyesterExt` defines the one that
 runs.
 """
@@ -1166,17 +998,18 @@ end
     _dot(policy::ExecutionPolicy, u, w, v) -> Number
 
 Policy-dispatched [`_dot`](@ref): derives the locality from `policy` and dispatches on the
-pair. On the host, [`CpuSerial`](@ref) reaches the plain three-vector method,
-[`CpuThreaded`](@ref) reaches [`_threaded_dot`](@ref), [`CpuPolyester`](@ref) reaches
-[`_batch_dot`](@ref) and [`CpuThreadTeams`](@ref) runs `_threaded_dot`'s bands on the team; a
-[`GpuPolicy`](@ref) reaches the device methods below.
+pair. The weight is a `SeparableWeights`, whose methods are in `src/space/inner_product.jl`.
+On the host, [`CpuSerial`](@ref) reaches the serial method, [`CpuThreaded`](@ref) reaches
+`_threaded_dot`, [`CpuPolyester`](@ref) reaches [`_batch_dot`](@ref) and
+[`CpuThreadTeams`](@ref) runs `_threaded_dot`'s bands on the team; a [`GpuPolicy`](@ref)
+reaches the device methods.
 """
 @inline _dot(policy::ExecutionPolicy, u, w, v) = _dot(locality(policy), policy, u, w, v)
 
 """
     _dot_masked(policy::ExecutionPolicy, u, w, v, mask) -> Number
 
-Policy-dispatched [`_dot_masked`](@ref): as [`_dot`](@ref)`(policy, u, w, v)`, with the plain
+Policy-dispatched [`_dot_masked`](@ref): as [`_dot`](@ref)`(policy, u, w, v)`, with the serial
 masked method, [`_threaded_dot_masked`](@ref) and [`_batch_dot_masked`](@ref) on the host.
 """
 @inline _dot_masked(policy::ExecutionPolicy, u, w, v, mask) = _dot_masked(
@@ -1193,21 +1026,6 @@ masked method, [`_threaded_dot_masked`](@ref) and [`_batch_dot_masked`](@ref) on
 @inline _dot(::HostLocality, ::CpuThreaded, u, w, v) = _threaded_dot(u, w, v)
 @noinline _dot(::HostLocality, ::CpuPolyester, u, w, v) = _late(_batch_dot, u, w, v)
 
-# `_threaded_dot` with its bands on the team. The `SeparableWeights` method is in
-# space/inner_product.jl.
-@noinline function _dot(::HostLocality, ::CpuThreadTeams, u, w, v)
-    (length(u) == length(w) == length(v)) ||
-        _throw_dot_dim_error(length(u), length(w), length(v))
-    T = promote_type(eltype(u), eltype(w), eltype(v))
-    nchunks = Threads.nthreads()
-    # `_threaded_dot`, not `_dot`: the serial body inlined there contracts its own muladds,
-    # and only that copy matches `CpuThreaded` bitwise (a complex `u` differs otherwise).
-    nchunks == 1 && return _threaded_dot(u, w, v)
-    partials = _partials(T)
-    _team_partials!(partials, nchunks, _dot_band, u, w, v, 1:length(u), nchunks)
-    return sum(partials)
-end
-
 @inline _dot_masked(::HostLocality, ::CpuSerial, u, w, v, mask) = _dot_masked(u, w, v, mask)
 @inline _dot_masked(::HostLocality, ::CpuThreaded, u, w, v, mask) = _threaded_dot_masked(u, w, v, mask)
 @noinline _dot_masked(::HostLocality, ::CpuPolyester, u, w, v, mask) = _late(_batch_dot_masked, u, w, v, mask)
@@ -1222,70 +1040,6 @@ end
     _team_partials!(partials, nchunks, _dot_masked_band, u, w, v, mask,
         1:_mask_nwords(mask), nchunks)
     return sum(partials)
-end
-
-"""
-    _dot(::DeviceLocality, ::GpuPolicy, u::AbstractVector, w::AbstractVector, v::AbstractVector) -> Number
-
-The device counterpart of [`_dot`](@ref)`(u, w, v)`: `sum(conj.(u) .* w .* v)`,
-one broadcasted `GPUArrays` reduction, reached once a [`GpuPolicy`](@ref) derives
-[`DeviceLocality`](@ref) from itself.
-
-# Throws
-- `DimensionMismatch`: If `length(u)`, `length(w)`, and `length(v)` do not match.
-"""
-@noinline function _dot(
-        ::DeviceLocality, ::GpuPolicy, u::AbstractVector, w::AbstractVector, v::AbstractVector
-)
-    (length(u) == length(w) == length(v)) ||
-        _throw_dot_dim_error(length(u), length(w), length(v))
-    return sum(conj.(u) .* w .* v)
-end
-
-"""
-    _dot_masked(::DeviceLocality, ::GpuPolicy, u, w, v, mask::BitVector) -> Number
-
-The device counterpart of [`_dot_masked`](@ref)`(u, w, v, mask)`: `mask` is copied onto
-`u`'s own device once, then the masked sum is `sum(conj.(u) .* w .* v .* md)`, one
-broadcasted reduction instead of a walk over [`MarkedIndices`](@ref).
-
-# Throws
-- `DimensionMismatch`: If vector or mask lengths do not match.
-"""
-@noinline function _dot_masked(
-        ::DeviceLocality, ::GpuPolicy, u::AbstractVector, w::AbstractVector,
-        v::AbstractVector, mask::BitVector
-)
-    (length(u) == length(w) == length(v) == length(mask)) ||
-        _throw_dot_dim_error(length(u), length(w), length(v), length(mask))
-    md = similar(u, Bool)
-    copyto!(md, Vector{Bool}(mask))
-    return sum(conj.(u) .* w .* v .* md)
-end
-
-"""
-    _dot_masked(::DeviceLocality, ::GpuPolicy, u, w, v, mask::MarkedIndicesUnion) -> Number
-
-The multi-marker counterpart of the `BitVector` method above: `mask` is walked once, on the
-host, to build a plain `BitVector` (the same union `_combined_mask` would have
-materialized), which is then copied onto `u`'s own device exactly as above.
-
-# Throws
-- `DimensionMismatch`: If vector or mask lengths do not match.
-"""
-@noinline function _dot_masked(
-        ::DeviceLocality, ::GpuPolicy, u::AbstractVector, w::AbstractVector,
-        v::AbstractVector, mask::MarkedIndicesUnion
-)
-    (length(u) == length(w) == length(v) == mask.len) ||
-        _throw_dot_dim_error(length(u), length(w), length(v), mask.len)
-    hostmask = falses(mask.len)
-    @inbounds for i in mask
-        hostmask[i] = true
-    end
-    md = similar(u, Bool)
-    copyto!(md, Vector{Bool}(hostmask))
-    return sum(conj.(u) .* w .* v .* md)
 end
 
 # The `_sweep_for!` catch-all's counterpart: a locality/policy pairing neither the host nor
