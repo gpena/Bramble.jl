@@ -43,7 +43,7 @@ jumpₕ(uₕ), Bramble.jumpₓ(uₕ)                  # interface jumps (unscale
 Mₕ(uₕ), Bramble.Mₓ(uₕ)                        # backward-neighbour averages
 
 Bramble.D₋(uₕ, 1), Bramble.D₋(uₕ, :x), Bramble.D₋(uₕ, Val(1))   # direction as an argument
-Bramble.Dc(uₕ, d), Bramble.D̽ₕ(uₕ, d), Bramble.jump(uₕ, d)
+Bramble.Dc(uₕ, d), Bramble.D̽(uₕ, d), Bramble.jump(uₕ, d)
 Mₕ(uₕ, d), Bramble.M₊ₕ(uₕ, d)                # the averages: no bare `M` exists
 ∇̽ₕ(uₕ), Mₕ(uₕ)                               # one argument gives the tuple over directions
 sum(innerₕ(∇ₕ[d](uₕ), ∇ₕ[d](uₕ)) for d in 1:D)   # dimension-agnostic
@@ -52,7 +52,7 @@ sum(innerₕ(∇ₕ[d](uₕ), ∇ₕ[d](uₕ)) for d in 1:D)   # dimension-agnos
 Visibility:
 
 - Exported: `∇̽ₕ`, `Mₕ`, `∇̃ₕ`, `∇cₕ`.
-- `public` only (write `Bramble.D₋` or import by name): the stems `D₋`, `Dc`, `D̃`, `jump`;
+- `public` only (write `Bramble.D₋` or import by name): the stems `D₋`, `Dc`, `D̃`, `D̽`, `jump`;
   `D̃ₕ`, `Dcₕ`, `D̽ₕ` (spellings of `∇̃ₕ`, `∇cₕ`, `∇̽ₕ`); every in-place vector-calculus form
   (`divₕ!`, `Δₕ!`, ...); `D₊` and its family (forward differences, `∇₊ₕ`, forward averages
   `M₊ₕ`, `Bramble.M₊ₓ`).
