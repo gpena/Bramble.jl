@@ -6,8 +6,9 @@ recommendation. Planning-time figures are in §5 of `.claude/plans/alloc-guarant
 
 ## The prototype
 
-Branch `eval/threadteams` (commits 573b5418 to 35f07e97, cut from `alloc-guarantees-2` at
-`20fa87a0`; not for merging) has two pieces under `eval/`:
+Tag `archive/eval-threadteams` (commits 573b5418 to 35f07e97, never merged) holds the
+prototype. It was cut from `alloc-guarantees-2` at `20fa87a0`, which `main` now contains, and
+has two pieces under `eval/`:
 
 - `BrambleThreadTeams`, a package of its own standing in for a `BrambleThreadTeamsExt`
   extension, so it precompiles without a change to the root `Project.toml`. It fills the 17
@@ -63,7 +64,7 @@ tensor mesh's own weights are separable), `Rₕ!` and `avgₕ!` with a closure o
 mesh, too thin to band, on which the bilinear and linear sweeps colour points. Meshes are the
 unit square at 65 × 65 and 513 × 513 points, graded: axis `d` has nodes `t^(1 + d/4)`.
 
-Scripts, all on `eval/threadteams`: `eval/threadteams_eval.jl` (tasks `check`, `bytes`,
+Scripts, all at `archive/eval-threadteams`: `eval/threadteams_eval.jl` (tasks `check`, `bytes`,
 `time`, `wake`, `allocs`), `eval/run_measure.sh`, `eval/load_eval.jl`,
 `eval/enzyme_tt_driver.jl` with `eval/enzyme_policy_cases_tt.jl` (a copy of
 `test/ext/enzyme_policy_cases.jl` that loads the prototype instead of Polyester), and
