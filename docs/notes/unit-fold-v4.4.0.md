@@ -2,7 +2,7 @@
 
 Answers #1040's first criterion: a design note before any code. The walk over a form's
 units is written three times: the recording (`_foreach_*`), the replay (`_replay_*`) and
-the matrix-free product (`_mf_*`). Twelve `@noinline` methods are kept in step by hand, so
+the matrix-free product (`_mf_*`). Nineteen `@noinline` methods are kept in step by hand, so
 that segment `k` of the recording is unit `k` of the replay. This note checks how the three
 walks differ, settles each difference, answers the 2026-10-29 simplify review and the
 v4.1.4 revert, and measures a prototype of the fold against its base. The note reports;
@@ -13,7 +13,7 @@ Base: main at `d10b9f7d`. "BE" is `src/assembly/bilinear_execution.jl`, "MF" is
 
 ## The design
 
-One entry and four walk functions, seven methods in all, replace the twelve methods:
+One entry and four walk functions, seven methods in all, replace the nineteen methods (11 in BE, 8 in MF):
 
 ```julia
 _fold_units(f, acc, trial_space, test_space, ast)      # entry: block pair or scalar sum
@@ -150,7 +150,7 @@ removes 65 at its first `mul!`.
 
 A detached worktree off `d10b9f7d`. The patch touches `src/assembly/bilinear_execution.jl`
 (130 lines in, 240 out) and `src/assembly/matrix_free.jl` (23 in, 105 out): 192 lines
-fewer. It replaces the twelve walk methods by the seven `_fold_*` methods above and adds
+fewer. It replaces the nineteen walk methods by the seven `_fold_*` methods above and adds
 the three units types. The entries, the leaves and every caller outside the two files
 are untouched. It was built in two steps, the recording and the replay first and then
 matrix-free; the figures are for the whole patch. The first-assemble rows run no
@@ -167,8 +167,7 @@ shared with three other workers throughout.
 One script, run once per tree at 2 threads, writes the raw bytes of every result to a
 file. The two files (4 212 032 bytes each, 176 results) are identical under `cmp`. Meshes
 are graded (`mesh(…, (false, false))`, seeded). The forms, each under `CpuSerial`,
-`CpuThreaded` (`Parallel()`) and `CpuPolyester`, with the halves the recording gives, so
-each pair path is shown to run:
+`CpuThreaded` (`Parallel()`) and `CpuPolyester`, with the halves the recording gives:
 
 | form | units, by `half` |
 |---|---|
@@ -176,7 +175,7 @@ each pair path is shown to run:
 | restricted sum `inner₊(D₋ₓu, D₋ₓv; markers = (:walls,)) + ⟨u, v⟩` | `[-1, -1]` |
 | composite pair on `W × W` | `[0, -1]` (a block pair on one leaf) |
 | composite pair on `W × gridspace(Ωₕ)`, two leaf objects | `[1, 2, -1]` (both halves) |
-| `⟨u, v⟩ + 100⟨u(1), v(2)⟩` on `gridspace(Ω, Val(2))` | `[-1, -1, -1]` (unequal block counts, the `inferencebarrier` fallback) |
+| `⟨u, v⟩ + 100⟨u(1), v(2)⟩` on `gridspace(Ω, Val(2))` | `[-1, -1, -1]` (three lone units: each summand is its own transpose type, so none pair) |
 | 2D elasticity `⟨εcₕu, εcₕv⟩ + ⟨u, v⟩` | 7 units, one pair |
 | 3D elasticity `2 inner₊(εₕu, εₕv) + 3 inner₊(divₘₕu, divₘₕv)`, 6×5×7 | 26 units, 9 pairs |
 
@@ -232,9 +231,14 @@ Default `-O`, 1 thread, one fresh child per row; the instances that `form` and
 | all listed kernels | 107 | 107 | 47 | 47 |
 
 Each base instance has its fold counterpart, as the design says. In the package image
-`_fold_summands` holds 291 instances, against 101 + 109 for the two base functions this
-table lists. The difference is the precompile workload's matrix-free instances, which
-the base keeps in `_mf_summands!` and the table does not list.
+`_fold_summands` holds 291 instances, against 101 + 109 + 93 = 303 for the three base
+functions it replaces (`_foreach_summand_unit`, `_replay_summands!`, `_mf_summands!`): 12
+fewer.
+
+No form in the bitwise set reaches the unequal-block-count `inferencebarrier` branch. A
+real pair always has equal block counts, since types are matched with components erased,
+so no public call reaches it. The direct call in `test/form/bilinear.jl` (line 2369) does,
+and gives the same calls and checksum in both trees.
 
 ### Warm `assemble!` and `mul!`, under load
 
