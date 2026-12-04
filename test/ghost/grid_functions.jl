@@ -230,6 +230,23 @@ end
         @test interpolate_at(uc, 0.4) ≈ 1.0 + 1.0im
     end
 
+    # #964: the physical element is one concrete type on a ghost space, on its stored space,
+    # and a warm seminorm builds no space.
+    @testset "physical element is inferred (#964)" begin
+        Ωₕ = ON.make_mesh(:random, 0; dim = 2, n0 = 7, seed = 9)
+        Wg = gridspace(Ωₕ; ghosts = :boundary)
+        v = rand(MersenneTwister(4), npoints(Ωₕ))
+        ug, up = sentinel_pair(Wg, gridspace(Ωₕ), v)
+        e = @inferred Bramble._physical_element(:snorm₁ₕ, ug)
+        @test space(e) === Wg.physical
+        @test e == v
+        @test (@inferred snorm₁ₕ(ug)) ≈ snorm₁ₕ(up)
+        @test (@inferred norm₁ₕ(ug)) ≈ norm₁ₕ(up)
+        snorm₁ₕ(ug)
+        # building the plain space of the mesh costs its weights, 800 B and more
+        @test @allocated(snorm₁ₕ(ug)) < 100
+    end
+
     @testset "max and H¹ norms skip the ghosts" begin
         # oracle: the same norm on the plain space; the sentinel ghosts would dominate
         for (Ωₕ, ghosts) in ((O1.make_mesh(:random, 0; n0 = 9, seed = 5), (:xmin, :xmax)),

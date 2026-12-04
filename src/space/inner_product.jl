@@ -65,9 +65,8 @@ end
 # and its `SparseMatrixCSC` path needs random-access `getindex` on the result (`index_in_marker[j]`
 # for an arbitrary column `j`, not a walk), which a lazy union can't offer without also
 # duplicating `BitVector`'s own bit-indexing math. So this stays eager; `_combined_marked_indices`
-# below is the allocation-free replacement (gpena/Bramble.jl#149) for its two callers,
-# `inner₊(..., ::Val{S})` and `_reaction_marked` (postprocessing/reaction.jl), which only walk
-# the result instead of indexing into it.
+# below is the allocation-free replacement (gpena/Bramble.jl#149) for its caller
+# `inner₊(..., ::Val{S})`, which only walks the result instead of indexing into it.
 function _combined_mask(Ωₕ, markers::NTuple{N, Symbol}) where {N}
     mask = copy(index_in_marker(Ωₕ, markers[1]))
     for k in 2:N
@@ -93,10 +92,10 @@ end
     return index_in_marker(Ωₕ, markers[1])
 end
 
-# `N > 1`: both callers, `inner₊(..., ::Val{S})` below and `_reaction_marked`
-# (postprocessing/reaction.jl), only walk the result and never index into it, so the union
-# can stay a lazy `MarkedIndicesUnion` (utils/linear_algebra.jl) instead of a freshly
-# allocated `BitVector` -- unlike `_combined_mask` above (gpena/Bramble.jl#149).
+# `N > 1`: its caller `inner₊(..., ::Val{S})` below only walks the result and never indexes
+# into it, so the union can stay a lazy `MarkedIndicesUnion` (utils/linear_algebra.jl)
+# instead of a freshly allocated `BitVector` -- unlike `_combined_mask` above
+# (gpena/Bramble.jl#149).
 @inline function _combined_marked_indices(Ωₕ, markers::NTuple{N, Symbol}) where {N}
     return MarkedIndicesUnion(ntuple(k -> index_in_marker(Ωₕ, markers[k]), Val(N)))
 end
@@ -526,7 +525,11 @@ end
 
 @inline function norminf(uₕ::VectorElement{<:GhostGridSpace})
     _checked_length(:norminf, uₕ)
-    u = _is_polygon_trial(uₕ.space) ? parent(uₕ) : _physical_values(:norminf, uₕ)
+    u = if _is_polygon_trial(uₕ.space)
+        view(parent(uₕ), 1:length(parent(uₕ)))
+    else
+        _physical_values(:norminf, uₕ)
+    end
     return mapreduce(abs, max, u; init = abs(zero(eltype(u))))
 end
 
@@ -1487,7 +1490,7 @@ function _norm₁ₕ_sq(uₕ::VectorElement{<:GhostGridSpace})
 end
 
 # The physical grid function of a ghost element: its first `npoints` degrees of freedom, a
-# view, on a plain space of the physical mesh, which builds its weights afresh. The padded
+# view, on the plain space of the physical mesh the ghost space stores. The padded
 # space's weights are read first, so a moved mesh throws as in `normₕ`. A polygon trial
 # space gives its grid function on Ω̄ₕ, 0 on the boundary nodes (`_polygon_element`).
 function _physical_element(op::Symbol, uₕ::VectorElement{<:GhostGridSpace})
@@ -1495,5 +1498,5 @@ function _physical_element(op::Symbol, uₕ::VectorElement{<:GhostGridSpace})
     _is_polygon_trial(uₕ.space) && return _polygon_element(uₕ)
     u = _physical_values(op, uₕ)
     weights(uₕ.space.padded)   # throws once the mesh has moved
-    return VectorElement(u, gridspace(physical_mesh(mesh(uₕ.space))))
+    return VectorElement(u, uₕ.space.physical)
 end
