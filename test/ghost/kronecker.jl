@@ -256,6 +256,11 @@ end
     @test_throws ArgumentError kronecker_operator(form(Cb, Cb, restricted))
     @test occursin("assemble(a)",
         message(() -> kronecker_operator(form(Cb, Cb, restricted))))
+    # `:interior` passes the gate every other node does, and the padded axes refuse it.
+    interior = (u, v) -> innerₕ(Bramble.D₋ₓ(restrict_to(:interior, u)), v)
+    msg = message(() -> kronecker_operator(form(Cr, Cr, interior)))
+    @test occursin("a region restriction, which the padded axes have no factors for", msg) &&
+          occursin("assemble(a)", msg)
 
     # A 1D form has nothing to factor.
     Ω1 = Main.GhostOracle1D.make_mesh(:random, 0)
