@@ -759,7 +759,7 @@ Base.IteratorSize(::Type{MarkedIndices}) = Base.SizeUnknown()
 Base.eltype(::Type{MarkedIndices}) = Int
 
 """
-    MarkedIndicesUnion(masks::NTuple{N,BitVector}) where N
+    MarkedIndicesUnion(masks::NTuple{N,BitVector}, offset::Int = 0) where N
 
 Lazily iterates the 1-based positions where the union of `masks` is set.
 
@@ -771,16 +771,26 @@ bits, still a whole-word skip wherever every mask's chunk is zero, and allocates
 
 All `masks` must have the same length, which becomes `len`; the constructor throws a
 `DimensionMismatch` otherwise, since a shorter mask would be read past its last word.
+
+`offset` is added to every position the iteration yields, as for [`MarkedIndices`](@ref); the
+reaction walk uses it to shift a leaf's positions into the parent vector. It applies to
+iteration only. The masked dots and the word accessors below read `chunks` and `len` and
+never `offset`, so a union built with a non-zero offset must not reach them: only
+`_reaction_marked` (postprocessing/reaction.jl) builds one, and it only iterates.
 """
 struct MarkedIndicesUnion{N}
     chunks::NTuple{N, Vector{UInt64}}
     len::Int
+    offset::Int
 end
 
-@inline function MarkedIndicesUnion(masks::NTuple{N, BitVector}) where {N}
+@inline MarkedIndicesUnion(chunks::NTuple{N, Vector{UInt64}}, len::Int) where {N} = MarkedIndicesUnion{N}(
+    chunks, len, 0)
+
+@inline function MarkedIndicesUnion(masks::NTuple{N, BitVector}, offset::Int = 0) where {N}
     len = length(masks[1])
     all(m -> length(m) == len, masks) || _throw_union_length_error(map(length, masks))
-    return MarkedIndicesUnion{N}(map(m -> m.chunks, masks), len)
+    return MarkedIndicesUnion{N}(map(m -> m.chunks, masks), len, offset)
 end
 
 @noinline function _throw_union_length_error(lens::Tuple)
@@ -822,7 +832,7 @@ end
         chunk_idx > nchunks && return nothing
         rest = _mask_word(m.chunks, chunk_idx)
     end
-    i = (chunk_idx - 1) * 64 + trailing_zeros(rest) + 1
+    i = m.offset + (chunk_idx - 1) * 64 + trailing_zeros(rest) + 1
     return i, (chunk_idx, rest & (rest - 1))
 end
 

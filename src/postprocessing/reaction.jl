@@ -121,18 +121,16 @@ end
 # variants' own `_each_reaction_point`). A single marker is a `_MarkerWalk`: the mesh's own
 # stored mask, or the face a face name means, walked without the fresh `BitVector`
 # `index_in_marker` builds for it (gpena/Bramble.jl#1010); several
-# reuse the lazy `MarkedIndicesUnion` `_combined_marked_indices` (space/inner_product.jl)
-# already builds instead of `_combined_mask`'s eager one (a fresh `copy` + `.|=` per call,
+# build the lazy `MarkedIndicesUnion` (utils/linear_algebra.jl) with the leaf offset
+# instead of `_combined_mask`'s eager one (a fresh `copy` + `.|=` per call,
 # gpena/Bramble.jl#149) -- `reaction!`/`reaction_density!` must allocate zero bytes even with
-# several marker labels, which that eager union can't give. `MarkedIndicesUnion` has no
-# `offset` field of its own (`_combined_marked_indices` has two callers, this and
-# `inner₊(..., ::Val{S})`, and the latter never needed one), so `_ReactionMarked` adds it here
-# rather than in `linear_algebra.jl`. Both walks visit a point shared by two markers exactly
-# once, same as `_combined_mask`'s union.
+# several marker labels, which that eager union can't give. Both walks visit a point shared
+# by two markers exactly once, same as `_combined_mask`'s union.
 @inline _reaction_marked(Ωₕ, markers::NTuple{1, Symbol}, offset::Int) = _MarkerWalk(
     _marker_points(Ωₕ, markers[1]), offset)
-@inline _reaction_marked(Ωₕ, markers::NTuple{N, Symbol}, offset::Int) where {N} = _ReactionMarked(
-    _combined_marked_indices(Ωₕ, markers), offset)
+@inline function _reaction_marked(Ωₕ, markers::NTuple{N, Symbol}, offset::Int) where {N}
+    return MarkedIndicesUnion(ntuple(k -> index_in_marker(Ωₕ, markers[k]), Val(N)), offset)
+end
 
 # The stored mask goes through `MarkedIndices`; a face, in its `CartesianIndices` order,
 # which is increasing in the linear index, as the stored mask's walk is.
@@ -151,26 +149,6 @@ end
 end
 Base.IteratorSize(::Type{<:_MarkerWalk}) = Base.SizeUnknown()
 Base.eltype(::Type{<:_MarkerWalk}) = Int
-
-struct _ReactionMarked{U}
-    union::U
-    offset::Int
-end
-
-@inline function Base.iterate(m::_ReactionMarked)
-    it = iterate(m.union)
-    it === nothing && return nothing
-    i, st = it
-    return i + m.offset, st
-end
-@inline function Base.iterate(m::_ReactionMarked, st)
-    it = iterate(m.union, st)
-    it === nothing && return nothing
-    i, st = it
-    return i + m.offset, st
-end
-Base.IteratorSize(::Type{<:_ReactionMarked}) = Base.SizeUnknown()
-Base.eltype(::Type{<:_ReactionMarked}) = Int
 
 # Walked once per selected leaf, unrolled by recursion over the static `leaf_spaces_offsets`
 # tuple -- same idiom as `_apply_conditions!`/`_leaf_entries_impl` (dirichlet_constraints.jl):
