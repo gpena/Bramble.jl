@@ -584,7 +584,7 @@ calling `f(x, p, t)`.
         dm.symbols,
         dm.tuples,
         map(m -> _fix_marker_time_param(m, t, p), dm.conditions),
-        dm.regions,
+        dm.regions
     )
 end
 

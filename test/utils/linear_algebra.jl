@@ -514,6 +514,7 @@ _sw(w) = Bramble.SeparableWeights((w,), (length(w),))
             @test which(_dot, Tuple{P, V, V, V}).sig.parameters[2] === P
         end
         for f in (_dot, _dot_masked), m in methods(f)
+
             @test !(Base.unwrap_unionall(m.sig).parameters[2] <: Bramble.Locality)
         end
         @test_throws MethodError _dot(D, CpuSerial(), u, _sw(v), w)
