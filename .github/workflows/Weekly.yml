@@ -13,7 +13,7 @@ name: Weekly
 # in three shards, and the per-file coverage floor over both halves. Together they cover what
 # `full` does except the manual snippets, which only run locally anyway. It also runs the `grids` group: every
 # combination of the operator and form grids that `slow` only samples (gpena/Bramble.jl#789).
-# The `downgrade` job runs `unit` with the direct dependencies at their [compat] lower bounds.
+# The `downgrade` job runs `unit`, in five shards, with the direct dependencies at their [compat] lower bounds.
 # The worked-example pages are in neither half: they are the `examples` group, which
 # docs-on-demand.yml runs before every docs build.
 #
@@ -281,16 +281,25 @@ jobs:
   # DataStructures at 0.17, which leaves no MathTeXEngine for Makie 0.24. So the test deps
   # (weak deps included) are floored too, and a floor can sit above its bound when the
   # joint graph needs it. `allow_reresolve: false` keeps Pkg.test from undoing the downgrade.
+  #
+  # One shard per job, the five CI.yml gives `unit` (BRAMBLE_TEST_SHARD, test/TestUtils.jl).
+  # The group in one process hit the 60-minute limit at file 132 of 161, then the 90-minute
+  # one, on every Weekly run since 2026-12-01 (it never finished once). A shard is about a
+  # fifth of that.
   downgrade:
-    name: Lower compat bounds (Julia 1.13, macOS-latest)
+    name: Lower compat bounds (Julia 1.13, macOS-latest, ${{ matrix.shard }})
     needs: changed
     if: ${{ needs.changed.outputs.run == 'true' && (inputs.julia || '1.13') == '1.13' }}
     runs-on: macOS-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     permissions:
       contents: read
     env:
       JULIA_NUM_THREADS: 3
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [forms-1, forms-2, ghost, rest, autodiff]
     steps:
       - uses: actions/checkout@v7
 
@@ -313,6 +322,7 @@ jobs:
           allow_reresolve: "false"
         env:
           BRAMBLE_TEST_GROUP: unit
+          BRAMBLE_TEST_SHARD: ${{ matrix.shard }}
 
   # Per-file coverage floor over the two coverage halves merged: the thirteen
   # `lcov-backends-<shard>` parts from this run, and the five `lcov-suite-<part>` parts (the
