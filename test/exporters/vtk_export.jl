@@ -40,7 +40,7 @@ using ..TestUtils: WITH_3D_TESTS
             # 6 points along x, one along the degenerate y and z axes: extent is
             # point-count minus one in each direction.
             @test occursin("WholeExtent=\"0 5 0 0 0 0\"", xml)
-            @test occursin("Name=\"u\" NumberOfComponents=\"1\"", xml)
+            @test occursin(r"Name=\"u\"[^>]*NumberOfComponents=\"1\"", xml)
         end
     end
 
@@ -74,7 +74,7 @@ using ..TestUtils: WITH_3D_TESTS
         mktempdir() do dir
             f = only(export_vtk(joinpath(dir, "v"), Ωₕ, "velocity" => vₕ))
             xml = read(f, String)
-            @test occursin("Name=\"velocity\" NumberOfComponents=\"2\"", xml)
+            @test occursin(r"Name=\"velocity\"[^>]*NumberOfComponents=\"2\"", xml)
         end
     end
 
@@ -110,8 +110,8 @@ using ..TestUtils: WITH_3D_TESTS
             f = only(export_vtk(joinpath(dir, "m"), Ωₕ, "u" => uₕ, "raw" => raw))
             xml = read(f, String)
             @test occursin("WholeExtent=\"0 2 0 3 0 2\"", xml)
-            @test occursin("Name=\"u\" NumberOfComponents=\"1\"", xml)
-            @test occursin("Name=\"raw\" NumberOfComponents=\"1\"", xml)
+            @test occursin(r"Name=\"u\"[^>]*NumberOfComponents=\"1\"", xml)
+            @test occursin(r"Name=\"raw\"[^>]*NumberOfComponents=\"1\"", xml)
         end
     end
 
@@ -177,7 +177,7 @@ using ..TestUtils: WITH_3D_TESTS
             f = only(export_vtk(joinpath(dir, "v"), Ωₕ, "view" => field))
             xml = read(f, String)
             @test occursin("WholeExtent=\"0 4 0 3 0 0\"", xml)
-            @test occursin("Name=\"view\" NumberOfComponents=\"1\"", xml)
+            @test occursin(r"Name=\"view\"[^>]*NumberOfComponents=\"1\"", xml)
         end
     end
 
