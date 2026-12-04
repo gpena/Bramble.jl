@@ -883,10 +883,9 @@ end
     lin_indices, mesh_markers, row_offset::Int, col_offset::Int) = _replay_walk_line!(
     t, term, w, I, lin_indices, mesh_markers, row_offset, col_offset)
 
-# One point of a sweep: the target replays. `α` is unused, as the replay target carries its
-# own.
+# One point of a sweep: the target replays. The replay target carries its own `α`.
 @inline _sweep_point!(
-    t::_ReplayTarget, term, sp, I, lin_indices, mesh_markers, row_offset, col_offset, _) = _replay_point!(
+    t::_ReplayTarget, term, sp, I, lin_indices, mesh_markers, row_offset, col_offset) = _replay_point!(
     t, term, sp, I, lin_indices, mesh_markers, row_offset, col_offset)
 
 # The threaded leaves: one unit swept band by band (`_sweep_bilinear!`), coloured by the
@@ -955,7 +954,7 @@ end
 # One point of a bilinear sweep: `_sweep_point!` through `target` at `I`. `sp` is the walked
 # leaf, or a cut walk of it (`_RowRestricted`), whose bands visit its points alone
 # (`_each_walked`); each point reads the leaf.
-struct _BilinearPoint{T, S, M, L, K, A}
+struct _BilinearPoint{T, S, M, L, K}
     target::T
     sp::S
     term::M
@@ -963,18 +962,17 @@ struct _BilinearPoint{T, S, M, L, K, A}
     mesh_markers::K
     row_offset::Int
     col_offset::Int
-    α::A
 end
 @inline (p::_BilinearPoint)(I) = _sweep_point!(
     p.target, p.term, _unwalk(p.sp), I, p.lin_indices, p.mesh_markers, p.row_offset,
-    p.col_offset, p.α)
+    p.col_offset)
 
 @inline _sweep_bands!(policy, p::_BilinearPoint, ax, bidx, nbands::Int, rest) = _sweep_band_colour!(
     policy, p.target, p.sp, p.term, ax, bidx, nbands, rest, p.lin_indices, p.mesh_markers,
-    p.row_offset, p.col_offset, p.α)
+    p.row_offset, p.col_offset)
 @inline _sweep_points!(policy, p::_BilinearPoint, idxs) = _sweep_bilinear_colour!(
     policy, p.target, p.sp, p.term, idxs, p.lin_indices, p.mesh_markers, p.row_offset,
-    p.col_offset, p.α)
+    p.col_offset)
 
 # The `Threads.@threads :static` loop over the slabs of one band colour and the same bands
 # run in order on the calling task, the pair `_static_or_serial` picks between. `point` is
@@ -1025,8 +1023,8 @@ end
 # `_static_or_serial` behind a `Ref` on both sides (`_threaded_bands_ref!` before its
 # `try`, `_static_band_colour_ref!` after), each unwrapped inline so a plain call allocates
 # nothing. `BrambleEnzymeExt` rules both: Enzyme's calling convention refuses a by-value
-# point holding an active `α`, and compiling the `try` puts the point in a volatile slot
-# whose `Bool` padding Enzyme cannot type (gpena/Bramble.jl#1179).
+# point mixing arrays with plain values, and compiling the `try` puts the point in a
+# volatile slot whose `Bool` padding Enzyme cannot type (gpena/Bramble.jl#1179).
 @inline _threaded_bands!(point::P, ax, bidx, nbands::Int, rest) where {P} = _threaded_bands_ref!(
     Ref(point), ax, bidx, nbands, rest)
 @inline _threaded_bands_ref!(r::Base.RefValue, ax, bidx, nbands::Int, rest) = _static_or_serial(
@@ -1075,7 +1073,7 @@ end
     band = CartesianIndices((Base.front(ax)..., slices))
     rsp = _RowRestricted(_walk_space(point.sp.space, typeof(point.term)), point.sp.walk)
     p = _BilinearPoint(point.target, rsp, point.term, point.lin_indices, point.mesh_markers,
-        point.row_offset, point.col_offset, point.α)
+        point.row_offset, point.col_offset)
     _each_walked(p, rsp, band)
     return nothing
 end
@@ -1193,18 +1191,17 @@ end
         lin_indices,
         mesh_markers,
         row_offset::Int,
-        col_offset::Int,
-        α
+        col_offset::Int
 ) where {TERM}
-    point = _BilinearPoint(A, sp, term, lin_indices, mesh_markers, row_offset, col_offset, α)
+    point = _BilinearPoint(A, sp, term, lin_indices, mesh_markers, row_offset, col_offset)
     return _threaded_colour!(point, idxs)
 end
 
 @noinline function _sweep_bilinear_colour!(
         ::CpuThreadTeams, A, sp, term::TERM, idxs, lin_indices, mesh_markers,
-        row_offset::Int, col_offset::Int, α
+        row_offset::Int, col_offset::Int
 ) where {TERM}
-    point = _BilinearPoint(A, sp, term, lin_indices, mesh_markers, row_offset, col_offset, α)
+    point = _BilinearPoint(A, sp, term, lin_indices, mesh_markers, row_offset, col_offset)
     return _team_colour!(Ref(point), idxs)
 end
 
@@ -1217,8 +1214,7 @@ end
         lin_indices,
         mesh_markers,
         row_offset::Int,
-        col_offset::Int,
-        _
+        col_offset::Int
 ) where {TERM}
     return _late(
         _batch_bilinear_colour_replay!,
@@ -1272,7 +1268,7 @@ end
 end
 
 """
-    _sweep_band_colour!(policy, A, sp, term, ax, bidx, nbands, rest, lin_indices, mesh_markers, row_offset, col_offset, α) -> Nothing
+    _sweep_band_colour!(policy, A, sp, term, ax, bidx, nbands, rest, lin_indices, mesh_markers, row_offset, col_offset) -> Nothing
 
 Scatter one band colour of `term` into `A` across threads. `A` is a [`_ReplayTarget`](@ref),
 whose recorded positions are written, or an action target.
@@ -1296,18 +1292,17 @@ once.
         lin_indices,
         mesh_markers,
         row_offset::Int,
-        col_offset::Int,
-        α
+        col_offset::Int
 ) where {TERM}
-    point = _BilinearPoint(A, sp, term, lin_indices, mesh_markers, row_offset, col_offset, α)
+    point = _BilinearPoint(A, sp, term, lin_indices, mesh_markers, row_offset, col_offset)
     return _threaded_bands!(point, ax, bidx, nbands, rest)
 end
 
 @noinline function _sweep_band_colour!(
         ::CpuThreadTeams, A, sp, term::TERM, ax, bidx, nbands::Int, rest, lin_indices,
-        mesh_markers, row_offset::Int, col_offset::Int, α
+        mesh_markers, row_offset::Int, col_offset::Int
 ) where {TERM}
-    point = _BilinearPoint(A, sp, term, lin_indices, mesh_markers, row_offset, col_offset, α)
+    point = _BilinearPoint(A, sp, term, lin_indices, mesh_markers, row_offset, col_offset)
     return _team_bands_colour!(point, ax, bidx, nbands, rest)
 end
 
@@ -1323,8 +1318,7 @@ end
         lin_indices,
         mesh_markers,
         row_offset::Int,
-        col_offset::Int,
-        _
+        col_offset::Int
 ) where {TERM}
     wsp, wax, wrest = _batch_walk(sp, ax, rest, nbands)
     return _late(
@@ -1381,7 +1375,7 @@ end
 # is correct at the cost of the threading, and `_has_test_interp` decides it from the type,
 # so an ordinary term pays nothing for the choice.
 function _sweep_bilinear_serial!(
-        A, sp, term::TERM, row_offset::Int, col_offset::Int, α = true
+        A, sp, term::TERM, row_offset::Int, col_offset::Int
 ) where {TERM}
     Ωₕ = mesh(sp)
     grid_inds = indices(Ωₕ)
@@ -1390,16 +1384,14 @@ function _sweep_bilinear_serial!(
     walked = _has_marks(typeof(bound)) ? _split_term(A, bound, term, grid_inds) : bound
 
     @inbounds for I in grid_inds
-        _sweep_point!(
-            A, walked, sp, I, lin_indices, mesh_markers, row_offset, col_offset, α
-        )
+        _sweep_point!(A, walked, sp, I, lin_indices, mesh_markers, row_offset, col_offset)
     end
     return nothing
 end
 
 # The same over the points of a cut walk (`_RowRestricted`), line piece by line piece.
 function _sweep_bilinear_serial!(
-        A, rsp::_RowRestricted, term::TERM, row_offset::Int, col_offset::Int, α = true
+        A, rsp::_RowRestricted, term::TERM, row_offset::Int, col_offset::Int
 ) where {TERM}
     sp = rsp.space
     grid_inds = indices(mesh(sp))
@@ -1408,7 +1400,7 @@ function _sweep_bilinear_serial!(
     walked = _has_marks(typeof(bound)) ? _split_term(A, bound, term, grid_inds) : bound
     wrsp = _RowRestricted(_walk_space(sp, typeof(walked)), rsp.walk)
     point = _BilinearPoint(
-        A, wrsp, walked, lin_indices, mesh_markers, row_offset, col_offset, α)
+        A, wrsp, walked, lin_indices, mesh_markers, row_offset, col_offset)
     _each_walked(point, wrsp, grid_inds)
     return nothing
 end
@@ -1421,13 +1413,13 @@ end
 # `CpuThreadTeams` pass through unchanged so the colour/band sweeps reach their own runners
 # instead of `Threads.@threads`.
 function _sweep_bilinear!(
-        A, sp, term::TERM, strides, row_offset::Int, col_offset::Int, α = true
+        A, sp, term::TERM, strides, row_offset::Int, col_offset::Int
 ) where {TERM}
     grid_inds = indices(mesh(sp))
     bound, mesh_markers = _bind_walk(term, sp)
     walked = _has_marks(typeof(bound)) ? _split_term(A, bound, term, grid_inds) : bound
     point = _BilinearPoint(
-        A, sp, walked, LinearIndices(grid_inds), mesh_markers, row_offset, col_offset, α)
+        A, sp, walked, LinearIndices(grid_inds), mesh_markers, row_offset, col_offset)
     _sweep_coloured!(_effective_parallel_policy(sp), point, grid_inds, strides)
     return A
 end
@@ -1439,21 +1431,20 @@ end
 # short to band walks its points on one thread, because a point colour is strided and the
 # walk's line pieces do not cut it.
 function _sweep_bilinear!(
-        A, rsp::_RowRestricted, term::TERM, strides, row_offset::Int, col_offset::Int,
-        α = true
+        A, rsp::_RowRestricted, term::TERM, strides, row_offset::Int, col_offset::Int
 ) where {TERM}
     sp = rsp.space
     grid_inds = indices(mesh(sp))
     ax = last(grid_inds.indices)
     nbands = _band_count(length(ax), last(strides), Threads.nthreads())
     if nbands == 0
-        _sweep_bilinear_serial!(A, rsp, term, row_offset, col_offset, α)
+        _sweep_bilinear_serial!(A, rsp, term, row_offset, col_offset)
         return A
     end
     bound, mesh_markers = _bind_walk(term, sp)
     walked = _has_marks(typeof(bound)) ? _split_term(A, bound, term, grid_inds) : bound
     point = _BilinearPoint(
-        A, rsp, walked, LinearIndices(grid_inds), mesh_markers, row_offset, col_offset, α)
+        A, rsp, walked, LinearIndices(grid_inds), mesh_markers, row_offset, col_offset)
     policy = _effective_parallel_policy(sp)
     rest = Base.front(grid_inds.indices)
     cut = _CutAxis(last(strides))
