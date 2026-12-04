@@ -54,7 +54,16 @@ function _kron_split_wrapped(op)
     return map(x -> _kron_rewrap(op, x), inner)
 end
 
+# The one-operand nodes `_kron_split` accepts other than a restriction: `_kron_unindex` and
+# `_kron_rewrap` dispatch on this set, so a node outside it stays as it is.
+const _KronWrapped = Union{ShiftNode, BackwardDifference, ForwardDifference,
+    CenteredDifference, BackwardAverage, ForwardAverage, CenteredAverage, JumpNode,
+    OperatorScale, GridFunctionScale}
+
+# A node `_kron_split` accepts, rebuilt around `x`. A restriction goes through `restrict_to`,
+# which resets the zero stencil `form` probed on the old operand.
 _kron_rewrap(op::RegionRestriction, x::LazyOp) = restrict_to(op.region, x)
+_kron_rewrap(op::_KronWrapped, x::LazyOp) = _rewrap_inner(op, x)
 
 # --- Projecting a chain onto one axis ------------------------------------------------ #
 
@@ -79,8 +88,6 @@ function _kron_axis(op::ShiftNode{D, Dim}, vd::Val{d}, leaf::LazyOp{1}) where {D
 end
 
 _kron_split(op::ShiftNode{D, Dim}) where {D, Dim} = 1 <= Dim <= D ? _kron_split_wrapped(op) : nothing
-_kron_rewrap(op::ShiftNode{D, Dim}, x::LazyOp{D}) where {D, Dim} = ShiftNode{
-    D, Dim, typeof(x)}(op.shift_amount, x)
 
 # The node families whose nD node is their 1D node along `Dim` and the identity along every
 # other axis; all share the shape `Node{D, Dim, OpType}(inner_op)` (`node_family.jl`). A node
@@ -92,7 +99,6 @@ for N in (:BackwardDifference, :ForwardDifference, :CenteredDifference, :Backwar
         function _kron_split(op::$N{D, Dim}) where {D, Dim}
             return 1 <= Dim <= D ? _kron_split_wrapped(op) : nothing
         end
-        _kron_rewrap(::$N{D, Dim}, x::LazyOp{D}) where {D, Dim} = $N{D, Dim, typeof(x)}(x)
         function _kron_axis(op::$N{D, Dim}, vd::Val{d}, leaf::LazyOp{1}) where {D, Dim, d}
             x = _kron_axis(op.inner_op, vd, leaf)
             return d == Dim ? $N{1, 1, typeof(x)}(x) : x
@@ -110,9 +116,6 @@ end
 # must stay live: `_kron_live` takes it out of the chain, and `_kron_project` returns it
 # beside the factors. Any other scalar is refused.
 _kron_split(op::OperatorScale{D, <:_NormalScalar}) where {D} = _kron_split_wrapped(op)
-function _kron_rewrap(op::OperatorScale{D}, x::LazyOp{D}) where {D}
-    return OperatorScale{D, typeof(op.scalar), typeof(x)}(op.scalar, x)
-end
 function _kron_axis(op::OperatorScale, vd::Val{d}, leaf::LazyOp{1}) where {d}
     x = _kron_axis(op.inner_op, vd, leaf)
     return d == 1 ? OperatorScale{1, typeof(op.scalar), typeof(x)}(op.scalar, x) : x
@@ -145,9 +148,6 @@ struct _KronCoef{T}
 end
 
 _kron_split(op::GridFunctionScale) = _kron_split_wrapped(op)
-function _kron_rewrap(op::GridFunctionScale{D, V}, x::LazyOp{D}) where {D, V}
-    return GridFunctionScale{D, V, typeof(x)}(op.grid_function, x)
-end
 
 function _kron_axis(
         op::GridFunctionScale{D, <:_KronCoef}, vd::Val{d}, leaf::LazyOp{1}) where {D, d}

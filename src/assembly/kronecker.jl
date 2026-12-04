@@ -81,7 +81,8 @@ end
 # Whether a projected term reads a grid function's values, which `_kron_project` copies into
 # the factors once: a later edit to that grid function is not seen. A constant (`Number`)
 # coefficient is not one.
-_kron_reads_coef(op::LazyOp) = hasproperty(op, :inner_op) && _kron_reads_coef(op.inner_op)
+_kron_reads_coef(::LazyOp) = false
+_kron_reads_coef(op::UnaryWrapper) = _kron_reads_coef(op.inner_op)
 _kron_reads_coef(op::BilinearProduct) = _kron_reads_coef(op.left_op) || _kron_reads_coef(op.right_op)
 _kron_reads_coef(op::OperatorAdd) = _kron_reads_coef(op.left_op) || _kron_reads_coef(op.right_op)
 function _kron_reads_coef(op::GridFunctionScale)
@@ -94,13 +95,12 @@ function _kron_refused_split(op::OperatorAdd)
     _kron_split(op.left_op) === nothing && return _kron_refused_split(op.left_op)
     return _kron_refused_split(op.right_op)
 end
-function _kron_refused_split(op::LazyOp)
-    if hasproperty(op, :inner_op) && _kron_split(op.inner_op) === nothing
-        return _kron_refused_split(op.inner_op)
-    end
+function _kron_refused_split(op::UnaryWrapper)
+    _kron_split(op.inner_op) === nothing && return _kron_refused_split(op.inner_op)
     op isa RegionRestriction && return "RegionRestriction($(repr(op.region)))"
     return string(nameof(typeof(op)))
 end
+_kron_refused_split(op::LazyOp) = string(nameof(typeof(op)))
 
 """
     _kron_refused_node(term, Ωₕ) -> String
