@@ -60,6 +60,12 @@ function _pc_solver_session()
     P \ ones(npoints(Ω₂ₕ))
     # `P \ x` reaches the cycle through `ldiv!`; call `v_cycle!` itself to cache its entry.
     v_cycle!(zeros(npoints(Ω₂ₕ)), P, ones(npoints(Ω₂ₕ)))
+
+    # The 1D cycle, which shares no method instance with the 2D one: the mesh type, the level
+    # tuple and the transfer operators all differ.
+    Ω₁ₕ = mesh(domain(interval(0.0, 1.0)), 9, true)
+    P1 = gmg_preconditioner(_pc_mass_stiffness, Ω₁ₕ)
+    v_cycle!(zeros(npoints(Ω₁ₕ)), P1, ones(npoints(Ω₁ₕ)))
     return nothing
 end
 

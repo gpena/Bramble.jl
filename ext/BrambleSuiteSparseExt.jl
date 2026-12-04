@@ -279,6 +279,7 @@ if Bramble.PRECOMPILE_WORKLOAD
                     suitesparse_solve(sys.A, sys.F; sym = sym)
                 end
                 suitesparse_solve(sys.A, sys.F)
+                suitesparse_solve(sys.A, element(sys.Wₕ, 1.0))
 
                 fs = sparse_factorize(sys.A)
                 refactor!(fs, sys.A)
