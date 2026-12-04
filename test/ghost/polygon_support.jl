@@ -199,6 +199,20 @@ apply(P, x) = ldiv!(similar(x), P, x)
         @test du ≈ assemble(form(W, f_l)) .- assemble(form(W, W, f_a)) * u
     end
 
+    # #964, #1069: the grid function on Ω̄ₕ is one concrete type, a view on the stored
+    # physical space, and the type of the same call on a plain ghost space of the mesh.
+    @testset "$name: polygon element is inferred (#964)" for (name, Ωₕ) in MESHES
+        U, _ = polygon_spaces(Ωₕ, :P, uq)
+        uh = Rₕ(U, x -> 1 + x[1] * x[2])
+        e = @inferred Bramble._physical_element(:snorm₁ₕ, uh)
+        @test space(e) === U.physical
+        @test mesh(U.physical) === Ωₕ
+        Wg = gridspace(Ωₕ; ghosts = :boundary)
+        @test typeof(e) == typeof(Bramble._physical_element(:snorm₁ₕ, element(Wg)))
+        @test (@inferred norminf(uh)) == maximum(abs, parent(uh))
+        @test (@inferred snorm₁ₕ(uh)) ≈ snorm₁ₕ(e)
+    end
+
     @testset "Float32 keeps its eltype" begin
         Ωₕ = octagon_mesh(Float32)
         U, W = polygon_spaces(Ωₕ, :P, uq)
