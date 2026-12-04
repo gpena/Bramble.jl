@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Plot or export a grid function — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=d7f15d5e">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=5070225a">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Plot or export a grid function — Bramble.jl">
   <meta property="og:title" content="Plot or export a grid function — Bramble.jl">
@@ -148,7 +148,7 @@ xml = read(only(files), String)
 files</code></pre>
 </div>
 <pre class="md-output md-output-text"><code class="nohighlight ansi">1-element Vector{String}:
- &quot;/tmp/jl_YFBBpv/two_fields.vtr&quot;</code></pre>
+ &quot;/tmp/jl_EN5hG1/two_fields.vtr&quot;</code></pre>
 </div>
 <p>A lone element carries its mesh, so <code class="md-code-inline">export_vtk(filename, uₕ)</code> writes it as the field <code class="md-code-inline">&quot;u&quot;</code>. Pass the name as a third argument to change it. An element over a composite space such as <code class="md-code-inline">Wₕ^Val(2)</code> is written as one field with one component per block, so a velocity and a pressure share a file:</p>
 <div class="md-multi-output">
@@ -231,7 +231,7 @@ first(rows, 2)</code></pre>
  &quot;0.0 0.0 0.0&quot;</code></pre>
 </div>
 <p>Use <code class="md-code-inline">\addplot table[x=x, y=u] {curve.dat};</code> to pick a column. A composite field expands to one column per component, named <code class="md-code-inline">u_1</code>, <code class="md-code-inline">u_2</code>, and so on.</p>
-<p>On a 2D mesh the file holds <code class="md-code-inline">x y z</code> triples for <code class="md-code-inline">\addplot3[surf] table</code>. Points are grouped in scan lines of constant <code class="md-code-inline">x</code>, and a blank line ends each one: it tells <code class="md-code-inline">pgfplots</code> where a grid row ends.</p>
+<p>On a 2D mesh the file holds <code class="md-code-inline">x y z</code> triples for <code class="md-code-inline">\addplot3[surf] table</code>. Points are grouped in scan lines of constant <code class="md-code-inline">x</code>. A blank line separates one scan line from the next, so the last one has none after it. The blank line tells <code class="md-code-inline">pgfplots</code> where a grid row ends.</p>
 <div class="md-multi-output">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
@@ -284,6 +284,6 @@ end</code></pre>
   <script>hljs.highlightAll();</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=d7f15d5e"></script>
+  <script src="../../assets/materialdocs.js?v=5070225a"></script>
 </body>
 </html>

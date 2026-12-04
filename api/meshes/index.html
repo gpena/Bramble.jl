@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Meshes — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=5be52587">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=86ee1efc">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Meshes — Bramble.jl">
   <meta property="og:title" content="Meshes — Bramble.jl">
@@ -387,7 +387,7 @@ forward_spacing(Ωₕ::AbstractMeshType, idx, dim::Int)</code></pre>
 <div class="md-docstring" id="Bramble.normal_vector">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.normal_vector</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/mesh/queries.jl#L217-L246" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/mesh/queries.jl#L214-L243" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -629,7 +629,7 @@ is_boundary_index(Ωₕ::AbstractMeshType, idx) -&gt; Bool</code></pre>
 </div>
 <h2 id="Immutable-mesh-state" class="md-heading">Immutable mesh state<a href="#Immutable-mesh-state" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
 <p>A mesh keeps its geometry in an immutable state. A <a href="../../api/meshes/#Bramble.Mesh1D"><code class="md-code-inline">Mesh1D</code></a> holds one <code class="md-code-inline">Mesh1DState</code>, and a <a href="../../api/meshes/#Bramble.MeshnD"><code class="md-code-inline">MeshnD</code></a> builds a <code class="md-code-inline">MeshnDState</code> on demand from its submeshes&#39; states. The state holds plain arrays and isbits values: the points and spacings, the indices, the backend, a version, whether the points are uniform, the marker bits as one word matrix and an identity that survives every mutation. The mesh itself keeps the public marker dictionary returned by <code class="md-code-inline">markers</code>. <code class="md-code-inline">iterative_refinement!</code>, <code class="md-code-inline">change_points!</code> and <code class="md-code-inline">set_points!</code> replace the state or update its arrays in place, and change the version. A state taken before the call is stale, and so is a grid space built on the mesh: its inner products and norms throw until <code class="md-code-inline">gridspace(Ωₕ)</code> is called again. See the <a href="../../internals/mesh/">mesh internals page</a> for the state types.</p>
-<p>The dictionary that <code class="md-code-inline">markers(Ωₕ)</code> returns is read-only. Editing it in place is unsupported: the word matrix assembly reads is not rebuilt, and a label added that way has no column. To change the labels use <code class="md-code-inline">markers!</code> or <code class="md-code-inline">set_markers!</code> (both private; see the same internals page). The three-argument forms, <code class="md-code-inline">change_points!(Ωₕ, markers(Ω), pts)</code> and <code class="md-code-inline">iterative_refinement!(Ωₕ, markers(Ω))</code>, re-evaluate them at the new points. The two-argument <code class="md-code-inline">change_points!(Ωₕ, pts)</code> keeps the face labels, which are index-based. It and <code class="md-code-inline">set_points!</code> refuse a mesh carrying a label defined by a predicate of position, whose set would go stale, and a move of a submesh of one; <code class="md-code-inline">change_points!(Ωₕ, markers(Ω), pts)</code> on the whole mesh is the way to move it. A refinement without markers, <code class="md-code-inline">iterative_refinement!(Ωₕ)</code>, and a <code class="md-code-inline">set_points!</code> that changes the point count rebuild <code class="md-code-inline">:boundary</code> and <code class="md-code-inline">:interior</code> from the geometry, so they also refuse a mesh whose <code class="md-code-inline">:boundary</code> or <code class="md-code-inline">:interior</code> is not that geometric set, a predicate label or a stored set that differs, and leave it unchanged.</p>
+<p>The dictionary that <code class="md-code-inline">markers(Ωₕ)</code> returns is read-only. Editing it in place is unsupported: the word matrix assembly reads is not rebuilt, and a label added that way has no column. To change the labels use <code class="md-code-inline">markers!</code> or <code class="md-code-inline">set_markers!</code> (both private; see the same internals page). Given <code class="md-code-inline">markers(Ω)</code>, <code class="md-code-inline">change_points!(Ωₕ, markers(Ω), pts)</code> and <code class="md-code-inline">iterative_refinement!(Ωₕ, markers(Ω))</code> re-evaluate them at the new points. The two-argument <code class="md-code-inline">change_points!(Ωₕ, pts)</code> keeps the face labels, which are index-based. It and <code class="md-code-inline">set_points!</code> refuse a mesh carrying a label defined by a predicate of position, whose set would go stale, and a move of a submesh of one; <code class="md-code-inline">change_points!(Ωₕ, markers(Ω), pts)</code> on the whole mesh is the way to move it. A refinement without markers, <code class="md-code-inline">iterative_refinement!(Ωₕ)</code>, and a <code class="md-code-inline">set_points!</code> that changes the point count rebuild <code class="md-code-inline">:boundary</code> and <code class="md-code-inline">:interior</code> from the geometry, so they also refuse a mesh whose <code class="md-code-inline">:boundary</code> or <code class="md-code-inline">:interior</code> is not that geometric set, a predicate label or a stored set that differs, and leave it unchanged.</p>
 <h2 id="Mesh-adaptation-and-mutation" class="md-heading">Mesh adaptation and mutation<a href="#Mesh-adaptation-and-mutation" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
 <div class="md-docstring" id="Bramble.iterative_refinement!">
 <div class="md-docstring-header">
@@ -747,6 +747,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=5be52587"></script>
+  <script src="../../assets/materialdocs.js?v=86ee1efc"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mesh tutorial — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=19e1a2e7">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=c37a76c0">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Mesh tutorial — Bramble.jl">
   <meta property="og:title" content="Mesh tutorial — Bramble.jl">
@@ -141,7 +141,7 @@ points(Ωₕ)</code></pre>
  0.9
  1.0</code></pre>
 </div>
-<p>The points are equally spaced, <span class="md-math md-math-inline">\(h = 0.1\)</span>, and the largest spacing confirms it:</p>
+<p>The points are equally spaced, <span class="md-math md-math-inline">\(h = 0.1\)</span>, and the largest spacing confirms it. <code class="md-code-inline">is_uniform</code> is <code class="md-code-inline">public</code> but not exported, so the <code class="md-code-inline">import Bramble:</code> line in the first block brings it in. Every block on this page relies on that line, and so does any block you copy from it:</p>
 <div class="md-multi-output">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
@@ -176,11 +176,14 @@ sort(collect(keys(markers(Ωₕ_direct))))</code></pre>
 </div>
 <hr class="md-hr">
 <h2 id="Non-uniform-meshes" class="md-heading">Non-uniform meshes<a href="#Non-uniform-meshes" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
-<p>Boundary layers and corners need points where the solution changes fast. The third positional argument of <code class="md-code-inline">mesh</code>, or the <code class="md-code-inline">uniform</code> keyword, chooses the distribution per axis. <code class="md-code-inline">false</code> draws interior points at random and sorts them, which the convergence studies in this manual use to expose order reduction on non-uniform grids:</p>
+<p>Boundary layers and corners need points where the solution changes fast. The third positional argument of <code class="md-code-inline">mesh</code>, or the <code class="md-code-inline">uniform</code> keyword, chooses the distribution per axis. <code class="md-code-inline">false</code> draws interior points at random and sorts them, which the convergence studies in this manual use to expose order reduction on non-uniform grids. The draw comes from Julia&#39;s global random number generator, so seed it with <code class="md-code-inline">Random.seed!</code> to get the same mesh on every run:</p>
 <div class="md-multi-output">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">Ωₕ_rand = mesh(Ω, 11, false)
+<pre><code class="language-julia">using Random
+
+Random.seed!(20260903)
+Ωₕ_rand = mesh(Ω, 11, false)
 
 @assert !is_uniform(Ωₕ_rand)
 @assert sum(spacings(Ωₕ_rand)[2:end]) ≈ 1.0                # the ten spacings fill the interval
@@ -189,9 +192,9 @@ sort(collect(keys(markers(Ωₕ_direct))))</code></pre>
 
 hₘₐₓ(Ωₕ_rand)</code></pre>
 </div>
-<pre class="md-output md-output-text"><code class="nohighlight ansi">0.33835632888214273</code></pre>
+<pre class="md-output md-output-text"><code class="nohighlight ansi">0.22578350716539197</code></pre>
 </div>
-<p>To place the points yourself, build any mesh and replace its coordinates. <a href="../../api/meshes/#Bramble.change_points!"><code class="md-code-inline">change_points!</code></a> keeps the point count, so it can grade a mesh toward the left end:</p>
+<p>To place the points yourself, build any mesh and replace its coordinates. <a href="../../api/meshes/#Bramble.change_points!"><code class="md-code-inline">change_points!</code></a> keeps the point count, so it can grade a mesh toward the left end. It is public but not exported, like <code class="md-code-inline">is_uniform</code>; the top block imports it. Above 1D it takes a tuple of per-axis vectors: see <a href="../../tutorials/mesh/#Meshes-in-two-dimensions">Meshes in two dimensions</a>.</p>
 <div class="md-multi-output">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
@@ -620,6 +623,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=19e1a2e7"></script>
+  <script src="../../assets/materialdocs.js?v=c37a76c0"></script>
 </body>
 </html>

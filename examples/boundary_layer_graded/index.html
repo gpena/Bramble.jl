@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Graded meshes for a boundary layer — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=68fac3e6">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=542bf52f">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Graded meshes for a boundary layer — Bramble.jl">
   <meta property="og:title" content="Graded meshes for a boundary layer — Bramble.jl">
@@ -324,7 +324,7 @@ err_graded, over_graded = solve_on(graded_points(41))
 </div>
 <pre class="md-output md-output-text"><code class="nohighlight ansi">((0.2611622029168333, 0.8747153446432281), (0.0009177995704773943, 0.0010036677267197813))</code></pre>
 </div>
-<p>The graded error is more than two orders of magnitude smaller. The overshoot, the amount by which the discrete maximum exceeds the exact peak (just below 1), shows it physically: the uniform solution overshoots by 0.87, the graded one by about a thousandth.</p>
+<p>The graded error is more than two orders of magnitude smaller. The overshoot, the amount by which the discrete maximum exceeds the exact peak (just below 1), shows it physically: the uniform solution overshoots by more than 0.8, the graded one by less than 0.002.</p>
 <p>The overshoot is the oscillation of a centred scheme on cells wider than the layer. With <code class="md-code-inline">h = 1/40</code> and <code class="md-code-inline">ε = 10⁻³</code> the cell Péclet number <code class="md-code-inline">h / (2ε)</code> is 12.5 on the uniform mesh, well above the value 1 at which centred differences start to oscillate.</p>
 <h2 id="How-far-refinement-gets-you" class="md-heading">How far refinement gets you<a href="#How-far-refinement-gets-you" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
 <p>Refining the uniform mesh does reduce the error:</p>
@@ -348,7 +348,7 @@ observed_orders</code></pre>
 <pre class="md-output md-output-text"><code class="nohighlight ansi">4-element Vector{Float64}:
  1.9974031905865584
  1.999280000379867
- 1.9998156133750198
+ 1.99981561337502
  1.9999536285026545</code></pre>
 </div>
 <h2 id="The-Robin-relation-on-the-lifted-solution" class="md-heading">The Robin relation on the lifted solution<a href="#The-Robin-relation-on-the-lifted-solution" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
@@ -449,7 +449,7 @@ robin_residuals</code></pre>
   const data = [{
   name: "uniform",
   x: [0.024390243902439025,0.012345679012345678,0.006211180124223602,0.003115264797507788,0.0015600624024961],
-  y: [0.2611622029168333,0.11739385619189577,0.04764718665698092,0.014964991485822907,0.003628191205833098],
+  y: [0.2611622029168333,0.11739385619189577,0.047647186656980915,0.014964991485822907,0.0036281912058330986],
   mode: 'markers',
   type: 'scatter',
   marker: { color: "#B26A00", size: 8 },
@@ -457,7 +457,7 @@ robin_residuals</code></pre>
 {
   name: "graded (σ = 4)",
   x: [0.024390243902439025,0.012345679012345678,0.006211180124223602,0.003115264797507788,0.0015600624024961],
-  y: [0.0009177995704773943,0.00022986326772034052,5.7494503306220284e-5,1.437546299494534e-5,3.5939812656055523e-6],
+  y: [0.0009177995704773943,0.00022986326772034052,5.749450330622029e-5,1.437546299494534e-5,3.5939812656055523e-6],
   mode: 'markers',
   type: 'scatter',
   marker: { color: "#0E7C86", size: 8 },
@@ -465,7 +465,7 @@ robin_residuals</code></pre>
 {
   name: "slope 2",
   x: [0.0015600624024961, 0.024390243902439025],
-  y: [0.003628191205833098, 0.8868261932444433],
+  y: [0.0036281912058330986, 0.8868261932444435],
   mode: 'lines',
   type: 'scatter',
   line: { dash: 'dash', width: 1.5, color: 'rgba(128,128,128,0.7)' },
@@ -519,7 +519,7 @@ best_σ</code></pre>
 </div>
 <pre class="md-output md-output-text"><code class="nohighlight ansi">4.0</code></pre>
 </div>
-<p>The error is <code class="md-code-inline">0.19</code> at <code class="md-code-inline">σ = 1</code> and <code class="md-code-inline">0.12</code> at <code class="md-code-inline">σ = 8</code>, against <code class="md-code-inline">9.2e-4</code> at <code class="md-code-inline">σ = 4</code>, where the finest cell is below <code class="md-code-inline">ε</code>. Between <code class="md-code-inline">σ = 3</code> and <code class="md-code-inline">σ = 6</code> it stays within a factor of three of the best, so the choice is not delicate. Any point vector can be installed the same way; the mesh only sees the vector.</p>
+<p>The best error is below <code class="md-code-inline">1e-3</code>. At <code class="md-code-inline">σ = 1</code> and at <code class="md-code-inline">σ = 8</code> it is over a hundred times larger. Between <code class="md-code-inline">σ = 3</code> and <code class="md-code-inline">σ = 6</code> it stays within a factor of three of the best, so the choice is not delicate. Any point vector can be installed the same way; the mesh only sees the vector.</p>
 <h2 id="Where-to-go-next" class="md-heading">Where to go next<a href="#Where-to-go-next" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
 <ul class="md-list-tight">
 <li><p><a href="../../examples/convection_diffusion_linear/">Convection-diffusion</a>, diffusion plus a convective term on a smooth manufactured solution, in 1D, 2D and 3D.</p>
@@ -559,6 +559,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=68fac3e6"></script>
+  <script src="../../assets/materialdocs.js?v=542bf52f"></script>
 </body>
 </html>

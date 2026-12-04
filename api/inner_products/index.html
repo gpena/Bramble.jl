@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Inner products and norms — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=2ebbda7b">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=b0e7541d">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Inner products and norms — Bramble.jl">
   <meta property="og:title" content="Inner products and norms — Bramble.jl">
@@ -340,7 +340,7 @@ a = form(Wₕ, Wₕ, (u, v) -&gt; inner₊(∇ₕ(u), ∇ₕ(v)) + skew_symmetri
 <div class="md-docstring" id="Bramble.inner₊">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.inner₊</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/inner_product.jl#L860-L905" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/inner_product.jl#L861-L906" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -478,7 +478,7 @@ inner₊(left::BackwardDifference{D,Dim}, right::LazyOp{D}) -&gt; LazyOp{D}</cod
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">inner₊(left::Tuple{Vararg{Tuple}}, right::Tuple{Vararg{Tuple}})</code></pre>
+<pre><code class="language-julia">inner₊(left::Tuple{Vararg{Tuple}}, right::Tuple{Vararg{Tuple}}; markers = ())</code></pre>
 </div>
 <p>Vector-field <code class="md-code-inline">inner₊</code>: sums per-component inner products. Used when <code class="md-code-inline">left</code> and <code class="md-code-inline">right</code> are <strong>tuples of gradient tuples</strong>, e.g. <code class="md-code-inline">inner₊(∇ₕ(components(u)), ∇ₕ(components(v)))</code> where <code class="md-code-inline">u</code> is a velocity. Each element pair <code class="md-code-inline">(left[k], right[k])</code> is a <code class="md-code-inline">D</code>-tuple of <code class="md-code-inline">LazyOp</code> (a gradient), which dispatches to the existing <code class="md-code-inline">inner₊(::NTuple{D,LazyOp}, ::NTuple{D,LazyOp})</code>.</p>
 <p><code class="md-code-inline">inner₊(∇ₕ(u), ∇ₕ(v))</code> on a composite <code class="md-code-inline">u</code> and <code class="md-code-inline">v</code> builds the same sum, in the same order. There <code class="md-code-inline">∇ₕ</code> returns its rows in a <code class="md-code-inline">Bramble._GradientRows</code>, which takes this method too, as does one side in it and the other a plain tuple.</p>
@@ -519,7 +519,7 @@ inner₊(u, v, Val((1,)))        # what inner₊ₓ(u, v) is</code></pre>
 <div class="md-docstring" id="Bramble.inner₊ₓ">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.inner₊ₓ</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/inner_product.jl#L944-L975" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/inner_product.jl#L945-L976" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -568,7 +568,7 @@ inner₊₂(left::LazyOp{D}, right::LazyOp{D}) where D</code></pre>
 <div class="md-docstring" id="Bramble.inner₊ᵧ">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.inner₊ᵧ</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/inner_product.jl#L982-L1008" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/inner_product.jl#L983-L1009" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -598,7 +598,7 @@ inner₊₂(left::LazyOp{D}, right::LazyOp{D}) where D</code></pre>
 <div class="md-docstring" id="Bramble.inner₊₂">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.inner₊₂</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/inner_product.jl#L1015-L1030" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/inner_product.jl#L1016-L1031" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -636,7 +636,7 @@ inner₊₂(left::LazyOp{D}, right::LazyOp{D}) where D</code></pre>
 <div class="md-docstring" id="Bramble.norm₁ₕ">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.norm₁ₕ</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/inner_product.jl#L1461-L1484" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/inner_product.jl#L1465-L1488" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -657,7 +657,7 @@ inner₊₂(left::LazyOp{D}, right::LazyOp{D}) where D</code></pre>
 <div class="md-docstring" id="Bramble.snorm₁ₕ">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.snorm₁ₕ</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/inner_product.jl#L1421-L1450" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/inner_product.jl#L1425-L1454" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -678,7 +678,7 @@ inner₊₂(left::LazyOp{D}, right::LazyOp{D}) where D</code></pre>
 <div class="md-docstring" id="Bramble.norm₊">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.norm₊</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/inner_product.jl#L1274-L1298" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/inner_product.jl#L1278-L1302" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -723,7 +723,7 @@ norminf(uₕ::NTuple{D, VectorElement}) -&gt; Real</code></pre>
 <div class="md-docstring" id="LinearAlgebra.norm-Tuple{Bramble.VectorElement, AbstractString}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>LinearAlgebra.norm</code> — <span class="md-docstring-sig">Tuple{Bramble.VectorElement, AbstractString}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/inner_product.jl#L544-L558" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/space/inner_product.jl#L544-L559" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -731,7 +731,7 @@ norminf(uₕ::NTuple{D, VectorElement}) -&gt; Real</code></pre>
 <pre><code class="language-julia">norm(uₕ::VectorElement, kind::AbstractString) -&gt; Number</code></pre>
 </div>
 <p>Returns the discrete norm of <code class="md-code-inline">uₕ</code> that <code class="md-code-inline">kind</code> names: <code class="md-code-inline">&quot;h&quot;</code> is <a href="../../api/inner_products/#Bramble.normₕ"><code class="md-code-inline">normₕ</code></a>, <code class="md-code-inline">&quot;1h&quot;</code> is <a href="../../api/inner_products/#Bramble.norm₁ₕ"><code class="md-code-inline">norm₁ₕ</code></a> and <code class="md-code-inline">&quot;∞&quot;</code> is <a href="../../api/inner_products/#Bramble.norminf"><code class="md-code-inline">norminf</code></a>. Any other <code class="md-code-inline">kind</code> throws an <code class="md-code-inline">ArgumentError</code>.</p>
-<p>Every kind returns the real type of the data&#39;s element type promoted with the mesh&#39;s, so the result type does not depend on <code class="md-code-inline">kind</code>: for <code class="md-code-inline">&quot;∞&quot;</code> this converts <a href="../../api/inner_products/#Bramble.norminf"><code class="md-code-inline">norminf</code></a>, which keeps the data&#39;s own type, so a <code class="md-code-inline">Float32</code> or <code class="md-code-inline">Int</code> element on a <code class="md-code-inline">Float64</code> mesh gives a <code class="md-code-inline">Float64</code> for every kind, and so does a <code class="md-code-inline">ComplexF64</code> element.</p>
+<p>Every kind returns the real type of the data&#39;s element type promoted with the mesh&#39;s, so the result type does not depend on <code class="md-code-inline">kind</code>: for <code class="md-code-inline">&quot;∞&quot;</code> this converts <a href="../../api/inner_products/#Bramble.norminf"><code class="md-code-inline">norminf</code></a>, which keeps the data&#39;s own type, so a <code class="md-code-inline">Float32</code> or <code class="md-code-inline">Int</code> element on a <code class="md-code-inline">Float64</code> mesh gives a <code class="md-code-inline">Float64</code> for every kind, and so does a <code class="md-code-inline">ComplexF64</code> element. On a composite the mesh&#39;s type is the one promoted over every leaf.</p>
 <p>The one-argument <code class="md-code-inline">norm(uₕ)</code> is unchanged: a <a href="../../api/spaces/#Bramble.VectorElement"><code class="md-code-inline">VectorElement</code></a> is an <code class="md-code-inline">AbstractVector</code>, so it is still <code class="md-code-inline">LinearAlgebra</code>&#39;s Euclidean norm of the values, which carries no quadrature weight.</p>
 </div>
 </div>
@@ -760,6 +760,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=2ebbda7b"></script>
+  <script src="../../assets/materialdocs.js?v=b0e7541d"></script>
 </body>
 </html>

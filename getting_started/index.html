@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Getting started — Bramble.jl</title>
-  <link rel="stylesheet" href="../assets/materialdocs.css?v=5e0a980f">
+  <link rel="stylesheet" href="../assets/materialdocs.css?v=c842f27c">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Getting started — Bramble.jl">
   <meta property="og:title" content="Getting started — Bramble.jl">
@@ -188,7 +188,7 @@ uₕ .= A \ F
 
 normₕ(uₕ .- Rₕ(Wₕ, uexact))</code></pre>
 </div>
-<pre class="md-output md-output-text"><code class="nohighlight ansi">0.0004017888396870854</code></pre>
+<pre class="md-output md-output-text"><code class="nohighlight ansi">0.0004017888396867575</code></pre>
 </div>
 <p>Four parts in ten thousand.</p>
 <p><figure class="md-figure">
@@ -196,7 +196,7 @@ normₕ(uₕ .- Rₕ(Wₕ, uexact))</code></pre>
 <figcaption>Poisson solution on a random 17 by 17 grid, with its grid lines</figcaption>
 </figure>
 </p>
-<p>The same problem on a random 17 × 17 grid, coloured by the solution. The grid in the code is uniform, which keeps the example short, but a uniform grid can flatter a scheme: the <a href="../examples/poisson_linear/">linear Poisson example</a> checks convergence on a random non-uniform grid for that reason. Halving the spacing should cut the error by four, since the scheme is second order in <code class="md-code-inline">normₕ</code>, the discrete <span class="md-math md-math-inline">\(L^2\)</span> norm (<a href="../tutorials/space/#Inner-products-and-norms">Inner products and norms</a>):</p>
+<p>The same problem on a random 17 × 17 grid, coloured by the solution. The grid in the code is uniform, which keeps the example short, but a uniform grid can flatter a scheme: the <a href="../examples/poisson_linear/">linear Poisson example</a> checks convergence on a random non-uniform grid for that reason. Halving the spacing should cut the error by four, since the scheme is second order in <code class="md-code-inline">hₘₐₓ</code>, the largest spacing, with the error measured in <code class="md-code-inline">normₕ</code>, the discrete <span class="md-math md-math-inline">\(L^2\)</span> norm (<a href="../tutorials/space/#Inner-products-and-norms">Inner products and norms</a>):</p>
 <div class="md-multi-output">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
@@ -218,8 +218,11 @@ e₁, e₂ = poisson_error(33), poisson_error(65)
 
 e₁, e₂, log2(e₁ / e₂)</code></pre>
 </div>
-<pre class="md-output md-output-text"><code class="nohighlight ansi">(0.0004017888396870854, 0.00010041090485689163, 2.0005215336974485)</code></pre>
+<pre class="md-output md-output-text"><code class="nohighlight ansi">(0.0004017888396867575, 0.00010041090485595501, 2.0005215337097284)</code></pre>
 </div>
+<p>On a uniform mesh <code class="md-code-inline">hₘₐₓ</code> halves exactly, so the fitted order against it is easy to read. On a random mesh the largest spacing does not halve with the point count, and the order fitted against <code class="md-code-inline">hₘₐₓ</code> scatters from level to level while the error still falls.</p>
+<h2 id="Time-dependent-problems" class="md-heading">Time-dependent problems<a href="#Time-dependent-problems" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
+<p>The six steps stay the same. <code class="md-code-inline">semidiscretize</code> turns the forms into a system <span class="md-math md-math-inline">\(M u&#39; = F - A u\)</span> for a stepper, and Bramble ships no stepper. Install one as a separate package: OrdinaryDiffEqBDF (<code class="md-code-inline">using Pkg; Pkg.add(&quot;OrdinaryDiffEqBDF&quot;)</code>) gives <code class="md-code-inline">FBDF</code> and <code class="md-code-inline">QNDF</code>, and OrdinaryDiffEqRosenbrock gives <code class="md-code-inline">Rodas5P</code>. The <a href="../examples/heat_equation/">heat equation</a> steps a 1D problem with <code class="md-code-inline">FBDF</code>. The <a href="../examples/wave_equation_2d/">2D wave equation</a> steps a system on the unit square with <code class="md-code-inline">Rodas5P</code>, so it needs OrdinaryDiffEqRosenbrock.</p>
 <h2 id="Forms-and-assembly" class="md-heading">Forms and assembly<a href="#Forms-and-assembly" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
 <p><code class="md-code-inline">a</code> and <code class="md-code-inline">l</code> are expressions in the trial and test functions. <code class="md-code-inline">form</code> stores the expression and <code class="md-code-inline">assemble</code> walks the mesh, so the same <code class="md-code-inline">a</code> can be refilled every step of a time loop, handed to a nonlinear solver, or differentiated.</p>
 <h2 id="Coding-with-Claude" class="md-heading">Coding with Claude<a href="#Coding-with-Claude" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
@@ -254,6 +257,7 @@ e₁, e₂, log2(e₁ / e₂)</code></pre>
         <p class="md-toc-title">On this page</p>
           <a class="md-toc-link md-toc-h2" href="#The-problem">The problem</a>
           <a class="md-toc-link md-toc-h2" href="#The-code">The code</a>
+          <a class="md-toc-link md-toc-h2" href="#Time-dependent-problems">Time-dependent problems</a>
           <a class="md-toc-link md-toc-h2" href="#Forms-and-assembly">Forms and assembly</a>
           <a class="md-toc-link md-toc-h2" href="#Coding-with-Claude">Coding with Claude</a>
           <a class="md-toc-link md-toc-h2" href="#Reading-order">Reading order</a>
@@ -274,6 +278,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../siteinfo.js"></script>
   <script src="../../versions.js"></script>
-  <script src="../assets/materialdocs.js?v=5e0a980f"></script>
+  <script src="../assets/materialdocs.js?v=c842f27c"></script>
 </body>
 </html>

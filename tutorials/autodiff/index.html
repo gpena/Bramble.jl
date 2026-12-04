@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Automatic differentiation — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=13602f82">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=bb669b73">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Automatic differentiation — Bramble.jl">
   <meta property="og:title" content="Automatic differentiation — Bramble.jl">
@@ -387,13 +387,13 @@ size(J_rhs)</code></pre>
 <tr>
 <td style="text-align:left">ForwardDiff</td>
 <td style="text-align:left">forward</td>
-<td style="text-align:left">fewer than about 10 parameters, a directional derivative, or Jacobian colours</td>
+<td style="text-align:left">few parameters, a directional derivative, or Jacobian colours</td>
 <td style="text-align:left"><code class="md-code-inline">AutoForwardDiff()</code></td>
 </tr>
 <tr>
 <td style="text-align:left">Enzyme</td>
 <td style="text-align:left">reverse and forward; limits below</td>
-<td style="text-align:left">about 16 parameters or more and a scalar objective</td>
+<td style="text-align:left">many parameters and a scalar objective</td>
 <td style="text-align:left"><code class="md-code-inline">AutoEnzyme</code> with the annotations shown above</td>
 </tr>
 </tbody>
@@ -408,13 +408,12 @@ size(J_rhs)</code></pre>
 </li>
 <li><p>ForwardDiff throws an <code class="md-code-inline">ArgumentError</code> on <code class="md-code-inline">pde_solve(RankOneUpdate(...), F)</code>. Enzyme differentiates it.</p>
 </li>
-<li><p>Enzyme pays a large first-call compile cost: about 100 s for the <code class="md-code-inline">pde_solve</code> adjoint, and minutes and several GB for a threaded ghost assemble, against seconds for ForwardDiff. On a dense gradient the per-call crossover lies between 4 and 16 parameters, so a switch at 16 repays the compile only over many calls.</p>
+<li><p>Enzyme pays a large first-call compile cost, far above ForwardDiff&#39;s, for the <code class="md-code-inline">pde_solve</code> adjoint and more so for a threaded ghost assemble. It repays the compile only over many calls, and only once the parameter count is large enough. The timings are in <code class="md-code-inline">docs/notes/internals/ad_coverage.md</code> in the repository.</p>
 </li>
 <li><p>Both backends differentiate under <code class="md-code-inline">CpuSerial</code>, <code class="md-code-inline">CpuThreaded</code> and <code class="md-code-inline">CpuPolyester</code>. <code class="md-code-inline">CpuPolyester</code> under Enzyme needs <code class="md-code-inline">using Polyester</code>, which loads <code class="md-code-inline">BrambleEnzymePolyesterExt</code>. The coverage matrix marks the cells not run.</p>
 </li>
 </ul>
 <p>The full matrix of what each backend differentiates, with the failures, is in <code class="md-code-inline">docs/notes/internals/ad_coverage.md</code> in the repository.</p>
-<p>Sparse forward mode stays competitive on large meshes: a Cartesian difference stencil needs the same handful of colours at every resolution.</p>
 <p>Bramble offers no other AD backend. The measurements behind the choice are in the repository&#39;s notes.</p>
       </article>
       <footer class="md-footer">
@@ -451,6 +450,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=13602f82"></script>
+  <script src="../../assets/materialdocs.js?v=bb669b73"></script>
 </body>
 </html>
