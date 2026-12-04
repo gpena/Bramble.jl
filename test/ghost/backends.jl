@@ -209,7 +209,7 @@ end
     cases = [(pol, T, D, ghosts) for (pol, T, D) in backend_cases(TEST_DIMS)
              for ghosts in state_ghosts(D)]
     incover = ((pol, T, D, ghosts),) -> policy_cover(pol, T, D) &&
-        ghosts == state_ghosts(D)[findfirst(==(T), TYPES)]
+                                        ghosts == state_ghosts(D)[findfirst(==(T), TYPES)]
     for (pol, T, D, ghosts) in _grid_sample("ghost backends 3", cases, incover, 4)
         @testset "$(nameof(typeof(pol))) $T $(D)D $ghosts" begin
             Ω = backend_mesh(make_backend(T, pol), T, D)
