@@ -13,11 +13,7 @@ Compute the sparse direct factorization of `A` (or the assembled matrix of `a`) 
 requested solver backend.
 
 # Solvers (`solver`)
-- `:default`: the standard library, with no solver package loaded. `sym = :spd` gives
-  `cholesky(Hermitian(A))`, `:unsymmetric` gives `lu(A)`, and `:auto` and `:symmetric` give
-  `factorize(A)`. It takes no keyword beyond `sym`. The result is not refactorable:
-  [`refactor!`](@ref) of it throws an `ArgumentError`.
-- `:suitesparse`: SuiteSparse (CHOLMOD for SPD/symmetric, UMFPACK for unsymmetric).
+- `:default` or `:suitesparse`: SuiteSparse (CHOLMOD for SPD/symmetric, UMFPACK for unsymmetric).
 - `:accelerate`: Apple Accelerate native `libSparse` on macOS (Cholesky, LDLᵀ, LUTPP, QR).
 - `:mumps`: MUMPS multifrontal parallel direct solver.
 - `:sparspak`: pure-Julia sparse direct LU, zero binary dependencies.
@@ -67,9 +63,7 @@ See also [`refactor!`](@ref), [`pde_solve`](@ref), [`suitesparse_factorize`](@re
 [`sparspak_factorize`](@ref).
 """
 function sparse_factorize(A::SparseMatrixCSC; solver::Symbol = :default, sym = :auto, kwargs...)
-    if solver === :default
-        return _default_factorize(A, sym, kwargs)
-    elseif solver === :suitesparse
+    if solver === :default || solver === :suitesparse
         return suitesparse_factorize(A; sym = sym, kwargs...)
     elseif solver === :accelerate
         return accelerate_factorize(A; sym = sym, kwargs...)
@@ -85,23 +79,6 @@ function sparse_factorize(A::SparseMatrixCSC; solver::Symbol = :default, sym = :
         ),
         )
     end
-end
-
-using LinearAlgebra: Hermitian
-
-# `solver = :default`: the stdlib factorization, no extension needed. Not `_primal_factorize`,
-# which picks Accelerate on macOS and has no adjoint solve for Enzyme reverse mode.
-function _default_factorize(A::SparseMatrixCSC, sym, kwargs)
-    _reject_unknown_kwargs(:sparse_factorize, "solver = :default", kwargs)
-    s = _normalize_sym(sym)
-    s === :unknown && throw(
-        ArgumentError(
-        "Unknown sym: $sym. Expected :auto, :spd, :symmetric, :unsymmetric (or nothing, 1, 2, 0).",
-    ),
-    )
-    s === :spd && return cholesky(Hermitian(A))
-    s === :unsymmetric && return lu(A)
-    return factorize(A)
 end
 
 # A backend that takes no keyword beyond `sym` cannot ignore the rest: a typo would pass.
@@ -242,10 +219,7 @@ Recompute the numerical values of `fact` for updated matrix `A` (or assembled bi
 **reusing the existing symbolic factorization** (fill-reducing ordering and elimination tree).
 `A` must have the exact same sparsity pattern as the matrix originally factored.
 
-Dispatches automatically via multiple dispatch to the appropriate backend. A factorization
-that no backend owns, such as the standard-library one `solver = :default` returns, has no
-numeric update: `refactor!` throws an `ArgumentError`. Factor with `solver = :accelerate` or
-`:mumps` to refactor.
+Dispatches automatically via multiple dispatch to the appropriate backend.
 - [`SuiteSparseFactorization`](@ref) updates CHOLMOD or UMFPACK numeric values.
 - [`AccelerateFactorization`](@ref) updates Apple Accelerate `libSparse` numeric values.
 - [`MUMPSFactorization`](@ref) updates MUMPS multifrontal numerical factorization (`job = 2`).
@@ -288,15 +262,6 @@ end
 
 function refactor!(fact::SparspakFactorization, A::SparseMatrixCSC)
     return sparspak_refactor!(fact, A)
-end
-
-function refactor!(fact::Factorization, A::SparseMatrixCSC)
-    throw(
-        ArgumentError(
-        "refactor! is not supported for a $(typeof(fact)): no backend owns it. Factor with " *
-        "`solver = :accelerate` or `solver = :mumps` to refactor.",
-    ),
-    )
 end
 
 function refactor!(
