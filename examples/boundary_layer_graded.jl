@@ -121,7 +121,7 @@ err_graded, over_graded = solve_on(graded_points(41))
 
 # The graded error is more than two orders of magnitude smaller. The overshoot, the amount by
 # which the discrete maximum exceeds the exact peak (just below 1), shows it physically: the
-# uniform solution overshoots by 0.87, the graded one by about a thousandth.
+# uniform solution overshoots by more than 0.8, the graded one by less than 0.002.
 #
 # The overshoot is the oscillation of a centred scheme on cells wider than the layer. With
 # `h = 1/40` and `ε = 10⁻³` the cell Péclet number `h / (2ε)` is 12.5 on the uniform mesh,
@@ -222,9 +222,9 @@ collect(zip(σs, errors_by_σ))
 
 best_σ
 
-# The error is `0.19` at `σ = 1` and `0.12` at `σ = 8`, against `9.2e-4` at `σ = 4`, where the
-# finest cell is below `ε`. Between `σ = 3` and `σ = 6` it stays within a factor of three of
-# the best, so the choice is not delicate. Any point vector can be installed the same way;
+# The best error is below `1e-3`. At `σ = 1` and at `σ = 8` it is over a hundred times larger.
+# Between `σ = 3` and `σ = 6` it stays within a factor of three of the best, so the choice is
+# not delicate. Any point vector can be installed the same way;
 # the mesh only sees the vector.
 #
 # ## Where to go next
