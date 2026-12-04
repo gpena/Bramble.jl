@@ -36,9 +36,9 @@
 #
 # A threaded refill replays recorded `nzval` positions instead of searching, for every unit.
 # `_batch_bilinear_band_replay!`/`_batch_bilinear_colour_replay!` are the `@batch`
-# counterparts of the `Threads.@threads` bodies `_sweep_band_colour!` and
-# `_sweep_bilinear_colour!` run under `CpuThreaded` (bilinear_execution.jl): the colouring is
-# identical, `_replay_point!` reads the recording at each point.
+# counterparts of the `Threads.@threads` bodies `_launch_band_colour!` and `_launch_colour!`
+# run under `CpuThreaded` (bilinear_execution.jl): the colouring is identical,
+# `_replay_point!` reads the recording at each point.
 #
 # `Polyester.@batch` accepts a `CartesianIndices` directly (`closure.jl`'s own `splitloop`
 # already splits it along its last axis, the same trick `_threaded_axis_for!` hand-rolls for
