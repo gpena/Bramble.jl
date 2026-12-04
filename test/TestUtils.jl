@@ -267,9 +267,12 @@ end
 if TRACE_TESTS && !haskey(ENV, "BRAMBLE_TEST_CHILD")
     let total_gb = Sys.total_memory() / 1024^3
         hint_gb = Base.JLOptions().heap_size_hint / 1024^3
+        hint = hint_gb == 0 ? "none" : @sprintf("%.2f GB", hint_gb)
         budget = MAXRSS_BUDGET_GB === nothing ? "none" : "$(MAXRSS_BUDGET_GB) GB"
-        println(@sprintf("memory: total %.2f GB, heap-size-hint %.2f GB", total_gb, hint_gb),
+        println(@sprintf("memory: total %.2f GB, heap-size-hint ", total_gb), hint,
             ", maxrss budget ", budget)
+        println("columns: wall time, peak RSS, its growth in the file, ",
+            "compile time summed over threads (can exceed wall)")
     end
     flush(stdout)
 end
@@ -338,6 +341,8 @@ function _trace_walk!(leaves, file)
            e.args[2] isa String
             found[] = true
             child = normpath(joinpath(dirname(file), e.args[2]))
+            # TestUtils.jl is included before tracing starts, so it never ticks the count.
+            child == normpath(@__FILE__) && return
             isfile(child) && !_trace_walk!(leaves, child) && push!(leaves, child)
         elseif e.head === :if || e.head === :elseif
             _trace_cond(e.args[1]) ? walk(e.args[2]) : length(e.args) > 2 && walk(e.args[3])
@@ -360,6 +365,26 @@ function _trace_leaves()
         TRACE_LEAVES[] = leaves
     end
     return TRACE_LEAVES[]
+end
+
+# One line per `@test_broken` or `@test_skip` result recorded under `ts` that no earlier
+# file's line named, with the testsets it sits in, so the summary's Broken count can be
+# traced to its tests. A result's expression is all `Test` keeps of it, no line number.
+const TRACE_BROKEN_SEEN = Base.IdSet{Any}()
+
+function _trace_broken(ts, path = String[])
+    ts isa Test.DefaultTestSet || return nothing
+    path = [path; ts.description]
+    for r in ts.results
+        if r isa Test.Broken && !(r in TRACE_BROKEN_SEEN)
+            push!(TRACE_BROKEN_SEEN, r)
+            println("  ", r.test_type === :skipped ? "skipped" : "broken", ": ", r.orig_expr,
+                "  (", join(path, " / "), ")")
+        elseif r isa Test.AbstractTestSet
+            _trace_broken(r, path)
+        end
+    end
+    return nothing
 end
 
 # `s` cut to `width` characters by replacing its middle with `…`, so the extension survives.
@@ -704,6 +729,7 @@ function traced_include(real_include::F, path) where {F}
                 elapsed, maxrss_gb, maxrss_gb - rss0_gb, compile_s)
         )
     end
+    _trace_broken(testset)
     flush(stdout)
     # A named, failing `@test` beats a SIGKILL with no indication which file was running --
     # the whole reason the trace above exists (see its comment). A `@testset` whose
