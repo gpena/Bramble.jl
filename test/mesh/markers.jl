@@ -435,7 +435,6 @@ end
         :l => :xmin, :w => (:xmin, :xmax), :c => (x, t, p) -> x[1] < t * p
     )
     edm = dm(0.5, 3.0)
-    @test edm isa Bramble.EvaluatedParametricDomainMarkers
 
     @test Bramble.symbols(edm) === Bramble.symbols(dm)
     @test Bramble.tuples(edm) === Bramble.tuples(dm)

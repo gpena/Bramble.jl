@@ -6,7 +6,6 @@ using Bramble:
                Marker,
                Domain,
                DomainMarkers,
-               EvaluatedDomainMarkers,
                dim,
                set,
                markers,
@@ -345,7 +344,7 @@ struct NotAFunctionPredicate end
     end
 
     # Invariant: Time-dependent marker conditions can be evaluated at a specific
-    # temporal parameter t, yielding an `EvaluatedDomainMarkers` container.
+    # temporal parameter t, yielding a `DomainMarkers` whose conditions are fixed at t.
     @testset "Time-dependent domain evaluation" begin
         I_space = interval(0.0, 1.0) × interval(0.0, 1.0)
         I_time = interval(0.0, 2.0)
@@ -359,7 +358,11 @@ struct NotAFunctionPredicate end
 
         # Temporal evaluation of DomainMarkers.
         dm_eval = dm_time(0.5)
-        @test dm_eval isa EvaluatedDomainMarkers
+        # same symbols, tuples and regions; only the condition is a different predicate
+        @test symbols(dm_eval) === symbols(dm_time)
+        @test tuples(dm_eval) === tuples(dm_time)
+        @test Bramble.regions(dm_eval) === Bramble.regions(dm_time)
+        @test identifier(first(conditions(dm_eval))) !== func_time
         @test length(dm_eval) == 2
         @test !isempty(dm_eval)
         @test length(collect(symbols(dm_eval))) == 1
@@ -384,7 +387,8 @@ struct NotAFunctionPredicate end
         @test length(Ω_time) == 2
         Ω_eval = Ω_time(0.5)
         @test Ω_eval isa Domain
-        @test markers(Ω_eval) isa EvaluatedDomainMarkers
+        @test identifier(first(conditions(markers(Ω_eval))))((0.8, 0.5))
+        @test !identifier(first(conditions(markers(Ω_eval))))((0.2, 0.5))
         @test length(Ω_eval) == 2
     end
 
@@ -600,11 +604,10 @@ struct NotAFunctionPredicate end
         @test Ω_2d(2) == (1.0, 3.0)
     end
 
-    # Invariant: `conditions(edm)` passes a predicate with a one-argument method and no
+    # Invariant: `dm(t)` passes a predicate with a one-argument method and no
     # two-argument method through unchanged, and fixes any other predicate at t.
     @testset "Evaluated domain: markers and traits" begin
         using Bramble:
-                       EvaluatedDomainMarkers,
                        label_symbols,
                        label_tuples,
                        label_conditions
@@ -616,29 +619,34 @@ struct NotAFunctionPredicate end
         staticfunc = x -> x[1] > 0.5
         dm = markers(I_space, :region => staticfunc)
         edm = dm(0.5)
-        @test edm isa EvaluatedDomainMarkers
         bf = identifier(only(conditions(edm)))
         @test bf((0.8, 0.5)) && !bf((0.2, 0.5))
+        # Evaluating builds the tuple once and allocates nothing, at `t` and at `(t, p)`.
+        @test_allocs dm(0.5)
+        @test_allocs dm(0.5, 3.0)
 
         # Spatial and (x, t) predicates in one collection: a concrete tuple, 0 bytes.
-        edm_mixed = Bramble._create_generic_markers(
+        dm_mixed = Bramble._create_generic_markers(
             :a => x -> x[1] > 0.5, :b => (x, t) -> x[1] > t
-        )(0.25)
+        )
+        edm_mixed = dm_mixed(0.25)
         cs = @inferred conditions(edm_mixed)
         @test identifier(cs[1])((0.8, 0.0)) && !identifier(cs[1])((0.3, 0.0))
         @test identifier(cs[2])((0.3, 0.0)) && !identifier(cs[2])((0.2, 0.0))
+        @test_allocs dm_mixed(0.25)
         @test_allocs labels(edm_mixed)
 
         # Capturing closures carry data, so the classification must fold on their type.
         mk_x(c) = x -> x[1] > c
         mk_xt(c) = (x, t) -> x[1] > c * t
-        edm_cap = Bramble._create_generic_markers(:a => mk_x(0.5), :b => mk_xt(2.0))(0.25)
+        dm_cap = Bramble._create_generic_markers(:a => mk_x(0.5), :b => mk_xt(2.0))
+        edm_cap = dm_cap(0.25)
         cs_cap = @inferred conditions(edm_cap)
-        @test identifier(cs_cap[1]) === identifier(conditions(edm_cap.original_markers)[1])
+        @test identifier(cs_cap[1]) === identifier(conditions(dm_cap)[1])
         @test identifier(cs_cap[2]) isa Base.Fix2
         @test identifier(cs_cap[1])((0.8, 0.0)) && !identifier(cs_cap[1])((0.3, 0.0))
         @test identifier(cs_cap[2])((0.6, 0.0)) && !identifier(cs_cap[2])((0.4, 0.0))
-        @test_allocs conditions(edm_cap)
+        @test_allocs dm_cap(0.25)
         @test_allocs labels(edm_cap)
 
         # The (t, p) path classifies the same way: spatial passes through, (x, t, p) is
@@ -653,18 +661,19 @@ struct NotAFunctionPredicate end
         @test identifier(cs_par[1])((0.3, 0.0)) === false
         @test identifier(cs_par[2])((2.9, 0.0)) === true
         @test identifier(cs_par[2])((3.1, 0.0)) === false
-        @test_allocs conditions(edm_par)
+        @test_allocs dm_par(0.5, 3.0)
         @test_allocs labels(edm_par)
 
         # A 3-arg method outranks a 1-arg one on this path: fixed at (t, p), not passed.
         g_par(x) = -100.0
         g_par(x, t, p) = x[1] + t - p
-        edm_g = Bramble._create_generic_markers(:a => sp, :g => g_par)(0.5, 3.0)
+        dm_g = Bramble._create_generic_markers(:a => sp, :g => g_par)
+        edm_g = dm_g(0.5, 3.0)
         cs_g = @inferred conditions(edm_g)
         @test identifier(cs_g[2]) !== g_par
         @test identifier(cs_g[2])((1.0,)) === -1.5
         @test identifier(cs_g[2])((0.0,)) === -2.5
-        @test_allocs conditions(edm_g)
+        @test_allocs dm_g(0.5, 3.0)
         @test_allocs labels(edm_g)
 
         # A ComposedFunction or a Fix wrapping a spatial predicate is spatial on both
@@ -687,14 +696,15 @@ struct NotAFunctionPredicate end
         # Captured data in a wrapped spatial predicate, mixed with an (x, t, p) closure.
         mk_gt(c) = (>(c)) ∘ first
         sp_w = mk_gt(0.5)
-        edm_w = Bramble._create_generic_markers(:a => sp_w, :b => mk_xtp(2.0))(0.5, 3.0)
+        dm_w2 = Bramble._create_generic_markers(:a => sp_w, :b => mk_xtp(2.0))
+        edm_w = dm_w2(0.5, 3.0)
         cs_w = @inferred conditions(edm_w)
         @test identifier(cs_w[1]) === sp_w
         @test identifier(cs_w[1])((0.8, 0.0)) === true
         @test identifier(cs_w[1])((0.2, 0.0)) === false
         @test identifier(cs_w[2])((2.9, 0.0)) === true
         @test identifier(cs_w[2])((3.1, 0.0)) === false
-        @test_allocs conditions(edm_w)
+        @test_allocs dm_w2(0.5, 3.0)
         @test_allocs labels(edm_w)
 
         # A Fix1 of a 3-arg (a, x, t) function stays an (x, t) predicate: it is fixed at t.
@@ -706,7 +716,7 @@ struct NotAFunctionPredicate end
         lbls = collect(labels(edm))
         @test :region ∈ lbls
 
-        # Categorized label accessors on EvaluatedDomainMarkers.
+        # Categorized label accessors on an evaluated marker container.
         dm2 = markers(
             I_space, :left => :left, :wall => (:top, :bottom), :region => staticfunc
         )
