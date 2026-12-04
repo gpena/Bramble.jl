@@ -781,8 +781,6 @@ end
     return MarkedIndicesUnion{N}(map(m -> m.chunks, masks), length(masks[1]))
 end
 
-@inline _reduce_or_chunk(chunks::NTuple{N, Vector{UInt64}}, i::Int) where {N} = reduce(|, ntuple(k -> chunks[k][i], Val(N)))
-
 # Word accessors for the masked dot bands (`_dot_masked_band`), the same three for both mask
 # types. `_mask_word(mask, w)` returns the `w`-th 64-bit word of the mask: for a
 # `MarkedIndicesUnion`, the OR of every marker's. `_mask_nwords(mask)` counts the words, and
@@ -805,6 +803,10 @@ end
 @inline _mask_length(mask::BitVector) = length(mask)
 @inline _mask_length(mask::MarkedIndicesUnion) = mask.len
 
+# The mask's own iterator over its set positions, for the serial host masked dot.
+@inline _mask_indices(mask::BitVector) = MarkedIndices(mask)
+@inline _mask_indices(mask::MarkedIndicesUnion) = mask
+
 @inline function Base.iterate(
         m::MarkedIndicesUnion{N}, (chunk_idx, rest) = (0, zero(UInt64))
 ) where {N}
@@ -812,7 +814,7 @@ end
     @inbounds while rest == zero(UInt64)
         chunk_idx += 1
         chunk_idx > nchunks && return nothing
-        rest = _reduce_or_chunk(m.chunks, chunk_idx)
+        rest = _mask_word(m.chunks, chunk_idx)
     end
     i = (chunk_idx - 1) * 64 + trailing_zeros(rest) + 1
     return i, (chunk_idx, rest & (rest - 1))

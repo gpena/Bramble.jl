@@ -431,6 +431,16 @@ _sw(w) = Bramble.SeparableWeights((w,), (length(w),))
         U = MarkedIndicesUnion((m1, m2))
         @test collect(U) == [1, 64, 65, 130, 150]
         @test collect(MarkedIndicesUnion((falses(n), falses(n)))) == Int[]
+        # Against `findall` on the materialized union, with set bits on both sides of every
+        # word boundary and a last partial word, for two and three masks.
+        let n = 200, m1 = falses(200), m2 = falses(200), m3 = falses(200)
+            m1[[3, 63, 64, 65, 190]] .= true
+            m2[[1, 64, 128, 129, 200]] .= true
+            m3[[64, 127, 192, 193]] .= true
+            @test collect(MarkedIndicesUnion((m1, m2))) == findall(m1 .| m2)
+            @test collect(MarkedIndicesUnion((m1, m2, m3))) == findall(m1 .| m2 .| m3)
+            @test collect(MarkedIndicesUnion((m1,))) == findall(m1)
+        end
         @test Base.IteratorSize(typeof(U)) === Base.SizeUnknown()
         @test eltype(typeof(U)) === Int
 

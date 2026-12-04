@@ -613,36 +613,22 @@ end
 end
 
 @inline function _dot_masked(
-        u::AbstractVector, w::SeparableWeights{D}, v::AbstractVector, mask::BitVector
+        u::AbstractVector, w::SeparableWeights{D}, v::AbstractVector,
+        mask::Union{BitVector, MarkedIndicesUnion}
 ) where {D}
     n = length(w)
-    (length(u) == n == length(v) == length(mask)) ||
-        _throw_dot_dim_error(length(u), n, length(v), length(mask))
+    (length(u) == n == length(v) == _mask_length(mask)) ||
+        _throw_dot_dim_error(length(u), n, length(v), _mask_length(mask))
     T = promote_type(eltype(u), eltype(w), eltype(v))
     s = zero(T)
     cart = CartesianIndices(w.dims)
-    @inbounds for i in MarkedIndices(mask)
+    @inbounds for i in _mask_indices(mask)
         s = muladd(conj(T(u[i])) * T(v[i]), T(w[cart[i]]), s)
     end
     return s
 end
 
-@inline function _dot_masked(
-        u::AbstractVector, w::SeparableWeights{D}, v::AbstractVector, mask::MarkedIndicesUnion
-) where {D}
-    n = length(w)
-    (length(u) == n == length(v) == mask.len) ||
-        _throw_dot_dim_error(length(u), n, length(v), mask.len)
-    T = promote_type(eltype(u), eltype(w), eltype(v))
-    s = zero(T)
-    cart = CartesianIndices(w.dims)
-    @inbounds for i in mask
-        s = muladd(conj(T(u[i])) * T(v[i]), T(w[cart[i]]), s)
-    end
-    return s
-end
-
-# `CpuThreaded` counterparts of the three methods above, reached by dispatch on the weight
+# `CpuThreaded` counterparts of the methods above, reached by dispatch on the weight
 # type, so a `SeparableWeights` is never read through its linear `getindex`.
 #
 # The dense method splits `CartesianIndices(Base.tail(w.dims))` along its last axis into
