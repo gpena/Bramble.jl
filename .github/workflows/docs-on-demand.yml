@@ -7,10 +7,10 @@ name: Docs
 #   * `workflow_dispatch` -- for a docs-only fix, a re-run of a failed deploy, or a
 #     backfill of an older version's docs.
 #
-# **Dispatch with a tag ref selected, not `main`.** `docs/make.jl` sets `devbranch = "main"`,
-# so a build from `main` deploys to `dev/` -- a directory the version selector does not list
-# (`versions` in `docs/make.jl` has no `dev` entry), which makes it invisible rather than
-# absent. Dispatching a tag redeploys that version where it belongs.
+# **Dispatch with a tag ref selected, not `main`.** The site is unversioned (`versions = nothing`
+# in `docs/make.jl`): a deploy writes the root of `gh-pages` and replaces the live docs, and
+# there is no `dev/` or version selector. A tag keeps the live site on a released version; a
+# build from `main` is untested and may publish unreleased docs there.
 #
 # The file keeps its old name so every `gh workflow run docs-on-demand.yml` written down
 # anywhere still works; only the display name changed when tags started triggering it.
