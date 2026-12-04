@@ -316,6 +316,23 @@ factors without any error.
 _kron_project(::LazyOp, ::Any) = nothing
 
 function _kron_project(term::BilinearProduct{D}, Ωₕ::MeshnD{D}) where {D}
+    sides = _kron_sides(term, Ωₕ)
+    sides === nothing && return nothing
+    inners, ls, rs = sides
+    if any(_kron_restricts, ls) || any(_kron_restricts, rs)
+        _kron_interior_is_tensor(Ωₕ) || return nothing
+    end
+    spaces = ntuple(d -> _kron_axis_space(Ωₕ, d), Val(D))
+    return _kron_project_terms(ls, rs, inners, spaces)
+end
+
+# The gate the plain and the ghost projection share: the Kronecker terms of `term`'s weight
+# (`_kron_inners`) and the chains of each side (`_kron_split`) with their coefficients read
+# on `Ωₕ` (`_kron_coefs`), as `(inners, ls, rs)`, or `nothing` when any of them has none.
+# Region restrictions pass: each projection has its own rule for them.
+_kron_sides(::LazyOp, ::Any) = nothing
+
+function _kron_sides(term::BilinearProduct{D}, Ωₕ::MeshnD{D}) where {D}
     inners = _kron_inners(term.inner, Ωₕ)
     inners === nothing && return nothing
     ls = _kron_split(term.left_op)
@@ -324,11 +341,7 @@ function _kron_project(term::BilinearProduct{D}, Ωₕ::MeshnD{D}) where {D}
     rs = _kron_split(term.right_op)
     rs === nothing || (rs = _kron_coefs(rs, Ωₕ))
     rs === nothing && return nothing
-    if any(_kron_restricts, ls) || any(_kron_restricts, rs)
-        _kron_interior_is_tensor(Ωₕ) || return nothing
-    end
-    spaces = ntuple(d -> _kron_axis_space(Ωₕ, d), Val(D))
-    return _kron_project_terms(ls, rs, inners, spaces)
+    return (inners, ls, rs)
 end
 
 # The `(scales, factors)` pair of every chain `l` of `ls`, `r` of `rs` and weight `w` of

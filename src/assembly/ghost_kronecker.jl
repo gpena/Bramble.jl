@@ -142,14 +142,9 @@ end
 _ghost_kron_project(::LazyOp, ::Any, ::Any) = nothing
 
 function _ghost_kron_project(term::BilinearProduct{D}, Ωp::MeshnD{D}, spaces) where {D}
-    inners = _kron_inners(term.inner, Ωp)
-    inners === nothing && return nothing
-    ls = _kron_split(term.left_op)
-    ls === nothing || (ls = _kron_coefs(ls, Ωp))
-    ls === nothing && return nothing
-    rs = _kron_split(term.right_op)
-    rs === nothing || (rs = _kron_coefs(rs, Ωp))
-    rs === nothing && return nothing
+    sides = _kron_sides(term, Ωp)
+    sides === nothing && return nothing
+    inners, ls, rs = sides
     (any(_kron_restricts, ls) || any(_kron_restricts, rs)) && return nothing
     return _kron_project_terms(ls, rs, inners, spaces)
 end
@@ -281,9 +276,7 @@ end
 # What in `term` has no factors on the padded axes: the node `_kron_refused_node` names,
 # or, when every node projects, a region restriction, which the padded axes do not carry.
 function _ghost_kron_refused_node(term::BilinearProduct, Ωp)
-    projects(side) = (c = _kron_split(side); c !== nothing && _kron_coefs(c, Ωp) !== nothing)
-    _kron_inners(term.inner, Ωp) !== nothing && projects(term.left_op) &&
-        projects(term.right_op) &&
+    _kron_sides(term, Ωp) === nothing ||
         return "a region restriction, which the padded axes have no factors for,"
     return _kron_refused_node(term, Ωp) * ", which has no projection onto the padded axes,"
 end
