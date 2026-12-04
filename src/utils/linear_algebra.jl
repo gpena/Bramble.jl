@@ -769,8 +769,8 @@ one heap allocation per call (gpena/Bramble.jl#149). This ORs each mask's 64-bit
 fly instead, so the union is never materialized -- still proportional to the number of set
 bits, still a whole-word skip wherever every mask's chunk is zero, and allocates nothing.
 
-All `masks` must have the same length: `len` is taken from the first, and no constructor
-check compares the others, so a longer or shorter mask reads indices outside `1:len`.
+All `masks` must have the same length, which becomes `len`; the constructor throws a
+`DimensionMismatch` otherwise, since a shorter mask would be read past its last word.
 """
 struct MarkedIndicesUnion{N}
     chunks::NTuple{N, Vector{UInt64}}
@@ -778,7 +778,13 @@ struct MarkedIndicesUnion{N}
 end
 
 @inline function MarkedIndicesUnion(masks::NTuple{N, BitVector}) where {N}
-    return MarkedIndicesUnion{N}(map(m -> m.chunks, masks), length(masks[1]))
+    len = length(masks[1])
+    all(m -> length(m) == len, masks) || _throw_union_length_error(map(length, masks))
+    return MarkedIndicesUnion{N}(map(m -> m.chunks, masks), len)
+end
+
+@noinline function _throw_union_length_error(lens::Tuple)
+    throw(DimensionMismatch("MarkedIndicesUnion masks must have equal lengths, got $lens"))
 end
 
 # Word accessors for the masked dot bands (`_dot_masked_band`), the same three for both mask
