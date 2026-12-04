@@ -523,19 +523,11 @@ end
     )
 end
 
-# The entries of `_dirichlet_bc_rows!` for one label: each component's facet mask on its
-# physical mesh, at its offset, and whether it is selected.
-@inline _component_entries(::Tuple{}, label::Symbol, components, i::Int = 1) = ()
-@inline function _component_entries(leaves::Tuple, label::Symbol, components, i::Int = 1)
-    C, offset = first(leaves)
-    entry = (_label_mask(physical_mesh(mesh(C)), C.rows, label), offset, ndofs(C),
-        _leaf_selected(components, i))
-    return (entry, _component_entries(Base.tail(leaves), label, components, i + 1)...)
-end
-
 function _component_rows!(A::AbstractMatrix, leaves::Tuple, labels::Tuple, components)
     for lbl in labels
-        _dirichlet_bc_rows!(A, _component_entries(leaves, lbl, components))
+        # each component's facet mask on its physical mesh, one sweep per label
+        mask_of = (C, i) -> _label_mask(physical_mesh(mesh(C)), C.rows, lbl)
+        _dirichlet_bc_rows!(A, _leaf_entries_impl(leaves, mask_of, components, 1))
     end
     return A
 end
