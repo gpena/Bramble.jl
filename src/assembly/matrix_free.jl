@@ -613,8 +613,9 @@ end
 const _ActionTarget = Union{ActionSink, _PairActionSink}
 
 # An action target the sweep walks with `policy`'s runners whatever its leaf's backend:
-# `_sweep_bilinear!` picks the mechanism from the leaf, and the two colour methods below hand
-# the unwrapped target to `policy`'s ones instead. Built only by `_mf_target`.
+# `_sweep_bilinear!` picks the mechanism from the leaf, and the `_sweep_bands!` and
+# `_sweep_points!` methods below hand the unwrapped target to `policy`'s ones instead. Built
+# only by `_mf_target`.
 struct _BatchedAction{P <: Union{CpuPolyester, CpuThreadTeams}, S <: _ActionTarget}
     policy::P
     s::S
@@ -625,18 +626,17 @@ end
 @inline _mf_target(p::Union{CpuPolyester, CpuThreadTeams}, s::_ActionTarget) = _BatchedAction(
     p, s)
 
+# The point of a batched target, built around the unwrapped one. Each sweep goes to the
+# wrapper's policy, whatever the effective one is.
+@inline _unbatch(p::_BilinearPoint{<:_BatchedAction}) = _BilinearPoint(
+    p.target.s, p.sp, p.term, p.lin_indices, p.mesh_markers, p.row_offset, p.col_offset)
 for P in (CpuThreaded, CpuPolyester, CpuThreadTeams)
     @eval begin
-        @inline _sweep_band_colour!(
-            ::$P, t::_BatchedAction, sp, term, ax, bidx, nbands::Int, rest, lin_indices,
-            mesh_markers, row_offset::Int, col_offset::Int) = _sweep_band_colour!(
-            t.policy, t.s, sp, term, ax, bidx, nbands, rest, lin_indices, mesh_markers,
-            row_offset, col_offset)
-        @inline _sweep_bilinear_colour!(
-            ::$P, t::_BatchedAction, sp, term, idxs, lin_indices, mesh_markers,
-            row_offset::Int, col_offset::Int) = _sweep_bilinear_colour!(
-            t.policy, t.s, sp, term, idxs, lin_indices, mesh_markers, row_offset,
-            col_offset)
+        @inline _sweep_bands!(
+            ::$P, p::_BilinearPoint{<:_BatchedAction}, ax, bidx, nbands::Int, rest) = _sweep_bands!(
+            p.target.policy, _unbatch(p), ax, bidx, nbands, rest)
+        @inline _sweep_points!(::$P, p::_BilinearPoint{<:_BatchedAction}, idxs) = _sweep_points!(
+            p.target.policy, _unbatch(p), idxs)
     end
 end
 
