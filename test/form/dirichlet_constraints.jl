@@ -412,7 +412,7 @@ Base.size(A::_MockDeviceCSR) = (length(A.rowPtr) - 1, length(A.rowPtr) - 1)
         leaves = Bramble.leaf_spaces_offsets(Vₕ)
         for (components, active) in ((nothing, (true, true, true)), (2, (false, true, false)), (
             (1, 3), (true, false, true)))
-            entries = Bramble._leaf_entries(leaves, :bottom, components)
+            entries = Bramble._leaf_entries(leaves, (:bottom,), components)
             @test length(entries) == 3
             for c in 1:3
                 mask, offset, n, act = entries[c]

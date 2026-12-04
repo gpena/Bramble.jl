@@ -386,24 +386,12 @@ end
 # One entry per leaf, always: `components` never changes how many entries there are, only
 # each one's `active` flag, so this stays the same fully-unrolled shape whether or not a
 # caller restricts `components` (see `_each_selected_leaf` for why filtering the tuple
-# itself is avoided).
-@inline _leaf_entries(leaves::Tuple, label::Symbol, components) = _leaf_entries_impl(leaves, label, components, 1)
-@inline _leaf_entries_impl(::Tuple{}, label::Symbol, components, i::Int) = ()
-@inline function _leaf_entries_impl(leaves::Tuple, label::Symbol, components, i::Int)
-    sp, offset = first(leaves)
-    entry = (
-        index_in_marker(mesh(sp), label), offset, ndofs(sp), _leaf_selected(components, i)
-    )
-    return (entry, _leaf_entries_impl(Base.tail(leaves), label, components, i + 1)...)
-end
-
-# Multi-label overload: one entry per leaf, but that leaf's mask is already the union of
-# every label in `labels` (via `_combined_mask`, space/inner_product.jl), not just one. This
+# itself is avoided). Each leaf's mask is already the union of every label in `labels`
+# (via `_combined_mask`, space/inner_product.jl), not just one. This
 # is what lets the composite `dirichlet_bc!` below hand `_dirichlet_bc_rows!` a single tuple
 # of entries for however many labels were given, so the sparse sweep over `A` runs once
 # total instead of once per label. `_combined_mask` already returns the mesh's own stored
-# mask with no copy when `labels` has one element, so a single-label call costs the same as
-# the `label::Symbol` method above.
+# mask with no copy when `labels` has one element, so a single label costs no more.
 @inline _leaf_entries(leaves::Tuple, labels::NTuple{N, Symbol}, components) where {N} = _leaf_entries_impl(
     leaves, (sp, i) -> _combined_mask(mesh(sp), labels), components, 1)
 
@@ -473,9 +461,10 @@ end
 # Sparse: a single sweep of the stored values, testing each row against every *selected*
 # leaf. Sweeping once per leaf instead would cost `nnz` per component.
 #
-# The diagonals are written by that same sweep rather than by a second pass afterwards --
-# see the longer note on `_dirichlet_bc_indices!(::SparseMatrixCSC, ...)`, which does the
-# same thing against a flat mask.
+# The same sweep writes the diagonals, with no second pass: `A[j, j] = one(T)`
+# binary-searches the column every call, so a constrained row's diagonal is written where
+# the sweep meets it. A constrained row whose diagonal is not stored is the one write that
+# has to grow the pattern. No `@simd`: the branches rule it out.
 function _dirichlet_bc_rows!(A::SparseMatrixCSC, entries::Tuple)
     T = eltype(A)
     rows = rowvals(A)
@@ -582,80 +571,17 @@ end
 """
     _dirichlet_bc_indices!(A::AbstractMatrix, index_in_marker::BitVector)
 
-Internal helper to apply Dirichlet boundary conditions to matrix `A` at the indices marked
-in `index_in_marker`: each marked row is zeroed and its diagonal set to one. A marked row
-with no diagonal column (`A` has fewer columns than rows) is zeroed but gets no identity
-entry, as in the sparse method.
+Apply Dirichlet boundary conditions to matrix `A` at the indices marked in
+`index_in_marker`: each marked row is zeroed and its diagonal set to one. A marked row with
+no diagonal column (`A` has fewer columns than rows) is zeroed but gets no identity entry.
 
-Costs the boundary cardinality, not `ndofs`: the marked indices are walked with
-`_each_marked` rather than scanned for. A matrix in device memory takes
-`_dirichlet_bc_device!` instead.
+One entry at offset zero over the whole mask, so this is `_dirichlet_bc_rows!` and takes its
+host dense, `SparseMatrixCSC`, `SparseMatrixCSR` and device CSR paths. `index_in_marker` has
+one entry per row and `A` may have more columns than rows (a scalar test space against a
+composite trial space), which `_row_marked` bounds-checks.
 """
-@inline _dirichlet_bc_indices!(A::AbstractMatrix, index_in_marker::BitVector) = _dirichlet_bc_indices!(
-    locality(typeof(A)), A, index_in_marker)
-@inline function _dirichlet_bc_indices!(::DeviceLocality, A::AbstractMatrix, index_in_marker::BitVector)
-    _has_device_csr_mirror(typeof(A)) || return _dirichlet_bc_indices!(HostLocality(), A, index_in_marker)
-    return _dirichlet_bc_device!(A, ((index_in_marker, 0, length(index_in_marker), true),))
-end
-
-function _dirichlet_bc_indices!(::HostLocality, A::AbstractMatrix, index_in_marker::BitVector)
-    T = eltype(A)
-    _each_marked(index_in_marker, 0) do i
-        @views A[i, :] .= zero(T)
-        i <= size(A, 2) && (A[i, i] = one(T))
-        return nothing
-    end
-    return A
-end
-
-"""
-    _dirichlet_bc_indices!(A::SparseMatrixCSC, index_in_marker::BitVector)
-
-Apply Dirichlet boundary conditions to a sparse matrix `A` by directly manipulating
-its CSC data structure.
-
-A single sweep of the stored values does both halves of the job: entries in a constrained
-row are zeroed, and the diagonal of such a row is set to one where the sweep meets it,
-rather than by a second pass afterwards. Explicit zeros are left in place, so the sparsity
-pattern is unchanged and the matrix can be refilled without reallocating its columns.
-
-`index_in_marker` has one entry per row, and `A` may have more columns than rows (a scalar
-test space against a composite trial space), so each lookup is bounds-checked through
-`_row_marked`, as in `_dirichlet_bc_rows!`. A marked row with no diagonal column is zeroed
-but gets no identity entry.
-"""
-function _dirichlet_bc_indices!(A::SparseMatrixCSC, index_in_marker::BitVector)
-    T = eltype(A)
-    rows = rowvals(A)
-    vals = nonzeros(A)
-    entries = ((index_in_marker, 0, length(index_in_marker), true),)
-
-    # One sweep, not two: the diagonal of a constrained row is a stored entry like any
-    # other, so it is written where this sweep meets it rather than searched for afterwards
-    # -- `A[i, i] = one(T)` binary-searches the column every call. Same reasoning, and the
-    # same `diagonal_found` fallback, as `symmetrize!(::SparseMatrixCSC, ...)` below.
-    #
-    # No `@simd`: the branches rule it out.
-    @inbounds for j in axes(A, 2)
-        column_is_constrained = _row_marked(entries, j)
-        diagonal_found = false
-
-        for k in nzrange(A, j)
-            row = rows[k]
-            if column_is_constrained && row == j
-                vals[k] = one(T)
-                diagonal_found = true
-            elseif _row_marked(entries, row)
-                vals[k] = zero(T)
-            end
-        end
-
-        # A constrained row whose diagonal is not stored: rare, since the pattern comes
-        # from `allocate_system_matrix`, but this is the one write that has to grow it.
-        column_is_constrained && !diagonal_found && (A[j, j] = one(T))
-    end
-    return A
-end
+@inline _dirichlet_bc_indices!(A::AbstractMatrix, index_in_marker::BitVector) = _dirichlet_bc_rows!(
+    A, ((index_in_marker, 0, length(index_in_marker), true),))
 
 # Device CSR matrix (gpena/Bramble.jl#361): a device array has no scalar `setindex!`, so the
 # marked rows are gathered on the host, checked against the host mirror's pattern, and handed
