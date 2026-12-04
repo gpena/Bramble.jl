@@ -67,6 +67,10 @@ refactors that keep behaviour do not.
   `ArgumentError` (#1413).
 - The first calls of `v_cycle!`, of a shift on a grid function (`S₊ₕ[1](uₕ)`) and of
   `suitesparse_solve(A, F)` without keywords are precompiled (#1415).
+- The remaining shifts on a grid function (`S₊ₕ[2]` and `S₋ₕ[1]` in 2D, `S₊ₕ[1]` in 1D and
+  3D) and `suitesparse_solve(A, fₕ)` with a grid function on the right are precompiled too.
+  `v_cycle!` on a 1D or `Parallel()` multigrid preconditioner still compiles on first use:
+  caching it would add 0.5 to 4 s to `using Bramble` (#1435).
 - A bilinear block that couples two different meshes with the same number of points is
   refused with an `ArgumentError`. It used to assemble a wrong coupling, because only the
   point counts were compared.

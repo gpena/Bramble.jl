@@ -60,6 +60,9 @@ function _pc_solver_session()
     P \ ones(npoints(Ω₂ₕ))
     # `P \ x` reaches the cycle through `ldiv!`; call `v_cycle!` itself to cache its entry.
     v_cycle!(zeros(npoints(Ω₂ₕ)), P, ones(npoints(Ω₂ₕ)))
+
+    # Left to first use, #1435: 1D `v_cycle!` (a 1D `gmg_preconditioner`) first runs in 161 ms.
+    # Caching it here added 0.55 s to the core precompile.
     return nothing
 end
 
