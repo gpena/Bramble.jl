@@ -423,6 +423,7 @@ _sw(w) = Bramble.SeparableWeights((w,), (length(w),))
     # 2. It declares an unknown size and `Int` elements.
     # 3. The masked dot over a union sums exactly the union's entries (hand-written sum), under
     #    `CpuSerial` and through the policy-dispatched entry, and refuses a length mismatch.
+    # 4. Masks of unequal lengths are refused at construction, not read past their words.
     @testset "Union of marker masks" begin
         n = 150
         m1, m2 = falses(n), falses(n)
@@ -440,6 +441,9 @@ _sw(w) = Bramble.SeparableWeights((w,), (length(w),))
             @test collect(MarkedIndicesUnion((m1, m2))) == findall(m1 .| m2)
             @test collect(MarkedIndicesUnion((m1, m2, m3))) == findall(m1 .| m2 .| m3)
             @test collect(MarkedIndicesUnion((m1,))) == findall(m1)
+            # A shorter later mask would be read past its last word (it once iterated to 161).
+            @test_throws DimensionMismatch MarkedIndicesUnion((trues(130), trues(64)))
+            @test_throws DimensionMismatch MarkedIndicesUnion((trues(200), trues(1)))
         end
         @test Base.IteratorSize(typeof(U)) === Base.SizeUnknown()
         @test eltype(typeof(U)) === Int
