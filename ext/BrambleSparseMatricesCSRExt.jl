@@ -294,32 +294,6 @@ function Bramble._dirichlet_bc_rows!(A::SparseMatrixCSR{Bi}, entries::Tuple) whe
     return A
 end
 
-# The scalar-space counterpart of `_dirichlet_bc_rows!` above, matching
-# `_dirichlet_bc_indices!(A::SparseMatrixCSC, ...)`'s contract against a flat mask.
-function Bramble._dirichlet_bc_indices!(
-        A::SparseMatrixCSR{Bi}, index_in_marker::BitVector
-) where {Bi}
-    T = eltype(A)
-    o = 1 - Bi
-    rowptr = A.rowptr
-    colval = A.colval
-    vals = A.nzval
-    Bramble._each_marked(index_in_marker, 0) do i
-        diagonal_found = false
-        @inbounds for k in (rowptr[i] + o):(rowptr[i + 1] + o - 1)
-            if colval[k] + o == i
-                vals[k] = one(T)
-                diagonal_found = true
-            else
-                vals[k] = zero(T)
-            end
-        end
-        diagonal_found || i > size(A, 2) || _throw_missing_csr_diagonal(i)
-        return nothing
-    end
-    return A
-end
-
 # `symmetrize!(A::SparseMatrixCSC, ...)` walks each marked *column*'s stored rows directly,
 # cheap because CSC stores columns contiguously. CSR stores rows contiguously instead, so
 # there is no equally cheap way to visit one column: this sweeps every stored entry once
@@ -365,7 +339,7 @@ end
 # backend, and `assemble`/`assemble!`/`assemble(...; dirichlet)` of the Laplacian form
 # against a `SparseMatrixCSR` destination -- since the CSR-typed method instances of the
 # core assembly seam (`_allocate_from_pattern`, `_scatter_position`, `_scatter_add!`,
-# `_zero_stored!`, `_dirichlet_bc_rows!`/`_dirichlet_bc_indices!` above) are only reachable
+# `_zero_stored!`, `_dirichlet_bc_rows!` above) are only reachable
 # once `SparseMatricesCSR` is loaded, so only this extension's own precompile pass reaches
 # them. Covers both 1D and 2D meshes since `assemble` specialises on the form/grid-space
 # type, which depends on the mesh dimension, even though the assembled `SparseMatrixCSR{1,
