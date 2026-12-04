@@ -944,11 +944,13 @@ end
 # A threaded sweep runs its assembly's per-point step over a band-then-colour walk of the
 # grid. The step is a functor, `_BilinearPoint` below and `_LinearPoint` (linear.jl) for a
 # right-hand side, so the walk (`_sweep_coloured!`) and its `Threads.@threads` loops
-# (`_static_band_colour!`, `_static_colour!` and their serial pairs) are written once. Each
-# assembly keeps its own policy entries, `_sweep_band_colour!`/`_sweep_bilinear_colour!`
-# here and `_sweep_linear_band_colour!`/`_sweep_colour!` in linear.jl, which the driver
-# reaches through `_sweep_bands!`/`_sweep_points!`: the matrix-free product extends the
-# bilinear pair, and under `CpuPolyester` each pair calls its own `_batch_*` hooks.
+# (`_static_band_colour!`, `_static_colour!` and their serial pairs) are written once. The
+# driver reaches them through `_sweep_bands!`/`_sweep_points!`, dispatched on the policy:
+# `CpuThreaded` and `CpuThreadTeams` hand the functor whole to their runners, and
+# `CpuPolyester` spreads it into its own `_batch_*` hooks, which keep their arguments
+# (`_sweep_band_colour!`/`_sweep_bilinear_colour!` here, `_sweep_linear_band_colour!` and
+# `_sweep_colour!` in linear.jl). The matrix-free product's batched target unwraps in
+# matrix_free.jl.
 
 # One point of a bilinear sweep: `_sweep_point!` through `target` at `I`. `sp` is the walked
 # leaf, or a cut walk of it (`_RowRestricted`), whose bands visit its points alone
@@ -966,10 +968,24 @@ end
     p.target, p.term, _unwalk(p.sp), I, p.lin_indices, p.mesh_markers, p.row_offset,
     p.col_offset)
 
-@inline _sweep_bands!(policy, p::_BilinearPoint, ax, bidx, nbands::Int, rest) = _sweep_band_colour!(
+# One colour of bands or of points, threaded. Each method stays out of line, as the
+# per-policy methods it replaces did, so a launch is one call; `point::P` makes the method
+# specialise on the functor and so on the term's type.
+@noinline _sweep_bands!(::CpuThreaded, point::P, ax, bidx, nbands::Int, rest) where {P} = _threaded_bands!(
+    point, ax, bidx, nbands, rest)
+@noinline _sweep_bands!(::CpuThreadTeams, point::P, ax, bidx, nbands::Int, rest) where {P} = _team_bands_colour!(
+    point, ax, bidx, nbands, rest)
+@noinline _sweep_points!(::CpuThreaded, point::P, idxs) where {P} = _threaded_colour!(
+    point, idxs)
+@noinline _sweep_points!(::CpuThreadTeams, point::P, idxs) where {P} = _team_colour!(
+    Ref(point), idxs)
+
+# `CpuPolyester` keeps the spread: its hooks and the Enzyme rules written for them take the
+# parts, not the functor.
+@inline _sweep_bands!(policy::CpuPolyester, p::_BilinearPoint, ax, bidx, nbands::Int, rest) = _sweep_band_colour!(
     policy, p.target, p.sp, p.term, ax, bidx, nbands, rest, p.lin_indices, p.mesh_markers,
     p.row_offset, p.col_offset)
-@inline _sweep_points!(policy, p::_BilinearPoint, idxs) = _sweep_bilinear_colour!(
+@inline _sweep_points!(policy::CpuPolyester, p::_BilinearPoint, idxs) = _sweep_bilinear_colour!(
     policy, p.target, p.sp, p.term, idxs, p.lin_indices, p.mesh_markers, p.row_offset,
     p.col_offset)
 
@@ -1175,35 +1191,11 @@ function _sweep_coloured!(policy, point::P, grid_inds, strides) where {P}
     return nothing
 end
 
-# One colour, threaded, writing through `A` (a `_ReplayTarget` or an action target, see
-# `_sweep_point!`). Dispatches on the *effective* execution policy (`_sweep_bilinear!`
-# computes it): `CpuThreaded` runs the shared `Threads.@threads` loop, `CpuThreadTeams` the
-# same loop on its team; `CpuPolyester` reaches its own hook instead, so it never silently
-# threads with the wrong mechanism. `CpuSerial` never reaches this function --
-# `_effective_parallel_policy` hands it any policy but `CpuSerial`.
-@noinline function _sweep_bilinear_colour!(
-        ::CpuThreaded,
-        A,
-        sp,
-        term::TERM,
-        idxs,
-        lin_indices,
-        mesh_markers,
-        row_offset::Int,
-        col_offset::Int
-) where {TERM}
-    point = _BilinearPoint(A, sp, term, lin_indices, mesh_markers, row_offset, col_offset)
-    return _threaded_colour!(point, idxs)
-end
-
-@noinline function _sweep_bilinear_colour!(
-        ::CpuThreadTeams, A, sp, term::TERM, idxs, lin_indices, mesh_markers,
-        row_offset::Int, col_offset::Int
-) where {TERM}
-    point = _BilinearPoint(A, sp, term, lin_indices, mesh_markers, row_offset, col_offset)
-    return _team_colour!(Ref(point), idxs)
-end
-
+# One colour under `CpuPolyester`, writing through `target` (a `_ReplayTarget`, or an action
+# target, matrix_free.jl). `_sweep_points!` reaches it on the *effective* policy
+# (`_sweep_bilinear!` computes it), so a `CpuPolyester` sweep never silently threads with the
+# wrong mechanism. `CpuSerial` never reaches the sweeps: `_effective_parallel_policy` hands
+# it any policy but `CpuSerial`.
 @noinline function _sweep_bilinear_colour!(
         ::CpuPolyester,
         target::_ReplayTarget,
@@ -1225,7 +1217,7 @@ end
     _batch_bilinear_colour_replay!(target, sp, term, idxs, lin_indices, mesh_markers, row_offset, col_offset) -> Nothing
 
 [`CpuPolyester`](@ref)'s counterpart of the `Threads.@threads` body in
-`_sweep_bilinear_colour!` when it replays: the same loop over `idxs`,
+`_launch_colour!` when it replays: the same loop over `idxs`,
 calling [`_replay_point!`](@ref)`(target, term, sp, I, lin_indices, mesh_markers, row_offset,
 col_offset)` per point. `target` is a [`_ReplayTarget`](@ref) or an action target. The
 loop captures none of them whole: the target's storage vector (`nzval`, or `y` and `x`)
@@ -1269,8 +1261,9 @@ end
 """
     _sweep_band_colour!(policy, A, sp, term, ax, bidx, nbands, rest, lin_indices, mesh_markers, row_offset, col_offset) -> Nothing
 
-Scatter one band colour of `term` into `A` across threads. `A` is a [`_ReplayTarget`](@ref),
-whose recorded positions are written, or an action target.
+Scatter one band colour of `term` into `A` under [`CpuPolyester`](@ref), the spread
+`_sweep_bands!` makes of a point. `A` is a [`_ReplayTarget`](@ref), whose recorded positions
+are written, or an action target.
 
 Each thread takes one slab of the last axis and walks it whole. Two grid points can only
 reach the same matrix entry when they are closer than `strides[D]` along that axis -- their
@@ -1279,32 +1272,6 @@ other one, never write the same entry concurrently, whatever the remaining axes 
 that reaches only its own point cannot collide at all, and then `bidx` is every band at
 once.
 """
-@noinline function _sweep_band_colour!(
-        ::CpuThreaded,
-        A,
-        sp,
-        term::TERM,
-        ax,
-        bidx,
-        nbands::Int,
-        rest,
-        lin_indices,
-        mesh_markers,
-        row_offset::Int,
-        col_offset::Int
-) where {TERM}
-    point = _BilinearPoint(A, sp, term, lin_indices, mesh_markers, row_offset, col_offset)
-    return _threaded_bands!(point, ax, bidx, nbands, rest)
-end
-
-@noinline function _sweep_band_colour!(
-        ::CpuThreadTeams, A, sp, term::TERM, ax, bidx, nbands::Int, rest, lin_indices,
-        mesh_markers, row_offset::Int, col_offset::Int
-) where {TERM}
-    point = _BilinearPoint(A, sp, term, lin_indices, mesh_markers, row_offset, col_offset)
-    return _team_bands_colour!(point, ax, bidx, nbands, rest)
-end
-
 @noinline function _sweep_band_colour!(
         ::CpuPolyester,
         target::_ReplayTarget,
@@ -1331,7 +1298,7 @@ end
     _batch_bilinear_band_replay!(target, sp, term, ax, bidx, nbands, rest, lin_indices, mesh_markers, row_offset, col_offset) -> Nothing
 
 [`CpuPolyester`](@ref)'s counterpart of the `Threads.@threads` body in
-[`_sweep_band_colour!`](@ref) when it replays: for each band `b` in
+[`_launch_band_colour!`](@ref) when it replays: for each band `b` in
 `bidx`, every `I` in `CartesianIndices((rest..., _band_range(ax, nbands, b)))` gets
 [`_replay_point!`](@ref)`(target, term, sp, I, lin_indices, mesh_markers, row_offset,
 col_offset)`. `target` is a [`_ReplayTarget`](@ref) or an action target, crossing `@batch`
