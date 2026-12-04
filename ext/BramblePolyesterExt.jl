@@ -172,7 +172,7 @@ end
 # `-O2` Bramble image sums a mask differently; that gap is known and no gate exercises it.
 # The `muladd` stays spelled out here: calling a shared term helper from this `@batch` body
 # ran the boundary-mask reduction about 6% slower (2 threads, 401²).
-@noinline function _separable_masked_words_band(u, w::SeparableWeights, v, cart, chunks::Tuple,
+@noinline function _separable_masked_band(u, w::SeparableWeights, v, cart, chunks::Tuple,
         ax, nb::Int, b::Int)
     T = promote_type(eltype(u), eltype(w), eltype(v))
     s = zero(T)
@@ -244,7 +244,7 @@ function Bramble._batch_dot_masked(
     chunks = _mask_chunks(mask)
     ax = 1:_mask_nwords(mask)
     @batch for b in 1:nb
-        @inbounds partials[b] = _separable_masked_words_band(
+        @inbounds partials[b] = _separable_masked_band(
             _take(hu), _weights(_take(hf), dims), _take(hv), cart, chunks, ax, nb, b)
     end
     return sum(partials)

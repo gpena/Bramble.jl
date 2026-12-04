@@ -577,7 +577,7 @@ end
 # `CartesianIndices(w.dims[2:D])`; for each line it forms the scalar
 # `c = ∏_{d ≥ 2} factors[d][I_d]` once, and the inner `@inbounds @simd` loop walks the
 # line's contiguous `dims[1]` entries, accumulating `conj(u[k]) * v[k] * factors[1][i₁]` with
-# the same `muladd` shape as the dense `_dot`. The line sum is then folded in as
+# a `muladd` per entry. The line sum is then folded in as
 # `s = muladd(c, line_sum, s)`. For D = 1 there is one line and `c = one(T)`. Nothing is
 # allocated and the weight tensor is never formed.
 #
@@ -763,8 +763,9 @@ end
 end
 
 # The masked `SeparableWeights` reduction is `_threaded_dot_masked` itself
-# (`src/utils/linear_algebra.jl`), whose band reads `w` through `_masked_cart`. The term is
-# the one `_separable_masked_words_band` in `BramblePolyesterExt` keeps a copy of, so a change
+# (`src/utils/linear_algebra.jl`), whose band reads `w` through `_masked_cart`. These two are
+# the only methods of both, as no other weight reaches a masked reduction. The term is
+# the one `_separable_masked_band` in `BramblePolyesterExt` keeps a copy of, so a change
 # here must be made there too (gpena/Bramble.jl#473).
 @inline _masked_cart(w::SeparableWeights) = CartesianIndices(w.dims)
 
@@ -1316,8 +1317,9 @@ The result has the real type of the element type, as for [`normₕ`](@ref).
 # interior is walked.
 #   - d = 1, the line runs over `i₁ ∈ 2:n₁`, reading the weight factor `factors[1][i₁]` and
 #     dividing by the spacing `h[i₁]` per point; the backward neighbour is the previous entry.
-#     The division is kept, since on 2D 1000² this pass takes 1.21x a dense `_dot`, and 1.07x
-#     with a multiplication in its place, so it does not limit the speed.
+#     The division is kept, since on 2D 1000² this pass took 1.21x a dense `_dot` (a method
+#     since removed), and 1.07x with a multiplication in its place, so it does not limit the
+#     speed.
 #   - d ≥ 2, lines with `I_d = 1` are skipped. Along a line the spacing `h[I_d]` and every
 #     weight factor but the first are constant, so the line sum is `Σ factors[1][i₁] δ²`
 #     over the undivided differences `δ = u[k] - u[k - stride_d]`, and it is scaled once by
@@ -1325,7 +1327,8 @@ The result has the real type of the element type, as for [`normₕ`](@ref).
 #     `stride_d = n₁ ⋯ n_{d-1}`.
 # The weight factors are read directly, so `getindex`'s device guard is repeated.
 # On non-uniform 1000² and 100³ grids, snorm₁ₕ takes 2.56x (2D) and 3.82x (3D) the time of a
-# dense `_dot` over the collected `innerₕ` weights, about 1.3x per direction.
+# dense `_dot` over the collected `innerₕ` weights (a method since removed), about 1.3x per
+# direction.
 @inline function _seminorm_sq_along(data, space, Ωₕ, li, ::Val{d}, ::Val{D}) where {d, D}
     h = backward_spacings_for_derivative(Ωₕ(d))
     w = weights(space, Innerplus(), d)

@@ -25,6 +25,9 @@ using ..TestUtils: TestUtils
 
 include(joinpath(@__DIR__, "polyester_parity_repro.jl"))
 
+# A one-factor `SeparableWeights` with the entries of `w`.
+_sw(w) = Bramble.SeparableWeights((w,), (length(w),))
+
 const _PP_RANGES = (9:-1:1, 9:-2:1, 1:-1:2, UInt(9):-1:UInt(1), UInt(9):-2:UInt(1))
 
 @testset "Polyester descending-range parity" begin
@@ -200,11 +203,13 @@ end
         end
     end
 
-    # The dense hooks, reached with a plain weight vector.
-    @testset "dense weights" begin
+    # The hooks, reached with a one-factor weight (a `SeparableWeights` with the entries of a
+    # vector): the only weight kind they take.
+    @testset "one-factor weights" begin
         Wp = _red_space((100, 77), false, CpuPolyester())
         rng = Xoshiro(473)
-        a, b, c = rand(rng, 7700), rand(rng, 7700), rand(rng, 7700)
+        a, c = rand(rng, 7700), rand(rng, 7700)
+        b = _sw(rand(rng, 7700))
         m1, m2 = rand(rng, 7700) .< 0.3, rand(rng, 7700) .< 0.2
         U = MarkedIndicesUnion((m1.chunks, m2.chunks), 7700)
         for g in (p -> _dot(p, a, b, c), p -> _dot_masked(p, a, b, c, m1),
@@ -240,7 +245,8 @@ end
         a, b, c = rand(rng, 2N), rand(rng, N), rand(rng, 2N)
         m = rand(rng, N) .< 0.3
         va, vc = view(a, 1:2:(2N)), view(c, 2:2:(2N))
-        for g in (p -> _dot(p, va, b, vc), p -> _dot_masked(p, va, b, vc, m))
+        sb = _sw(b)
+        for g in (p -> _dot(p, va, sb, vc), p -> _dot_masked(p, va, sb, vc, m))
             p = g(CpuPolyester())
             @test parent(Rₕ!(element(Wp), x -> g(CpuPolyester()) * x[1])) ==
                   _red_expected(Wp, p)

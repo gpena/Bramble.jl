@@ -927,12 +927,12 @@ end
     _dot_masked_band(u, w, v, mask::Union{BitVector, MarkedIndicesUnion}, ax, nchunks::Int, k::Int) -> Number
 
 The `k`-th of `nchunks` partial sums of [`_threaded_dot_masked`](@ref), over the mask words
-[`_band_range`](@ref)`(ax, nchunks, k)`. One compiled body serves the
-threaded loop and the serial one [`_static_or_serial`](@ref) falls back to. The weight is a
-`SeparableWeights` (`src/space/inner_product.jl`), read through its `CartesianIndices`
-(`_masked_cart`, `_masked_term`) and never through the linear `getindex`.
-`BramblePolyesterExt` keeps a copy of `_dot_masked_band` over the mask's words
-(`_separable_masked_words_band`), so a change here must be made there too
+[`_band_range`](@ref)`(ax, nchunks, k)`. One compiled body serves the threaded loop and the
+serial one [`_static_or_serial`](@ref) falls back to. The weight is a `SeparableWeights`
+(`src/space/inner_product.jl`). The band reads it through its `CartesianIndices`
+(`_masked_cart`, `_masked_term`), never through the linear `getindex`. `BramblePolyesterExt`
+keeps a copy of `_dot_masked_band` over the mask's words (`_separable_masked_band`), so a
+change here must be made there too
 (gpena/Bramble.jl#473).
 """
 @noinline function _dot_masked_band(

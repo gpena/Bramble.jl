@@ -21,8 +21,6 @@ function _pc_linear_algebra(be)
     u = fill(1.0, 4)
     v = fill(2.0, 4)
     w = fill(0.5, 4)
-    _dot(u, v, w)
-    _dot_masked(u, w, v, BitVector([true, false, true, false]))
 
     _serial_for!(similar(u), 1:4, i -> Float64(i))
     return nothing

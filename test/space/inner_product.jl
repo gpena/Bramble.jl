@@ -348,20 +348,19 @@ end
         # policy-dispatched `_dot`/`_dot_masked` (`src/utils/linear_algebra.jl`):
         # `CpuSerial`/`CpuThreaded` fall through to the plain methods (positive control
         # below); `CpuPolyester` must reach the `_batch_dot`/`_batch_dot_masked` hook and
-        # its "Polyester not loaded" error, for a dense weight and for a `SeparableWeights`
-        # alike, without ever running this file's Cartesian loop. A `CpuPolyester` grid space
+        # its "Polyester not loaded" error for a `SeparableWeights`, without ever running
+        # this file's Cartesian loop. A `CpuPolyester` grid space
         # cannot be built at all without Polyester (`space_weights` itself needs the
         # policy-dispatched sweep), so this calls `_dot`/`_dot_masked` directly rather than
         # constructing one.
         u = [1.0, 2.0, 3.0, 4.0]
         v = [2.0, 2.0, 2.0, 2.0]
-        w_dense = [1.0, 0.5, 0.25, 2.0]
-        w_sep = Bramble.SeparableWeights{2, Float64, Vector{Float64}}(
+        w = Bramble.SeparableWeights{2, Float64, Vector{Float64}}(
             ([1.0, 2.0], [0.5, 4.0]), (2, 2)
         )
         mask = BitVector([true, false, true, false])
 
-        for w in (w_dense, w_sep)
+        let
             expected = Bramble._dot(u, w, v)
             @test Bramble._dot(Bramble.CpuSerial(), u, w, v) == expected
             @test Bramble._dot(Bramble.CpuThreaded(), u, w, v) == expected
@@ -454,7 +453,7 @@ end
 end
 
 # The unmasked `_dot` on a `SeparableWeights` walks axis-1 lines with a hoisted product of
-# the other axes' factors, so it sums in a different order from the dense reduction over the
+# the other axes' factors, so it sums in a different order from a plain sum over the
 # collected weights. Checked on non-uniform meshes in every dimension and element type.
 @testset "SeparableWeights _dot vs dense" begin
     unit(T) = interval(zero(T), one(T))
