@@ -349,7 +349,7 @@ end
         lin = LinearIndices(grid)
         ab, am = Bramble._bind_walk(a.ast, Wₕ2)
         lb, lm = Bramble._bind_walk(l.ast, Wₕ2)
-        pb = Bramble._BilinearPoint(assemble(a), Wₕ2, ab, lin, am, 0, 0, true)
+        pb = Bramble._BilinearPoint(assemble(a), Wₕ2, ab, lin, am, 0, 0)
         pl = Bramble._LinearPoint(zeros(ndofs(Wₕ2)), Wₕ2, lb, lin, lm, 0, true)
         sweep(p) = slots(Bramble._sweep_coloured!,
             (Bramble.CpuThreaded, typeof(p), typeof(grid), NTuple{2, Int}))

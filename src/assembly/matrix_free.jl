@@ -629,14 +629,14 @@ for P in (CpuThreaded, CpuPolyester, CpuThreadTeams)
     @eval begin
         @inline _sweep_band_colour!(
             ::$P, t::_BatchedAction, sp, term, ax, bidx, nbands::Int, rest, lin_indices,
-            mesh_markers, row_offset::Int, col_offset::Int, α) = _sweep_band_colour!(
+            mesh_markers, row_offset::Int, col_offset::Int) = _sweep_band_colour!(
             t.policy, t.s, sp, term, ax, bidx, nbands, rest, lin_indices, mesh_markers,
-            row_offset, col_offset, α)
+            row_offset, col_offset)
         @inline _sweep_bilinear_colour!(
             ::$P, t::_BatchedAction, sp, term, idxs, lin_indices, mesh_markers,
-            row_offset::Int, col_offset::Int, α) = _sweep_bilinear_colour!(
+            row_offset::Int, col_offset::Int) = _sweep_bilinear_colour!(
             t.policy, t.s, sp, term, idxs, lin_indices, mesh_markers, row_offset,
-            col_offset, α)
+            col_offset)
     end
 end
 
@@ -675,11 +675,11 @@ end
 # through the guarded entry walk. The sink carries its own `α`. A batched target reaches a
 # point only where a cut walk too short to band walks on one thread (`_sweep_bilinear!`).
 @inline _sweep_point!(
-    s::_ActionTarget, term, sp, I, lin_indices, mesh_markers, row_offset, col_offset, _) = _replay_point!(
+    s::_ActionTarget, term, sp, I, lin_indices, mesh_markers, row_offset, col_offset) = _replay_point!(
     s, term, sp, I, lin_indices, mesh_markers, row_offset, col_offset)
 @inline _sweep_point!(t::_BatchedAction, term, sp, I, lin_indices, mesh_markers, row_offset,
-    col_offset, α) = _sweep_point!(
-    t.s, term, sp, I, lin_indices, mesh_markers, row_offset, col_offset, α)
+    col_offset) = _sweep_point!(
+    t.s, term, sp, I, lin_indices, mesh_markers, row_offset, col_offset)
 
 # `CpuPolyester`'s bands and colours, through the same hooks the threaded replay uses
 # (`_batch_bilinear_band_replay!`, `_batch_bilinear_colour_replay!`), filled by
@@ -689,7 +689,7 @@ end
 # convention; the hooks' `Ref` methods unwrap them.
 @noinline function _sweep_band_colour!(
         ::CpuPolyester, s::_ActionTarget, sp, term::TERM, ax, bidx, nbands::Int, rest,
-        lin_indices, mesh_markers, row_offset::Int, col_offset::Int, _
+        lin_indices, mesh_markers, row_offset::Int, col_offset::Int
 ) where {TERM}
     wsp, wax, wrest = _batch_walk(sp, ax, rest, nbands)
     return _late(
@@ -701,7 +701,7 @@ end
 
 @noinline function _sweep_bilinear_colour!(
         ::CpuPolyester, s::_ActionTarget, sp, term::TERM, idxs, lin_indices, mesh_markers,
-        row_offset::Int, col_offset::Int, _
+        row_offset::Int, col_offset::Int
 ) where {TERM}
     return _late(
         _batch_bilinear_colour_replay!,
