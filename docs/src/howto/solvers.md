@@ -151,3 +151,14 @@ using Sparspak, SparseArrays
 
 u32 = pde_solve(SparseMatrixCSC{Float32}(A), Float32.(F); solver = :sparspak)
 ```
+
+## Which direct solver to pick
+
+The stdlib factorizations are the baseline: CHOLMOD for a symmetric positive definite `A`, UMFPACK otherwise. `:suitesparse` wraps the same two libraries, so it matches `A \ F` and adds nothing. Load another backend only for the case it suits:
+
+- `:accelerate` (macOS): the best general choice there. It helps most on large systems and when one pattern is refactorized many times, and it uses the least memory. On small non-symmetric systems UMFPACK is faster.
+- `:mumps`: large non-symmetric 3D systems. On 2D and symmetric positive definite systems CHOLMOD is faster.
+- `:sparspak`: element types the C libraries do not factor (`Float32`, `BigFloat`), and 2D non-symmetric systems when memory is tight. On 3D symmetric systems it is far slower than CHOLMOD.
+- KLU.jl: not recommended. Its ordering suits circuit matrices, not mesh matrices.
+
+On other platforms use the default route. For 3D systems past a few hundred thousand unknowns, use the iterative route of the previous section.
