@@ -1709,6 +1709,10 @@ function drop_warnings(pattern::Regex)
     return previous
 end
 
+# The Kronecker construction of the operator matrices, compiled once here for the seven test
+# files that check `stencil_matrix` against it. Not exported: they import what they use.
+include("space/kronecker_oracle.jl")
+
 end # module TestUtils
 
 # Installs the per-file trace by overriding Main's own `include`, once, when this file loads

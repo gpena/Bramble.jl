@@ -160,8 +160,7 @@ end
 end
 
 using LinearAlgebra: Diagonal
-include("kronecker_oracle.jl")
-using .KroneckerOracle: kronecker_operator_matrix
+using ..TestUtils.KroneckerOracle: kronecker_operator_matrix
 using Bramble: Mcₓ, Mcᵧ, weights, Innerh, D₋ᵧ, trial_function, test_function
 
 # The dense matrix backend takes `stencil_matrix`'s dense fallback and the dense branch of
