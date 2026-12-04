@@ -189,7 +189,7 @@ redirect_stdout(ORIG_STDOUT)
 close(wr)
 wait(reader)
 
-# Nested `▸`/`✓` trace pairs give inclusive times; self time subtracts the children.
+# Nested `▸`/`✓` (or `✗`) trace pairs give inclusive times; self time subtracts the children.
 # The trace drops a child's directory when it is its parent's, so the full path is the
 # parent's directory plus the shown one, unless no such file exists (a file from above).
 function full_path(shown, stack)
@@ -202,7 +202,7 @@ stack = Vector{Any}[]
 for line in LINES
     if (m = match(r"^▸ \s*(\S+)", line)) !== nothing
         push!(stack, Any[m[1], 0.0, full_path(m[1], stack)])
-    elseif (m = match(r"^✓ \s*(\S+)\s+([\d.]+)s", line)) !== nothing
+    elseif (m = match(r"^[✓✗] \s*(\S+)\s+([\d.]+)s", line)) !== nothing
         wall = parse(Float64, m[2])
         compile = parse(Float64, match(r"([\d.]+)s jit", line)[1])
         top = pop!(stack)
