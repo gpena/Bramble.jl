@@ -10,6 +10,8 @@ refactors that keep behaviour do not.
 
 ## [Unreleased]
 
+## [4.3.3] - 2026-12-04
+
 ### Added
 
 - `CpuThreadTeams`, a third CPU execution policy built on ThreadTeams.jl, loaded as a
@@ -90,4 +92,5 @@ refactors that keep behaviour do not.
   `ε̽ₕ!` used to write the other directions, or zero the destination, before throwing
   (#1430).
 
-[Unreleased]: https://github.com/gpena/Bramble.jl/compare/v4.3.0...HEAD
+[Unreleased]: https://github.com/gpena/Bramble.jl/compare/v4.3.3...HEAD
+[4.3.3]: https://github.com/gpena/Bramble.jl/compare/v4.3.0...v4.3.3
