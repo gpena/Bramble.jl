@@ -23,14 +23,6 @@ Type alias for Dirichlet boundary constraint storage.
 const DirichletConstraint = DomainMarkers
 
 """
-    ConstraintMarkers
-
-Union representing either unevaluated Dirichlet constraints (`DomainMarkers`) or time-evaluated
-constraints (`EvaluatedDomainMarkers`).
-"""
-const ConstraintMarkers = Union{DomainMarkers, EvaluatedDomainMarkers}
-
-"""
     dirichlet_constraints(input, [I::CartesianProduct{1}], pairs::Pair...) -> DirichletConstraint
 
 Create Dirichlet boundary constraints, returned as a `DirichletConstraint` (the public name of the internal `DomainMarkers` type).
@@ -229,7 +221,7 @@ end
     _validate_dirichlet_values(pairs)
     return (map(first, pairs), _create_generic_markers(pairs...))
 end
-@inline _normalize_dirichlet(bcs::ConstraintMarkers) = (labels(bcs), bcs)
+@inline _normalize_dirichlet(bcs::DomainMarkers) = (labels(bcs), bcs)
 @inline _normalize_dirichlet(dirichlet) = _throw_bad_dirichlet(dirichlet)
 
 @noinline function _throw_bad_dirichlet(dirichlet)
@@ -520,11 +512,12 @@ end
 end
 
 """
-    dirichlet_bc!(v::AbstractVector, Ωₕ::AbstractMeshType, bcs::ConstraintMarkers, labels::Symbol...) -> AbstractVector
+    dirichlet_bc!(v::AbstractVector, Ωₕ::AbstractMeshType, bcs::DomainMarkers, labels::Symbol...) -> AbstractVector
 
 Write Dirichlet values into `v` at the points marked by `labels`.
 
-`bcs` may be unevaluated constraints or time-evaluated constraints (see [`ConstraintMarkers`](@ref)).
+`bcs` is a [`DomainMarkers`](@ref), as built by `dirichlet_constraints` or returned by
+evaluating one at a time `t` (and a parameter `p`), as `bcs(t)` or `bcs(t, p)`.
 Only the marked entries are modified, with complexity proportional to the boundary cardinality.
 
 # Throws
@@ -533,7 +526,7 @@ Only the marked entries are modified, with complexity proportional to the bounda
 @inline function dirichlet_bc!(
         v::AbstractVector,
         Ωₕ::AbstractMeshType,
-        bcs::ConstraintMarkers,
+        bcs::DomainMarkers,
         labels::NTuple{N, Symbol},
         offset::Int = 0
 ) where {N}
@@ -583,36 +576,7 @@ end
 end
 
 @inline dirichlet_bc!(
-    v::AbstractVector, Ωₕ::AbstractMeshType, bcs::ConstraintMarkers, labels::Symbol...
-) = dirichlet_bc!(v, Ωₕ, bcs, labels, 0)
-
-"""
-    dirichlet_bc!(v::AbstractVector, Ωₕ::AbstractMeshType, bcs::EvaluatedParametricDomainMarkers, labels::Symbol...) -> AbstractVector
-
-Write Dirichlet values into `v` at the points marked by `labels`, from a time- and
-parameter-evaluated constraint set (see [`EvaluatedParametricDomainMarkers`](@ref)).
-
-A separate method rather than a third member of [`ConstraintMarkers`](@ref): the body is
-otherwise identical to the `bcs::ConstraintMarkers` method above, but widening that `Union`
-is exactly the shape of change gpena/Bramble.jl#240 removed from the assembly path for
-Enzyme's sake, and this method sits on the same residual Enzyme
-differentiates for a `p`-dependent boundary value.
-"""
-@inline function dirichlet_bc!(
-        v::AbstractVector,
-        Ωₕ::AbstractMeshType,
-        bcs::EvaluatedParametricDomainMarkers,
-        labels::NTuple{N, Symbol},
-        offset::Int = 0
-) where {N}
-    isempty(labels) && return v
-    _check_labels_have_conditions(conditions(bcs), labels)
-    _apply_conditions!(conditions(bcs), v, Ωₕ, labels, offset)
-    return v
-end
-
-@inline dirichlet_bc!(
-    v::AbstractVector, Ωₕ::AbstractMeshType, bcs::EvaluatedParametricDomainMarkers, labels::Symbol...
+    v::AbstractVector, Ωₕ::AbstractMeshType, bcs::DomainMarkers, labels::Symbol...
 ) = dirichlet_bc!(v, Ωₕ, bcs, labels, 0)
 
 """

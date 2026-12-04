@@ -395,53 +395,6 @@ end
     return map(p -> Marker(p.first, p.second), fn_pairs)
 end
 
-"""
-    EvaluatedDomainMarkers(original_markers::DomainMarkers, evaluation_time::Number)
-
-[`DomainMarkers`](@ref) collection evaluated at timestamp `t`. The collection may hold
-`(x, t)` predicates, spatial `x` predicates, or both;
-[`conditions`](@ref conditions(::EvaluatedDomainMarkers)) fixes only the former at `t`.
-
-# Fields
-- `original_markers`: Underlying [`DomainMarkers`](@ref) object.
-- `evaluation_time`: Evaluation timestamp `t`.
-"""
-struct EvaluatedDomainMarkers{M <: DomainMarkers, T <: Number}
-    original_markers::M
-    evaluation_time::T
-end
-
-"""
-    conditions(edm::EvaluatedDomainMarkers) -> Tuple
-
-Return condition markers evaluated at timestamp `edm.evaluation_time`, each a spatial
-predicate of `x`.
-
-A predicate `f` with a one-argument method and no two-argument method is spatial and passes
-through unchanged. Any other predicate is fixed at `t` as `Base.Fix2(f, t)`. So
-`(x, t = 0.0) -> ...` is fixed at `t`, not left at its default. A predicate typed on its
-argument (`(x::NTuple{2, Float64}) -> ...`) has no `Tuple{Any}` method either, but it is
-still classified by the number of arguments it takes, so `x::Real -> ...` is spatial and
-`(x::Real, t::Real) -> ...` is fixed at `t`. A function mixing the two is read by its
-untyped methods alone. So `semidiscretize`, and `dirichlet_constraints` with a time domain,
-refuse an untyped `g(x)` beside a `g(x::Real, t::Real)` typed on `x`: type all of its
-methods or none. A method typed only after `x` reads as an optional argument, so `norm`
-(with `norm(itr, p::Real)`) is spatial, and so is `g(x); g(x, t::Real)`, whose `t` is
-dropped. The rule also refuses some Base functions passed directly on a 1D mesh, such as
-`round` (with `round(x::Real, r::RoundingMode)`); wrap one as `x -> round(x)`.
-
-A `ComposedFunction` or a `Base.Fix1`/`Base.Fix2` is classified by what it wraps, not by its
-own varargs call method: a composition by its innermost function, which receives every
-argument, and a `Fix` by the function it fixes, with one more argument since the `Fix`
-supplies one itself. So `(>(0.5)) ∘ first` and `Base.Fix1(<, 0.5)` are spatial and pass
-through. So does `Base.Fix2(isless, 0.5)`: `isless` has only typed two-argument methods,
-and those count.
-"""
-function conditions(edm::EvaluatedDomainMarkers)
-    t = edm.evaluation_time
-    return map(m -> _fix_marker_time(m, t), conditions(edm.original_markers))
-end
-
 # `hasmethod` is `@nospecialize` in `f`, so called normally it folds only for a singleton
 # `f`; a capturing closure or a callable struct with fields gives a `Union` per slot and
 # allocates. Inlined at the call site, its `Core._hasmethod(Tuple{F, ...})` folds on the
@@ -572,108 +525,73 @@ end
 end
 
 """
-    (dm::DomainMarkers)(t::Number) -> EvaluatedDomainMarkers
+    (dm::DomainMarkers)(t::Number) -> DomainMarkers
 
-Evaluate the condition markers of `dm` at timestamp `t`. Each `(x, t)` predicate is fixed at
-`t` and each spatial `x` predicate is kept as it is; see
-[`conditions`](@ref conditions(::EvaluatedDomainMarkers)).
+Evaluate the condition markers of `dm` at timestamp `t`. The result is a `DomainMarkers`
+with the same symbols, tuples and regions, and each condition a spatial predicate of `x`.
+No user function runs at `t`; the predicates are only wrapped. The collection may hold
+`(x, t)` predicates, spatial `x` predicates, or both, and only the former are fixed at `t`.
+
+A predicate `f` with a one-argument method and no two-argument method is spatial and passes
+through unchanged. Any other predicate is fixed at `t` as `Base.Fix2(f, t)`. So
+`(x, t = 0.0) -> ...` is fixed at `t`, not left at its default. A predicate typed on its
+argument (`(x::NTuple{2, Float64}) -> ...`) has no `Tuple{Any}` method either, but it is
+still classified by the number of arguments it takes, so `x::Real -> ...` is spatial and
+`(x::Real, t::Real) -> ...` is fixed at `t`. A function mixing the two is read by its
+untyped methods alone. So `semidiscretize`, and `dirichlet_constraints` with a time domain,
+refuse an untyped `g(x)` beside a `g(x::Real, t::Real)` typed on `x`: type all of its
+methods or none. A method typed only after `x` reads as an optional argument, so `norm`
+(with `norm(itr, p::Real)`) is spatial, and so is `g(x); g(x, t::Real)`, whose `t` is
+dropped. The rule also refuses some Base functions passed directly on a 1D mesh, such as
+`round` (with `round(x::Real, r::RoundingMode)`); wrap one as `x -> round(x)`.
+
+A `ComposedFunction` or a `Base.Fix1`/`Base.Fix2` is classified by what it wraps, not by its
+own varargs call method: a composition by its innermost function, which receives every
+argument, and a `Fix` by the function it fixes, with one more argument since the `Fix`
+supplies one itself. So `(>(0.5)) ∘ first` and `Base.Fix1(<, 0.5)` are spatial and pass
+through. So does `Base.Fix2(isless, 0.5)`: `isless` has only typed two-argument methods,
+and those count.
 """
-(dm::DomainMarkers)(t::Number) = EvaluatedDomainMarkers(dm, t)
-
-"""
-    EvaluatedParametricDomainMarkers(original_markers::DomainMarkers, evaluation_time::Number, p)
-
-Time- and parameter-evaluated wrapper for a [`DomainMarkers`](@ref) collection whose
-conditions accept `(x, t, p)` rather than `(x, t)`, evaluated at timestamp `t` and parameter
-`p`.
-
-Kept separate from [`EvaluatedDomainMarkers`](@ref) rather than adding a `p` field to it: the
-two-argument `Base.Fix2(identifier(m), t)` this file already builds for the `(x, t)` case
-would otherwise need a runtime branch on whether `p` is present, and this exact kind of
-branch-carrying `Union`/optional field is what made Enzyme's strict-aliasing type analysis
-reject `AnySegment{D}` (gpena/Bramble.jl#240) -- a fresh concrete type costs only the two
-`conditions` bodies, which differ, and keeps every existing `EvaluatedDomainMarkers` call site
-untouched.
-
-# Fields
-- `original_markers`: Underlying [`DomainMarkers`](@ref) object.
-- `evaluation_time`: Evaluation timestamp `t`.
-- `p`: Evaluation parameter, passed through unmodified (e.g. a `Vector` or a scalar).
-"""
-struct EvaluatedParametricDomainMarkers{M <: DomainMarkers, T <: Number, P}
-    original_markers::M
-    evaluation_time::T
-    p::P
+@inline function (dm::DomainMarkers)(t::Number)
+    return DomainMarkers(
+        dm.symbols, dm.tuples, map(m -> _fix_marker_time(m, t), dm.conditions), dm.regions
+    )
 end
 
 """
-    (dm::DomainMarkers)(t::Number, p) -> EvaluatedParametricDomainMarkers
+    (dm::DomainMarkers)(t::Number, p) -> DomainMarkers
 
-Evaluate the condition markers of `dm` at timestamp `t` and parameter `p`. Each `(x, t, p)`
-predicate is fixed at `(t, p)` and each spatial `x` predicate is kept as it is; see
-[`conditions`](@ref conditions(::EvaluatedParametricDomainMarkers)).
+Evaluate the condition markers of `dm` at timestamp `t` and parameter `p`, as the method
+above does for `t` alone. Each `(x, t, p)` predicate is fixed at `(t, p)` as
+`x -> f(x, t, p)`, so `(x, t = 0, p = 1) -> ...` is fixed at both, and each spatial `x`
+predicate is kept as it is. `p` is passed through unmodified (a `Vector` or a scalar). An
+`(x, t)` predicate is not fixed at `t` alone, and its wrapper throws a `MethodError` when
+called; `dirichlet_constraints` and `semidiscretize` never send one here: a set holding an
+`(x, t)` condition beside an `(x, t, p)` one is refused, so only `(x, t, p)` conditions,
+with any spatial `x` ones beside them, route to this path.
+
+`Base.Fix{N}` inserts its fixed value at position `N` of *whatever args a given call
+supplies*, not at position `N` of `f`'s own argument list (`Base.Fix`'s own docstring
+example: `Fix{1}(Fix{2}(f, 4), 4)` fixes the first and second arg, not the first and
+fourth). So `Base.Fix{3}(f, p)` goes first, fixing `f`'s own third argument to `p` and
+leaving a 2-argument `(x, t) -> f(x, t, p)`; `Base.Fix2` on that then fixes its second
+argument to `t`, landing on `x -> f(x, t, p)`. Reversing the order, as in
+`Base.Fix2(Base.Fix2(f, p), t)`, inserts `p` at position 2 and shoves `t` to position 3,
+calling `f(x, p, t)`.
 """
-(dm::DomainMarkers)(t::Number, p) = EvaluatedParametricDomainMarkers(dm, t, p)
-
-"""
-    conditions(edm::EvaluatedParametricDomainMarkers) -> Tuple
-
-Return condition markers evaluated at `edm.evaluation_time` and `edm.p`, each a spatial
-predicate of `x`.
-
-A predicate `f` with a one-argument method and no two- or three-argument method is spatial
-and passes through unchanged, a `ComposedFunction` or `Base.Fix1`/`Base.Fix2` being judged
-by what it wraps, as in the method above. Any other predicate is fixed at `(t, p)` as
-`x -> f(x, t, p)`, so `(x, t = 0, p = 1) -> ...` is fixed at both. An `(x, t)` predicate is
-not fixed at `t` alone, and its wrapper throws a `MethodError` when called;
-`dirichlet_constraints` and `semidiscretize` never send one here: a set holding an `(x, t)`
-condition beside an `(x, t, p)` one is refused, so only `(x, t, p)` conditions, with any
-spatial `x` ones beside them, route to this path.
-
-`Base.Fix{N}` generalizes `Base.Fix1`/`Base.Fix2` to insert its fixed value at position `N`
-of *whatever args a given call supplies*, not at position `N` of `f`'s own argument list
-(`Base.Fix`'s own docstring example: `Fix{1}(Fix{2}(f, 4), 4)` fixes the first and second
-arg, not the first and fourth). So `Base.Fix{3}(f, p)` first, fixing `f`'s own third
-argument to `p` and leaving a 2-argument `(x, t) -> f(x, t, p)`; `Base.Fix2` on *that* then
-fixes its second argument to `t`, landing on `x -> f(x, t, p)`. Reversing the order --
-`Base.Fix2(Base.Fix2(f, p), t)`, the tempting reading of "fix p, then fix t" -- instead
-inserts `p` at position 2 and shoves `t` to position 3, calling `f(x, p, t)` (caught by the
-test that checks a `(1.0, 3.0)` vs a swapped-order failure, not by inspection).
-"""
-function conditions(edm::EvaluatedParametricDomainMarkers)
-    t = edm.evaluation_time
-    p = edm.p
-    return map(m -> _fix_marker_time_param(m, t, p), conditions(edm.original_markers))
+@inline function (dm::DomainMarkers)(t::Number, p)
+    return DomainMarkers(
+        dm.symbols,
+        dm.tuples,
+        map(m -> _fix_marker_time_param(m, t, p), dm.conditions),
+        dm.regions,
+    )
 end
-
-# The accessors the two evaluated types share are written once over their union, and the
-# label functions once over that union plus `DomainMarkers`.
-const _EvaluatedMarkers = Union{EvaluatedDomainMarkers, EvaluatedParametricDomainMarkers}
-const _MarkerCollection = Union{DomainMarkers, _EvaluatedMarkers}
-
-"""
-    symbols(edm::Union{EvaluatedDomainMarkers, EvaluatedParametricDomainMarkers}) -> Tuple
-
-Return single-symbol markers from the underlying domain markers.
-"""
-@inline symbols(edm::_EvaluatedMarkers) = symbols(edm.original_markers)
-
-"""
-    tuples(edm::Union{EvaluatedDomainMarkers, EvaluatedParametricDomainMarkers}) -> Tuple
-
-Return multi-symbol markers from the underlying domain markers.
-"""
-@inline tuples(edm::_EvaluatedMarkers) = tuples(edm.original_markers)
-@inline regions(edm::_EvaluatedMarkers) = regions(edm.original_markers)
-
-@inline Base.length(edm::_EvaluatedMarkers) = length(edm.original_markers)
-@inline Base.isempty(edm::_EvaluatedMarkers) = isempty(edm.original_markers)
 
 """
     labels(markers)
 
-Return a tuple of the `Symbol` label of every marker in `markers`, a [`DomainMarkers`](@ref),
-an [`EvaluatedDomainMarkers`](@ref) or an [`EvaluatedParametricDomainMarkers`](@ref).
+Return a tuple of the `Symbol` label of every marker in `markers`, a [`DomainMarkers`](@ref).
 
 Concatenates the per-category labels of `symbols`, `tuples`, and `conditions`, then the
 three labels of each polygon or level-set marker (built with the marker), as a single
@@ -681,7 +599,7 @@ compile-time-unrolled tuple build, so this allocates 0 bytes. For the labels of 
 category alone, [`label_symbols`](@ref), [`label_tuples`](@ref), or
 [`label_conditions`](@ref) are equally zero-allocation.
 """
-@inline labels(markers::_MarkerCollection) = (
+@inline labels(markers::DomainMarkers) = (
     map(label, symbols(markers))...,
     map(label, tuples(markers))...,
     map(label, conditions(markers))...,
@@ -698,21 +616,21 @@ end
 
 Return an iterator yielding labels of all single-symbol markers.
 """
-@inline label_symbols(markers::_MarkerCollection) = (label(m)::Symbol for m in symbols(markers))
+@inline label_symbols(markers::DomainMarkers) = (label(m)::Symbol for m in symbols(markers))
 
 """
     label_tuples(markers)
 
 Return an iterator yielding labels of all multi-symbol markers.
 """
-@inline label_tuples(markers::_MarkerCollection) = (label(m)::Symbol for m in tuples(markers))
+@inline label_tuples(markers::DomainMarkers) = (label(m)::Symbol for m in tuples(markers))
 
 """
     label_conditions(markers)
 
 Return an iterator yielding labels of all condition predicate markers.
 """
-@inline label_conditions(markers::_MarkerCollection) = (label(m)::Symbol for m in conditions(markers))
+@inline label_conditions(markers::DomainMarkers) = (label(m)::Symbol for m in conditions(markers))
 
 function Base.show(io::IO, m::Marker{F}) where {F}
     if F <: Symbol
