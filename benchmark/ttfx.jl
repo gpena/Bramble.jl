@@ -32,6 +32,10 @@
 # the very same command. A single before/after pair would not distinguish a
 # real reduction from that noise; medians of repeated launches do.
 #
+# Launches are counterbalanced (before then after on odd runs, after then before
+# on even ones), so a machine that warms up over the run does not read as growth
+# in the tree that always went second.
+#
 # ## The load gate
 #
 # A one-minute load average above `Sys.CPU_THREADS/2` at start is polled
@@ -317,22 +321,38 @@ function _median(xs::Vector{Float64})
     return isodd(n) ? s[(n + 1) ÷ 2] : (s[n ÷ 2] + s[n ÷ 2 + 1]) / 2
 end
 
-# N fresh-depot launches of `using Bramble`, wall-timed from the orchestrator. Returns the
-# median (seconds), every raw sample, and the depots used (the last one is reused downstream:
-# it already has Bramble's own pkgimage compiled, so the extension-precompile measurement and
+# The run order for launch `i` of a counterbalanced pair: before first on odd runs, after
+# first on even ones, so neither tree always runs second.
+_launch_order(i::Int) = isodd(i) ? (:before, :after) : (:after, :before)
+
+# N fresh-depot launches of `using Bramble` per tree, wall-timed from the orchestrator, the
+# two trees counterbalanced within each run (`_launch_order`). Returns, per tree, the median
+# (seconds), every raw sample, and the depots used (the last one is reused downstream: it
+# already has Bramble's own pkgimage compiled, so the extension-precompile measurement and
 # every per-case run against this tree pay for that compile only once, not again).
-function _time_core_precompile(tree::AbstractString, runs::Int, threads::Int)
-    times = Float64[]
-    depots = String[]
-    for _ in 1:runs
-        depot = mktempdir()
-        push!(depots, depot)
-        env = _depot_env(depot)
-        cmd = setenv(_core_precompile_cmd(tree, threads), env)
-        t = @elapsed run(pipeline(cmd; stdout = devnull, stderr = devnull))
-        push!(times, t)
+function _time_core_precompile(
+        before::AbstractString,
+        after::AbstractString,
+        runs::Int,
+        threads::Int
+)
+    trees = (before = before, after = after)
+    times = (before = Float64[], after = Float64[])
+    depots = (before = String[], after = String[])
+    for i in 1:runs
+        for side in _launch_order(i)
+            depot = mktempdir()
+            push!(depots[side], depot)
+            env = _depot_env(depot)
+            cmd = setenv(_core_precompile_cmd(trees[side], threads), env)
+            t = @elapsed run(pipeline(cmd; stdout = devnull, stderr = devnull))
+            push!(times[side], t)
+        end
     end
-    return _median(times), times, depots
+    return (
+        before = (_median(times.before), times.before, depots.before),
+        after = (_median(times.after), times.after, depots.after)
+    )
 end
 
 # Once, informational only: the extra wall time of `using Bramble, SuiteSparse, Sparspak,
@@ -345,28 +365,37 @@ function _time_ext_precompile(tree::AbstractString, depot::AbstractString, threa
     return @elapsed run(pipeline(cmd; stdout = devnull, stderr = devnull))
 end
 
-# N fresh processes against the tree's one warm depot. Each process builds the fixture
-# untimed and times only the named first call with `@elapsed`, printing it as `TTFX_RESULT:
-# <seconds>`; the orchestrator greps that line out of the child's stdout.
+# N fresh processes per tree against that tree's one warm depot, the two trees counterbalanced
+# within each run (`_launch_order`). Each process builds the fixture untimed and times only
+# the named first call with `@elapsed`, printing it as `TTFX_RESULT: <seconds>`; the
+# orchestrator greps that line out of the child's stdout.
 function _time_case(
-        tree::AbstractString,
+        before::AbstractString,
+        after::AbstractString,
         case::TTFXCase,
-        depot::AbstractString,
+        before_depot::AbstractString,
+        after_depot::AbstractString,
         threads::Int,
         runs::Int
 )
-    env = _depot_env(depot)
-    times = Float64[]
+    trees = (before = before, after = after)
+    envs = (before = _depot_env(before_depot), after = _depot_env(after_depot))
+    times = (before = Float64[], after = Float64[])
     for i in 1:runs
-        script = _write_case_script(case)
-        cmd = setenv(_case_cmd(tree, case, threads, script), env)
-        out = read(pipeline(cmd; stderr = devnull), String)
-        m = match(r"TTFX_RESULT:\s*([0-9.eE+-]+)", out)
-        m === nothing &&
-            _fail("case \"$(case.name)\" on $tree (run $i) produced no TTFX_RESULT:\n$out")
-        push!(times, parse(Float64, m.captures[1]))
+        for side in _launch_order(i)
+            script = _write_case_script(case)
+            cmd = setenv(_case_cmd(trees[side], case, threads, script), envs[side])
+            out = read(pipeline(cmd; stderr = devnull), String)
+            m = match(r"TTFX_RESULT:\s*([0-9.eE+-]+)", out)
+            m === nothing &&
+                _fail("case \"$(case.name)\" on $(trees[side]) (run $i) produced no TTFX_RESULT:\n$out")
+            push!(times[side], parse(Float64, m.captures[1]))
+        end
     end
-    return _median(times), times
+    return (
+        before = (_median(times.before), times.before),
+        after = (_median(times.after), times.after)
+    )
 end
 
 # --- Load gate --------------------------------------------------------------- #
@@ -489,10 +518,10 @@ function main()
     println("--after       : $(opts.after)")
     println()
 
-    println("Timing core precompile (--before)...")
-    before_pre_med, before_pre_times, before_depots = _time_core_precompile(opts.before, opts.runs, opts.threads)
-    println("Timing core precompile (--after)...")
-    after_pre_med, after_pre_times, after_depots = _time_core_precompile(opts.after, opts.runs, opts.threads)
+    println("Timing core precompile (--before and --after, counterbalanced)...")
+    pre = _time_core_precompile(opts.before, opts.after, opts.runs, opts.threads)
+    before_pre_med, before_pre_times, before_depots = pre.before
+    after_pre_med, after_pre_times, after_depots = pre.after
 
     println("Timing extension precompile, info only (--before)...")
     before_ext_extra = _time_ext_precompile(opts.before, before_depots[end], opts.threads)
@@ -505,8 +534,10 @@ function main()
     case_results = Vector{NamedTuple}(undef, length(CASES))
     for (idx, case) in enumerate(CASES)
         println("Timing case: $(case.name)")
-        b_med, b_times = _time_case(opts.before, case, before_warm_depot, opts.threads, opts.runs)
-        a_med, a_times = _time_case(opts.after, case, after_warm_depot, opts.threads, opts.runs)
+        res = _time_case(
+            opts.before, opts.after, case, before_warm_depot, after_warm_depot, opts.threads, opts.runs)
+        b_med, b_times = res.before
+        a_med, a_times = res.after
         case_results[idx] = (
             case = case,
             before = b_med,
@@ -590,4 +621,4 @@ function main()
     return nothing
 end
 
-main()
+abspath(PROGRAM_FILE) == (@__FILE__) && main()

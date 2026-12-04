@@ -1,0 +1,82 @@
+# Core precompile time (fresh depot, `using Bramble`) at seven first-parent points
+# between v4.3.0 and main, measured while planning v4.3.3 (gpena/Bramble.jl#1436).
+# Every round launched the seven points in the same order, so a step between two
+# points is confounded with its place in the round. Only main against v4.3.0 holds up.
+
+[meta]
+date = "2026-12-03/04"
+machine = "macbook"
+power = "ac"
+threads = 4
+rounds = 3
+command = "julia --threads=4 --project=<tree> -e \"using Bramble\""
+depot = "fresh depot in front of ~/.julia, JULIA_PKG_OFFLINE=true"
+load_rule = "one julia_slot timing slot per launch, each launch waiting for a one-minute load average below 2"
+order = "each round launched every point once, in the order below"
+note = "main ran last in every round and still came out 0.74 s under v4.3.0"
+
+[points.v4_3_0]
+commit = "207e758d"
+merge = 1296
+runs_s = [62.88, 62.76, 60.28]
+median_s = 62.76
+
+[points.pr1297]
+commit = "3c8b1c91"
+merge = 1297
+runs_s = [65.50, 63.21, 60.00]
+median_s = 63.21
+
+[points.pr1326]
+commit = "0d5c6452"
+merge = 1326
+runs_s = [64.11, 62.36, 59.09]
+median_s = 62.36
+
+[points.pr1408]
+commit = "9c8ddc8b"
+merge = 1408
+runs_s = [61.48, 62.17, 59.48]
+median_s = 61.48
+
+[points.pr1410]
+commit = "3082b3b4"
+merge = 1410
+runs_s = [62.76, 61.00, 63.52]
+median_s = 62.76
+
+[points.pr1432]
+commit = "1654845e"
+merge = 1432
+runs_s = [64.29, 61.73, 63.57]
+median_s = 63.57
+
+[points.main]
+commit = "08ce9059"
+merge = 1440
+runs_s = [62.02, 61.59, 62.07]
+median_s = 62.02
+
+# Size in bytes of Bramble's pkgimage after a fresh-depot build at 1 thread. p00 and p99
+# are both v4.3.0 (two builds: the size is not deterministic to 150 KB); p01 to p17 are
+# the merges touching src/ since v4.3.0, in first-parent order.
+[pkgimage]
+p00_207e758d = 143285072
+p01_3c8b1c91 = 141649472
+p02_46f912e7 = 141567552
+p03_0d5c6452 = 141180352
+p04_ecaf4971 = 141014656
+p05_91209663 = 141013280
+p06_aaba857d = 141030192
+p07_490bba72 = 140931232
+p08_bde789e1 = 141013280
+p09_eb04a7c4 = 140914704
+p10_bd836dc5 = 141014784
+p11_9dccb96f = 140997536
+p12_9c8ddc8b = 141014080
+p13_3082b3b4 = 142027728
+p14_4cf9d4fc = 142114656
+p15_c41949e2 = 142363136
+p16_1654845e = 142678368
+p17_08ce9059 = 143025328
+p99_207e758d = 143434304
