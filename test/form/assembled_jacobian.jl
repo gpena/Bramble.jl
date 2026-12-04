@@ -13,7 +13,7 @@ using Bramble: D₊ₓ, D₊ᵧ, D₋ₓ, Mₓ!, Mᵧ!, jumpₓ, jumpₙ, η, re
                InnerGammaFacet,
                jacobian_form, jacobian_prototype, jacobian!, MissingJacobianRule,
                allocate_system_matrix, CpuSerial, CpuThreaded, CpuPolyester
-using ..TestUtils: alloc_ok, alloc_test, _grid_sample
+using ..TestUtils: alloc_ok, alloc_test
 
 # `jacobian_form` (#1141): the exact Jacobian of `R(u) = A(u) u` as one form `a + ∂a`. The
 # oracle is a dense `ForwardDiff.jacobian` of the residual with every coefficient computed
@@ -141,19 +141,9 @@ const _RULES = (
         c -> (U, V) -> innerₕ(c * restrict_to(:boundary, U), V) + innerₕ(U, V))
 )
 
-# `unit` runs four of the 13 rules, the ones that differ in structure. The sum under the
-# product reaches `OperatorAdd`, `OperatorScale` and `BilinearProduct`. The difference
-# over a shift is a `TappedNode` over a `ShiftNode` read off the grid. The jump stands for
-# the average and jump nodes, whose taps differ from the differences'. The restriction is
-# the `RegionRestriction` rule. All four go through the `GridFunctionScale` rule. The
-# other nine vary one of these (the tap, the shift direction, where the restriction
-# sits): `slow` draws three of them, `grids` runs all 13 (`TestUtils._grid_sample`).
-const _RULES_COVER = ("OperatorAdd under the product", "D₊ over a shift, composed",
-    "JumpNode", "RegionRestriction above")
-
 @testset "jacobian_form: one rule each" begin
     W = _space()
-    for (name, node, mk) in _grid_sample("jacobian rules", _RULES, r -> r[1] in _RULES_COVER, 3)
+    for (name, node, mk) in _RULES
         r = _errors(W, (S, c) -> form(S, S, mk(c)), (_r,))
         @test _has_node(r.ast, node)
         @test r.jac < 1e-12
