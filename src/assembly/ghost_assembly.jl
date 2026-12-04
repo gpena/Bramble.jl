@@ -732,13 +732,8 @@ function _assemble_padded!(a::GhostBilinearForm)
     a.walk.whole && return assemble!(a.A_pad, a.padded)
     p = a.padded
     _zero_stored!(a.A_pad)
-    if execution_policy(p.trial_space) isa CpuSerial
-        _assemble_bilinear_core_cached!(_SerialReplay(), a.A_pad, p.trial_space,
-            p.test_space, p.ast, p.cache, true, a.walk)
-    else
-        _assemble_bilinear_core_cached!(_ThreadedReplay(), a.A_pad, p.trial_space,
-            p.test_space, p.ast, p.cache, true, a.walk)
-    end
+    _assemble_bilinear_cached!(_replay_mode(execution_policy(p.trial_space)), a.A_pad,
+        p.trial_space, p.test_space, p.ast, p.cache, true, a.walk)
     return a.A_pad
 end
 
