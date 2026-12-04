@@ -11,8 +11,9 @@ using Test
 using Random
 using Bramble
 import Bramble
-using Bramble: change_points!
-using ..TestUtils: WITH_3D_TESTS
+using Bramble: change_points!, VectorElement, CpuThreaded
+using SparseArrays: SparseMatrixCSC
+using ..TestUtils: WITH_3D_TESTS, MockDeviceArray
 
 isdefined(Main, :GhostOracle1D) ||
     Base.include(Main, joinpath(pkgdir(Bramble), "test", "ghost", "GhostOracle1D.jl"))
@@ -355,6 +356,50 @@ end
         @test_throws ArgumentError normₕ(ug)
         @test_throws ArgumentError norm₁ₕ(ug)
         @test_throws ArgumentError interpolate_at(ug, (0.4, 0.4))
+    end
+
+    # #1069: a ghost norm is the plain norm of the physical grid function, so it equals the
+    # plain one bit for bit, and under a threaded policy it allocates what the plain norm of
+    # a view of the values does: its partials buffer, which grows with the thread count, and
+    # the tasks' closure, which holds views (1040 B against 976 B for a plain `Vector` at
+    # 2 threads, measured). Before #1069 it looped on one thread and allocated 0 B.
+    @testset "ghost norm is the plain one (#1069)" begin
+        for pol in (Bramble.CpuSerial(), CpuThreaded())
+            be = backend(vector_type = Vector{Float64},
+                matrix_type = SparseMatrixCSC{Float64, Int}, policy = pol)
+            Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 2.0)), (12, 11),
+                (false, false); backend = be)
+            Wg, W = gridspace(Ωₕ; ghosts = :boundary), gridspace(Ωₕ)
+            rng = MersenneTwister(8)
+            v1, v2 = rand(rng, npoints(Ωₕ)), rand(rng, npoints(Ωₕ))
+            ug, up = sentinel_pair(Wg, W, v1)
+            a2, _ = sentinel_pair(Wg, W, v2)
+            cg = element(Wg × Wg)
+            cg .= vcat(parent(ug), parent(a2))
+            cp = element(W × W)
+            cp .= vcat(v1, v2)
+            for f in (normₕ, snorm₁ₕ, norm₁ₕ, norminf)
+                @test f(ug) === f(up)
+                @test f(cg) === f(cp)
+            end
+            warm(f, u) = (f(u); f(u); @allocated f(u))
+            uv = VectorElement(view(parent(up), 1:length(up)), W)
+            @test warm(normₕ, ug) == warm(normₕ, uv)
+            @test warm(normₕ, cg) == warm(normₕ, cp)
+            pol isa CpuThreaded && Threads.nthreads() > 1 && @test warm(normₕ, up) > 0
+        end
+    end
+
+    # A ghost element on device storage: `normₕ` refuses it before reading a value, as a
+    # vendor array's scalar-indexing guard would. The mock claims device locality over a
+    # host `Array`, so without the refusal the norm would return a number.
+    @testset "normₕ refuses device storage" begin
+        Ωₕ = ON.make_mesh(:random, 0; dim = 2, n0 = 6, seed = 21)
+        Wg = gridspace(Ωₕ; ghosts = :boundary)
+        ud = VectorElement(MockDeviceArray(fill(1.0, ndofs(Wg))), Wg)
+        @test_throws ArgumentError normₕ(ud)
+        @test occursin("host", message(() -> normₕ(ud)))
+        @test normₕ(element(Wg, 1.0)) > 0   # the host element of the same space has a norm
     end
 
     @testset "update_ghosts! real vector, complex" begin
