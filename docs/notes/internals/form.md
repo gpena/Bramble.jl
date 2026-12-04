@@ -367,8 +367,8 @@ The band-coloured threaded sweep (`_sweep_bilinear!` and `_replay_point!`, in
 ([gpena/Bramble.jl#190](https://github.com/gpena/Bramble.jl/issues/190)): it replays the
 positions recorded for `A` through the generic `_scatter_storage`/`_replay_add!`, so a dense
 `Matrix` is coloured and threaded exactly like `SparseMatrixCSC`, through the same
-`_assemble_bilinear_parallel_cached!(A::AbstractMatrix, ...)`. There is no searching sweep:
-a refill that finds no recording records one serially first, and every threaded fill after it
+`_assemble_bilinear_cached!(_ThreadedReplay(), A::AbstractMatrix, ...)`. There is no
+searching sweep: a refill that finds no recording records one serially first, and every threaded fill after it
 replays.
 What has not been measured is whether threading a dense or banded backend is faster than the
 serial record/replay pass.

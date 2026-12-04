@@ -29,6 +29,12 @@ abstract type _ReplayMode end
 struct _SerialReplay <: _ReplayMode end
 struct _ThreadedReplay <: _ReplayMode end
 
+# The replay mode of a policy: serial for `CpuSerial`, threaded for every other one. The
+# mode carries no policy; each unit's sweep reads its own from the walked leaf
+# (`_effective_parallel_policy`).
+@inline _replay_mode(::CpuSerial) = _SerialReplay()
+@inline _replay_mode(::ExecutionPolicy) = _ThreadedReplay()
+
 # Whether a `D`-dimensional form records diagonal segments at all. Only in 1D: from 2D up a
 # difference term's interior has no constant per-tap stride (a boundary column between two
 # interior rows holds fewer entries), so every such segment came back flat and the diagonal
@@ -570,16 +576,9 @@ end
 # against, and a different `ast` can visit a different number of entries per point.
 #
 # `mode` is how the replay runs; the recording is the same for both, so a matrix recorded by
-# a serial fill replays threaded and the other way round. The five-argument form is the
-# serial fill every serial caller (`assemble!`, `assemble_add!`) makes. `walk` cuts the
-# recording and the replay to its points (`_WalkRows`) and keys the recording by its stamp;
-# the threaded replay's bands walk its points too (`_sweep_bilinear!`).
-@inline _assemble_bilinear_core_cached!(
-    A::AbstractMatrix, trial_space, test_space, ast, cache::_AssemblyCache, α = true
-) = _assemble_bilinear_core_cached!(
-    _SerialReplay(), A, trial_space, test_space, ast, cache, α
-)
-
+# a serial fill replays threaded and the other way round. `walk` cuts the recording and the
+# replay to its points (`_WalkRows`) and keys the recording by its stamp; the threaded
+# replay's bands walk its points too (`_sweep_bilinear!`).
 function _assemble_bilinear_core_cached!(
         mode::_ReplayMode,
         A::AbstractMatrix,
@@ -1407,9 +1406,9 @@ end
 
 # Every colour in turn (`_sweep_coloured!`). `policy` is the *effective* policy
 # (`_effective_parallel_policy(sp)`, computed once here): `CpuSerial` is coerced to
-# `CpuThreaded` since every call into this function is already on the forced-threaded path
-# (`_assemble_bilinear_parallel_cached!`, always entered from a non-`CpuSerial` branch, or
-# from `assemble_parallel!`'s own "regardless of policy" contract); `CpuPolyester` and
+# `CpuThreaded` since only a `_ThreadedReplay()` fill calls this function, and a
+# `CpuSerial` form reaches it only through `assemble_parallel!`'s "regardless of policy"
+# contract (or a leaf whose policy differs from the trial space's); `CpuPolyester` and
 # `CpuThreadTeams` pass through unchanged so the colour/band sweeps reach their own runners
 # instead of `Threads.@threads`.
 function _sweep_bilinear!(
@@ -1455,19 +1454,21 @@ function _sweep_bilinear!(
     return A
 end
 
-# The threaded refill's entry point (`assemble!` under a non-serial policy,
-# `assemble_parallel!` from any policy). Replays the form's recording across threads,
-# recording first when `cache` does not hold one for this exact `A` and `ast` (the recording
-# is serial; its own first fill already replays threaded). Under `CpuPolyester` without
-# Polyester loaded the replay hooks throw naming it. A device matrix replays too:
-# its recording holds positions in its own `mirror`'s CSR layout, so
+# The one refill entry of every bilinear path (`assemble!`, `assemble_add!`,
+# `assemble_parallel!`, a ghost form's cut walk). `mode` comes from `_replay_mode` of the
+# trial space's policy, or is `_ThreadedReplay()` for `assemble_parallel!`. Replays the
+# form's recording in that mode, recording first when `cache` does not hold one for this
+# exact `A` and `ast` (the recording is serial; its own first fill already replays). Under
+# `CpuPolyester` without Polyester loaded the threaded replay hooks throw naming it. A device
+# matrix replays too: its recording holds positions in its own `mirror`'s CSR layout, so
 # only the recording fill searches the mirror, and each fill ends in one bulk flush of the
-# mirror to the device.
-function _assemble_bilinear_parallel_cached!(
-        A::AbstractMatrix, trial_space, test_space, ast, cache::_AssemblyCache, α = true
+# mirror to the device. The flush does nothing for a host matrix.
+function _assemble_bilinear_cached!(
+        mode::_ReplayMode, A::AbstractMatrix, trial_space, test_space, ast,
+        cache::_AssemblyCache, α = true, walk = nothing
 )
     _assemble_bilinear_core_cached!(
-        _ThreadedReplay(), A, trial_space, test_space, ast, cache, α
+        mode, A, trial_space, test_space, ast, cache, α, walk
     )
     _flush_device_scatter!(A)
     return A
