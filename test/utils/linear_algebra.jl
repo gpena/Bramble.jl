@@ -20,6 +20,10 @@ using LinearAlgebra: dot
 using StaticArrays
 using ..TestUtils: alloc_test, @test_allocs, MockDeviceArray
 
+# A one-factor `SeparableWeights`: the weight every reduction below takes (a dense weight
+# vector has no method), whose entries are those of `w`.
+_sw(w) = Bramble.SeparableWeights((w,), (length(w),))
+
 @testset "Linear algebra utilities" begin
     # Invariants tested (device and host locality):
     # 1. A host destination under a GpuPolicy is refused (message 1), naming both the
@@ -75,49 +79,49 @@ using ..TestUtils: alloc_test, @test_allocs, MockDeviceArray
         v = [4.0, 5.0, 6.0]
         w = [2.0, 2.0, 2.0]
 
-        result = _dot(u, v, w)
+        result = _dot(u, _sw(v), w)
         expected = (1.0 * 4.0 * 2.0) + (2.0 * 5.0 * 2.0) + (3.0 * 6.0 * 2.0)
         @test result ≈ expected
         @test result ≈ 64.0
 
         # Annihilation with zero vectors
         u_zero = [0.0, 0.0, 0.0]
-        @test _dot(u_zero, v, w) ≈ 0.0
-        @test _dot(u, u_zero, w) ≈ 0.0
-        @test _dot(u, v, u_zero) ≈ 0.0
+        @test _dot(u_zero, _sw(v), w) ≈ 0.0
+        @test _dot(u, _sw(u_zero), w) ≈ 0.0
+        @test _dot(u, _sw(v), u_zero) ≈ 0.0
 
         ones_vec = [1.0, 1.0, 1.0, 1.0]
-        @test _dot(ones_vec, ones_vec, ones_vec) ≈ 4.0
+        @test _dot(ones_vec, _sw(ones_vec), ones_vec) ≈ 4.0
 
         # Precision preservation and type promotion
         u_f32 = Float32[1.0, 2.0, 3.0]
         v_f32 = Float32[4.0, 5.0, 6.0]
         w_f32 = Float32[2.0, 2.0, 2.0]
-        result_f32 = _dot(u_f32, v_f32, w_f32)
+        result_f32 = _dot(u_f32, _sw(v_f32), w_f32)
         @test result_f32 isa Float32
         @test result_f32 ≈ 64.0f0
 
-        result_mixed = _dot(u_f32, v, w_f32)
+        result_mixed = _dot(u_f32, _sw(v), w_f32)
         @test result_mixed isa Float64
         @test result_mixed ≈ 64.0
 
-        @test _dot([2.0], [3.0], [4.0]) ≈ 24.0
+        @test _dot([2.0], _sw([3.0]), [4.0]) ≈ 24.0
 
         # Dimension mismatch detection
-        @test_throws DimensionMismatch _dot([1.0, 2.0], [1.0, 2.0, 3.0], [1.0, 2.0])
+        @test_throws DimensionMismatch _dot([1.0, 2.0], _sw([1.0, 2.0, 3.0]), [1.0, 2.0])
 
         # Zero allocations on static arrays
         sv_u = SVector(1.0, 2.0, 3.0)
         sv_v = SVector(4.0, 5.0, 6.0)
         sv_w = SVector(2.0, 2.0, 2.0)
-        @test _dot(sv_u, sv_v, sv_w) ≈ 64.0
-        @test_allocs _dot(sv_u, sv_v, sv_w)
+        @test _dot(sv_u, _sw(sv_v), sv_w) ≈ 64.0
+        @test_allocs _dot(sv_u, _sw(sv_v), sv_w)
 
         n = 100
         u_large = collect(1.0:n)
         v_large = ones(n)
         w_large = fill(2.0, n)
-        result_large = _dot(u_large, v_large, w_large)
+        result_large = _dot(u_large, _sw(v_large), w_large)
         expected_large = 2.0 * sum(1:n)
         @test result_large ≈ expected_large
     end
@@ -210,25 +214,25 @@ using ..TestUtils: alloc_test, @test_allocs, MockDeviceArray
         # Mask selecting indices 2 and 4
         mask = BitVector([false, true, false, true])
         expected = (2.0 * 3.0 * 1.0) + (4.0 * 5.0 * 2.0)
-        @test _dot_masked(u, v, w, mask) ≈ expected
+        @test _dot_masked(u, _sw(v), w, mask) ≈ expected
 
         # Boundary cases: all-true and all-false masks
         mask_all = trues(4)
-        @test _dot_masked(u, v, w, mask_all) ≈ _dot(u, v, w)
+        @test _dot_masked(u, _sw(v), w, mask_all) ≈ _dot(u, _sw(v), w)
 
         mask_none = falses(4)
-        @test _dot_masked(u, v, w, mask_none) == 0.0
+        @test _dot_masked(u, _sw(v), w, mask_none) == 0.0
 
         # Dimension validation
-        @test_throws DimensionMismatch _dot_masked([1.0], [1.0, 2.0], [1.0], mask_all)
-        @test_throws DimensionMismatch _dot_masked(u, v, w, BitVector([true, false]))
+        @test_throws DimensionMismatch _dot_masked([1.0], _sw([1.0, 2.0]), [1.0], mask_all)
+        @test_throws DimensionMismatch _dot_masked(u, _sw(v), w, BitVector([true, false]))
 
         # Static array evaluation and zero-allocation guarantee
         sv_u = SVector(1.0, 2.0, 3.0, 4.0)
         sv_v = SVector(2.0, 3.0, 4.0, 5.0)
         sv_w = SVector(0.5, 1.0, 1.5, 2.0)
-        @test _dot_masked(sv_u, sv_v, sv_w, mask) ≈ expected
-        @test_allocs _dot_masked(sv_u, sv_v, sv_w, mask)
+        @test _dot_masked(sv_u, _sw(sv_v), sv_w, mask) ≈ expected
+        @test_allocs _dot_masked(sv_u, _sw(sv_v), sv_w, mask)
     end
 
     # `MarkedIndices` is the one bit-walk `_dot_masked` above and
@@ -437,11 +441,11 @@ using ..TestUtils: alloc_test, @test_allocs, MockDeviceArray
         for i in (1, 64, 65, 130, 150)
             hand += u[i] * v[i] * w[i]
         end
-        @test _dot_masked(u, v, w, U) ≈ hand
-        @test _dot_masked(CpuSerial(), u, v, w, U) ≈ hand
-        @test _dot_masked(u, v, w, U) isa Float64
+        @test _dot_masked(u, _sw(v), w, U) ≈ hand
+        @test _dot_masked(CpuSerial(), u, _sw(v), w, U) ≈ hand
+        @test _dot_masked(u, _sw(v), w, U) isa Float64
         err = try
-            _dot_masked(u[1:(n - 1)], v, w, U)
+            _dot_masked(u[1:(n - 1)], _sw(v), w, U)
             nothing
         catch e
             e
@@ -480,9 +484,9 @@ using ..TestUtils: alloc_test, @test_allocs, MockDeviceArray
         unioned = masked + u[3] * v[3] * w[3]
 
         for policy in (CpuSerial(), CpuThreaded())
-            @test _dot(H, policy, u, v, w) ≈ full
-            @test _dot_masked(H, policy, u, v, w, bits) ≈ masked
-            @test _dot_masked(H, policy, u, v, w, U) ≈ unioned
+            @test _dot(H, policy, u, _sw(v), w) ≈ full
+            @test _dot_masked(H, policy, u, _sw(v), w, bits) ≈ masked
+            @test _dot_masked(H, policy, u, _sw(v), w, U) ≈ unioned
         end
 
         # Every CPU policy reaches the `ExecutionPolicy` method, so the locality methods
@@ -494,9 +498,9 @@ using ..TestUtils: alloc_test, @test_allocs, MockDeviceArray
                   Bramble.ExecutionPolicy
         end
         for policy in (CpuSerial(), CpuThreaded())
-            @test _dot(policy, u, v, w) ≈ full
-            @test _dot_masked(policy, u, v, w, bits) ≈ masked
-            @test _dot_masked(policy, u, v, w, U) ≈ unioned
+            @test _dot(policy, u, _sw(v), w) ≈ full
+            @test _dot_masked(policy, u, _sw(v), w, bits) ≈ masked
+            @test _dot_masked(policy, u, _sw(v), w, U) ≈ unioned
         end
 
         msg(f) = sprint(showerror, try
@@ -505,20 +509,20 @@ using ..TestUtils: alloc_test, @test_allocs, MockDeviceArray
         catch e
             e
         end)
-        @test occursin("array has device locality", msg(() -> _dot(D, CpuSerial(), u, v, w)))
-        @test occursin("array has host locality", msg(() -> _dot(H, GpuKernel(), u, v, w)))
-        @test occursin("array has device locality", msg(() -> _dot_masked(D, CpuSerial(), u, v, w, bits)))
-        @test occursin("array has host locality", msg(() -> _dot_masked(H, GpuKernel(), u, v, w, bits)))
-        @test_throws ArgumentError _dot(D, CpuSerial(), u, v, w)
-        @test_throws ArgumentError _dot_masked(H, GpuKernel(), u, v, w, bits)
+        @test occursin("array has device locality", msg(() -> _dot(D, CpuSerial(), u, _sw(v), w)))
+        @test occursin("array has host locality", msg(() -> _dot(H, GpuKernel(), u, _sw(v), w)))
+        @test occursin("array has device locality", msg(() -> _dot_masked(D, CpuSerial(), u, _sw(v), w, bits)))
+        @test occursin("array has host locality", msg(() -> _dot_masked(H, GpuKernel(), u, _sw(v), w, bits)))
+        @test_throws ArgumentError _dot(D, CpuSerial(), u, _sw(v), w)
+        @test_throws ArgumentError _dot_masked(H, GpuKernel(), u, _sw(v), w, bits)
 
         # GpuKernel() derives DeviceLocality() from itself and reaches the device methods.
-        @test _dot(GpuKernel(), u, v, w) ≈ full
-        @test _dot_masked(GpuKernel(), u, v, w, bits) ≈ masked
-        @test _dot_masked(GpuKernel(), u, v, w, U) ≈ unioned
-        @test_throws DimensionMismatch _dot(D, GpuKernel(), u[1:3], v, w)
-        @test_throws DimensionMismatch _dot_masked(D, GpuKernel(), u, v[1:3], w, bits)
-        @test_throws DimensionMismatch _dot_masked(D, GpuKernel(), u, v, w[1:3], U)
+        @test _dot(GpuKernel(), u, _sw(v), w) ≈ full
+        @test _dot_masked(GpuKernel(), u, _sw(v), w, bits) ≈ masked
+        @test _dot_masked(GpuKernel(), u, _sw(v), w, U) ≈ unioned
+        @test_throws DimensionMismatch _dot(D, GpuKernel(), u[1:3], _sw(v), w)
+        @test_throws DimensionMismatch _dot_masked(D, GpuKernel(), u, _sw(v[1:3]), w, bits)
+        @test_throws DimensionMismatch _dot_masked(D, GpuKernel(), u, _sw(v), w[1:3], U)
     end
 
     # The CpuPolyester and GpuPolicy hooks error, naming what to load, when their extension is
@@ -595,8 +599,8 @@ using ..TestUtils: alloc_test, @test_allocs, MockDeviceArray
         v = [4.0, 5.0, 6.0]
         w = [2.0, 2.0, 2.0]
         mask = BitVector([true, false, true])
-        @inferred _dot(u, v, w)
-        @inferred _dot_masked(u, v, w, mask)
+        @inferred _dot(u, _sw(v), w)
+        @inferred _dot_masked(u, _sw(v), w, mask)
     end
 end
 

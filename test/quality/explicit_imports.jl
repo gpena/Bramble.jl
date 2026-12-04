@@ -187,12 +187,11 @@ using ThreadTeams: ThreadTeams
                 :_MF_NO_COLLECT,
                 :_mf_apply_parts!,
                 :_mf_host_ast,
-                # `_dot_band`, `_last_axis_chunks`, `_separable_line_band`,
-                # `_separable_block_band` (src/utils/linear_algebra.jl,
-                # src/space/inner_product.jl): the per-band bodies and the last-axis chunking of
-                # the dot product and the separable inner product, shared with the
-                # `CpuThreaded` methods so a `CpuPolyester` reduction cuts and sums identically.
-                :_dot_band,
+                # `_last_axis_chunks`, `_separable_line_band`, `_separable_block_band`
+                # (src/utils/linear_algebra.jl, src/space/inner_product.jl): the per-band
+                # bodies and the last-axis chunking of the separable inner product, shared
+                # with the `CpuThreaded` methods so a `CpuPolyester` reduction cuts and sums
+                # identically.
                 :_last_axis_chunks,
                 :_separable_line_band,
                 :_separable_block_band,
