@@ -158,9 +158,9 @@ function _pc_strain_tensor_session()
     return nothing
 end
 
-# The index shifts. A first call of a shift on a grid function costs about 40 ms, so the 2D
-# session applies one, `S₊ₕ[1](uₕ)`, through the vectorial alias. The other grid-function
-# shifts are left to first use.
+# The index shifts. A first call of a shift on a grid function costs 24 to 45 ms, so each
+# dimension applies one through the vectorial alias, `S₊ₕ[1](uₕ)` in 1D and 3D, and in 2D
+# `S₊ₕ[2](uₕ)` and `S₋ₕ[1](uₕ)` as well (#1435).
 #
 # The index shifts inside a form. The form session reaches no `ShiftNode` otherwise, only
 # `shift_op(id, 1, 1)` as a stencil that is never assembled. On a non-uniform mesh. Two
@@ -176,6 +176,7 @@ function _pc_shift_form_session(::Val{1})
     Wₕ = gridspace(mesh(domain(interval(0.0, 1.0)), 6, false))
     _pc_neighbour_sum(Wₕ, Val(1))
     _pc_shift_form(Wₕ, S₊ₓ)
+    S₊ₕ[1](element(Wₕ, 1.0))
     return nothing
 end
 
@@ -185,7 +186,10 @@ function _pc_shift_form_session(::Val{2})
     _pc_neighbour_sum(Wₕ, Val(1))
     _pc_shift_form(Wₕ, S₊ₓ)
     _pc_shift_form(Wₕ, S₊ᵧ)
-    S₊ₕ[1](element(Wₕ, 1.0))
+    uₕ = element(Wₕ, 1.0)
+    S₊ₕ[1](uₕ)
+    S₊ₕ[2](uₕ)
+    S₋ₕ[1](uₕ)
     return nothing
 end
 
@@ -193,6 +197,7 @@ function _pc_shift_form_session(::Val{3})
     X = box((0.0, 0.0, 0.0), (1.0, 1.0, 1.0))
     Wₕ = gridspace(mesh(domain(X), (4, 3, 3), (false, false, false)))
     _pc_shift_form(Wₕ, S₊₂)
+    S₊ₕ[1](element(Wₕ, 1.0))
     return nothing
 end
 
