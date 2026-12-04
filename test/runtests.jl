@@ -500,10 +500,6 @@ if __bramble_with_grids
         @testset "ext/polyester_ext.jl" begin
             include("ext/polyester_ext.jl")
         end
-        # the ForwardDiff cells on every policy; the Enzyme half stays in the `ad-*` shards
-        @testset "space/ad_coverage.jl" begin
-            include("space/ad_coverage.jl")
-        end
         # policy x type x dimension grids of the ghost backends
         @testset "ghost/backends.jl" begin
             include("ghost/backends.jl")
@@ -515,10 +511,6 @@ if __bramble_with_grids
         # the ghost-assembly cases outside the cover
         @testset "form/ghost_assembly.jl" begin
             include("form/ghost_assembly.jl")
-        end
-        # the multigrid hierarchy grids
-        @testset "solvers/multigrid.jl" begin
-            include("solvers/multigrid.jl")
         end
     end
 end

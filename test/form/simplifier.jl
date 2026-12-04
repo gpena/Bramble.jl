@@ -882,13 +882,8 @@ end
 _scaled_builder(b, c, W) = form(W, W, (u, v) -> c * inner₊(b(u), b(v)))
 _scaled_rows(∇, c, W) = form(W, W, (u, v) -> c * inner₊(∇(u), ∇(v)))
 
-# Each builder runs with `c = 2` and with `c = Ref(2.5)` on every push. The `2.5` and the
-# `-1` repeat the first and are drawn in `slow`; `grids` runs all. 3D runs from `slow` on.
 @testset "builder sums: scaled by type (#939)" begin
     asm(W, f) = Matrix(assemble(form(W, W, f)))
-    picked = _grid_sample("simplifier builders 1",
-        ((b, c) for b in (εₕ, divₘₕ) for c in (2.5, 2, -1, Ref(2.5))),
-        p -> p[2] isa Ref || p[2] === 2, 2)
     for D in (WITH_3D_TESTS ? (2, 3) : (2,))
         Ωₕ = mesh(domain(box(ntuple(_ -> 0.0, D), ntuple(_ -> 1.0, D))), ntuple(d -> 4 + d, D))
         W = gridspace(Ωₕ)^Val(D)
@@ -898,9 +893,10 @@ _scaled_rows(∇, c, W) = form(W, W, (u, v) -> c * inner₊(∇(u), ∇(v)))
             built = inner₊(builder(u), builder(v))
             @test built isa OperatorAdd
             res(x) = resolve_ast(x)
-            for (_, c) in filter(p -> p[1] === builder, picked)
-                c isa Union{Float64, Ref} &&
-                    @test _infers(_scaled_builder, (typeof(builder), typeof(c), typeof(W)))
+            for c in (2.5, Ref(2.5))
+                @test _infers(_scaled_builder, (typeof(builder), typeof(c), typeof(W)))
+            end
+            for c in (2.5, 2, -1, Ref(2.5))
                 c₀ = c isa Ref ? c[] : c
                 @test asm(W, (u, v) -> c * inner₊(builder(u), builder(v))) ≈
                       c₀ * asm(W, (u, v) -> inner₊(builder(u), builder(v)))
@@ -967,11 +963,7 @@ end
 _grad(u, v) = inner₊(∇ₕ(u), ∇ₕ(v))
 _fgrad(u, v) = inner₊(∇₊ₕ(u), ∇₊ₕ(v))
 
-# Same rule as the builder sums above: `c = 2` and `c = Ref(2.5)` on every push.
 @testset "gradient rows (#958)" begin
-    picked = _grid_sample("simplifier builders 2",
-        ((∇, c) for ∇ in (∇ₕ, ∇₊ₕ) for c in (2.5, 2, -1, Ref(2.5))),
-        p -> p[2] isa Ref || p[2] === 2, 2)
     for D in (WITH_3D_TESTS ? (2, 3) : (2,))
         Ωₕ = mesh(domain(box(ntuple(_ -> 0.0, D), ntuple(_ -> 1.0, D))), ntuple(d -> 4 + d, D))
         W = gridspace(Ωₕ)^Val(D)
@@ -986,9 +978,10 @@ _fgrad(u, v) = inner₊(∇₊ₕ(u), ∇₊ₕ(v))
             @test inner₊(∇(u), ∇(v); markers = (:boundary,)) ===
                   Bramble.restrict_to(:boundary, plain)
             res(x) = resolve_ast(x)
-            for (_, c) in filter(p -> p[1] === ∇, picked)
-                c isa Union{Float64, Ref} &&
-                    @test _infers(_scaled_rows, (typeof(∇), typeof(c), typeof(W)))
+            for c in (2.5, Ref(2.5))
+                @test _infers(_scaled_rows, (typeof(∇), typeof(c), typeof(W)))
+            end
+            for c in (2.5, 2, -1, Ref(2.5))
                 @test simplify_ast(res(c * built)) === simplify_ast(res(c * plain))
             end
         end

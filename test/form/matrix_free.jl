@@ -356,15 +356,7 @@ _mf_mat(a, dl) = dl === nothing ? assemble(a) : assemble(a; dirichlet = dl)
         push!(cases,
             ("fine trial, coarse-only label",
                 form(Wf, Wc, (u, v) -> innerₕ(πₕ(u), restrict_to(:aa, v)) + innerₕ(u, πₕ(v)))))
-        # `unit` runs every form on `CpuSerial` and one form (the coarse-only label, the #398
-        # case) on each threaded policy, so a form is compiled once per policy only there. The
-        # threaded bands stay covered by the fused sweeps above and `threaded_replay.jl`.
-        # `slow` adds a random draw from the rest and `grids` runs all of them
-        # (`TestUtils._grid_sample`, gpena/Bramble.jl#789).
-        policies = (Bramble.CpuSerial(), Parallel(), Bramble.CpuPolyester())
-        combos = [(name, a, p) for (name, a) in cases for p in policies]
-        incover(c) = c[3] isa Bramble.CpuSerial || c[1] == "fine trial, coarse-only label"
-        for (name, a, p) in _grid_sample("matrix-free local forms", combos, incover, 3)
+        for (name, a) in cases, p in (Bramble.CpuSerial(), Parallel(), Bramble.CpuPolyester())
 
             @testset "$name, $(nameof(typeof(p)))" begin
                 A = assemble(a)
