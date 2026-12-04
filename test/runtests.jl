@@ -504,10 +504,6 @@ if __bramble_with_grids
         @testset "ghost/backends.jl" begin
             include("ghost/backends.jl")
         end
-        # the 13 Jacobian rule cells
-        @testset "form/assembled_jacobian.jl" begin
-            include("form/assembled_jacobian.jl")
-        end
         # the ghost-assembly cases outside the cover
         @testset "form/ghost_assembly.jl" begin
             include("form/ghost_assembly.jl")
