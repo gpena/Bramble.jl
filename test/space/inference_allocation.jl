@@ -1,7 +1,9 @@
 module SpaceInferenceAllocationTests
 
 using Test
+using Random
 using Bramble
+using Bramble: polygon, polygon_spaces
 using Bramble: divₕ!, curlₕ!, Δₕ!, norm₊
 using Bramble: D₋ᵧ, D₋₂, D₋ₓ, Mᵧ, M₂, Mₓ, VectorElement, inner₊ᵧ, inner₊ₓ, jumpᵧ, jump₂
 using Bramble: jumpₓ, norminf
@@ -134,6 +136,34 @@ using ..TestUtils: alloc_test, WITH_3D_TESTS, @test_allocs
             @test_allocs divₕ!(v2, (uₕ2, uₕ2))
             @test_allocs div₊ₕ!(v2, (uₕ2, uₕ2))
             @test_allocs curlₕ!(v2, (uₕ2, uₕ2))
+        end
+    end
+
+    # #1069: every norm walks the leaves of the element once, so a ghost leaf, a composite of
+    # ghost spaces and a polygon trial space infer as a plain space does. Under `Serial()`
+    # the ghost ones allocate nothing; the polygon trial space builds its grid function on
+    # Ω̄ₕ, one vector of the mesh's size, and no more.
+    @testset "Ghost and polygon norms (#1069)" begin
+        Wg = gridspace(Ωₕ2; ghosts = :boundary)
+        ug = element(Wg)
+        ug .= range(0.0, 1.0; length = length(ug))
+        cg = element(Wg × Wg)
+        cg .= range(1.0, 2.0; length = length(cg))
+        Random.seed!(2)
+        octagon = [(1.0, 0.0), (3.0, 0.0), (4.0, 1.0), (4.0, 3.0), (3.0, 4.0), (1.0, 4.0),
+            (0.0, 3.0), (0.0, 1.0)]
+        Ωp = mesh(domain(interval(-1.0, 5.0) × interval(-1.0, 5.0), :P => polygon(octagon)),
+            (19, 19), (false, false))
+        U, _ = polygon_spaces(Ωp, :P, x -> 0.0)
+        up = Rₕ(U, x -> 1 + x[1] * x[2])
+        grid = alloc_test(similar, parent(up), npoints(Ωp))
+        for f in (normₕ, snorm₁ₕ, norm₁ₕ, norminf)
+            @test @inferred(f(ug)) isa Float64
+            @test @inferred(f(cg)) isa Float64
+            @test @inferred(f(up)) isa Float64
+            @test alloc_test(f, ug) == 0
+            @test alloc_test(f, cg) == 0
+            @test 0 < alloc_test(f, up) <= grid
         end
     end
 

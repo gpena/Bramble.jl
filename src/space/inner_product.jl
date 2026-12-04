@@ -431,20 +431,32 @@ error of a solve is `normₕ(element(U, u) - Rₕ(U, u_exact))`; the norm of
 `Bramble.lift(U, u)` would sum the (3.2) extension at the exterior nodes, which holds no
 value of the solution. The test space `W` throws an `ArgumentError`.
 """
-@inline normₕ(uₕ::VectorElement{<:ScalarGridSpace}) = sqrt(real(innerₕ(uₕ, uₕ)))
-@inline function normₕ(uₕ::VectorElement{<:CompositeGridSpace})
-    _checked_length(:normₕ, uₕ)
-    return sqrt(real(innerₕ(uₕ, uₕ)))
+@inline normₕ(uₕ::VectorElement) = sqrt(real(sum(_innerₕ_self, _measured_leaves(:normₕ, uₕ))))
+
+@inline _innerₕ_self(uₕ::VectorElement) = innerₕ(uₕ, uₕ)
+
+# What every norm reads of `uₕ`: one scalar grid function per leaf of its space, depth-first
+# (`components` flattens any nesting). A composite is sliced by offsets, so its length is
+# checked first. `op` names the norm in a refusal.
+@inline function _measured_leaves(op::Symbol, uₕ::VectorElement)
+    return map(leaf -> _measured(op, leaf), _norm_leaves(op, uₕ))
 end
 
-# A ghost space reads its physical nodes only, the first `npoints` degrees of freedom, with
-# the weights of the padded space, which are 0 at every ghost: the ghost values never enter.
-# A space whose degrees of freedom are not a grid function refuses (`_physical_values`).
-# A polygon trial space measures its grid function on Ω̄ₕ (`_polygon_element`).
-# A composite of ghost spaces sums the components' squares, as `norm₁ₕ` does.
-normₕ(uₕ::VectorElement{<:GhostGridSpace}) = sqrt(real(_normₕ_sq(uₕ)))
-normₕ(uₕ::VectorElement{<:_GhostCompositeSpace}) = sqrt(real(sum(
-    _normₕ_sq, components(_checked_length(:normₕ, uₕ)))))
+@inline _norm_leaves(op::Symbol, uₕ::VectorElement{<:CompositeGridSpace}) = components(_checked_length(op, uₕ))
+@inline _norm_leaves(::Symbol, uₕ::VectorElement) = (uₕ,)
+
+# The grid function a norm measures for one leaf. A plain leaf is itself. A ghost leaf is its
+# physical grid function on the plain space the ghost space stores (`_physical_element`), so
+# the ghost values never enter and its norms are those of the plain space, under any policy.
+# A space whose degrees of freedom are not a grid function refuses (`_physical_values`), a
+# moved mesh throws, and a polygon trial space gives its grid function on Ω̄ₕ
+# (`_polygon_element`). `normₕ` refuses a ghost element on device storage.
+@inline _measured(::Symbol, uₕ::VectorElement{<:ScalarGridSpace}) = uₕ
+@inline function _measured(op::Symbol, uₕ::VectorElement{<:GhostGridSpace})
+    op === :normₕ && locality(typeof(parent(_checked_length(op, uₕ)))) isa DeviceLocality &&
+        _throw_no_scalar_ghost_norm(parent(uₕ))
+    return _physical_element(op, uₕ)
+end
 
 # A composite or ghost element is sliced into components or cut to its physical values by
 # offsets alone, so a coefficient vector of another length than `ndofs` is refused first.
@@ -460,27 +472,12 @@ end
     "$op got a coefficient vector of length $L, but the space has $n degrees of freedom.",
 ))
 
-function _normₕ_sq(uₕ::VectorElement{<:GhostGridSpace})
-    _checked_length(:normₕ, uₕ)
-    locality(typeof(parent(uₕ))) isa DeviceLocality && _throw_no_scalar_ghost_norm(parent(uₕ))
-    if _is_polygon_trial(uₕ.space)
-        e = _polygon_element(uₕ)
-        return innerₕ(e, e)
-    end
-    u = _physical_values(:normₕ, uₕ)
-    w = weights(uₕ.space.padded, Innerh())   # throws once the mesh has moved
-    acc = zero(promote_type(eltype(uₕ), eltype(w)))
-    for (k, J) in enumerate(physical_indices(mesh(uₕ.space)))
-        @inbounds acc += conj(u[k]) * u[k] * w[J]
-    end
-    return acc
-end
-
 @noinline function _throw_no_scalar_ghost_norm(x)
     throw(
         ArgumentError(
-        "normₕ of a ghost-space element sums its physical nodes one at a time, which a " *
-        "device-backed element's scalar-indexing guard refuses; got a " *
+        "normₕ of a ghost-space element reads its physical nodes through a view, which " *
+        "the norm walks as host storage, one entry at a time, and a device-backed " *
+        "element's scalar-indexing guard refuses that; got a " *
         "$(nameof(typeof(x))): bring the element to the host first.",
     ),
     )
@@ -512,30 +509,18 @@ an element of a constrained composite, `constrained(Cₕ × Cₕ, relations)`, w
 names `Bramble.lift(Vₕ, parent(uₕ))`. The lifted grid function `Bramble.lift(Cₕ, u)` lives
 on the padded space, so `norminf` of it reads the whole padded box, ghosts included. On a
 composite of ghost spaces, `Cₕ × Cₕ` or `Cₕ^N`, it is the maximum over the components, each
-read so. On the trial space of
-[`Bramble.polygon_spaces`](@ref) it is the maximum over the interior nodes, the degrees of
-freedom, as for [`normₕ`](@ref).
+read so. After `change_points!` of `Ωₕ` a ghost element throws, as for the other norms. On
+the trial space of [`Bramble.polygon_spaces`](@ref) it is the maximum over the interior
+nodes, the degrees of freedom, as for [`normₕ`](@ref).
 
 See also: [`normₕ`](@ref), [`norm₁ₕ`](@ref)
 """
-@inline function norminf(uₕ::VectorElement)
+@inline norminf(uₕ::VectorElement) = maximum(_maxabs, _measured_leaves(:norminf, uₕ))
+
+@inline function _maxabs(uₕ::VectorElement)
     data = parent(uₕ)
     return mapreduce(abs, max, data; init = abs(zero(eltype(data))))
 end
-
-@inline function norminf(uₕ::VectorElement{<:GhostGridSpace})
-    _checked_length(:norminf, uₕ)
-    u = if _is_polygon_trial(uₕ.space)
-        view(parent(uₕ), 1:length(parent(uₕ)))
-    else
-        _physical_values(:norminf, uₕ)
-    end
-    return mapreduce(abs, max, u; init = abs(zero(eltype(u))))
-end
-
-# A flat composite of ghost spaces, `Cₕ × Cₕ` or `Cₕ^N`: its norms go component by component,
-# since the generic composite methods would read the ghosts of the concatenated vector.
-@inline norminf(uₕ::VectorElement{<:_GhostCompositeSpace}) = maximum(norminf, components(_checked_length(:norminf, uₕ)))
 
 @inline norminf(uₕ::NTuple{<:Any, VectorElement}) = maximum(norminf, uₕ)
 
@@ -1439,15 +1424,7 @@ grid function on Ω̄ₕ that [`normₕ`](@ref) reads, `uₕ` at the interior no
 boundary nodes: it sums every grid edge with both ends interior or on the boundary, and no
 edge joins an interior node to an exterior one.
 """
-@inline snorm₁ₕ(uₕ::VectorElement{<:ScalarGridSpace}) = sqrt(real(_snorm₁ₕ_sq(uₕ)))
-@inline snorm₁ₕ(uₕ::VectorElement{<:CompositeGridSpace}) = sqrt(real(_snorm₁ₕ_sq(_checked_length(:snorm₁ₕ, uₕ))))
-snorm₁ₕ(uₕ::VectorElement{<:GhostGridSpace}) = sqrt(real(_snorm₁ₕ_sq(uₕ)))
-
-# Squared seminorm summed over the leaves, so the composite never takes a root per
-# component.
-@inline _snorm₁ₕ_sq(uₕ::VectorElement{<:CompositeGridSpace}) = sum(
-    _snorm₁ₕ_sq, components(uₕ))
-_snorm₁ₕ_sq(uₕ::VectorElement{<:GhostGridSpace}) = _snorm₁ₕ_sq(_physical_element(:snorm₁ₕ, uₕ))
+@inline snorm₁ₕ(uₕ::VectorElement) = sqrt(real(sum(_snorm₁ₕ_sq, _measured_leaves(:snorm₁ₕ, uₕ))))
 
 """
     norm₁ₕ(uₕ::VectorElement) -> Number
@@ -1473,20 +1450,11 @@ On a [`GhostGridSpace`](@ref) it is the norm of the physical grid function, as f
 norm of the product space of those grid functions. On the trial space of
 [`Bramble.polygon_spaces`](@ref) it reads the nodes of Ω̄ₕ, as `normₕ` and `snorm₁ₕ` do.
 """
-@inline norm₁ₕ(uₕ::VectorElement{<:ScalarGridSpace}) = sqrt(real(innerₕ(uₕ, uₕ) + _snorm₁ₕ_sq(uₕ)))
-@inline function norm₁ₕ(uₕ::VectorElement{<:CompositeGridSpace})
-    _checked_length(:norm₁ₕ, uₕ)
-    return sqrt(real(innerₕ(uₕ, uₕ) + _snorm₁ₕ_sq(uₕ)))
-end
-norm₁ₕ(uₕ::VectorElement{<:GhostGridSpace}) = sqrt(real(_norm₁ₕ_sq(uₕ)))
-function norm₁ₕ(uₕ::VectorElement{<:_GhostCompositeSpace})
-    sqrt(real(sum(
-        _norm₁ₕ_sq, components(_checked_length(:norm₁ₕ, uₕ)))))
-end
-
-function _norm₁ₕ_sq(uₕ::VectorElement{<:GhostGridSpace})
-    e = _physical_element(:norm₁ₕ, uₕ)
-    return innerₕ(e, e) + _snorm₁ₕ_sq(e)
+@inline function norm₁ₕ(uₕ::VectorElement)
+    # Every leaf's squared norm, then every leaf's squared seminorm: the order of the plain
+    # composite's `innerₕ(uₕ, uₕ)` and seminorm, which a ghost composite now matches.
+    e = _measured_leaves(:norm₁ₕ, uₕ)
+    return sqrt(real(sum(_innerₕ_self, e) + sum(_snorm₁ₕ_sq, e)))
 end
 
 # The physical grid function of a ghost element: its first `npoints` degrees of freedom, a
