@@ -500,5 +500,13 @@ if __bramble_with_grids
         @testset "ext/polyester_ext.jl" begin
             include("ext/polyester_ext.jl")
         end
+        # policy x type x dimension grids of the ghost backends
+        @testset "ghost/backends.jl" begin
+            include("ghost/backends.jl")
+        end
+        # the ghost-assembly cases outside the cover
+        @testset "form/ghost_assembly.jl" begin
+            include("form/ghost_assembly.jl")
+        end
     end
 end
