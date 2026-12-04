@@ -48,9 +48,8 @@ end
 Source constraint carrier for boundary values `g(x, t, p)`, evaluated at each step through
 `(dm::DomainMarkers)(t, p)` -- the same residual `p` [`semidiscretize`](@ref)'s `(du, u, p,
 t)` call receives and, until now, never used. Kept as a separate carrier from
-[`TimeDependentConstraints`](@ref) rather than a `p === nothing` branch inside it, matching
-[`EvaluatedParametricDomainMarkers`](@ref)'s own reason for existing alongside
-[`EvaluatedDomainMarkers`](@ref).
+[`TimeDependentConstraints`](@ref) rather than a `p === nothing` branch inside it, so the
+method is picked by type.
 """
 struct TimeParamDependentConstraints{C}
     constraints::C
@@ -74,12 +73,12 @@ const _ValueConstraints = Union{
 # take. So a set holding both kinds throws here, at construction.
 # A time-dependent set is stored with each verdict in its markers (`_classify_conditions`),
 # so the per-step `conditions` reads it and folds for typed callbacks too.
-@inline _dirichlet_is_time_dependent(constraints::ConstraintMarkers) = any(m -> !_is_spatial(identifier(m)), conditions(constraints))
+@inline _dirichlet_is_time_dependent(constraints::DomainMarkers) = any(m -> !_is_spatial(identifier(m)), conditions(constraints))
 
-@inline _dirichlet_is_time_param_dependent(constraints::ConstraintMarkers) = any(
+@inline _dirichlet_is_time_param_dependent(constraints::DomainMarkers) = any(
     m -> _accepts(identifier(m), Val(3)), conditions(constraints))
 
-function _validate_dirichlet_arity_mix(constraints::ConstraintMarkers)
+function _validate_dirichlet_arity_mix(constraints::DomainMarkers)
     conds = conditions(constraints)
     parametric = filter(m -> _accepts(identifier(m), Val(3)), conds)
     isempty(parametric) && return nothing
@@ -103,7 +102,7 @@ end
 # `_accepts` sees a typed method only when no arity has an untyped one, so `g(x)` beside a
 # typed `g(x::Real, t::Real)` would be read as spatial and drop `t`. That case is refused
 # (`_validate_hidden_typed_arity`, geometry/marker.jl).
-function _validate_dirichlet_arity_known(constraints::ConstraintMarkers)
+function _validate_dirichlet_arity_known(constraints::DomainMarkers)
     for m in conditions(constraints)
         f = identifier(m)
         (_accepts(f, Val(1)) || _accepts(f, Val(2)) || _accepts(f, Val(3))) || throw(

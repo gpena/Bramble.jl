@@ -863,7 +863,7 @@ end
 @inline _dirichlet_probed_eltype(::Nothing, space, components, T) = T
 
 function _dirichlet_probed_eltype(
-        dirichlet_conditions::ConstraintMarkers, space, components, T
+        dirichlet_conditions::DomainMarkers, space, components, T
 )
     leaves = _leaves_of(space)
     _validate_dirichlet_components(components, length(leaves))

@@ -596,7 +596,7 @@ function dirichlet_bc!(A::AbstractMatrix, Vₕ::_GhostCompositeSpace, labels::Sy
 end
 
 function dirichlet_bc!(v::AbstractVector, Vₕ::_GhostCompositeSpace,
-        bcs::Union{ConstraintMarkers, EvaluatedParametricDomainMarkers}, labels::Symbol...;
+        bcs::DomainMarkers, labels::Symbol...;
         components = nothing)
     leaves = leaf_spaces_offsets(Vₕ)
     _check_component_rows(leaves, nothing, labels, components)
@@ -615,7 +615,7 @@ function dirichlet_bc!(::AbstractMatrix, ::ConstrainedCompositeSpace, labels::Sy
     return _throw_whole_rows(labels)
 end
 function dirichlet_bc!(::AbstractVector, ::ConstrainedCompositeSpace,
-        ::Union{ConstraintMarkers, EvaluatedParametricDomainMarkers}, labels::Symbol...;
+        ::DomainMarkers, labels::Symbol...;
         components = nothing)
     return _throw_whole_rows(labels)
 end
