@@ -101,7 +101,6 @@ using ThreadTeams: ThreadTeams
                 # masked-index iterator. None is public, and none should be.
                 :MarkedIndicesUnion,
                 :_band_range,
-                :_reduce_or_chunk,
                 :_mask_word,
                 :_mask_nwords,
                 :_mask_length,
