@@ -2595,7 +2595,14 @@ end
 # (gpena/Bramble.jl#1307).
 @testset "Inf coefficient, shifted restriction" begin
     taps = (Bramble.D₊ₓ, D₋ₓ, Bramble.D̽ₓ, Dcₓ, Bramble.Mcₓ, Bramble.jumpₓ, Bramble.S₊ₓ)
-    for uniform in (false, true)
+    # Each tap compiles its own form on each side, so the cover takes every tap once, with
+    # both sides and both mesh kinds among them. The rest are drawn in `slow` and all run
+    # in `grids` (`TestUtils._grid_sample`).
+    refusal_cover = Set([(false, 1, :trial), (true, 2, :test), (false, 3, :test),
+        (true, 4, :trial), (false, 5, :trial), (true, 6, :test), (false, 7, :test)])
+    refusal_rows = [(uniform, k, side) for uniform in (false, true)
+                    for k in eachindex(taps) for side in (:trial, :test)]
+    for (uniform, k, side) in _grid_sample("bilinear refusals", refusal_rows, in(refusal_cover), 2)
         m = 9
         W = gridspace(mesh(domain(interval(0.0, 1.0)), m, uniform))
         κ_inf = element(W)
@@ -2603,19 +2610,17 @@ end
         κ_fin = element(W)
         κ_fin .= 2.0
         x = collect(1.0:m)
-        for op in taps
-            on_trial(κ) = form(W, W, (u, v) -> innerₕ(op(restrict_to(:interior, κ * u)), v))
-            on_test(κ) = form(W, W, (u, v) -> innerₕ(u, op(restrict_to(:interior, κ * v))))
-            for build in (on_trial, on_test)
-                fa, fb = build(κ_inf), build(κ_fin)
-                A, B = assemble(fa), assemble(fb)
-                @test isequal(A, B)
-                @test !iszero(B)
-                y = mul!(zeros(m), matrix_free_operator(fa), x)
-                @test isequal(y, mul!(zeros(m), matrix_free_operator(fb), x))
-                @test y ≈ B * x
-            end
-        end
+        op = taps[k]
+        on_trial(κ) = form(W, W, (u, v) -> innerₕ(op(restrict_to(:interior, κ * u)), v))
+        on_test(κ) = form(W, W, (u, v) -> innerₕ(u, op(restrict_to(:interior, κ * v))))
+        build = side === :trial ? on_trial : on_test
+        fa, fb = build(κ_inf), build(κ_fin)
+        A, B = assemble(fa), assemble(fb)
+        @test isequal(A, B)
+        @test !iszero(B)
+        y = mul!(zeros(m), matrix_free_operator(fa), x)
+        @test isequal(y, mul!(zeros(m), matrix_free_operator(fb), x))
+        @test y ≈ B * x
     end
 end
 

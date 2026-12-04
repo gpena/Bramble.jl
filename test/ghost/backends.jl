@@ -13,9 +13,20 @@ import Bramble
 using Polyester
 using SparseArrays: SparseMatrixCSC
 
-using ..TestUtils: TEST_DIMS, WITH_SLOW_TESTS
+using ..TestUtils: TEST_DIMS, WITH_SLOW_TESTS, _grid_sample
 
 const POLICIES = (Bramble.CpuSerial(), Bramble.CpuThreaded(), Bramble.CpuPolyester())
+const TYPES = (Float64, Float32)
+
+# The policy × type × dimension combinations of a loop, as a vector of tuples.
+backend_cases(dims) = [(pol, T, D) for pol in POLICIES for T in TYPES for D in dims]
+
+# The cover of `backend_cases`: a combination is in when its policy's index in `POLICIES`
+# is the type's index in `TYPES` plus the dimension, wrapped into 1:3. Each policy, each
+# type and each dimension then runs at least once, in 4 combinations of 12 in 1D and 2D.
+function policy_cover(pol, T, D)
+    return findfirst(==(pol), POLICIES) == mod1(findfirst(==(T), TYPES) + D, 3)
+end
 
 # Non-uniform meshes of 7, 6 and 5 points per axis, on [0, 1], [0, 2] and [0, 3].
 function backend_mesh(be, ::Type{T}, D) where {T}
@@ -47,7 +58,10 @@ function neumann_relations(names)
 end
 
 @testset "Ghost spaces keep the backend" begin
-    for pol in POLICIES, T in (Float64, Float32), D in TEST_DIMS
+    # The `policy_cover` combinations; the nightly run adds 4 more.
+    cases = _grid_sample("ghost backends 1", backend_cases(TEST_DIMS),
+        c -> policy_cover(c...), 4)
+    for (pol, T, D) in cases
         be = make_backend(T, pol)
         Ω = backend_mesh(be, T, D)
         @testset "$(nameof(typeof(pol))) $T $(D)D" begin
@@ -124,7 +138,10 @@ end
 end
 
 @testset "Mesh edits keep the backend" begin
-    for pol in POLICIES, T in (Float64, Float32), D in (1, 2)
+    # The `policy_cover` combinations; the nightly run adds 4 more.
+    cases = _grid_sample("ghost backends 2", backend_cases((1, 2)),
+        c -> policy_cover(c...), 4)
+    for (pol, T, D) in cases
         be = make_backend(T, pol)
         Ω = backend_mesh(be, T, D)
         W = gridspace(Ω; ghosts = :boundary)
@@ -187,7 +204,13 @@ function answers_as(s, G)
 end
 
 @testset "A ghost mesh has an immutable walk state" begin
-    for pol in POLICIES, T in (Float64, Float32), D in TEST_DIMS, ghosts in state_ghosts(D)
+    # The cover above, with the ghosts' index in `state_ghosts` the type's index in `TYPES`,
+    # so both ghost choices run in every dimension.
+    cases = [(pol, T, D, ghosts) for (pol, T, D) in backend_cases(TEST_DIMS)
+             for ghosts in state_ghosts(D)]
+    incover = ((pol, T, D, ghosts),) -> policy_cover(pol, T, D) &&
+        ghosts == state_ghosts(D)[findfirst(==(T), TYPES)]
+    for (pol, T, D, ghosts) in _grid_sample("ghost backends 3", cases, incover, 4)
         @testset "$(nameof(typeof(pol))) $T $(D)D $ghosts" begin
             Ω = backend_mesh(make_backend(T, pol), T, D)
             G = mesh(gridspace(Ω; ghosts = ghosts))
@@ -214,7 +237,10 @@ end
 end
 
 @testset "Ghost constructors are inferable" begin
-    for pol in POLICIES, T in (Float64, Float32), D in TEST_DIMS
+    # The `policy_cover` combinations; the nightly run adds 4 more.
+    cases = _grid_sample("ghost backends 4", backend_cases(TEST_DIMS),
+        c -> policy_cover(c...), 4)
+    for (pol, T, D) in cases
         be = make_backend(T, pol)
         Ω = backend_mesh(be, T, D)
         @test @inferred(Bramble.GhostMesh(Ω; ghosts = :boundary)) isa Bramble.GhostMesh

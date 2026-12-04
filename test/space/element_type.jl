@@ -9,8 +9,7 @@ using Bramble: norminf, spacings
 import Bramble: diff₋ₓ, diff₊ₓ, D₊ₓ, ∇₊ₕ, M₊ₓ, M₊ᵧ
 using SparseArrays
 using ForwardDiff
-include("kronecker_oracle.jl")
-using .KroneckerOracle: kronecker_operator_matrix
+using ..TestUtils.KroneckerOracle: kronecker_operator_matrix
 using Polyester: @batch
 using Bramble: CpuSerial, CpuThreaded, CpuPolyester
 using Bramble: divₕ, div₊ₕ, divcₕ, diṽₕ, div̽ₕ, curlₕ, curl₊ₕ, curlcₕ, curl̃ₕ, curl̽ₕ

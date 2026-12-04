@@ -18,7 +18,7 @@ using Bramble: D₋ₓ, D₋ᵧ, D₋₂, D₊ₓ, D₊ᵧ, D₊₂, Dcₓ, Dc�
 using LinearAlgebra: Diagonal, norm, transpose, ×
 using SparseArrays: SparseMatrixCSC, sparse, spzeros
 using ForwardDiff: Dual
-using ..TestUtils: WITH_3D_TESTS
+using ..TestUtils: WITH_3D_TESTS, _grid_sample
 
 isdefined(Main, :GhostOracle1D) ||
     Base.include(Main, joinpath(pkgdir(Bramble), "test", "ghost", "GhostOracle1D.jl"))
@@ -624,41 +624,63 @@ end
 
 # --- O6: operator rows read the ghost at a ghosted facet ------------------------------ #
 
-@testset "1D operator rows against oracle" begin
-    for kind in (:random, :graded), ghosts in (:boundary, (:xmin,), (:xmax,))
+# Each family runs on a random or a graded mesh, under each of the ghost sets `:boundary`,
+# `(:xmin,)` and `(:xmax,)`. The cover runs every family once, with the mesh kind and the
+# ghost set below: each ghost set gets a family that reads it (a single facet is covered
+# here and nowhere else) and one that does not, and each mesh kind runs under each ghost
+# set. The rest are drawn in `slow` and all run in `grids` (`TestUtils._grid_sample`).
+const COVER_1D = (D₋ = (:random, (:xmin,)), M₋ = (:graded, (:xmin,)),
+    jump = (:random, (:xmin,)), D₊ = (:graded, (:xmax,)), M₊ = (:random, (:xmax,)),
+    D̃ = (:graded, (:xmax,)), Dc = (:random, :boundary), D̽ = (:graded, :boundary),
+    D̃D₋ = (:random, :boundary), depth4 = (:graded, :boundary))
 
+@testset "1D operator rows against oracle" begin
+    rows = [(kind, ghosts, name) for kind in (:random, :graded)
+            for ghosts in (:boundary, (:xmin,), (:xmax,)) for name in FAMILIES]
+    for (kind, ghosts, name) in _grid_sample("ghost assembly 1d", rows,
+        r -> COVER_1D[r[3]] == (r[1], r[2]), 5)
         Ω = O1.make_mesh(kind, 0)
         n = length(points(Ω))
         P1 = extended_operators(Ω)
         Wg = gridspace(Ω; ghosts = ghosts)
         named = astuple(ghosts)
-        for name in FAMILIES
-            A = assembled(Wg, family(name, 1))
-            R = reference_rows(Ω, ghosts, name, 1, P1)
-            @test relerr(A, R) <= tol
-            # the facet row reads its ghost, the last DOF column(s)
-            g = n + 1
-            if :xmin in named
-                name in READS_MIN && @test A[1, g] != 0
-                g += 1
-            end
-            :xmax in named && name in READS_MAX && @test A[n, g] != 0
+        A = assembled(Wg, family(name, 1))
+        R = reference_rows(Ω, ghosts, name, 1, P1)
+        @test relerr(A, R) <= tol
+        # the facet row reads its ghost, the last DOF column(s)
+        g = n + 1
+        if :xmin in named
+            name in READS_MIN && @test A[1, g] != 0
+            g += 1
         end
+        :xmax in named && name in READS_MAX && @test A[n, g] != 0
     end
 end
 
+# The family loop of the nD testsets samples (mesh kind, ghost set, axis, family). The cover
+# gives family number i (in `FAMILIES`) the ghost set mod1(i, #ghost sets), the axis
+# mod1(i, D) and the mesh kind mod1(cld(i, 3), #kinds). So every family, ghost set and axis
+# runs, and in 2D each ghost set-axis pair does too, over families 1 to 6; each kind runs
+# under each ghost set and each axis. The rest are drawn in `slow` and all run in `grids`
+# (`TestUtils._grid_sample`).
 function nd_rows_testset(D, kinds, ghost_sets)
+    rows = [(kind, ghosts, d, name) for kind in kinds for ghosts in ghost_sets
+            for d in 1:D for name in FAMILIES]
+    function incover((kind, ghosts, d, name))
+        i = findfirst(==(name), FAMILIES)
+        return ghosts == ghost_sets[mod1(i, length(ghost_sets))] && d == mod1(i, D) &&
+               kind == kinds[mod1(cld(i, 3), length(kinds))]
+    end
+    for (kind, ghosts, d, name) in _grid_sample("ghost assembly nd", rows, incover, 10)
+        Ω = O.make_mesh(kind, 0; dim = D)
+        Wg = gridspace(Ω; ghosts = ghosts)
+        A = assembled(Wg, family(name, d))
+        @test relerr(A, reference_rows(Ω, ghosts, name, d, axis_operators(Ω, d))) <= tol
+    end
     for kind in kinds, ghosts in ghost_sets
 
         Ω = O.make_mesh(kind, 0; dim = D)
         Wg = gridspace(Ω; ghosts = ghosts)
-        for d in 1:D
-            P1 = axis_operators(Ω, d)
-            for name in FAMILIES
-                A = assembled(Wg, family(name, d))
-                @test relerr(A, reference_rows(Ω, ghosts, name, d, P1)) <= tol
-            end
-        end
         # Δ as the sum over axes: a corner of a ghosted and an unghosted facet reads one
         # ghost and truncates along the other axis
         L = u -> sum(d -> D̃_(d)(D₋_(d)(u)), 1:D)

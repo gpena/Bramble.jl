@@ -9,8 +9,7 @@ using Random
 using SparseArrays
 using ..TestUtils: TEST_DIMS
 
-include("kronecker_oracle.jl")
-using .KroneckerOracle: shift
+using ..TestUtils.KroneckerOracle: shift
 
 # The index shifts: `S₊(u)ᵢ = u_{i+1}`, `S₋(u)ᵢ = u_{i-1}`, one grid
 # point along a direction, with 0 where the neighbour is off the grid. The reference below

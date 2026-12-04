@@ -13,7 +13,7 @@ using DifferentiationInterface: AutoForwardDiff
 import DifferentiationInterface as DI
 using Random
 using ..TestUtils: MG_SEED, TEST_DIMS, WITH_3D_TESTS, ZeroBasedVector, _mg_jitter_mesh, _mg_spd,
-                   _mg_transfer_meshes, alloc_ok, OPTIMIZED
+                   _mg_transfer_meshes, alloc_ok, OPTIMIZED, _grid_sample
 
 # Geometric multigrid. Meshes are non-uniform throughout: on a uniform
 # mesh rebuilding each level from the domain would nest too, and hide a hierarchy that does
@@ -608,8 +608,14 @@ _mg_dense_inverse(P) = (n = first(size(P)); reduce(hcat, [P \ [Float64(i == j) f
     W = gridspace(Ωf)
     n = ndofs(W)
     x0, b = randn(n), randn(n)
-    for cyc in (:V, :W, :FMG), sm in (op -> chebyshev_smoother(op), op -> red_black_gauss_seidel(op))
-
+    # Unit runs one smoother per cycle, and each smoother under some cycle; nightly adds one
+    # more pair, and the grids group (Weekly) every pair.
+    smoothers = (cheb = op -> chebyshev_smoother(op), rb = op -> red_black_gauss_seidel(op))
+    cover = ((:V, :cheb), (:W, :rb), (:FMG, :cheb))
+    grid = Iterators.product((:V, :W, :FMG), (:cheb, :rb))
+    combos = _grid_sample("multigrid cycles", grid, in(cover), 1)
+    for (cyc, smn) in combos
+        sm = smoothers[smn]
         P = gmg_preconditioner(_mg_spd, Ωf; cycle = cyc, smoother = sm)
         @test _mg_ldalloc(zeros(n), P, b) == 0
         y = P \ b
