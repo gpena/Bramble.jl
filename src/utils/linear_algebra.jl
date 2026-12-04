@@ -978,13 +978,11 @@ end
 #===========================================================================#
 # Device reductions (gpena/Bramble.jl#94, #174).
 #
-# Every policy, CPU or GPU, reaches the generic `ExecutionPolicy` method below. It derives
-# locality from the policy itself -- `locality(::CpuPolicy) = HostLocality()`,
-# `locality(::GpuPolicy) = DeviceLocality()` (`src/utils/backend.jl`) -- the same
-# "legality first, strategy second" shape `_sweep_for!` uses, so the actual device
-# implementation keys on `DeviceLocality`, never on `GpuPolicy` alone: a call site that
-# later starts passing a `Locality` directly (as `_device_project!` now does, gpena/Bramble.jl#298)
-# would still reach it.
+# `_dot` and `_dot_masked` dispatch on the policy alone: each policy has its own method, the
+# host ones below, the `GpuPolicy` ones in `src/space/inner_product.jl`. The locality comes
+# from the policy (`locality(::CpuPolicy) = HostLocality()`, `locality(::GpuPolicy) =
+# DeviceLocality()`, `src/utils/backend.jl`), so the pair is always `(Host, Cpu)` or
+# `(Device, Gpu)` and no mismatched pair exists to throw on.
 #
 # No `@kernel` is needed for either reduction: `GPUArrays` already provides `sum` and
 # broadcasting over device arrays, so the weighted sum is one broadcasted reduction rather
@@ -997,14 +995,15 @@ end
 """
     _dot(policy::ExecutionPolicy, u, w, v) -> Number
 
-Policy-dispatched [`_dot`](@ref): derives the locality from `policy` and dispatches on the
-pair. The weight is a `SeparableWeights`, whose methods are in `src/space/inner_product.jl`.
-On the host, [`CpuSerial`](@ref) reaches the serial method, [`CpuThreaded`](@ref) reaches
-`_threaded_dot`, [`CpuPolyester`](@ref) reaches [`_batch_dot`](@ref) and
-[`CpuThreadTeams`](@ref) runs `_threaded_dot`'s bands on the team; a [`GpuPolicy`](@ref)
-reaches the device methods.
+Policy-dispatched [`_dot`](@ref), one method per policy. The weight is a `SeparableWeights`,
+whose methods are in `src/space/inner_product.jl`. [`CpuSerial`](@ref) reaches the serial
+method, [`CpuThreaded`](@ref) reaches `_threaded_dot`, [`CpuPolyester`](@ref) reaches
+[`_batch_dot`](@ref) and [`CpuThreadTeams`](@ref) runs `_threaded_dot`'s bands on the team; a
+[`GpuPolicy`](@ref) reaches the device methods.
 """
-@inline _dot(policy::ExecutionPolicy, u, w, v) = _dot(locality(policy), policy, u, w, v)
+@inline _dot(::CpuSerial, u, w, v) = _dot(u, w, v)
+@inline _dot(::CpuThreaded, u, w, v) = _threaded_dot(u, w, v)
+@noinline _dot(::CpuPolyester, u, w, v) = _late(_batch_dot, u, w, v)
 
 """
     _dot_masked(policy::ExecutionPolicy, u, w, v, mask) -> Number
@@ -1012,26 +1011,12 @@ reaches the device methods.
 Policy-dispatched [`_dot_masked`](@ref): as [`_dot`](@ref)`(policy, u, w, v)`, with the serial
 masked method, [`_threaded_dot_masked`](@ref) and [`_batch_dot_masked`](@ref) on the host.
 """
-@inline _dot_masked(policy::ExecutionPolicy, u, w, v, mask) = _dot_masked(
-    locality(policy), policy, u, w, v, mask)
-
-# Completes the `(Locality, ExecutionPolicy)` dispatch the methods above open, the same
-# shape `_sweep_for!` already uses: the `HostLocality` methods below are the whole CPU side
-# (reached through the policy-level methods, or by a caller passing a locality), the
-# `DeviceLocality`/`GpuPolicy` methods after them are the device side, and the catch-all at
-# the end of this file throws via `_throw_locality_mismatch` for the two mismatched
-# pairings. Without these, `report_package` only sees the `(DeviceLocality, GpuPolicy)`
-# case and flags the rest as unreachable dispatch.
-@inline _dot(::HostLocality, ::CpuSerial, u, w, v) = _dot(u, w, v)
-@inline _dot(::HostLocality, ::CpuThreaded, u, w, v) = _threaded_dot(u, w, v)
-@noinline _dot(::HostLocality, ::CpuPolyester, u, w, v) = _late(_batch_dot, u, w, v)
-
-@inline _dot_masked(::HostLocality, ::CpuSerial, u, w, v, mask) = _dot_masked(u, w, v, mask)
-@inline _dot_masked(::HostLocality, ::CpuThreaded, u, w, v, mask) = _threaded_dot_masked(u, w, v, mask)
-@noinline _dot_masked(::HostLocality, ::CpuPolyester, u, w, v, mask) = _late(_batch_dot_masked, u, w, v, mask)
+@inline _dot_masked(::CpuSerial, u, w, v, mask) = _dot_masked(u, w, v, mask)
+@inline _dot_masked(::CpuThreaded, u, w, v, mask) = _threaded_dot_masked(u, w, v, mask)
+@noinline _dot_masked(::CpuPolyester, u, w, v, mask) = _late(_batch_dot_masked, u, w, v, mask)
 
 # `_threaded_dot_masked` with its bands on the team, for a vector or `SeparableWeights` weight.
-@noinline function _dot_masked(::HostLocality, ::CpuThreadTeams, u, w, v, mask)
+@noinline function _dot_masked(::CpuThreadTeams, u, w, v, mask)
     (length(u) == length(w) == length(v) == _mask_length(mask)) ||
         _throw_dot_dim_error(length(u), length(w), length(v), _mask_length(mask))
     T = promote_type(eltype(u), eltype(w), eltype(v))
@@ -1041,9 +1026,3 @@ masked method, [`_threaded_dot_masked`](@ref) and [`_batch_dot_masked`](@ref) on
         1:_mask_nwords(mask), nchunks)
     return sum(partials)
 end
-
-# The `_sweep_for!` catch-all's counterpart: a locality/policy pairing neither the host nor
-# the device methods above claim (a device destination under a `CpuPolicy`, or a host one
-# under a `GpuPolicy`) names which half disagreed instead of falling through to a `MethodError`.
-@noinline _dot(loc::Locality, policy, u, v, w) = _throw_locality_mismatch(loc, policy)
-@noinline _dot_masked(loc::Locality, policy, u, v, w, mask) = _throw_locality_mismatch(loc, policy)

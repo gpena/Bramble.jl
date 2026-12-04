@@ -306,18 +306,13 @@ end
 # (src/utils/linear_algebra.jl): a `CpuPolicy` reaches the host loop above unchanged, whatever
 # its concrete flavour, since `_surface_sum` above does no threading of its own; a `GpuPolicy`
 # reaches the device method below instead of scalar-indexing `u`/`v` and `half_spacings`.
-@inline _surface_sum(policy::ExecutionPolicy, Ωₕ, mask, u, v) = _surface_sum(
-    locality(policy), policy, Ωₕ, mask, u, v)
-
-@inline _surface_sum(::HostLocality, ::CpuSerial, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
-@inline _surface_sum(::HostLocality, ::CpuThreaded, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
-@inline _surface_sum(::HostLocality, ::CpuPolyester, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
-@inline _surface_sum(::HostLocality, ::CpuThreadTeams, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
-
-@noinline _surface_sum(loc::Locality, policy, Ωₕ, mask, u, v) = _throw_locality_mismatch(loc, policy)
+@inline _surface_sum(::CpuSerial, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
+@inline _surface_sum(::CpuThreaded, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
+@inline _surface_sum(::CpuPolyester, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
+@inline _surface_sum(::CpuThreadTeams, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
 
 """
-    _surface_sum(::DeviceLocality, ::GpuPolicy, Ωₕ, mask, u, v) -> Number
+    _surface_sum(::GpuPolicy, Ωₕ, mask, u, v) -> Number
 
 Device counterpart of [`_surface_sum`](@ref) above: a canonical face (or a union of them) is
 a set of at most `2D` axis-aligned `(D-1)`-dimensional slices of the grid, so the CPU walk
@@ -339,7 +334,7 @@ faces' contributions, which is the intended, non-double-counting definition docu
 `_face_mask`.
 """
 @noinline function _surface_sum(
-        ::DeviceLocality, ::GpuPolicy, Ωₕ::AbstractMeshType{D}, mask,
+        ::GpuPolicy, Ωₕ::AbstractMeshType{D}, mask,
         u::AbstractVector, v::AbstractVector
 ) where {D}
     dims = npoints(Ωₕ, Tuple)
@@ -738,7 +733,7 @@ end
 # `_last_axis_chunks` can return fewer blocks than threads, so the surplus sums are zeroed
 # first, as `CpuThreaded`'s fresh buffer has them.
 @noinline function _dot(
-        ::HostLocality, ::CpuThreadTeams, u::AbstractVector, w::SeparableWeights{D, <:Any, VT},
+        ::CpuThreadTeams, u::AbstractVector, w::SeparableWeights{D, <:Any, VT},
         v::AbstractVector
 ) where {D, VT}
     locality(VT) isa DeviceLocality && _throw_device_scalar_weights()
@@ -798,14 +793,14 @@ end
 end
 
 """
-    _dot(::DeviceLocality, ::GpuPolicy, u, w::SeparableWeights, v) -> Number
+    _dot(::GpuPolicy, u, w::SeparableWeights, v) -> Number
 
 The device counterpart of [`_dot`](@ref)`(u, w::SeparableWeights, v)` above: the weight
 tensor is materialized once via `_separable_weights_full`, then the product with
 `u` and `v` (reshaped to the grid's own `dims`, not copied) is one broadcasted reduction.
 """
 @noinline function _dot(
-        ::DeviceLocality, ::GpuPolicy, u::AbstractVector, w::SeparableWeights{D}, v::AbstractVector
+        ::GpuPolicy, u::AbstractVector, w::SeparableWeights{D}, v::AbstractVector
 ) where {D}
     n = length(w)
     (length(u) == n == length(v)) || _throw_dot_dim_error(length(u), n, length(v))
@@ -815,14 +810,14 @@ tensor is materialized once via `_separable_weights_full`, then the product with
 end
 
 """
-    _dot_masked(::DeviceLocality, ::GpuPolicy, u, w::SeparableWeights, v, mask::BitVector) -> Number
+    _dot_masked(::GpuPolicy, u, w::SeparableWeights, v, mask::BitVector) -> Number
 
 The device counterpart of the `BitVector`-masked specialization above: `mask` (always host
 memory, gpena/Bramble.jl#298) is copied onto `u`'s own device once, reshaped to `dims`
 alongside `u` and `v`, and the masked sum is one broadcasted reduction.
 """
 @noinline function _dot_masked(
-        ::DeviceLocality, ::GpuPolicy, u::AbstractVector, w::SeparableWeights{D},
+        ::GpuPolicy, u::AbstractVector, w::SeparableWeights{D},
         v::AbstractVector, mask::BitVector
 ) where {D}
     n = length(w)
@@ -836,13 +831,13 @@ alongside `u` and `v`, and the masked sum is one broadcasted reduction.
 end
 
 """
-    _dot_masked(::DeviceLocality, ::GpuPolicy, u, w::SeparableWeights, v, mask::MarkedIndicesUnion) -> Number
+    _dot_masked(::GpuPolicy, u, w::SeparableWeights, v, mask::MarkedIndicesUnion) -> Number
 
 The multi-marker counterpart: `mask` is walked once, on the host, into a plain `BitVector`,
 then handled exactly as the `BitVector` method above.
 """
 @noinline function _dot_masked(
-        ::DeviceLocality, ::GpuPolicy, u::AbstractVector, w::SeparableWeights{D},
+        ::GpuPolicy, u::AbstractVector, w::SeparableWeights{D},
         v::AbstractVector, mask::MarkedIndicesUnion
 ) where {D}
     n = length(w)
