@@ -245,6 +245,59 @@ end
     @test_throws MethodError pde_solve(Matrix(A), F)
 end
 
+# `solver = :default` is the standard library: it needs no solver package, and a factor no
+# backend owns has no `refactor!`.
+@testset "sparse_factorize :default, stdlib routes" begin
+    I1 = interval(0.0, 1.0)
+    W = gridspace(mesh(domain(I1, :boundary => boundary_symbols(I1)), 12, false))
+    a = form(W, W, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
+    l = form(W, v -> innerₕ(Rₕ(W, x -> sin(π * x)), v))
+    A, F = assemble(a, l; dirichlet = :boundary => x -> 0.0, symmetrize = true)
+    u_ref = Matrix(A) \ F    # dense LU: not the sparse code under test
+    @test issymmetric(A)
+
+    spd = sparse_factorize(A; sym = :spd)
+    @test spd isa SparseArrays.CHOLMOD.Factor
+    @test sparse_factorize(A; sym = :definite) isa SparseArrays.CHOLMOD.Factor
+    @test sparse_factorize(A; sym = 1) isa SparseArrays.CHOLMOD.Factor
+    uns = sparse_factorize(A; sym = :unsymmetric)
+    @test uns isa SparseArrays.UMFPACK.UmfpackLU
+    @test sparse_factorize(A; sym = 0) isa SparseArrays.UMFPACK.UmfpackLU
+    for sym in (:auto, :symmetric, nothing, 2)
+        @test typeof(sparse_factorize(A; sym = sym)) == typeof(factorize(A))
+    end
+    @test typeof(sparse_factorize(A)) == typeof(factorize(A))
+
+    # Not symmetric: `:auto` follows `factorize` to LU.
+    B = A + sparse([1], [2], [0.5], size(A)...)
+    @test !issymmetric(B)
+    @test sparse_factorize(B) isa SparseArrays.UMFPACK.UmfpackLU
+
+    for f in (spd, uns, sparse_factorize(A), sparse_factorize(A; sym = :symmetric))
+        @test f \ F ≈ u_ref rtol = 1e-10
+    end
+    @test sparse_factorize(B; sym = :unsymmetric) \ F ≈ Matrix(B) \ F rtol = 1e-10
+
+    # An unknown `sym` and any keyword refused, the backends' `sym` vocabulary kept.
+    @test_throws ArgumentError sparse_factorize(A; sym = :bogus)
+    @test_throws ArgumentError sparse_factorize(A; bogus = 1)
+    @test_throws ArgumentError sparse_factorize(A; sym = :spd, perm = nothing)
+
+    # `refactor!` of a factor no backend owns throws and names the backends that refactor.
+    for f in (spd, uns, sparse_factorize(A))
+        err = try
+            refactor!(f, A)
+            nothing
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test occursin("solver = :accelerate", err.msg)
+        @test occursin("solver = :mumps", err.msg)
+    end
+    @test_throws ArgumentError refactor!(spd, a; dirichlet = :boundary => x -> 0.0)
+end
+
 # A matrix and a load of different float types (gpena/Bramble.jl#1239). SparseArrays' `\`
 # inferred a `Union` of the two, and SPQR solved in the matrix's type, so every route of
 # `pde_solve` inferred the `Union`, which Enzyme rejects. These are the five pairs where
