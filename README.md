@@ -10,7 +10,7 @@
 
 | **Documentation & DOI**  | [![Documentation](https://img.shields.io/badge/docs-stable-blue.svg)](https://gpena.github.io/Bramble.jl/) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.14230821.svg)](https://doi.org/10.5281/zenodo.14230821)                                                                                                                                                                                                                                                                                                 |
 | :-------------------------| :-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **Testing & Quality**    | [![CI](https://github.com/gpena/Bramble.jl/workflows/CI/badge.svg)](https://github.com/gpena/Bramble.jl/actions?query=workflow%3ACI++) [![codecov](https://codecov.io/gh/gpena/Bramble.jl/branch/main/graph/badge.svg)](https://codecov.io/gh/gpena/Bramble.jl) [![Aqua](https://raw.githubusercontent.com/JuliaTesting/Aqua.jl/master/badge.svg)](https://github.com/JuliaTesting/Aqua.jl) [![JET](https://img.shields.io/badge/%F0%9F%9B%A9%EF%B8%8F_tested_with-JET.jl-233f9a)](https://github.com/aviatesk/JET.jl) |
+| **Testing & Quality**    | [![CI](https://github.com/gpena/Bramble.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/gpena/Bramble.jl/actions/workflows/CI.yml) [![codecov](https://codecov.io/gh/gpena/Bramble.jl/branch/main/graph/badge.svg)](https://codecov.io/gh/gpena/Bramble.jl) [![Aqua](https://raw.githubusercontent.com/JuliaTesting/Aqua.jl/master/badge.svg)](https://github.com/JuliaTesting/Aqua.jl) [![JET](https://img.shields.io/badge/%F0%9F%9B%A9%EF%B8%8F_tested_with-JET.jl-233f9a)](https://github.com/aviatesk/JET.jl) |
 | **Platform & Standards** | [![Julia](https://img.shields.io/badge/Julia-1.13%2B-9558B2?logo=julia&logoColor=white)](https://julialang.org) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/gpena/Bramble.jl/blob/main/LICENSE) [![Code Style: SciML](https://img.shields.io/badge/code%20style-sciml-4495d1.svg)](https://github.com/SciML/SciMLStyle)                                                                                                                                           |
 
 ---
@@ -93,13 +93,14 @@ Under refinement the error falls at second order in the largest spacing, on rand
 Multicomponent PDEs use composite grid spaces. Trial and test components are indexed via `p(i)` and `q(j)`:
 
 ```julia
-# Composite space with 2 components (e.g. predator-prey or Stokes system)
+# Composite space with 2 components, here a linear reaction-diffusion pair
 Vₕ = Wₕ^Val(2)
 
-# Coupled bilinear form accessing components directly
+# Each equation diffuses its own component; the innerₕ(p(2), q(1)) and
+# innerₕ(p(1), q(2)) terms couple the two
 a = form(Vₕ, Vₕ, (p, q) ->
-    inner₊(∇ₕ(p(1)), ∇ₕ(q(1))) + innerₕ(p(1), q(1)) +
-    inner₊(∇ₕ(p(2)), ∇ₕ(q(2))) + innerₕ(p(2), q(2))
+    inner₊(∇ₕ(p(1)), ∇ₕ(q(1))) + innerₕ(p(1), q(1)) - innerₕ(p(2), q(1)) +
+    inner₊(∇ₕ(p(2)), ∇ₕ(q(2))) + innerₕ(p(2), q(2)) - innerₕ(p(1), q(2))
 )
 
 A = assemble(a; dirichlet = :boundary)
@@ -120,18 +121,14 @@ Documentation, tutorials, and the API reference are available at [https://gpena.
 
 ## Coding with Claude
 
-The repository ships a [Claude Code](https://code.claude.com) plugin with the public API,
-the rules that keep finite-difference code correct and fast, and checked examples (linear and
-nonlinear Poisson, Neumann and Robin, pure Neumann, convection-diffusion, heat, wave,
-elasticity, coupled reaction-diffusion, point sources). Install it in Claude Code:
+The repository ships a [Claude Code](https://code.claude.com) plugin with the public API, the rules that keep finite-difference code correct and fast, and checked examples (linear and nonlinear Poisson, Neumann and Robin, pure Neumann, convection-diffusion, heat, wave, elasticity, coupled reaction-diffusion, point sources). Install it in Claude Code:
 
 ```text
 /plugin marketplace add gpena/Bramble.jl
 /plugin install bramble@bramble
 ```
 
-Claude then uses it whenever your code calls Bramble. The plugin's version follows the
-package's; update it with `/plugin marketplace update bramble` after upgrading Bramble.
+Claude then uses it whenever your code calls Bramble. The plugin's version follows the package's; update it with `/plugin marketplace update bramble` after upgrading Bramble.
 
 ---
 
@@ -147,12 +144,13 @@ The discrete operators and inner products follow the supraconvergence theory of:
 
 ## Citing Bramble.jl
 
-If you use `Bramble.jl` in your research, please cite the software:
+If you use `Bramble.jl` in your research, please cite the software. [CITATION.cff](CITATION.cff) has the current version and release date.
 
 ```bibtex
 @software{bramble2026,
   author       = {Gon{\c{c}}alo Pena},
   title        = {{Bramble.jl}: Nonuniform Finite Difference Method Discretizations in Julia},
+  year         = {2026},
   doi          = {10.5281/zenodo.14230821},
   url          = {https://github.com/gpena/Bramble.jl}
 }
