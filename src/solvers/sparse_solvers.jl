@@ -1,7 +1,7 @@
 # sparse_solvers.jl
 #
 # Unified interface for sparse linear solvers and factorization reuse:
-# - `sparse_factorize`: dispatches to SuiteSparse, AppleAccelerate, MUMPS, or Sparspak
+# - `sparse_factorize`: dispatches to the default (CHOLMOD and UMFPACK), AppleAccelerate, or MUMPS
 # - `sparse_refactor!`: recomputes numerical factorization in-place reusing symbolic analysis
 
 """
@@ -13,15 +13,14 @@ Compute the sparse direct factorization of `A` (or the assembled matrix of `a`) 
 requested solver backend.
 
 # Solvers (`solver`)
-- `:default` or `:suitesparse`: SuiteSparse (CHOLMOD for SPD/symmetric, UMFPACK for unsymmetric).
+- `:default`: CHOLMOD for SPD/symmetric, UMFPACK for unsymmetric.
 - `:accelerate`: Apple Accelerate native `libSparse` on macOS (Cholesky, LDLᵀ, LUTPP, QR).
 - `:mumps`: MUMPS multifrontal parallel direct solver.
-- `:sparspak`: pure-Julia sparse direct LU, zero binary dependencies.
 
 # Symmetry options
 - `:auto` detects matrix symmetry. A symmetric matrix is tried as positive definite
-  (SuiteSparse and Apple Accelerate only when its diagonal is positive) and refactored as
-  symmetric indefinite when that fails. On SuiteSparse and Apple Accelerate, a singular
+  (`:default` and Apple Accelerate only when its diagonal is positive) and refactored as
+  symmetric indefinite when that fails. On `:default` and Apple Accelerate, a singular
   matrix with a zero pivot throws a `SingularException`; a nearly singular one may return a
   large solution without an error. So may a singular one on Apple Accelerate, whose ordering
   can round the zero pivot of a pure-Neumann Laplacian to about `eps`. See the docstring of
@@ -30,11 +29,8 @@ requested solver backend.
 - `:symmetric` or `2` selects general symmetric.
 - `:unsymmetric` or `0` selects general unsymmetric.
 
-Ignored by `:sparspak`, which always factors as general unsymmetric LU. It too throws a
-`SingularException` for a singular matrix, with index `0` rather than a pivot position.
-
-`kwargs` go to the chosen backend's `*_factorize`, which throws on a keyword it does not
-take. `:sparspak` takes none and throws an `ArgumentError`.
+`kwargs` go to the chosen backend's factorization, which throws on a keyword it does not
+take.
 
 A `SparseMatrixCSR` (`SparseMatricesCSR.jl`) is also accepted: converted to `SparseMatrixCSC`
 first (no backend has a native CSR solve path -- see `docs/src/internals/csr_solvers.md`),
@@ -54,28 +50,24 @@ such a factorization.
 
 ```julia
 using Bramble: sparse_factorize
-fact = sparse_factorize(A; solver = :suitesparse, sym = :spd)
+fact = sparse_factorize(A; solver = :default, sym = :spd)
 u = fact \\ F
 ```
 
-See also [`refactor!`](@ref), [`pde_solve`](@ref), [`suitesparse_factorize`](@ref),
-[`suitesparse_qr_factorize`](@ref), [`accelerate_factorize`](@ref), [`mumps_factorize`](@ref),
-[`sparspak_factorize`](@ref).
+See also [`refactor!`](@ref), [`pde_solve`](@ref), [`accelerate_factorize`](@ref),
+[`mumps_factorize`](@ref).
 """
 function sparse_factorize(A::SparseMatrixCSC; solver::Symbol = :default, sym = :auto, kwargs...)
-    if solver === :default || solver === :suitesparse
-        return suitesparse_factorize(A; sym = sym, kwargs...)
+    if solver === :default
+        return _default_factorize(A; sym = sym, kwargs...)
     elseif solver === :accelerate
         return accelerate_factorize(A; sym = sym, kwargs...)
     elseif solver === :mumps
         return mumps_factorize(A; sym = sym, kwargs...)
-    elseif solver === :sparspak
-        _reject_unknown_kwargs(:sparse_factorize, "solver = :sparspak", kwargs)
-        return sparspak_factorize(A)
     else
         throw(
             ArgumentError(
-            "Unknown solver: $solver. Expected :default, :suitesparse, :accelerate, :mumps, or :sparspak.",
+            "Unknown solver: $solver. Expected :default, :accelerate, or :mumps.",
         ),
         )
     end
@@ -144,7 +136,7 @@ function _assembled_csc(a, l; kwargs...)
     return _as_csc(A), F
 end
 
-# The length check the four extensions make in their solves. `what` names the vector in the message: the
+# The length check the backends make in their solves. `what` names the vector in the message: the
 # right-hand side of `ldiv!(x, fact, b)` and `fact \ b`, the output vector, or the single
 # vector of the in-place `ldiv!(fact, b)`.
 function _check_rhs(b::AbstractVector, n::Integer, what::AbstractString = "Right-hand side length")
@@ -200,7 +192,7 @@ end
 # The body of the 16 stubs a backend or preconditioner keeps for its extension. With the
 # extension loaded, an argument its methods do not take lands here, and the error names the
 # type. Without it, the error names the package to load. `ext` is the extension module name
-# (`:BrambleSparspakExt`), from which the package name follows.
+# (`:BrambleMUMPSExt`), from which the package name follows.
 function _ext_fallback(ext::Symbol, name::AbstractString, A, expected::AbstractString = "a SparseMatrixCSC")
     _ext_loaded(ext) && _throw_unsupported_matrix(name, A, expected)
     pkg = String(ext)[(length("Bramble") + 1):(end - length("Ext"))]
@@ -220,10 +212,9 @@ Recompute the numerical values of `fact` for updated matrix `A` (or assembled bi
 `A` must have the exact same sparsity pattern as the matrix originally factored.
 
 Dispatches automatically via multiple dispatch to the appropriate backend.
-- [`SuiteSparseFactorization`](@ref) updates CHOLMOD or UMFPACK numeric values.
+- `DefaultFactorization` (what `:default` returns) updates CHOLMOD or UMFPACK numeric values.
 - [`AccelerateFactorization`](@ref) updates Apple Accelerate `libSparse` numeric values.
 - [`MUMPSFactorization`](@ref) updates MUMPS multifrontal numerical factorization (`job = 2`).
-- [`SparspakFactorization`](@ref) updates Sparspak's numeric LU values.
 
 # Throws
 Besides the same-pattern rule, a backend refuses a refactor in these cases. The backend
@@ -232,12 +223,12 @@ docstrings give the detail and the exception types.
   for CHOLMOD and Accelerate) with an `ArgumentError`, because it reads one triangle. It
   checks first, so `fact` keeps its factors and still solves the previous matrix. MUMPS
   (`:spd`, `:symmetric` and `:auto`, also after its fallback) and Accelerate's Cholesky and
-  ``LDL^T`` refuse this way. SuiteSparse does when it holds CHOLMOD. A SuiteSparse
-  factorization that fell back to UMFPACK is an LU one and takes any matrix of its pattern,
-  as Sparspak's does. To refactor an unsymmetric matrix, factorize with
+  ``LDL^T`` refuse this way. `:default` does when it holds CHOLMOD. A `:default`
+  factorization that fell back to UMFPACK is an LU one and takes any matrix of its pattern.
+  To refactor an unsymmetric matrix, factorize with
   `sym = :unsymmetric`.
 - An `:auto` factorization follows an indefinite matrix where a chosen `:spd` one throws:
-  MUMPS and Accelerate move to ``LDL^T`` and SuiteSparse to LU.
+  MUMPS and Accelerate move to ``LDL^T`` and `:default` to LU.
 - A refactor refused in the numeric step (a singular matrix, or one that is not positive
   definite under `:spd`) leaves `fact` refusing every solve until a refactor succeeds.
 
@@ -245,11 +236,11 @@ docstrings give the detail and the exception types.
 factorization refuses a matrix with Dirichlet rows cleared. Assemble with
 `symmetrize = true` and call the matrix method instead.
 
-See also [`sparse_factorize`](@ref), [`pde_solve`](@ref), [`suitesparse_refactor!`](@ref),
-[`accelerate_refactor!`](@ref), [`mumps_refactor!`](@ref), [`sparspak_refactor!`](@ref).
+See also [`sparse_factorize`](@ref), [`pde_solve`](@ref), [`accelerate_refactor!`](@ref),
+[`mumps_refactor!`](@ref).
 """
-function refactor!(fact::SuiteSparseFactorization, A::SparseMatrixCSC)
-    return suitesparse_refactor!(fact, A)
+function refactor!(fact::DefaultFactorization, A::SparseMatrixCSC)
+    return _default_refactor!(fact, A)
 end
 
 function refactor!(fact::AccelerateFactorization, A::SparseMatrixCSC)
@@ -258,10 +249,6 @@ end
 
 function refactor!(fact::MUMPSFactorization, A::SparseMatrixCSC)
     return mumps_refactor!(fact, A)
-end
-
-function refactor!(fact::SparspakFactorization, A::SparseMatrixCSC)
-    return sparspak_refactor!(fact, A)
 end
 
 function refactor!(

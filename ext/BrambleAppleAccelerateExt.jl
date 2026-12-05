@@ -49,7 +49,7 @@ using SparseArrays: SparseArrays, SparseMatrixCSC
         # `checked` marks an `:auto` factorization, which `_aa_singular` tests once per
         # factorization and per `refactor!`. `failure` holds the exception of a failed
         # `refactor!` of any kind until one succeeds, and later solves rethrow it as
-        # SuiteSparse's throw; testing it costs one branch per solve.
+        # the default solver's throw; testing it costs one branch per solve.
         checked::Bool
         failure::Union{Nothing, Exception}
     end

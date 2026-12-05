@@ -4,7 +4,7 @@
 # Accelerate route says otherwise, and the one function a reverse-mode adjoint rule attaches to.
 #
 # No source-level AD tool can differentiate through `\` itself: it dispatches into compiled
-# BLAS/SuiteSparse code, opaque to every one of them, the same reason none can differentiate
+# BLAS/CHOLMOD/UMFPACK code, opaque to every one of them, the same reason none can differentiate
 # through any other library call written in C or Fortran. Everything *around* the solve,
 # `assemble` and `dirichlet_bc!`, differentiates on its own (`docs/notes/internals/
 # autodiff.md`), so this one function is the gap between differentiating Bramble and using it
@@ -66,17 +66,15 @@ chain differentiable.
   `Float64` and their complex types (the element type of `A` and of the solution), so an integer
   `A` goes to `A \\ F`, or in the `mean_zero`/`gauge` solve to `lu`, which converts it to
   `Float64`, and a type that backend cannot factor (`BigFloat`) throws an `ArgumentError`
-  naming it. `:suitesparse` (CHOLMOD/UMFPACK), `:spqr`
-  (sparse QR, for a least-squares or rectangular `A`), `:accelerate` (Apple `libSparse`, needs
-  `AppleAccelerate.jl`, honoured unconditionally regardless of symmetry), `:mumps` (needs
-  `MUMPS.jl`), `:sparspak` (pure Julia, needs `Sparspak.jl`).
+  naming it. A non-square `A` goes to sparse QR (a least-squares solve). `:accelerate`
+  (Apple `libSparse`, needs `AppleAccelerate.jl`, honoured unconditionally regardless of
+  symmetry), `:mumps` (needs `MUMPS.jl`).
 - `kwargs`: passed to the chosen backend (for `:accelerate` and `:mumps` the keywords of
   [`accelerate_solve`](@ref) and [`mumps_solve`](@ref)), which throws on one it does not
-  take. `:default` takes only `kind` and `:sparspak` takes none. Both throw an
-  `ArgumentError` on any other keyword. `kind` and `sym` are read only when the Accelerate
+  take. `:default` takes only `kind` and throws an `ArgumentError` on any other keyword. `kind` and `sym` are read only when the Accelerate
   route runs. On `A \\ F` they are accepted and ignored, so `kind = :bogus` throws only where
   Accelerate is taken.
-- `sym`: symmetry hint for `:suitesparse`, `:accelerate` and `:mumps` (and, on macOS, for
+- `sym`: symmetry hint for `:accelerate` and `:mumps` (and, on macOS, for
   `:default`'s own choice of solver -- see above). `:auto` (default) detects it;
   `:spd`/`:definite`/`1`, `:symmetric`/`2` and `:unsymmetric`/`0` state it.
 - `mean_zero`: a weight vector `w` (for instance the assembled `innerₕ(1, v)`), or `nothing`
@@ -85,9 +83,8 @@ chain differentiable.
   system whose `A` annihilates constants, of the promoted float type of `A`, `F` and `w`;
   `A` is not modified. The bordered matrix is indefinite, so `sym` is not used. For a real
   symmetric `A` and real `w`, `:default` factors it by LU (or by Accelerate's pivoting
-  ``LDL^T``) and `:accelerate` and `:mumps` by ``LDL^T``; for any other `A` they use LU, as
-  do `:suitesparse` (UMFPACK) and `:sparspak`. `:spqr` throws an `ArgumentError`, and a `w`,
-  `F` or `A` of mismatched size a `DimensionMismatch`. Without `mean_zero` or `gauge`, a
+  ``LDL^T``) and `:accelerate` and `:mumps` by ``LDL^T``; for any other `A` they use LU.
+  A `w`, `F` or `A` of mismatched size is a `DimensionMismatch`. Without `mean_zero` or `gauge`, a
   square `A` with `‖A 1‖∞ ≤ max(1e-10, 8 ε) ‖A‖∞` (constants in its kernel), where
   `ε = eps(T)` for the real float type `T` of `A`'s elements, logs a warning naming
   `mean_zero`, and the solve proceeds. The bound is `1e-10` for `Float64`. In `Float32`, on
@@ -99,8 +96,7 @@ chain differentiable.
   solves `[A Z; Zᵀ 0] [u; μ] = [F; 0]` and returns `u`, the solution with ``Z^T u = 0``,
   which makes its component in the kernel deterministic. With `mean_zero = w` too, the
   border is `[w Z]`. The routing, the element type and the refusals are those of
-  `mean_zero`, a `Z` whose row count is not that of `A` being a `DimensionMismatch`, except
-  that `:sparspak`, which factors without pivoting, throws an `ArgumentError`. A complex `A`
+  `mean_zero`, a `Z` whose row count is not that of `A` being a `DimensionMismatch`. A complex `A`
   or `Z` is accepted; the border is transposed, not conjugated. `Z` is used as given, and
   the values in the kernel are deterministic only when its columns span the whole kernel.
   A `Z` that spans only part of it is not detected: the factorisation usually proceeds (a
@@ -179,9 +175,6 @@ own `\\` is not routed.
 A, F = assemble(a, l; dirichlet = :boundary => x -> 0.0)
 u = pde_solve(A, F)
 
-using SuiteSparse
-u_spd = pde_solve(A, F; solver = :suitesparse, sym = :spd)
-
 # pure Neumann: fix the constant by a discrete zero average
 w = assemble(form(W, v -> innerₕ(x -> 1.0, v)))
 u0 = pde_solve(A_neumann, F_neumann; mean_zero = w)
@@ -195,9 +188,8 @@ ug = pde_solve(Ag, Fg; gauge = Bramble.ghost_kernel(Ag, Wg))
 For the `Bramble.RankOneUpdate` that a form with a rank-one term assembles to, see
 `pde_solve(K::Bramble.RankOneUpdate, F)` below.
 
-See also [`assemble`](@ref), [`sparse_factorize`](@ref), [`suitesparse_solve`](@ref),
-[`suitesparse_qr_solve`](@ref), [`accelerate_solve`](@ref), [`mumps_solve`](@ref),
-[`sparspak_solve`](@ref), [`linear_problem`](@ref).
+See also [`assemble`](@ref), [`sparse_factorize`](@ref), [`accelerate_solve`](@ref),
+[`mumps_solve`](@ref), [`linear_problem`](@ref).
 """
 function pde_solve(A::SparseMatrixCSC, F::AbstractVector; solver::Symbol = :default, sym = :auto,
         mean_zero::Union{Nothing, AbstractVector} = nothing,
@@ -221,21 +213,14 @@ function _solve_promoted(::Type, A::SparseMatrixCSC, F::AbstractVector; solver::
             return accelerate_solve(A, F; sym = sym, kwargs...)
         end
         return _sparse_backslash(A, F)
-    elseif solver === :suitesparse
-        return suitesparse_solve(A, F; sym = sym, kwargs...)
-    elseif solver === :spqr
-        return suitesparse_qr_solve(A, F; kwargs...)
     elseif solver === :accelerate
         return accelerate_solve(A, F; sym = sym, kwargs...)
     elseif solver === :mumps
         return mumps_solve(A, F; sym = sym, kwargs...)
-    elseif solver === :sparspak
-        _reject_unknown_kwargs(:pde_solve, "solver = :sparspak", kwargs)
-        return sparspak_solve(A, F)
     else
         throw(
             ArgumentError(
-            "Unknown solver: $solver. Expected :default, :suitesparse, :spqr, :accelerate, :mumps, or :sparspak.",
+            "Unknown solver: $solver. Expected :default, :accelerate, or :mumps.",
         ),
         )
     end
@@ -243,12 +228,12 @@ end
 
 # SparseArrays' `A \ F` infers `Union{Vector{Float32}, Vector{Float64}}` for a `Float32`
 # matrix and a `Float64` load, and likewise for the other pairs of mixed precision. Every
-# branch of `_solve_promoted` feeds its return type, so the `Union` reached `:suitesparse`
-# too, and Enzyme rejects it. For a `Vector` load whose element type and the matrix's are
+# branch of `_solve_promoted` feeds its return type, so the `Union` leaked into the result
+# and Enzyme rejects it. For a `Vector` load whose element type and the matrix's are
 # both among `Float32`, `Float64` and their complex types, a square `A` returns
 # `Vector{promote_type(TA, TF)}` whatever its structure, and the assertion says so without
 # a copy. On a non-square `A`, `\` calls SPQR in the matrix's own type; the solve takes
-# `suitesparse_qr_solve`'s promotion instead, so it returns that type too. Other loads
+# `_sparse_qr_solve`'s promotion instead, so it returns that type too. Other loads
 # keep the type `\` gives them: a `VectorElement` load on a diagonal `A` comes back a
 # `VectorElement`, and an abstract `Vector{Real}` load on a `Float32` `A` a
 # `Vector{Float32}`.
@@ -263,7 +248,7 @@ function _sparse_backslash(A::SparseMatrixCSC{TA}, F::Vector{TF}) where {TA <: _
         return zeros(promote_type(TA, TF), size(A, 2))
     end
     T = promote_type(TA, TF)
-    size(A, 1) == size(A, 2) || return suitesparse_qr_solve(A, F)::Vector{T}
+    size(A, 1) == size(A, 2) || return _sparse_qr_solve(A, F)::Vector{T}
     return (A \ F)::Vector{T}
 end
 
@@ -295,24 +280,14 @@ function _primal_factorize(A::SparseMatrixCSC, ::Type{S}, solver::Symbol, sym, k
             return accelerate_factorize(A; sym = sym, kwargs...)
         end
         return factorize(A)
-    elseif solver === :suitesparse
-        return suitesparse_factorize(A; sym = sym, kwargs...)
-    elseif solver === :spqr
-        return suitesparse_qr_factorize(A; kwargs...)
     elseif solver === :accelerate
         return accelerate_factorize(A; sym = sym, kwargs...)
     elseif solver === :mumps
         return mumps_factorize(A; sym = sym, kwargs...)
-    elseif solver === :sparspak
-        _reject_unknown_kwargs(:pde_solve, "solver = :sparspak", kwargs)
-        # At the common scalar type of the matrix and the load (as `_sparspak_solve` does):
-        # a load wider than the factor would otherwise refactor the matrix for every partial.
-        T = float(promote_type(eltype(A), S))
-        return sparspak_factorize(eltype(A) === T ? A : SparseMatrixCSC{T}(A))
     else
         throw(
             ArgumentError(
-            "Unknown solver: $solver. Expected :default, :suitesparse, :spqr, :accelerate, :mumps, or :sparspak.",
+            "Unknown solver: $solver. Expected :default, :accelerate, or :mumps.",
         ),
         )
     end
@@ -357,21 +332,6 @@ _border_columns(::Type{T}, n, Z::AbstractMatrix) where {T} = SparseMatrixCSC{T, 
                             "the columns of Z of its size; got $got."))
 end
 
-@noinline function _throw_bordered_spqr()
-    throw(ArgumentError("pde_solve(solver = :spqr) does not accept mean_zero or gauge: the " *
-                        "bordered system is square, not a least-squares problem. Use :default, " *
-                        ":suitesparse, :accelerate, :mumps or :sparspak."))
-end
-
-# Sparspak factors without pivoting, and its ordering eliminates a sparse border row (two
-# entries for a corner gauge column) on its zero diagonal: a `SingularException` on the
-# probe's mesh. A dense `w` row is eliminated last, after fill has reached its diagonal.
-@noinline function _throw_gauge_sparspak()
-    throw(ArgumentError("pde_solve(solver = :sparspak) does not accept gauge: Sparspak " *
-                        "factors without pivoting, and the bordered system has a zero block. " *
-                        "Use :default, :suitesparse, :accelerate or :mumps."))
-end
-
 # The adjoint solve of `pde_solve(A, F; kwargs...)` for the AD rules in `BrambleChainRulesExt`
 # and `BrambleEnzymeExt`: `pde_solve(Aᴴ, ū; kwargs...)`, with `mean_zero` and `gauge`
 # conjugated. The primal borders `A` as `[A C; Cᵀ 0]`, whose adjoint is `[Aᴴ conj(C); Cᴴ 0]`.
@@ -384,7 +344,7 @@ end
 _conj_border(::Nothing) = nothing
 _conj_border(C::AbstractArray) = conj(C)
 
-# The AD rules' adjoint is that of a square solve. A rectangular `A` (`solver = :spqr`) is a
+# The AD rules' adjoint is that of a square solve. A rectangular `A` is a
 # least-squares solve, whose pullback has a residual term that adjoint omits.
 function _check_square_for_adjoint(A::SparseMatrixCSC)
     size(A, 1) == size(A, 2) || _throw_rectangular_adjoint(size(A))
@@ -412,8 +372,6 @@ function _bordered_solve(A::SparseMatrixCSC, F::AbstractVector, r,
     n = size(A, 1)
     (size(A, 2) == n && length(F) == n && (w === nothing || length(w) == n) &&
      (Z === nothing || size(Z, 1) == n)) || _throw_bordered_size(A, F, w, Z)
-    solver === :spqr && (r === nothing ? _throw_bordered_spqr() : _throw_rank_one_spqr())
-    solver === :sparspak && Z !== nothing && _throw_gauge_sparspak()
     T = _bordered_eltype(A, r, w, Z)
     S = float(promote_type(T, eltype(F)))  # an all-`Int` system has a fractional solution
     n == 0 && return S[]
@@ -449,19 +407,14 @@ function _bordered_promoted(::Type{S}, ::Type{T}, A, F, r, w, Z, solver, kwargs)
         else
             lu(B) \ b
         end
-    elseif solver === :suitesparse
-        x = suitesparse_solve(B, b; sym = :unsymmetric, kwargs...)
     elseif solver === :accelerate
         x = accelerate_solve(B, b; sym = bsym, kwargs...)
     elseif solver === :mumps
         x = mumps_solve(B, b; sym = bsym, kwargs...)
-    elseif solver === :sparspak
-        _reject_unknown_kwargs(:pde_solve, "solver = :sparspak", kwargs)
-        x = sparspak_solve(B, b)
     else
         throw(
             ArgumentError(
-            "Unknown solver: $solver. Expected :default, :suitesparse, :accelerate, :mumps, or :sparspak.",
+            "Unknown solver: $solver. Expected :default, :accelerate, or :mumps.",
         ),
         )
     end
@@ -484,19 +437,14 @@ function _bordered_factorize(B, bsym, ::Type{T}, ::Type{S}, solver::Symbol, kwar
             return accelerate_factorize(B; sym = bsym, kwargs...)
         end
         return lu(B)
-    elseif solver === :suitesparse
-        return suitesparse_factorize(B; sym = :unsymmetric, kwargs...)
     elseif solver === :accelerate
         return accelerate_factorize(B; sym = bsym, kwargs...)
     elseif solver === :mumps
         return mumps_factorize(B; sym = bsym, kwargs...)
-    elseif solver === :sparspak
-        _reject_unknown_kwargs(:pde_solve, "solver = :sparspak", kwargs)
-        return sparspak_factorize(B)
     else
         throw(
             ArgumentError(
-            "Unknown solver: $solver. Expected :default, :suitesparse, :accelerate, :mumps, or :sparspak.",
+            "Unknown solver: $solver. Expected :default, :accelerate, or :mumps.",
         ),
         )
     end
@@ -529,12 +477,6 @@ function _bordered_matrix(::Type{T}, A::SparseMatrixCSC, C, (ws, wt, c)::Tuple) 
     return B, ws == wt ? _bordered_sym(A, Cs) : :unsymmetric
 end
 
-@noinline function _throw_rank_one_spqr()
-    throw(ArgumentError("pde_solve(solver = :spqr) does not accept a RankOneUpdate: its " *
-                        "bordered system is square, not a least-squares problem. Use " *
-                        ":default, :suitesparse, :accelerate, :mumps or :sparspak."))
-end
-
 """
     pde_solve(K::Bramble.RankOneUpdate, F::AbstractVector; solver = :default, sym = :auto, mean_zero = nothing, gauge = nothing, kwargs...) -> Vector
 
@@ -564,8 +506,8 @@ at `γ = 1e-12`). Choose `γ ≥ 1e-2` for ten digits; a large `σ` costs nothin
 The keywords and backends of `pde_solve(A, F; mean_zero)`, which this solve shares, its
 routing and element type included: `solver = :default` factors by LU, or by Accelerate's
 ``LDL^T`` when the bordered matrix is symmetric (`A` real symmetric and `wₛ == wₜ`);
-`:suitesparse` and `:sparspak` by LU, `:accelerate` and `:mumps` by ``LDL^T`` or LU.
-`sym` describes `A` and is not used. `:spqr` throws an `ArgumentError`. `mean_zero = w`
+`:accelerate` and `:mumps` by ``LDL^T`` or LU.
+`sym` describes `A` and is not used. `mean_zero = w`
 and `gauge = Z` add their columns to the border after `wₛ`, as they do for a matrix.
 
 # Edge cases

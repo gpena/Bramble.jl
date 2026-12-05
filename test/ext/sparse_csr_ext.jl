@@ -501,6 +501,7 @@ end
         # a matrix type no backend takes: the message names it, whichever backend is asked
         D = Diagonal(ones(3))
         calls = Function[
+            () -> Bramble._default_factorize(D), () -> Bramble._default_solve(D, ones(3)),
             () -> Bramble._mumps_factorize(D), () -> Bramble._mumps_solve(D, ones(3)),
             () -> ilu_preconditioner(D), () -> Bramble._ilu_operator(D)
         ]

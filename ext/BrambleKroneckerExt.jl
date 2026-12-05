@@ -20,8 +20,8 @@
 #
 # `Kronecker.kronecker` is `Kronecker.jl`'s own generic function, extended here like any
 # other package extension method. `fdm_solve` is Bramble's: `src/Bramble.jl` declares
-# `function fdm_solve end` and exports it, the same shape `_sparspak_factorize` has for the
-# Sparspak extension, and the methods below attach to that binding. They must therefore be
+# `function fdm_solve end` and exports it, the same shape `_mumps_factorize` has for the
+# MUMPS extension, and the methods below attach to that binding. They must therefore be
 # written `function Bramble.fdm_solve(...)`, dot-qualified: an unqualified
 # `function fdm_solve(...)` alongside `using Bramble: Bramble` defines a *different*
 # function local to this module, which then answers nobody's call to `Bramble.fdm_solve`.
