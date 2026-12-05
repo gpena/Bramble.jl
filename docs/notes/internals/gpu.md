@@ -346,13 +346,13 @@ operator:
 - **ILUZero** ([`ilu_preconditioner`](@ref), `BrambleILUZeroExt`): ILU(0) factors reuse
   `A`'s own sparsity pattern, so it needs that pattern and its values. The same two methods
   as for AMG, the same absence of a proxy.
-- **The sparse direct solvers** (`sparse_factorize`, `pde_solve`, `refactor!`): SuiteSparse,
-  MUMPS, Sparspak and Apple Accelerate, which is `pde_solve`'s macOS default for a symmetric
+- **The sparse direct solvers** (`sparse_factorize`, `pde_solve`, `refactor!`): the default CHOLMOD/UMFPACK
+  wrapper, MUMPS and Apple Accelerate, which is `pde_solve`'s macOS default for a symmetric
   system once `AppleAccelerate.jl` is loaded (`_default_wants_accelerate`,
   `src/solvers/pde_solve.jl`). A direct factorisation needs the exact operator being solved,
-  so no proxy applies, and it has no matrix-free fallback at all. MUMPS, Accelerate and
-  Sparspak are pinned to a host `SparseMatrixCSC` ([CSR in the solvers](csr_solvers.md)), so
-  every one of them consumes a host matrix whichever backend the form was built on.
+  so no proxy applies, and it has no matrix-free fallback at all. MUMPS and Accelerate
+  are pinned to a host `SparseMatrixCSC` ([CSR in the solvers](csr_solvers.md)), so
+  both consume a host matrix whichever backend the form was built on.
 - **Eigenvalue work.** Bramble has no eigenvalue solver of its own. The one eigensolve in the
   package is [`fdm_solve`](@ref)'s per-axis `LAPACK` call on the 1D Kronecker factors
   (below), which needs only those small factors, never the assembled matrix. An eigenvalue

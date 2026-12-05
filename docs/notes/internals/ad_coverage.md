@@ -319,7 +319,7 @@ so a sparse cell's verdict is its inner backend's.
   modes, both meshes and all three policies, before the rule on `sparse_factorize` that names
   `pde_solve(A, F)` runs: `sparse_factorize` infers a `Union` (across backends once
   AppleAccelerate loads), which Enzyme's type analysis rejects. Each fix measured, one concrete
-  SuiteSparse type or an inference barrier, passes reverse mode and aborts the process in forward
+  CHOLMOD type or an inference barrier, passes reverse mode and aborts the process in forward
   mode on an LLVM assertion (`invertedReturn->getType() == gutils->getShadowType(...)`).
   Build the factorization outside the function, as the `factor_load` and `factor_ldiv` cells do,
   or differentiate `pde_solve(A, F)`. Reverse mode also needs the factorization's adjoint solve,
