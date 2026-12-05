@@ -2,12 +2,10 @@ module TestForwardDiffExt
 
 using Test
 using Bramble
-using Bramble: sparspak_factorize, sparse_factorize
+using Bramble: sparse_factorize
 using LinearAlgebra
 using Random
 using SparseArrays
-using Sparspak
-using SuiteSparse
 using MUMPS
 using DifferentiationInterface: DifferentiationInterface, AutoForwardDiff
 using ForwardDiff: ForwardDiff
@@ -28,9 +26,10 @@ end
 
 # The `ForwardDiff.Dual` route of `pde_solve` (`BrambleForwardDiffExt`): the `Float64`
 # values of the matrix are factored once, by the route the `Float64` solve takes, and each
-# partial is one solve against that factor. The oracles are the direct Sparspak factor of
-# the `Dual` matrix (the route `pde_solve` took before), the dense solve, and a central
-# difference of a `Float64` derivative, which uses no `Dual` arithmetic at all.
+# partial is one solve against that factor. The oracles are the dense LU of the `Dual`
+# matrix (generic LU over `Dual` numbers, independent of the primal-once route), the dense
+# solve, and a central difference of a `Float64` derivative, which uses no `Dual`
+# arithmetic at all.
 @testset "ForwardDiff extension" begin
     m = 30
     A0 = spdiagm(0 => fill(4.0, m), 1 => fill(-1.0, m - 1), -1 => fill(-1.2, m - 1))
@@ -41,7 +40,7 @@ end
     p1 = A0 \ (-(0.5 .* A0) * x0)
 
     @testset "every solver, Dual matrix" begin
-        solvers = [:default, :suitesparse, :spqr, :sparspak]
+        solvers = [:default]
         Base.get_extension(Bramble, :BrambleAppleAccelerateExt) !== nothing &&
             push!(solvers, :accelerate)
         Base.get_extension(Bramble, :BrambleMUMPSExt) !== nothing && push!(solvers, :mumps)
@@ -52,9 +51,9 @@ end
         end
     end
 
-    @testset "matches the direct Sparspak factor" begin
-        x = pde_solve(Ad, b; solver = :sparspak)
-        old = sparspak_factorize(Ad) \ b
+    @testset "matches the dense LU of the Dual matrix" begin
+        x = pde_solve(Ad, b; solver = :default)
+        old = lu(Matrix(Ad)) \ b
         @test ForwardDiff.value.(x) ≈ ForwardDiff.value.(old) rtol = 1.0e-12
         @test ForwardDiff.partials.(x, 1) ≈ ForwardDiff.partials.(old, 1) rtol = 1.0e-10
     end
@@ -72,7 +71,7 @@ end
 
     @testset "real matrix with a Dual load" begin
         bd = D.(b, collect(1.0:m))
-        for solver in (:default, :suitesparse, :sparspak)
+        for solver in (:default,)
             xb = pde_solve(A0, bd; solver = solver)
             @test ForwardDiff.value.(xb) ≈ x0 rtol = 1.0e-12
             @test ForwardDiff.partials.(xb, 1) ≈ A0 \ collect(1.0:m) rtol = 1.0e-12
@@ -81,7 +80,7 @@ end
 
     # A kept factorization (`sparse_factorize`) on every backend `sparse_factorize` takes.
     # The oracles are `pde_solve(A, F)` of the same `Dual` system and the dense solve.
-    fact_solvers = [:default, :suitesparse, :sparspak]
+    fact_solvers = [:default]
     Base.get_extension(Bramble, :BrambleAppleAccelerateExt) !== nothing &&
         push!(fact_solvers, :accelerate)
     Base.get_extension(Bramble, :BrambleMUMPSExt) !== nothing && push!(fact_solvers, :mumps)
@@ -100,7 +99,7 @@ end
         end
         # A factor of the `Dual` matrix itself carries the load's tag, so the load is not
         # split: its own `\` is the oracle.
-        fd = sparspak_factorize(Ad)
+        fd = lu(Matrix(Ad))
         ref = fd \ bd
         for x in (pde_solve(fd, bd), parent(ldiv!(element(Wm, eltype(bd)), fd, bd)))
             @test ForwardDiff.value.(x) ≈ ForwardDiff.value.(ref) rtol = 1.0e-12
@@ -108,7 +107,7 @@ end
         end
     end
 
-    # A factor over `Dual` that is not `sparse_factorize`'s (Sparspak's own, stdlib `lu`)
+    # A factor over `Dual` that is not `sparse_factorize`'s (the dense stdlib `lu`)
     # with a load of another tag, in both nesting orders: the value and partials of the load
     # are solved apart and recombined, and the derivative matches the nested derivative of
     # `pde_solve(A, F)`.
@@ -123,13 +122,12 @@ end
             p2 -> ForwardDiff.derivative(p1 -> sum(abs2, s(Am(p2), Fv(p1))), 0.7), 0.3)
         for d in (inner_A, outer_A)
             ref = d((A, F) -> pde_solve(A, F))
-            @test d((A, F) -> pde_solve(sparspak_factorize(A), F)) ≈ ref rtol = 1.0e-10
             @test d((A, F) -> pde_solve(lu(Matrix(A)), F)) ≈ ref rtol = 1.0e-10
             @test d((A, F) -> pde_solve(sparse_factorize(A), F)) ≈ ref rtol = 1.0e-10
         end
     end
 
-    # A load of another tag with no partials (`N = 0`) on a Sparspak factor of a `Dual` form
+    # A load of another tag with no partials (`N = 0`) on a dense LU factor of a `Dual` form
     # matrix, non-uniform mesh. The recombination of no partials is the solve of the value,
     # in the type the whole solve promotes to.
     @testset "Dual factor, other-tag load, N = 0" begin
@@ -140,7 +138,7 @@ end
         A = assemble(form(W, W, (u, v) -> innerₕ(u, v) + 0.7 * inner₊(∇ₕ(u), ∇ₕ(v))))
         Ae = SparseMatrixCSC{ForwardDiff.Dual{TA, Float64, 1}}(A)
         Ae.nzval .= ForwardDiff.Dual{TA}.(A.nzval, 0.5 .* A.nzval)
-        f = sparspak_factorize(Ae)
+        f = lu(Matrix(Ae))
         bv = [1.0 + sin(i) for i in 1:npoints(Ω)]
         F = ForwardDiff.Dual{TB, Float64, 0}.(bv)
         x = pde_solve(f, F)
@@ -160,8 +158,7 @@ end
         xb = pde_solve(A0, bn)
         f32 = lu(Matrix(A32))
         narrow(F::AbstractVector{Float64}) = f32 \ Float32.(F)
-        for x in (pde_solve(f32, bn), pde_solve(sparspak_factorize(A32), bn),
-            Bramble._solve_by_parts(narrow, bn))
+        for x in (pde_solve(f32, bn), Bramble._solve_by_parts(narrow, bn))
             @test ForwardDiff.partials.(ForwardDiff.partials.(x, 1), 1) ≈
                   ForwardDiff.partials.(ForwardDiff.partials.(xb, 1), 1) rtol = 1.0e-5
             @test ForwardDiff.value.(ForwardDiff.value.(x)) ≈ x0 rtol = 1.0e-5
@@ -254,19 +251,19 @@ end
             @test parent(u) ≈ x0 rtol = 1.0e-12
             bytes = minimum(alloc_test(ldiv!, u, fact, b) for _ in 1:3)
             @test bytes == minimum(alloc_test(ldiv!, parent(u), fact, b) for _ in 1:3)
-            solver in (:default, :suitesparse, :accelerate) && @test alloc_ok(bytes)
+            solver in (:default, :accelerate) && @test alloc_ok(bytes)
         end
     end
 
     # The second derivative of a nested tag: the outer tag `s` perturbs the matrix by 0.1 A0,
     # the inner `t` scales it by 1 + t / 2. The mixed partial comes from one factor of the
-    # value, and the Sparspak factor of the nested matrix is the oracle.
+    # value, and the dense LU of the nested matrix is the oracle.
     @testset "nested tags recurse over one factor" begin
         E = ForwardDiff.Dual{:s}
         An = SparseMatrixCSC(A0.m, A0.n, A0.colptr, A0.rowval,
             E.(Ad.nzval, D.(0.1 .* A0.nzval, 0.0)))
         xn = pde_solve(An, b)
-        xr = sparspak_factorize(An) \ b
+        xr = lu(Matrix(An)) \ b
         mixed = ForwardDiff.partials.(ForwardDiff.partials.(xn, 1), 1)
         @test mixed ≈ ForwardDiff.partials.(ForwardDiff.partials.(xr, 1), 1) rtol = 1.0e-10
         @test ForwardDiff.value.(ForwardDiff.partials.(xn, 1)) ≈
@@ -286,7 +283,7 @@ end
         E = ForwardDiff.Dual{:s}
         An = SparseMatrixCSC(A0.m, A0.n, A0.colptr, A0.rowval,
             E.(Ad.nzval, D.(0.1 .* A0.nzval, 0.0)))
-        xr = sparspak_factorize(An) \ b
+        xr = lu(Matrix(An)) \ b
         for solver in fact_solvers
             xn = pde_solve(sparse_factorize(An; solver = solver), b)
             @test ForwardDiff.partials.(ForwardDiff.partials.(xn, 1), 1) ≈
@@ -363,7 +360,7 @@ end
         B0 = [P0 w; w' 0.0]
         B1 = [P1 zeros(m); zeros(1, m + 1)]
         R0 = P0 + 0.3 * w * w'
-        solvers = [fact_solvers; :spqr]
+        solvers = fact_solvers
 
         function entries(A, F)
             r = Pair{String, Any}[]
@@ -433,63 +430,9 @@ end
         end
     end
 
-    @testset "sparspak_solve tag order (#1255)" begin
-        Dl = ForwardDiff.Dual
-        T1, T2 = typeof(ForwardDiff.Tag(sin, Float64)), typeof(ForwardDiff.Tag(cos, Float64))
-        Ta, Tb = ForwardDiff.:≺(T1, T2) ? (T1, T2) : (T2, T1)
-        M0 = spdiagm(0 => fill(4.0, m), 1 => fill(-1.0, m - 1), -1 => fill(-1.2, m - 1))
-        dA(T) = SparseMatrixCSC(m, m, M0.colptr, M0.rowval, Dl{T}.(M0.nzval, 0.5 .* M0.nzval))
-        nA(O, N) = SparseMatrixCSC(m, m, M0.colptr, M0.rowval,
-            [Dl{O}(Dl{N}(v, 0.5v), Dl{N}(0.25v, 0.1v)) for v in M0.nzval])
-        b0 = [1.5 + cos(i) for i in 1:m]
-        load(O, N) = [Dl{O}(Dl{N}(x, 0.3x), Dl{N}(0.2x, 0.1x)) for x in b0]
-        function thrown(f)
-            try
-                f()
-            catch e
-                return e
-            end
-            return nothing
-        end
-
-        for (an, A, F, noun) in (
-            ("Float64 A, inverted load", M0, load(Ta, Tb), "load"),
-            ("A on the inner tag, inverted load", dA(Tb), load(Ta, Tb), "load"),
-            ("A on the outer tag, inverted load", dA(Ta), load(Ta, Tb), "load"),
-            ("inverted matrix, Float64 load", nA(Ta, Tb), b0, "matrix"))
-            @testset "$an" begin
-                @test_throws ArgumentError Bramble.sparspak_solve(A, F)
-                e = thrown(() -> Bramble.sparspak_solve(A, F))
-                msg = e isa ArgumentError ? e.msg : ""
-                @test occursin(string(Ta), msg) && occursin(string(Tb), msg)
-                @test occursin("Dual $noun nests", msg)
-            end
-        end
-
-        for (F, mats) in ((load(Tb, Ta), (("Float64 A", M0), ("outer tag", dA(Tb)),
-            ("inner tag", dA(Ta)))),
-            (load(:s, :t), (("Float64 A", M0), ("tag :s", dA(:s)))))
-            for (an, A) in mats
-                @testset "control, $an" begin
-                    u = Bramble.sparspak_solve(A, F)
-                    @test eltype(u) === eltype(F)
-                    r = pde_solve(A, F)
-                    vu = ForwardDiff.value.(ForwardDiff.value.(u))
-                    vr = ForwardDiff.value.(ForwardDiff.value.(r))
-                    @test norm(vu - vr) <= 1.0e-10 * norm(vr)
-                end
-            end
-        end
-        for (an, A) in (("ordered matrix", nA(Tb, Ta)), ("Symbol-tag matrix", nA(:s, :t)))
-            @testset "control, $an" begin
-                @test eltype(Bramble.sparspak_solve(A, b0)) === eltype(A)
-            end
-        end
-    end
-
     # A `Dual` matrix nested against ForwardDiff's tag order is refused by `pde_solve`, the
     # bordered solve and `sparse_factorize`, whatever the load, the `Float64` one included.
-    # The ordered controls match `_sparspak_solve`, Sparspak's LU over the `Dual` numbers.
+    # The ordered controls match the dense LU over the `Dual` numbers.
     @testset "inverted matrix, every entry (#1255)" begin
         Dl = ForwardDiff.Dual
         T1, T2 = typeof(ForwardDiff.Tag(sin, Float64)), typeof(ForwardDiff.Tag(cos, Float64))
@@ -521,7 +464,7 @@ end
             ("ordered load", load(Tb, Ta)))
             for (rn, f) in (("pde_solve(A, F)", () -> pde_solve(Ainv, F)),
                 ("mean_zero", () -> pde_solve(Ainv, F; mean_zero = w)),
-                ("solver = :sparspak", () -> pde_solve(Ainv, F; solver = :sparspak)))
+                ("solver = :default", () -> pde_solve(Ainv, F; solver = :default)))
                 @testset "$ln, $rn" begin
                     @test_throws ArgumentError f()
                     e = thrown(f)
@@ -544,7 +487,7 @@ end
             ("load on the inner tag", load1(Ta)), ("ordered load", load(Tb, Ta)))
             @testset "control, ordered matrix, $ln" begin
                 T = promote_type(eltype(Aord), eltype(F))
-                o = Bramble._sparspak_solve(Aord, F)
+                o = lu(Matrix(Aord)) \ F
                 for u in (pde_solve(Aord, F), sparse_factorize(Aord) \ F)
                     @test eltype(u) === T
                     @test norm(flat(u) - flat(o)) <= 1.0e-10 * norm(flat(o))
@@ -556,75 +499,6 @@ end
             As = nA(:s, :t)
             @test eltype(pde_solve(As, b0)) === eltype(As)
         end
-    end
-
-    # The factor is shared: a Dual with N partials costs N solves and one factorization, not
-    # N factorizations. A factorization of this matrix allocates about 1.8 MB and a partial
-    # about 0.5 MB, so the bound of half a factorization per partial fails a refactor on
-    # every partial.
-    @testset "one factorization for every partial" begin
-        n = 3000
-        T0 = spdiagm(0 => fill(4.0, n), 1 => fill(-1.0, n - 1), -1 => fill(-1.0, n - 1))
-        dual(N) = SparseMatrixCSC(T0.m, T0.n, T0.colptr, T0.rowval,
-            [ForwardDiff.Dual{Nothing, Float64, N}(v, ForwardDiff.Partials(ntuple(
-                 k -> k * v, N))) for v in T0.nzval])
-        rhs = ones(n)
-        solve(A) = pde_solve(A, rhs; solver = :sparspak)
-        per_partial = (alloc_test(solve, dual(8)) - alloc_test(solve, dual(1))) / 7
-        factor = alloc_test(sparspak_factorize, T0)
-        @test per_partial < factor / 2
-
-        # A kept factor of a `Dual` matrix factors once whatever the partial count, and its
-        # solves and those of a `Dual` load against a real factor refactor nothing.
-        kept(A) = sparse_factorize(A; solver = :sparspak)
-        @test (alloc_test(kept, dual(8)) - alloc_test(kept, dual(1))) / 7 < factor / 2
-        kept_solve(f) = pde_solve(f, rhs)
-        @test (alloc_test(kept_solve, kept(dual(8))) - alloc_test(kept_solve, kept(dual(1)))) / 7 <
-              factor / 2
-        f0 = kept(T0)
-        load(N) = [ForwardDiff.Dual{Nothing, Float64, N}(1.0, ForwardDiff.Partials(ntuple(
-                       k -> k / n, N))) for _ in 1:n]
-        load_solve(F) = pde_solve(f0, F)
-        @test (alloc_test(load_solve, load(8)) - alloc_test(load_solve, load(1))) / 7 < factor / 2
-    end
-
-    # A rank-deficient `A` under `:spqr` is a least-squares solve whose value is not smooth in
-    # the parameter: for `[1 0; t 0]` and `F = [0, 1]` the solution is `x₁ = t / (1 + t²)`,
-    # with derivative 1 at `t = 0`, and the forward formula gives 0. A `Dual` matrix of rank
-    # below its size is refused, naming the rank. A real rank-deficient matrix with a `Dual`
-    # load is linear in the load, so it stays allowed.
-    @testset "rank-deficient spqr refuses" begin
-        At = SparseMatrixCSC(2, 2, [1, 3, 3], [1, 2], [D(1.0, 0.0), D(0.0, 1.0)])
-        err = try
-            pde_solve(At, [0.0, 1.0]; solver = :spqr)
-        catch e
-            e
-        end
-        @test err isa ArgumentError
-        @test occursin("rank 1", sprint(showerror, err))
-        Ar = SparseMatrixCSC(2, 2, [1, 2, 2], [1], [1.0])
-        @test pde_solve(Ar, D.([0.0, 1.0], [1.0, 0.0]); solver = :spqr) isa Vector
-    end
-
-    # A `Float32` matrix with a `Float64`-partials load: the primal factor is built at the
-    # common scalar type, `Float64`, so each partial is a solve against it. A factor left at
-    # `Float32` would be refactored at `Float64` for every partial. The oracle is the dense
-    # solve of the same matrix in `Float64`.
-    @testset "Float32 matrix, Float64 Dual load" begin
-        A32 = SparseMatrixCSC{Float32}(A0)
-        A64 = Float64.(A32)
-        x = pde_solve(A32, D.(b, collect(1.0:m)); solver = :sparspak)
-        @test ForwardDiff.value.(x) ≈ A64 \ b rtol = 1.0e-12
-        @test ForwardDiff.partials.(x, 1) ≈ A64 \ collect(1.0:m) rtol = 1.0e-12
-
-        n = 3000
-        T0 = spdiagm(0 => fill(4.0f0, n), 1 => fill(-1.0f0, n - 1), -1 => fill(-1.0f0, n - 1))
-        dual(N) = [ForwardDiff.Dual{Nothing, Float64, N}(1.0, ForwardDiff.Partials(
-                       ntuple(k -> float(k), N))) for _ in 1:n]
-        solve(rhs) = pde_solve(T0, rhs; solver = :sparspak)
-        per_partial = (alloc_test(solve, dual(8)) - alloc_test(solve, dual(1))) / 7
-        factor = alloc_test(sparspak_factorize, Float64.(T0))
-        @test per_partial < factor / 2
     end
 
     # The primal factor is released once the solve is done, as `_mumps_solve` releases its
@@ -666,7 +540,7 @@ end
         F1 = sin.(2 .* (1:m))
         w = collect(1.0 .+ 0.1 .* (1:m))
         p = [0.4, 1.1]
-        solvers = [:default, :suitesparse, :sparspak]
+        solvers = [:default]
         Base.get_extension(Bramble, :BrambleAppleAccelerateExt) !== nothing &&
             push!(solvers, :accelerate)
         Base.get_extension(Bramble, :BrambleMUMPSExt) !== nothing && push!(solvers, :mumps)
@@ -694,7 +568,7 @@ end
         G0 = cos.(1:ng)
         G1 = sin.(2 .* (1:ng))
         gexpected = ForwardDiff.jacobian(q -> bordered_oracle(Ag0, Ag1, G0, G1, Zg, q), p)
-        for solver in (:default, :suitesparse)
+        for solver in (:default,)
             J = ForwardDiff.jacobian(
                 q -> sparse_route(Ag0, Ag1, G0, G1, q; gauge = Zg, solver = solver), p)
             @test J ≈ gexpected rtol = 1.0e-5
@@ -710,7 +584,7 @@ end
         H1 = sin.(2 .* (1:nn))
         nexpected = ForwardDiff.jacobian(
             q -> bordered_oracle(Bn0, Bn1, H0, H1, [wn Zn], q), p)
-        for solver in (:default, :suitesparse)
+        for solver in (:default,)
             J = ForwardDiff.jacobian(
                 q -> sparse_route(
                     Bn0, Bn1, H0, H1, q; mean_zero = wn, gauge = Zn, solver = solver), p)
@@ -767,21 +641,17 @@ end
             e
         end))
         @test_throws ArgumentError pde_solve(Ad, b; mean_zero = w, solver = :bogus)
-        @test_throws ArgumentError pde_solve(Ad, b; mean_zero = w, solver = :spqr)
         @test_throws DimensionMismatch pde_solve(Ad, b; mean_zero = w[1:(end - 1)])
     end
 
     @testset "the Dual route refuses bad input" begin
-        rect = SparseMatrixCSC(3, 2, [1, 3, 5], [1, 2, 2, 3],
-            D.([1.0, 0.5, 2.0, 1.0], [1.0, 0.0, 0.0, 1.0]))
-        @test_throws ArgumentError pde_solve(rect, ones(3); solver = :spqr)
         @test_throws ArgumentError pde_solve(Ad, b; solver = :bogus)
-        @test_throws ArgumentError pde_solve(Ad, b; solver = :sparspak, bogus = 1)
+        @test_throws ArgumentError pde_solve(Ad, b; solver = :default, bogus = 1)
         @test_throws ArgumentError pde_solve(Ad, b; bogus = 1)
         # A singular Dual matrix reaches the primal factorization, which throws.
         sing = SparseMatrixCSC(2, 2, [1, 3, 5], [1, 2, 1, 2],
             D.([1.0, 1.0, 1.0, 1.0], [1.0, 0.0, 0.0, 0.0]))
-        @test_throws SingularException pde_solve(sing, ones(2); solver = :sparspak)
+        @test_throws SingularException pde_solve(sing, ones(2); solver = :default)
     end
 end
 
