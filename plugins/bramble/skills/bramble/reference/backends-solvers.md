@@ -60,7 +60,7 @@ amg_preconditioner(A), ilu_preconditioner(A) # multigrid / ILU(0), each its own 
 Bramble.sparse_factorize(A; solver = :default, sym = :auto)   # dispatches to a backend below
 Bramble.refactor!(fact, A)                           # reuse a factorization's symbolic structure
 # :default needs no package: CHOLMOD/UMFPACK, SPQR for a rectangular A
-# (private type Bramble.DefaultFactorization; keywords sym, perm, q, control)
+# (keywords sym, perm, q, control)
 accelerate_factorize(A)                      # macOS libSparse
 mumps_factorize(A)                           # parallel multifrontal
 # accelerate_ and mumps_ each have a matching *_solve and *_refactor!
