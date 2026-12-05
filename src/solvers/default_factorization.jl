@@ -188,10 +188,17 @@ end
 # UMFPACK factors only `Float64` and `ComplexF64`: `lu` of a `Float32` matrix widens it, and
 # so does its solve. The result is converted back to the promoted type of the factorization
 # and `b`, as the Accelerate extension does, so a `Float32` system returns `Float32`.
-function Base.:\(fact::DefaultFactorization{T}, b::AbstractVector) where {T}
+function _default_backslash(fact::DefaultFactorization{T}, b::AbstractVector) where {T}
     S = float(promote_type(T, eltype(b)))
     return convert(Vector{S}, fact.fact \ _mf_data(b))
 end
+
+# `fact \ F` is `pde_solve(fact, F)`: a `Dual` load is split into its parts there
+# (`_solve_by_parts`) and the Enzyme rules of `pde_solve` apply, which a direct call of
+# `_default_backslash` has neither of.
+pde_solve(fact::DefaultFactorization, F::AbstractVector) = _solve_by_parts(b -> _default_backslash(fact, b), F)
+
+Base.:\(fact::DefaultFactorization, b::AbstractVector) = pde_solve(fact, b)
 
 # Only an `:auto` factorization that chose CHOLMOD reaches this, and its `FType` holds the
 # `lu(A)` type. `lu` throws for a singular `A` before the assignment, so the failed CHOLMOD
