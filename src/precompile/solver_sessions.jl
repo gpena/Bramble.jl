@@ -75,29 +75,35 @@ function _pc_default_session()
         S = D == 1 ? interval(0.0, 1.0) : interval(0.0, 1.0) × interval(0.0, 1.0)
         Ω = domain(S, :boundary => boundary_symbols(S))
         Ωₕ = D == 1 ? mesh(Ω, 8, false) : mesh(Ω, (2, 2), (false, false))
-        Wₕ = gridspace(Ωₕ)
-        a_spd = form(Wₕ, Wₕ, (u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
-        fₕ = Rₕ(Wₕ, x -> 1.0)
-        l = form(Wₕ, v -> innerₕ(fₕ, v))
-        A = assemble(a_spd)
-        F = assemble(l)
-
-        x = zeros(length(F))
-        uₕ = element(Wₕ, 0.0)
-        for sym in (:spd, :unsymmetric)
-            fact = _default_factorize(A; sym = sym)
-            ldiv!(x, fact, F)
-            ldiv!(uₕ, fact, F)
-            _default_refactor!(fact, A)
-            _default_solve(A, F; sym = sym)
-        end
-        _default_solve(A, F)
-        _default_solve(A, element(Wₕ, 1.0))
-
-        fs = sparse_factorize(A)
-        refactor!(fs, A)
-        pde_solve(A, F; solver = :default)
+        _pc_default_session(gridspace(Ωₕ))
     end
+    return nothing
+end
+
+# A function barrier: inside the loop above `Wₕ` is a 1D/2D `Union`, and JET then checks
+# `innerₕ` on a trial and test function of different dimensions.
+function _pc_default_session(Wₕ)
+    a_spd = form(Wₕ, Wₕ, (u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
+    fₕ = Rₕ(Wₕ, x -> 1.0)
+    l = form(Wₕ, v -> innerₕ(fₕ, v))
+    A = assemble(a_spd)
+    F = assemble(l)
+
+    x = zeros(length(F))
+    uₕ = element(Wₕ, 0.0)
+    for sym in (:spd, :unsymmetric)
+        fact = _default_factorize(A; sym = sym)
+        ldiv!(x, fact, F)
+        ldiv!(uₕ, fact, F)
+        _default_refactor!(fact, A)
+        _default_solve(A, F; sym = sym)
+    end
+    _default_solve(A, F)
+    _default_solve(A, element(Wₕ, 1.0))
+
+    fs = sparse_factorize(A)
+    refactor!(fs, A)
+    pde_solve(A, F; solver = :default)
     return nothing
 end
 
