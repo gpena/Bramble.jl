@@ -44,6 +44,13 @@ end
 
 relerr(a, b) = norm(a - b) / norm(b)
 
+# With Accelerate loaded, `:default` factors a symmetric system there, on vecLib's threads,
+# and two identical factorisations differ in the last bits: 200 repeats of one solve read
+# up to 1.2e-14 relative (2.2e-14 for `mean_zero`), and none with
+# `VECLIB_MAXIMUM_THREADS=1`. "The same solve" is then equal within 1e-13; `==` otherwise.
+const ACCELERATE = Base.get_extension(Bramble, :BrambleAppleAccelerateExt) !== nothing
+same_solve(a, b) = ACCELERATE ? relerr(a, b) <= 1.0e-13 : a == b
+
 const MESHES = [
     (1, random_mesh(1, (interval(0.0, 1.0),), (40,))),
     (2, random_mesh(2, (interval(0.0, 1.0), interval(0.0, 2.0)), (17, 19)))
@@ -143,7 +150,7 @@ end
     u2 = pde_solve(K, F)
     @test relerr(u2, (Matrix(A) + 2.0 * w * w') \ F) <= 1.0e-10
     r[] = 50.0
-    @test pde_solve(K, F) == u2
+    @test same_solve(pde_solve(K, F), u2)
     assemble!(K, a)
     u50 = pde_solve(K, F)
     @test relerr(u50, (Matrix(A) + 50.0 * w * w') \ F) <= 1.0e-10
@@ -156,10 +163,10 @@ end
     _, Ω = MESHES[2]
     W, A, w, F, Fc = neumann_system(Ω)
     Ar = A + 1.0I  # nonsingular
-    @test pde_solve(RankOneUpdate(Ar, 0.0, w, w), F) == pde_solve(Ar, F)
-    @test pde_solve(RankOneUpdate(Ar, 0.0, w, 2 .* w), F) == pde_solve(Ar, F)
+    @test same_solve(pde_solve(RankOneUpdate(Ar, 0.0, w, w), F), pde_solve(Ar, F))
+    @test same_solve(pde_solve(RankOneUpdate(Ar, 0.0, w, 2 .* w), F), pde_solve(Ar, F))
     K0 = RankOneUpdate(A, 0.0, w, w)
-    @test pde_solve(K0, Fc; mean_zero = w) == pde_solve(A, Fc; mean_zero = w)
+    @test same_solve(pde_solve(K0, Fc; mean_zero = w), pde_solve(A, Fc; mean_zero = w))
     # the plain path's warning for a pure-Neumann A, which σ = 0 does not fix
     @test_logs (:warn, r"mean_zero") match_mode = :any (try
         pde_solve(K0, F)
@@ -369,12 +376,13 @@ end
 end
 
 # The plain and mean_zero paths are the bordered solve they were before rank-one terms: the
-# same sparse matrix, factored by the same LU, bit for bit (without Accelerate's route).
+# same sparse matrix, factored by the same LU, bit for bit (without Accelerate's route; with
+# it, `Ar` is factored by Accelerate and `Ar \ F` by CHOLMOD, 4e-15 apart).
 @testset "Rank-one solve: plain paths unchanged" begin
     _, Ω = MESHES[2]
     _, A, w, F, Fc = neumann_system(Ω)
     n = size(A, 1)
-    if Base.get_extension(Bramble, :BrambleAppleAccelerateExt) === nothing
+    if !ACCELERATE
         ws = SparseMatrixCSC{Float64, Int}(reshape(w, n, 1))
         B = [A ws; transpose(ws) spzeros(1, 1)]
         @test pde_solve(A, Fc; mean_zero = w) == (lu(B) \ [Fc; 0.0])[1:n]
@@ -383,7 +391,7 @@ end
         @test pde_solve(RankOneUpdate(A, σ, w, w), F) == (lu(Bσ) \ [F; 0.0])[1:n]
     end
     Ar = A + 1.0I
-    @test pde_solve(Ar, F) == Ar \ F
+    @test same_solve(pde_solve(Ar, F), Ar \ F)
 end
 
 # The dense matrix is 25 MB here; the solve stays within the bordered system's size.
@@ -456,7 +464,9 @@ end
     end
 end
 
-# 3D runs nightly.
+# 3D runs nightly. Against the dense solve at γ = 1e-2, LU reads 2.2e-11 and Accelerate's
+# `LDLᵀ` 1.01e-9 to 1.05e-9 over 200 repeats, hence 2e-9 there; other γ read 3.6e-11 at
+# most and keep 1e-9, which a σ off by 2e-9 relative exceeds at γ = 1.
 WITH_3D_TESTS && @testset "Rank-one solve: 3D" begin
     Ω = random_mesh(3, (interval(0.0, 1.0), interval(0.0, 2.0), interval(0.0, 1.5)), (5, 6, 7))
     W, A, w, F, Fc = neumann_system(Ω)
@@ -465,7 +475,8 @@ WITH_3D_TESTS && @testset "Rank-one solve: 3D" begin
         σ = γ / hₘₐₓ(Ω)
         K = assemble(form(W, W, (u, v) -> ∇form(u, v) + σ * innerₕ(1, u) * innerₕ(1, v)))
         @test relerr(pde_solve(K, Fc), um) <= 1.0e-10
-        @test relerr(pde_solve(K, F), (Matrix(A) + σ * w * w') \ F) <= 1.0e-9
+        tol = ACCELERATE && γ == 1.0e-2 ? 2.0e-9 : 1.0e-9
+        @test relerr(pde_solve(K, F), (Matrix(A) + σ * w * w') \ F) <= tol
     end
     @test_throws ArgumentError pde_solve(RankOneUpdate(A, 1.0, w, zerosum(size(A, 1))), F)
     # a true pure-Neumann matrix above 1 ε: 40³ random points read ρ = 1.12
