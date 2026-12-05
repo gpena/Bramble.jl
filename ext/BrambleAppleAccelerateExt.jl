@@ -339,11 +339,11 @@ using SparseArrays: SparseArrays, SparseMatrixCSC
     # them in a private table that 0.8 dropped, so the table is built here.
     const _REFACTOR_SYM = Dict(
         (T, family) => Symbol(:_SparseRefactor, family, :_, suffix)
-        for (T, suffix) in (
-            (Float32, :Float), (Float64, :Double),
-            (ComplexF32, :Complex_Float), (ComplexF64, :Complex_Double)
-        ) for family in (:Symmetric, :Hermitian, :QR, :LU)
-        if family !== :Hermitian || T <: Complex
+    for (T, suffix) in (
+        (Float32, :Float), (Float64, :Double),
+        (ComplexF32, :Complex_Float), (ComplexF64, :Complex_Double)
+    ) for family in (:Symmetric, :Hermitian, :QR, :LU)
+    if family !== :Hermitian || T <: Complex
     )
 
     for ((T, family), sym) in _REFACTOR_SYM

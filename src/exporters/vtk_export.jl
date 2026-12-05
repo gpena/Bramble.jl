@@ -60,9 +60,7 @@ end
 
 # What `vtk_grid` for a rectilinear grid wants for its coordinate axes and what `vtk[name] =
 # ...` wants for one field's data. Neither touches a WriteVTK type -- both only reshape what
-# Bramble already has -- so they live here rather than in `BrambleVTKExt`, letting the
-# `BrambleVTKSciMLExt` combined extension (WriteVTK + SciMLBase) share them without either
-# extension depending on the other.
+# Bramble already has -- so they live here rather than in `BrambleVTKExt`.
 #
 # `vtk_grid` wants at least two coordinate vectors, `z` defaulting to a single point when
 # omitted. A 1D mesh gets a degenerate second axis for the same reason, built by hand since
@@ -148,7 +146,7 @@ end
 ```
 
 See also `export_vtk(filename, Ωₕ, fields...)` above, for a single snapshot, and
-`export_vtk(filename, Wₕ, sol)` below, for a one-call `SciMLBase` solution export.
+`export_vtk(filename, Wₕ, sol, fields...)` below, for a one-call solution export.
 """
 function export_vtk(f::Function, filename::AbstractString; append::Bool = false)
     return _export_vtk_collection(f, filename; append = append)
@@ -165,28 +163,36 @@ function _export_vtk_collection(::Function, ::Any; kwargs...)
 end
 
 """
-    export_vtk(filename::AbstractString, Wₕ::AbstractSpaceType, sol;
-               name::AbstractString = "u", times = nothing) -> Vector{String}
+    export_vtk(filename::AbstractString, Wₕ::AbstractSpaceType, sol, fields::Pair...;
+               name = "u", times = nothing) -> Vector{String}
 
-Write a `SciMLBase` ODE solution `sol` -- the result of solving an [`ode_problem`](@ref) --
-as a ParaView time-series collection (`.pvd`), one `.vtr` step per saved (or interpolated)
-time.
+Write an ODE solution `sol` -- the result of solving an [`ode_problem`](@ref) -- as a
+ParaView time-series collection (`.pvd`), one `.vtr` step per saved (or interpolated)
+time, with the solution and any further fields in each step.
 
-`sol.u[i]` is a plain coefficient vector with no shape of its own; `Wₕ`, the space the
-problem was built over, is what turns it back into a properly reshaped field, the same way
-[`element`](@ref)`(Wₕ, ::AbstractVector)` does anywhere else.
+`sol` is anything with `sol.t`, `sol.u` and `sol(t)`, which a solver's `SciMLBase` solution
+is, so no solver package needs to be loaded. `sol.u[i]` is a plain coefficient vector with
+no shape of its own; `Wₕ`, the space the problem was built over, is what turns it back
+into a properly reshaped field, the same way [`element`](@ref)`(Wₕ, ::AbstractVector)`
+does anywhere else.
+
+Each entry in `fields` is `name => data`, written beside the solution at every step. A
+`Function` is called as `f(t, uₕ)`, with `t` the step's time and `uₕ` the step's solution
+as a [`VectorElement`](@ref), and its result is written like any field of
+[`export_vtk`](@ref)`(filename, Ωₕ, fields...)`: a derived quantity such as an error is
+recomputed each step. Any other `data` is written unchanged at every step, for a
+coefficient or a fixed reference field.
 
 # Keywords
-- `name`: the field name written at every step (default `"u"`). One call writes one field.
-  For several named fields per step (solution, coefficient, error, ...), use
-  `export_vtk(f::Function, filename)` directly.
+- `name`: how the solution is named. A string (default `"u"`) writes one field, which on a
+  composite space is one vector. A tuple of strings, one per component, writes one scalar
+  field per component; any other length throws an `ArgumentError`.
 - `times`: `nothing` (default) writes exactly `sol`'s own saved steps, at their true,
   possibly non-uniform values -- the common case for an adaptive integrator. With an
   iterable of times, each is sampled from `sol`'s continuous interpolation (`sol(t)`).
 
-Requires [WriteVTK.jl](https://github.com/JuliaVTK/WriteVTK.jl) and
-[SciMLBase.jl](https://github.com/SciML/SciMLBase.jl) (pulled in by any solver package, e.g.
-`OrdinaryDiffEq`); call `using WriteVTK` before calling this.
+Requires [WriteVTK.jl](https://github.com/JuliaVTK/WriteVTK.jl); call `using WriteVTK` before
+calling this.
 
 # Examples
 
@@ -198,23 +204,65 @@ sol = solve(prob, FBDF())
 
 export_vtk(joinpath(mktempdir(), "solution"), Wₕ, sol)                       # every saved step
 export_vtk(joinpath(mktempdir(), "solution"), Wₕ, sol; times = 0:0.1:1.0)     # interpolated
+
+# A fixed field and one computed from each step, beside the solution
+export_vtk(joinpath(mktempdir(), "solution"), Wₕ, sol,
+    "k" => kₕ, "twice" => (t, uₕ) -> 2 .* parent(uₕ))
 ```
 
 See also [`ode_problem`](@ref), [`element`](@ref).
 """
 function export_vtk(
-        filename::AbstractString, Wₕ::AbstractSpaceType, sol;
-        name::AbstractString = "u", times = nothing
+        filename::AbstractString, Wₕ::AbstractSpaceType, sol, fields::Pair...;
+        name::Union{AbstractString, Tuple{Vararg{AbstractString}}} = "u", times = nothing
 )
-    return _export_vtk_solution(filename, Wₕ, sol; name = name, times = times)
+    _check_component_names(name, Wₕ)
+    ts = _step_times(sol, times)
+    Ωₕ = mesh(Wₕ)
+    # Each state is evaluated as its step is written, so a failing `sol(t)` leaves the
+    # earlier steps on disk.
+    return export_vtk(filename) do pvd
+        for (i, t) in enumerate(ts)
+            uₕ = element(Wₕ, _step_state(sol, times, i, t))
+            extra = map(f -> first(f) => _field_value(last(f), t, uₕ), fields)
+            pvd[t] = (_step_name(filename, i, length(ts)), Ωₕ, _solution_fields(name, uₕ)..., extra...)
+        end
+    end
 end
 
-# Same fallback idiom again: the extension specializes the third, `::Any`-typed argument
-# down to `SciMLBase.AbstractODESolution`.
-function _export_vtk_solution(::AbstractString, ::AbstractSpaceType, ::Any; kwargs...)
-    return error(
-        "export_vtk for a solution object requires WriteVTK.jl and SciMLBase.jl. Add " *
-        "`using WriteVTK` and a solver package (e.g. `OrdinaryDiffEq`) before calling " *
-        "this function.",
-    )
+# Padded step index, so filenames sort the same way their times do -- cosmetic only,
+# WriteVTK's own `relpath` bookkeeping in `collection_add_timestep` does not care.
+_step_name(filename::AbstractString, i::Integer, n::Integer) = string(filename, "_", lpad(i, ndigits(n), '0'))
+
+# The times and states `export_vtk(filename, Wₕ, sol)` writes. Without `times`, `sol`'s own
+# saved steps, non-uniform and all, each already a plain coefficient vector. Given `times`,
+# each state is sampled from `sol`'s continuous interpolation (`sol(t)`, the same call
+# `heat_equation.jl`'s surface plot uses). Only the times are collected up front, since
+# `_step_name` needs their count; each state is read as its step is written.
+_step_times(sol, ::Nothing) = sol.t
+_step_times(_, times) = collect(times)
+_step_state(sol, ::Nothing, i, _) = sol.u[i]
+_step_state(sol, _, i, t) = sol(t)
+
+# One field for a string `name`, which on a composite space is one VTK vector, or one scalar
+# field per component for a tuple of names.
+_solution_fields(name::AbstractString, uₕ) = (name => uₕ,)
+function _solution_fields(names::Tuple, uₕ)
+    cs = components(uₕ)
+    return ntuple(k -> names[k] => cs[k], length(names))
 end
+
+_check_component_names(::AbstractString, ::AbstractSpaceType) = nothing
+function _check_component_names(names::Tuple, Wₕ::AbstractSpaceType)
+    n = leaf_count(Wₕ)
+    length(names) == n || throw(
+        ArgumentError(
+        "name has length $(length(names)), but the space has $n component$(n == 1 ? "" : "s")"
+    ),
+    )
+    return nothing
+end
+
+# A `Function` in `fields` is derived from the step; anything else is the same at every step.
+_field_value(f::Function, t, uₕ) = f(t, uₕ)
+_field_value(data, _, _) = data
