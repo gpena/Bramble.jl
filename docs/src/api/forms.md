@@ -147,7 +147,7 @@ MissingJacobianRule
 ```
 
 The sparse and iterative solver backends are in [Solvers and preconditioners](solvers.md):
-`pde_solve`, AMG preconditioning, and the SuiteSparse, Apple Accelerate, MUMPS and Sparspak
+`pde_solve`, AMG preconditioning, and the default, Apple Accelerate and MUMPS
 direct solvers. Time integration and the SciML stack (`semidiscretize`, `ode_problem`,
 `linear_problem`, `nonlinear_problem`, ...) and `type_cached_assemble!` are in the
 [scientific computing reference](../api_sciml.md).

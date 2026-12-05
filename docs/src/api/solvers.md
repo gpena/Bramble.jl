@@ -9,9 +9,9 @@ The linear solve `pde_solve`, the sparse direct solvers, and the preconditioners
 geometric multigrid that serve iterative solves. Time integration and the SciML interface
 are in [Scientific computing](../api_sciml.md).
 
-Each backend loads with its package: `AlgebraicMultigrid` for `amg_preconditioner`,
-`ILUZero` for `ilu_preconditioner`, and `SuiteSparse`, `AppleAccelerate`, `MUMPS` or
-`Sparspak` for the matching direct solver.
+The default direct solver needs no package. The others load with theirs: `AlgebraicMultigrid`
+for `amg_preconditioner`, `ILUZero` for `ilu_preconditioner`, and `AppleAccelerate` or `MUMPS`
+for the matching direct solver.
 
 ## Linear solve
 
@@ -85,64 +85,37 @@ Bramble.fmg!
 
 ## Sparse direct solvers and factorization reuse
 
-Four extensions provide sparse direct solvers:
+Three backends provide sparse direct solvers:
 
-- SuiteSparse gives CHOLMOD Cholesky for symmetric positive-definite systems and UMFPACK LU
-  for unsymmetric systems, plus SPQR sparse QR (below), which needs only `SparseArrays`.
+- `:default` is the CHOLMOD Cholesky and UMFPACK LU factorization that `SparseArrays` ships
+  (SPQR sparse QR for a rectangular `A`). It needs no package and takes the keywords `sym`,
+  `perm`, `q` and `control`: a fill-reducing `perm` for CHOLMOD, or a column ordering `q` and a
+  `control` vector (as `SparseArrays.UMFPACK.get_umfpack_control` returns) for UMFPACK.
+  `sparse_factorize(A)` returns its factorization, and [`refactor!`](@ref) updates it.
 - Apple Accelerate gives the native `libSparse` Cholesky, ``\mathrm{LDL}^T``, LUTPP
   and sparse QR, on macOS.
 - MUMPS is a parallel multifrontal direct solver for large 2D and 3D systems.
-- Sparspak is a pure-Julia sparse direct LU (George and Liu's Waterloo package). It factors
-  matrices whose entries are `BigFloat` or a `ForwardDiff.Dual` directly. The other three
-  factor in machine floating point: none keeps `BigFloat` precision and none factors a
-  `Dual` matrix. SuiteSparse also takes `Float16` and `Rational` entries. All four accept
-  `Float32` as well as `Float64`.
 
-With `ForwardDiff` loaded, [`pde_solve`](@ref) solves a `Dual` matrix or load on every
-backend: it factors the `Float64` values once, by the route the `Float64` solve takes, and
-solves each partial against that factor. A `Dual` matrix passed to the SuiteSparse,
-Accelerate or MUMPS factorization directly still fails; Sparspak's takes it.
+All three factor in machine floating point. `BigFloat`, `Float16` and `Rational` matrices have
+no direct sparse factorization: solve them with `A \ F`. With `ForwardDiff` loaded,
+[`pde_solve`](@ref) solves a `Dual` matrix or load on every backend: it factors the `Float64`
+values once, by the route the `Float64` solve takes, and solves each partial against that
+factor. A `Dual` matrix passed to the Accelerate or MUMPS factorization directly still fails.
 
-All four support symbolic reuse through the [`refactor!`](@ref) driver, for transient time
+`sparse_factorize(A; solver = :default)` never picks Accelerate. `pde_solve(A, F)` keeps its
+macOS routing to Accelerate for a symmetric `A` and falls back to `A \ F` elsewhere.
+
+All three support symbolic reuse through the [`refactor!`](@ref) driver, for transient time
 loops and Newton iterations.
 
-Of the names documented below, the four factorization types, `suitesparse_factorize`,
-`sparse_factorize`, `refactor!` and `sparse_refactor!` are `public`. The other
-`suitesparse_*`, `accelerate_*`, `mumps_*` and `sparspak_*` functions are neither exported
-nor `public`: call them as `Bramble.suitesparse_solve` and so on.
+Of the names documented below, the two factorization types, `sparse_factorize`, `refactor!`
+and `sparse_refactor!` are `public`. The `accelerate_*` and `mumps_*` functions are neither
+exported nor `public`: call them as `Bramble.accelerate_solve` and so on.
 
 ```@docs
 sparse_factorize
 refactor!
 sparse_refactor!
-```
-
-### SuiteSparse solver
-
-`suitesparse_factorize` and `suitesparse_solve` accept the same ordering and pivoting
-parameters as Julia's own `cholesky` and `lu` on a `SparseMatrixCSC`: a fill-reducing `perm`
-for CHOLMOD, or a column ordering `q` and a `control` vector (as
-`SparseArrays.UMFPACK.get_umfpack_control` returns) for UMFPACK. They are forwarded
-unchanged, so `suitesparse_factorize(A; sym = :spd, perm = my_ordering)` replaces CHOLMOD's
-default ordering.
-
-```@docs
-SuiteSparseFactorization
-suitesparse_factorize
-suitesparse_solve
-suitesparse_refactor!
-```
-
-### SPQR sparse QR
-
-`suitesparse_qr_factorize` and `suitesparse_qr_solve` wrap `SparseArrays.SPQR.qr` for
-overdetermined least-squares systems and the rectangular blocks of a constrained
-saddle-point form, so `A` need not be square. They need only `SparseArrays`, already a
-dependency of Bramble, so no `using SuiteSparse` is required.
-
-```@docs
-suitesparse_qr_factorize
-suitesparse_qr_solve
 ```
 
 ### Apple Accelerate solver
@@ -174,13 +147,4 @@ MUMPSFactorization
 mumps_factorize
 mumps_solve
 mumps_refactor!
-```
-
-### Sparspak sparse direct solver
-
-```@docs
-SparspakFactorization
-sparspak_factorize
-sparspak_solve
-sparspak_refactor!
 ```

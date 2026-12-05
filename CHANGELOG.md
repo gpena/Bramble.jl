@@ -10,6 +10,17 @@ refactors that keep behaviour do not.
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking.** `:suitesparse`, `:spqr` and `:sparspak` are gone from `pde_solve` and
+  `sparse_factorize`, with every `suitesparse_*` and `sparspak_*` function. Use `:default`,
+  `:accelerate` or `:mumps`. `BigFloat`, `Float16` and `Rational` matrices lose direct sparse
+  factorization.
+
+### Changed
+
+- `sparse_factorize` and `refactor!` work without loading SuiteSparse.
+
 ## [4.3.3] - 2026-12-04
 
 ### Added
