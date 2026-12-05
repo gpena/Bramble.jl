@@ -266,6 +266,25 @@ end
     @test_throws DimensionMismatch pde_solve(spzeros(Float64, 2, 2), Vector{Union{}}(undef, 0))
 end
 
+# A `Float16` matrix is not a `_BLASFloat`, so `:default` reaches the generic `\`, where CHOLMOD
+# converts a `ComplexF64` load to `Float32` and threw `InexactError` (gpena/Bramble.jl#1474).
+# Oracle: dense solve of the `Float64` copy; 1e-2 is the limit of `Float16` entries solved
+# through `Float32`.
+@testset "pde_solve, Float16 matrix (#1474)" begin
+    n = 12
+    sym = spdiagm(-1 => -ones(n - 1), 0 => 4ones(n), 1 => -ones(n - 1))
+    unsym = spdiagm(-1 => -1.25ones(n - 1), 0 => 4ones(n), 1 => -ones(n - 1))
+    for M in (sym, unsym), TF in (Float16, Float32, Float64, ComplexF32, ComplexF64)
+        A = SparseMatrixCSC{Float16, Int}(M)
+        F = TF <: Complex ? TF.(sin.(1:n) .+ im .* cos.(1:n)) : TF.(sin.(1:n))
+        F0 = copy(F)
+        u = pde_solve(A, F)
+        @test u isa Vector{promote_type(Float16, TF)}
+        @test u ≈ ComplexF64.(Matrix(A)) \ ComplexF64.(F) rtol = 1e-2
+        @test F == F0
+    end
+end
+
 @testset "pde_solve, assembled promotion (#1321)" begin
     # `A` and `F` come from a form, so the solve runs in their promoted type. Oracle: dense
     # LU of the assembled matrix, in that type.
