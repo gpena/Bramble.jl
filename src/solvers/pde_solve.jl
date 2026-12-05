@@ -229,16 +229,15 @@ function _solve_promoted(::Type, A::SparseMatrixCSC, F::AbstractVector; solver::
 end
 
 # SparseArrays' `A \ F` infers `Union{Vector{Float32}, Vector{Float64}}` for a `Float32`
-# matrix and a `Float64` load, and likewise for the other pairs of mixed precision. Every
-# branch of `_solve_promoted` feeds its return type, so the `Union` leaked into the result
-# and Enzyme rejects it. For a `Vector` load whose element type and the matrix's are
-# both among `Float32`, `Float64` and their complex types, a square `A` returns
-# `Vector{promote_type(TA, TF)}` whatever its structure, and the assertion says so without
-# a copy. On a non-square `A`, `\` calls SPQR in the matrix's own type; the solve takes
-# `_sparse_qr_solve`'s promotion instead, so it returns that type too. Other loads
-# keep the type `\` gives them: a `VectorElement` load on a diagonal `A` comes back a
-# `VectorElement`, and an abstract `Vector{Real}` load on a `Float32` `A` a
-# `Vector{Float32}`.
+# matrix and a `Float64` load, and likewise for the other mixed-precision pairs. Enzyme
+# rejects that `Union`, and every branch of `_solve_promoted` passed it on to the result.
+# The method below fixes it. When the load is a `Vector` and both element types are among
+# `Float32`, `Float64` and their complex types, a square `A` returns
+# `Vector{promote_type(TA, TF)}` whatever its structure; the assertion says so without a
+# copy. A non-square `A` would reach SPQR in the matrix's own type, so it goes through
+# `_sparse_qr_solve`, which promotes. Other loads keep what `\` gives: a diagonal `A`
+# returns a `VectorElement` for a `VectorElement` load, and a `Float32` `A` returns a
+# `Vector{Float32}` for an abstract `Vector{Real}`.
 _sparse_backslash(A::SparseMatrixCSC, F::AbstractVector) = A \ F
 function _sparse_backslash(A::SparseMatrixCSC{TA}, F::Vector{TF}) where {TA <: _BLASFloat, TF <: _BLASFloat}
     # `Union{}` matches the bounds too. Such a load is empty, so the solution is the zero vector
