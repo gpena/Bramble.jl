@@ -18,6 +18,7 @@ using Bramble: change_points!, sparse_factorize
 using LinearAlgebra
 using SparseArrays
 using Random
+using ForwardDiff: ForwardDiff, derivative
 using ..TestUtils: child_output
 
 if Sys.isapple()
@@ -84,6 +85,42 @@ Core.eval(@__MODULE__, REFACTOR_ROUNDS)
             @test_throws ArgumentError pde_solve(A, F; solver = :accelerate)
         end
     else
+        @testset "Dual load: \\ is pde_solve" begin
+            n = 12
+            A = spdiagm(-1 => -ones(n - 1), 0 => 3.0 .+ (1:n) ./ n, 1 => -ones(n - 1))
+            Dl = ForwardDiff.Dual{:t, Float64, 2}
+            v, p1, p2 = sin.(1:n), cos.(1:n), (1:n) ./ n
+            d = [Dl(v[i], ForwardDiff.Partials((p1[i], p2[i]))) for i in 1:n]
+            Wₕ = gridspace(mesh(domain(interval(0.0, 1.0)), n, false))
+            e = element(Wₕ, Dl)
+            parent(e) .= d
+            for sym in (:spd, :unsymmetric), F in (d, e)
+
+                fact = accelerate_factorize(A; sym)
+                x = fact \ F
+                @test x isa Vector{Dl}
+                @test ForwardDiff.value.(x) ≈ Matrix(A) \ v rtol = 1.0e-10
+                @test ForwardDiff.partials.(x, 1) ≈ Matrix(A) \ p1 rtol = 1.0e-10
+                @test ForwardDiff.partials.(x, 2) ≈ Matrix(A) \ p2 rtol = 1.0e-10
+                @test x == pde_solve(fact, F)
+            end
+        end
+
+        # A ForwardDiff gradient through `\` against a central difference. The load is linear in
+        # `p`, so the gradient of `sum(abs2, x)` is exact up to the difference's rounding.
+        @testset "ForwardDiff gradient through \\" begin
+            n = 12
+            A = spdiagm(-1 => -ones(n - 1), 0 => 3.0 .+ (1:n) ./ n, 1 => -ones(n - 1))
+            fact = accelerate_factorize(A; sym = :spd)
+            q = cos.(1:n)
+            obj(p) = sum(abs2, fact \ (p[1] .* sin.(1:n) .+ p[2] .* q))
+            p0 = [0.7, -0.3]
+            g = ForwardDiff.gradient(obj, p0)
+            h = 1.0e-6
+            fd = [(obj(p0 .+ h .* (1:2 .== k)) - obj(p0 .- h .* (1:2 .== k))) / 2h for k in 1:2]
+            @test g ≈ fd rtol = 1.0e-6
+        end
+
         @testset "Poisson 1D/2D/3D (sym = :spd)" begin
             poisson_solve_contract(;
                 atol = 1.0e-12,
@@ -201,6 +238,26 @@ Core.eval(@__MODULE__, REFACTOR_ROUNDS)
             end
             @test err isa ArgumentError
             @test occursin("BigFloat", err.msg)
+        end
+
+        # gpena/Bramble.jl#1477: `:default` sent an empty symmetric system to Accelerate, which
+        # refuses one with no rows, and a 2x2 matrix with an empty `Vector{Union{}}` load threw
+        # `SingularException`. Both now get the answers `pde_solve` gives without the extension.
+        @testset ":default, empty systems (#1477)" begin
+            E = Vector{Union{}}(undef, 0)
+            @test pde_solve(spzeros(Float64, 0, 0), E) == Float64[]
+            @test pde_solve(spzeros(Float64, 0, 0), E) isa Vector{Float64}
+            @test pde_solve(spzeros(Float64, 0, 3), E) == zeros(3)
+            @test_throws DimensionMismatch pde_solve(spzeros(Float64, 2, 2), E)
+            @test pde_solve(spzeros(Float64, 0, 0), Float64[]) == Float64[]
+            # The `Dual` route factors the matrix's values the same way, so an empty system
+            # differentiates as it does without the extension.
+            @test derivative(p -> sum(pde_solve(spzeros(Float64, 0, 0), fill(p, 0))), 1.0) == 0.0
+            @test derivative(p -> sum(pde_solve(p * spzeros(Float64, 0, 0), Float64[])), 1.0) == 0.0
+            # A nonempty symmetric system still takes Accelerate: a `kind` it rejects throws.
+            A = sparse([4.0 1.0; 1.0 4.0])
+            @test Bramble._default_wants_accelerate(A, :auto)
+            @test_throws ArgumentError pde_solve(A, [1.0, 2.0]; kind = :nonsense)
         end
 
         @testset "factorization reuse, refactor" begin

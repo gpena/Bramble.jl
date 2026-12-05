@@ -166,8 +166,8 @@ a real `fact` and a `Dual` load solve the value and each partial of `F` against 
 solve being linear in `F`. `sparse_factorize` of a `Dual` matrix (or of a form whose
 coefficients are `Dual`) factors its `Float64` values by the backend and keywords given and
 keeps the matrix, so `pde_solve(fact, F)` gives the derivative of `pde_solve(A, F)`. For a
-real `fact` and a `Dual` load, call `pde_solve(fact, F)` rather than `fact \\ F`: a backend's
-own `\\` is not routed.
+real `fact` and a `Dual` load, the `\\` of every kept factorization (the default,
+`:accelerate` and `:mumps`) is routed the same way, so `fact \\ F` equals `pde_solve(fact, F)`.
 
 # Examples
 
@@ -207,7 +207,10 @@ end
 function _solve_promoted(::Type, A::SparseMatrixCSC, F::AbstractVector; solver::Symbol, sym, kwargs...)
     if solver === :default
         _reject_unknown_kwargs(:pde_solve, "solver = :default", kwargs, (:kind,))
+        # Accelerate refuses a system with no rows, and a `Union{}` load is empty: both go to
+        # `_sparse_backslash`, which answers them as it does without the extension.
         if Sys.isapple() && _ext_loaded(:BrambleAppleAccelerateExt) &&
+           eltype(F) !== Union{} && size(A, 1) > 0 &&
            _default_accelerate_eltypes(eltype(A), float(promote_type(eltype(A), eltype(F)))) &&
            _default_wants_accelerate(A, sym)
             return accelerate_solve(A, F; sym = sym, kwargs...)
@@ -248,7 +251,29 @@ function _sparse_backslash(A::SparseMatrixCSC{TA}, F::Vector{TF}) where {TA <: _
     end
     T = promote_type(TA, TF)
     size(A, 1) == size(A, 2) || return _sparse_qr_solve(A, F)::Vector{T}
-    return (A \ F)::Vector{T}
+    return _backslash_promoted(A, F, T)::Vector{T}
+end
+
+# A `Float16` matrix is not a `_BLASFloat`, so it would reach the generic method, where CHOLMOD
+# converts a `ComplexF64` load to `Float32` and throws `InexactError`. A real load of any
+# type is solved by `\` as before.
+function _sparse_backslash(A::SparseMatrixCSC{Float16}, F::Vector{TF}) where {TF <: Union{ComplexF32, ComplexF64}}
+    TF === Union{} && return A \ F
+    return _backslash_promoted(A, F, promote_type(Float16, TF))
+end
+
+# The symmetric route of `\` (CHOLMOD) converts a complex load to the real matrix's
+# type, so a complex load of the other precision throws `InexactError`. Such a pair is
+# solved in `real(T)` and `T`, copying only the operand whose type differs. No
+# SparseArrays issue was found for this.
+function _backslash_promoted(A::SparseMatrixCSC{TA}, F::Vector{TF}, ::Type{T}) where {TA, TF, T}
+    if TA <: Real && TF <: Complex && real(TF) !== TA
+        R = real(T)
+        Ā = TA === R ? A : SparseMatrixCSC{R}(A)
+        F̄ = TF === T ? F : convert(Vector{T}, F)
+        return Ā \ F̄
+    end
+    return A \ F
 end
 
 pde_solve(fact::Factorization, F::AbstractVector) = _solve_by_parts(b -> fact \ b, F)
@@ -273,7 +298,8 @@ _check_tag_order(::Type, what::AbstractString = "load") = nothing
 function _primal_factorize(A::SparseMatrixCSC, ::Type{S}, solver::Symbol, sym, kwargs) where {S}
     if solver === :default
         _reject_unknown_kwargs(:pde_solve, "solver = :default", kwargs, (:kind,))
-        if Sys.isapple() && _ext_loaded(:BrambleAppleAccelerateExt) &&
+        # An empty system goes to `factorize`, as in `_solve_promoted`.
+        if Sys.isapple() && _ext_loaded(:BrambleAppleAccelerateExt) && size(A, 1) > 0 &&
            _default_accelerate_eltypes(eltype(A), float(promote_type(eltype(A), S))) &&
            _default_wants_accelerate(A, sym)
             return accelerate_factorize(A; sym = sym, kwargs...)

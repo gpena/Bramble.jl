@@ -26,6 +26,16 @@ refactors that keep behaviour do not.
 
 - `sparse_factorize` and `refactor!` work without loading SuiteSparse.
 
+### Fixed
+
+- `pde_solve` takes a complex load of the other precision on a real symmetric matrix, and a
+  `ComplexF64` load on a `Float16` matrix (#1467, #1474).
+- `ldiv!` on a kept CHOLMOD factorization takes `Float32`, `Int`, complex and strided loads
+  (#1468, #1475).
+- `fact \ F` with a `Dual` load works on kept default, Accelerate and MUMPS factorizations,
+  and Enzyme differentiates it on the default one (#1469, #1470, #1478).
+- With AppleAccelerate loaded, `pde_solve` takes an empty system and an empty load (#1477).
+
 ## [4.3.3] - 2026-12-04
 
 ### Added
