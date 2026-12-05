@@ -243,6 +243,14 @@ end
         @test u ≈ u_ref rtol = 1e-4
     end
 
+    # A real `A` solved in the complex type of a complex load. It threw an `InexactError`
+    # before, converting the load to the matrix's real type.
+    Fc = complex.(Fv, cos.(1:n))
+    @test pde_solve(A, Fc) ≈ Matrix(A) \ Fc rtol = 1e-10
+    # Known: the symmetric route of SparseArrays' `\` converts a `ComplexF32` load to the
+    # real matrix's type and throws `InexactError` (the pairs above carry no imaginary part).
+    @test_broken pde_solve(A, ComplexF32.(Fc)) ≈ Matrix(A) \ Fc rtol = 1e-5
+
     # An overdetermined `A`: `:default` hands it to `\` and returns the promoted type.
     # Oracle: the dense least-squares solve of the `Float64` copy.
     R = SparseMatrixCSC{Float32, Int}([A; sparse(ones(1, n))])
@@ -257,6 +265,47 @@ end
     @test pde_solve(spzeros(Float64, 0, 0), Vector{Union{}}(undef, 0)) isa Vector{Float64}
     @test pde_solve(spzeros(Float64, 0, 3), Vector{Union{}}(undef, 0)) == zeros(3)
     @test_throws DimensionMismatch pde_solve(spzeros(Float64, 2, 2), Vector{Union{}}(undef, 0))
+end
+
+@testset "pde_solve, assembled promotion (#1321)" begin
+    # `A` and `F` come from a form, so the solve runs in their promoted type. Oracle: dense
+    # LU of the assembled matrix, in that type.
+    function assembled_case(T, bc)
+        J = interval(T(0), T(1))
+        be = backend(; vector_type = Vector{T}, matrix_type = SparseMatrixCSC{T, Int})
+        W = gridspace(mesh(domain(J, :boundary => boundary_symbols(J)), 12, false; backend = be))
+        a = form(W, W, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
+        l = form(W, v -> innerₕ(Rₕ(W, x -> sin(π * x)), v))
+        return assemble(a, l; dirichlet = bc)
+    end
+
+    # Float64 form, complex data: a pin, it solved in the complex type before the fix.
+    A, F = assembled_case(Float64, :boundary => x -> 1.0 + 1.0im)
+    @test eltype(A) === Float64 && eltype(F) === ComplexF64
+    u = pde_solve(A, F)
+    @test eltype(u) === ComplexF64
+    @test u ≈ Matrix(A) \ F rtol = 1e-10
+
+    # Float32 form, Float64 data: the solve returned Float32 before the fix.
+    A, F = assembled_case(Float32, :boundary => x -> 0.1)
+    @test eltype(A) === Float32 && eltype(F) === Float64
+    u = pde_solve(A, F)
+    @test eltype(u) === Float64
+    @test u ≈ Matrix{Float64}(A) \ F rtol = 1e-10
+
+    # Float32 form, ComplexF64 data: it threw an `InexactError` before the fix.
+    A, F = assembled_case(Float32, :boundary => x -> 0.1 + 0.2im)
+    @test eltype(F) === ComplexF64
+    u = pde_solve(A, F)
+    @test eltype(u) === ComplexF64
+    @test u ≈ Matrix{ComplexF64}(A) \ F rtol = 1e-10
+
+    # A rectangular real `A` with a complex load: least squares in the complex type.
+    Ar = [A; sparse(ones(Float32, 1, size(A, 2)))]
+    Fr = complex.(1.0 .+ sin.(1:size(Ar, 1)), cos.(1:size(Ar, 1)))
+    u = pde_solve(Ar, Fr)
+    @test eltype(u) === ComplexF64
+    @test u ≈ Matrix{ComplexF64}(Ar) \ Fr rtol = 1e-4
 end
 
 # `:default` reads `kind` and `sym` only when it takes the Accelerate route (macOS, the
