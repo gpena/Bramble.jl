@@ -503,6 +503,32 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         end
     end
 
+    # CHOLMOD solves in place only a load of the factor's own element type, so a `Float32`,
+    # `Int` or complex load on a real factor ended in a `MethodError` (gpena/Bramble.jl#1468).
+    # Oracle: the complex dense `\` of the assembled matrix.
+    @testset "ldiv!: load of another element type" begin
+        n = 12
+        A = spdiagm(-1 => -ones(n - 1), 0 => 3.0 .+ (1:n) ./ n, 1 => -ones(n - 1))
+        s, c = sin.(1:n), cos.(1:n)
+        # CHOLMOD's `\` takes only a strided load: a range and an indexed view must be copied.
+        loads = (s, Float32.(s), collect(1:n), complex.(s, c), ComplexF32.(complex.(s, c)),
+            1:n, view(collect(1:(2n)), collect(1:2:(2n))), range(0.0f0, 1.0f0; length = n))
+        for sym in (:spd, :auto, :unsymmetric), b in loads
+            fact = sparse_factorize(A; sym)
+            @test (fact.fact isa SparseArrays.CHOLMOD.Factor) == (sym !== :unsymmetric)
+            ref = ComplexF64.(Matrix(A)) \ ComplexF64.(b)
+            b0 = copy(b)
+            x = zeros(promote_type(Float64, eltype(b)), n)
+            @test ldiv!(x, fact, b) === x
+            @test x ≈ ref rtol = 1.0e-10
+            @test b == b0
+            # An `Int` load cannot hold its solution, nor a range any value.
+            (eltype(b) <: Integer || b isa AbstractRange) && continue
+            @test ldiv!(fact, b) === b
+            @test b ≈ ref rtol = (real(eltype(b)) === Float32 ? 1.0e-5 : 1.0e-10)
+        end
+    end
+
     # A `Dual` matrix has no UMFPACK or CHOLMOD method and used to end in a bare
     # `StackOverflowError`. With ForwardDiff loaded `sparse_factorize` routes a `Dual` matrix
     # to its own kept factorization, so the wrapper's element-type check is called directly
