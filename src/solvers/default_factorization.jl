@@ -155,17 +155,22 @@ function _ldiv!(f::SparseArrays.UMFPACK.UmfpackLU{Tv}, b) where {Tv}
     real(eltype(b)) === real(Tv) ? ldiv!(f, b) : copyto!(b, f \ b)
 end
 
-# CHOLMOD solves in place only when `x` and the load hold the factor's own element type. Any
-# other load is copied into a `Vector` of that type, which CHOLMOD's `\` needs (it takes no
-# range or non-strided view), solved by `\`, and the result converted into `x` or `b`. `\`
-# has no method for a `ComplexF32` load on a real factor, so a complex load on a real factor
-# is solved by its real and imaginary parts.
+# CHOLMOD solves in place only when `x` and the load hold the factor's own element type and
+# sit in contiguous memory: its in-place `ldiv!` ignores a stride, so on a view with stride 2
+# it reads the wrong entries and writes between the view's own. Any other load is copied into
+# a `Vector` of that type, which CHOLMOD's `\` needs (it takes no range or non-strided view),
+# solved by `\`, and the result converted into `x` or `b`. `\` has no method for a
+# `ComplexF32` load on a real factor, so a complex load on a real factor is solved by its real
+# and imaginary parts.
+_unit_stride(v) = v isa StridedVector && stride(v, 1) == 1
+
 function _ldiv!(x, f::SparseArrays.CHOLMOD.Factor{Tv}, b) where {Tv}
-    eltype(x) === eltype(b) === Tv ? ldiv!(x, f, b) : copyto!(x, _cholmod_solve(f, b))
+    fast = eltype(x) === eltype(b) === Tv && _unit_stride(x) && _unit_stride(b)
+    fast ? ldiv!(x, f, b) : copyto!(x, _cholmod_solve(f, b))
 end
 
 function _ldiv!(f::SparseArrays.CHOLMOD.Factor{Tv}, b) where {Tv}
-    eltype(b) === Tv || return copyto!(b, _cholmod_solve(f, b))
+    eltype(b) === Tv && _unit_stride(b) || return copyto!(b, _cholmod_solve(f, b))
     x = similar(b)
     ldiv!(x, f, b)
     return copyto!(b, x)
