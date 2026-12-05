@@ -4,8 +4,8 @@
 # Accelerate route says otherwise, and the one function a reverse-mode adjoint rule attaches to.
 #
 # No source-level AD tool can differentiate through `\` itself: it dispatches into compiled
-# BLAS/CHOLMOD/UMFPACK code, opaque to every one of them, the same reason none can differentiate
-# through any other library call written in C or Fortran. Everything *around* the solve,
+# BLAS/CHOLMOD/UMFPACK code, opaque to every one of them, the same reason none can
+# differentiate through any other library call written in C or Fortran. Everything *around* the solve,
 # `assemble` and `dirichlet_bc!`, differentiates on its own (`docs/notes/internals/
 # autodiff.md`), so this one function is the gap between differentiating Bramble and using it
 # inside a gradient-based inverse problem or a PDE-constrained training loop without paying
@@ -71,9 +71,9 @@ chain differentiable.
   symmetry), `:mumps` (needs `MUMPS.jl`).
 - `kwargs`: passed to the chosen backend (for `:accelerate` and `:mumps` the keywords of
   [`accelerate_solve`](@ref) and [`mumps_solve`](@ref)), which throws on one it does not
-  take. `:default` takes only `kind` and throws an `ArgumentError` on any other keyword. `kind` and `sym` are read only when the Accelerate
-  route runs. On `A \\ F` they are accepted and ignored, so `kind = :bogus` throws only where
-  Accelerate is taken.
+  take. `:default` takes only `kind` and throws an `ArgumentError` on any other keyword.
+  `kind` and `sym` are read only when the Accelerate route runs. On `A \\ F` they are
+  accepted and ignored, so `kind = :bogus` throws only where Accelerate is taken.
 - `sym`: symmetry hint for `:accelerate` and `:mumps` (and, on macOS, for
   `:default`'s own choice of solver -- see above). `:auto` (default) detects it;
   `:spd`/`:definite`/`1`, `:symmetric`/`2` and `:unsymmetric`/`0` state it.
@@ -84,7 +84,8 @@ chain differentiable.
   `A` is not modified. The bordered matrix is indefinite, so `sym` is not used. For a real
   symmetric `A` and real `w`, `:default` factors it by LU (or by Accelerate's pivoting
   ``LDL^T``) and `:accelerate` and `:mumps` by ``LDL^T``; for any other `A` they use LU.
-  A `w`, `F` or `A` of mismatched size is a `DimensionMismatch`. Without `mean_zero` or `gauge`, a
+  A `w`, `F` or `A` of mismatched size is a `DimensionMismatch`. Without `mean_zero` or
+  `gauge`, a
   square `A` with `‖A 1‖∞ ≤ max(1e-10, 8 ε) ‖A‖∞` (constants in its kernel), where
   `ε = eps(T)` for the real float type `T` of `A`'s elements, logs a warning naming
   `mean_zero`, and the solve proceeds. The bound is `1e-10` for `Float64`. In `Float32`, on
@@ -96,7 +97,8 @@ chain differentiable.
   solves `[A Z; Zᵀ 0] [u; μ] = [F; 0]` and returns `u`, the solution with ``Z^T u = 0``,
   which makes its component in the kernel deterministic. With `mean_zero = w` too, the
   border is `[w Z]`. The routing, the element type and the refusals are those of
-  `mean_zero`, a `Z` whose row count is not that of `A` being a `DimensionMismatch`. A complex `A`
+  `mean_zero`, a `Z` whose row count is not that of `A` being a `DimensionMismatch`. A complex
+  `A`
   or `Z` is accepted; the border is transposed, not conjugated. `Z` is used as given, and
   the values in the kernel are deterministic only when its columns span the whole kernel.
   A `Z` that spans only part of it is not detected: the factorisation usually proceeds (a

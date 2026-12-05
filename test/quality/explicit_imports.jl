@@ -369,6 +369,10 @@ using ThreadTeams: ThreadTeams
                 :_each_marked,
                 :_kron_coeff,
                 :_kron_scalar,
+                # `DefaultFactorization` (BrambleEnzymeExt): the type `:default` factors into,
+                # which the Enzyme rules mark inactive and take the adjoint factor from. Not
+                # public: users never name it.
+                :DefaultFactorization,
                 # `_throw_plot_composite`, `_throw_plot_dim` (BrambleMakieExt):
                 # the shared refusals the plotting extension raises for a composite or a
                 # non-2D element, called as `Bramble.name(...)`. Not a user call.
