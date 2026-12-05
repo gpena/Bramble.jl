@@ -14,7 +14,6 @@ using Random
 using SparseArrays: nonzeros, sparse
 using SparseConnectivityTracer: TracerSparsityDetector
 using SparseMatrixColorings: GreedyColoringAlgorithm
-using SuiteSparse: SuiteSparse
 using ..TestUtils: _fd, _have, ghost_mesh, AD_COVERAGE_SHARDS, AD_COVERAGE_B_GROUPS, TEST_FILE,
                    TEST_SHARD, WITH_3D_TESTS
 
