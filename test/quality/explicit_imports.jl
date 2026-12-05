@@ -68,13 +68,9 @@ using ThreadTeams: ThreadTeams
     #   `LinearSolution` into a `VectorElement` over the right space.
     # - `semidiscretize_rhs` (BrambleSciMLExt): the `(du, u, p, t)` residual the extension
     #   warms with `NullParameters`; not declared `public` in Bramble.
-    # - `_vtk_axes`, `_vtk_data` (BrambleVTKExt, BrambleVTKSciMLExt): reshape a mesh/field
-    #   into what `vtk_grid`/`vtk[name] = ...` want. Neither touches a WriteVTK type, so both
-    #   live in core `Bramble` (src/exporters/vtk_export.jl) rather than in either extension,
-    #   letting the two share them without one depending on the other.
-    # - `AbstractSpaceType` (BrambleVTKSciMLExt): narrows `export_vtk`'s solution-export
-    #   method to a real discretisation space, the same reason `BrambleSciMLExt` reaches for
-    #   it below.
+    # - `_vtk_axes`, `_vtk_data` (BrambleVTKExt): reshape a mesh/field into what
+    #   `vtk_grid`/`vtk[name] = ...` want. Neither touches a WriteVTK type, so both live in
+    #   core `Bramble` (src/exporters/vtk_export.jl) rather than in the extension.
     # - `CHOLMOD`, `UMFPACK` (BrambleSuiteSparseExt): SuiteSparse's own Cholesky/LU submodules,
     #   reached for the factorization backends.
     # - `AAFactorization`, `SparseFactorizationCholesky`, `SparseFactorizationLDLT`,
@@ -333,9 +329,8 @@ using ThreadTeams: ThreadTeams
     # - `_amg_preconditioner` (BrambleAlgebraicMultigridExt), `_ilu_preconditioner`
     #   (BrambleILUZeroExt): the public `amg_preconditioner`/`ilu_preconditioner` functions'
     #   own `_`-prefixed fallbacks.
-    # - `_export_vtk_collection` (BrambleVTKExt), `_export_vtk_solution`
-    #   (BrambleVTKSciMLExt): the same `_`-prefixed fallback idiom as `_export_vtk` above, one
-    #   entry point per `export_vtk` method that needs a weak dependency.
+    # - `_export_vtk_collection` (BrambleVTKExt): the same `_`-prefixed fallback idiom as
+    #   `_export_vtk` above, for the `export_vtk` method that needs a weak dependency.
     # - `_linear_in_parts` (BrambleSparspakExt, BrambleForwardDiffExt): the per-number-type
     #   hook the Sparspak split consults, which ForwardDiff's extension extends for `Dual`.
     # - `_value_and_derivative` (BrambleForwardDiffExt): `jacobian_form`'s hook for a
@@ -590,7 +585,6 @@ using ThreadTeams: ThreadTeams
                 :_ilu_operator,
                 :_ilu_preconditioner,
                 :_export_vtk_collection,
-                :_export_vtk_solution,
                 :_sparspak_factorize,
                 :sparspak_refactor!,
                 :_sparspak_solve,

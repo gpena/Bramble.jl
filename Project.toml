@@ -61,7 +61,6 @@ BrambleSparspakExt = "Sparspak"
 BrambleSuiteSparseExt = "SuiteSparse"
 BrambleThreadTeamsExt = "ThreadTeams"
 BrambleVTKExt = "WriteVTK"
-BrambleVTKSciMLExt = ["WriteVTK", "SciMLBase"]
 
 [compat]
 ADTypes = "1"

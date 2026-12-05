@@ -10,6 +10,11 @@ refactors that keep behaviour do not.
 
 ## [Unreleased]
 
+### Added
+
+- `export_vtk(filename, Wₕ, sol, fields...; name, times)` writes an ODE solution as a ParaView
+  time series, with extra fixed or per-step fields and per-component names (#1458).
+
 ## [4.3.3] - 2026-12-04
 
 ### Added
