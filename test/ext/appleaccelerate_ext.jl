@@ -95,6 +95,7 @@ Core.eval(@__MODULE__, REFACTOR_ROUNDS)
             e = element(Wₕ, Dl)
             parent(e) .= d
             for sym in (:spd, :unsymmetric), F in (d, e)
+
                 fact = accelerate_factorize(A; sym)
                 x = fact \ F
                 @test x isa Vector{Dl}

@@ -275,6 +275,7 @@ end
     sym = spdiagm(-1 => -ones(n - 1), 0 => 4ones(n), 1 => -ones(n - 1))
     unsym = spdiagm(-1 => -1.25ones(n - 1), 0 => 4ones(n), 1 => -ones(n - 1))
     for M in (sym, unsym), TF in (Float16, Float32, Float64, ComplexF32, ComplexF64)
+
         A = SparseMatrixCSC{Float16, Int}(M)
         F = TF <: Complex ? TF.(sin.(1:n) .+ im .* cos.(1:n)) : TF.(sin.(1:n))
         F0 = copy(F)
