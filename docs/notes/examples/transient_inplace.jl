@@ -32,7 +32,6 @@
 
 using Bramble
 using Bramble: sparse_factorize
-using SuiteSparse
 using LinearAlgebra: mul!, ldiv!
 
 uexact(x, t) = exp(-t) * sinpi(x[1])

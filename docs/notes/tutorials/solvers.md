@@ -21,7 +21,7 @@ produced by code on the page or cited from a named, committed benchmark.
 
 | Backend | Recommended for | Avoid when |
 |---|---|---|
-| `SparseMatrixCSC` (default) | Everything below. Direct solves go straight into SuiteSparse, Accelerate or MUMPS with no conversion. | Never wrong as a default. |
+| `SparseMatrixCSC` (default) | Everything below. Direct solves go straight into the default CHOLMOD/UMFPACK wrapper, Accelerate or MUMPS with no conversion. | Never wrong as a default. |
 | `SparseMatrixCSR` ([`csr_backend`](@ref), needs `using SparseMatricesCSR`) | 3D problems where matrix memory binds: the same matrix takes less memory than CSC. Assembly cost is about the same. | A direct solve, which is slower than CSC: `SparseMatricesCSR.jl` has no native CSR solve, so `\` goes through a transposed factorization of a reinterpreted LU. |
 
 ### Execution policies
@@ -36,10 +36,9 @@ crossover and the script that measures your own.
 
 | Solver | Recommended for | Avoid when |
 |---|---|---|
-| SuiteSparse (`:default`, `:suitesparse`; CHOLMOD for SPD, UMFPACK for unsymmetric) | The general default: exact to round-off, no tolerance to pick. | Fill-in makes memory bind: 3D problems past a few hundred thousand unknowns. |
+| Default (`:default`; CHOLMOD for SPD, UMFPACK for unsymmetric, no package to load) | The general default: exact to round-off, no tolerance to pick. | Fill-in makes memory bind: 3D problems past a few hundred thousand unknowns. |
 | Apple Accelerate (`:accelerate`, macOS, `using AppleAccelerate`) | Symmetric systems on macOS, where it is faster than a plain direct solve ([#246](https://github.com/gpena/Bramble.jl/issues/246)). | Unsymmetric systems, where it is slower; `:default` is narrowed to symmetric matrices for that reason. |
-| MUMPS (`:mumps`) | Parallel multifrontal factorization. | Not benchmarked here against SuiteSparse, so there is no crossover to report. |
-| Sparspak (`:sparspak`) | No binary dependency, and generic over the element type (`Float32`, `BigFloat`, `ForwardDiff.Dual`), where the others cannot factor at all. | Not benchmarked for speed: it is the portability choice. |
+| MUMPS (`:mumps`) | Parallel multifrontal factorization. | Not benchmarked here against the default, so there is no crossover to report. |
 
 [`sparse_factorize`](@ref) lists all four direct backends behind one interface.
 
@@ -62,9 +61,9 @@ flowchart TD
 
 | Leaf | Backend and solver | Why |
 |---|---|---|
-| Cholesky factorization | `SparseMatrixCSC` with `sparse_factorize` and `sym = :spd` (SuiteSparse CHOLMOD). | Exact to round-off, with no tolerance to pick. |
+| Cholesky factorization | `SparseMatrixCSC` with `sparse_factorize` and `sym = :spd` (CHOLMOD). | Exact to round-off, with no tolerance to pick. |
 | Factorize once, refactor each step | `SparseMatrixCSC`: factorize once, then `refactor!` at each step. | The sparsity pattern is fixed, so the symbolic analysis is reused. See [time stepping](time_stepping.md). |
-| LU factorization | `SparseMatrixCSC` with `sparse_factorize` and `sym = :unsymmetric` (SuiteSparse UMFPACK). | The general direct solver for unsymmetric systems. |
+| LU factorization | `SparseMatrixCSC` with `sparse_factorize` and `sym = :unsymmetric` (UMFPACK). | The general direct solver for unsymmetric systems. |
 
 The second tree picks an execution policy. Its first question uses the crossover from the
 [backend tutorial](backend.md#Crossovers): the smallest size at which a parallel
