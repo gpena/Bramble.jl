@@ -1,7 +1,7 @@
 # The rules for the solves `Bramble` adds beside `pde_solve(::SparseMatrixCSC, F)`.
 #
 # `pde_solve(K::RankOneUpdate, F)` calls `Bramble._bordered_solve` directly, so the rule on
-# the sparse-matrix method never fires for it and Enzyme enters the SuiteSparse solve.
+# the sparse-matrix method never fires for it and Enzyme enters the CHOLMOD or UMFPACK solve.
 # `K = A + σ wₛ wₜᵀ` and `K u = F` give the tangent `u̇ = K⁻¹(Ḟ − K̇ u)` and the pullback
 # `λ = K⁻ᴴ ū`, `K̄ = −λ uᴴ`. Every solve is `pde_solve` on `K` or `K'`: no factorisation is
 # kept, since the bordered matrix is not `K`'s, and the primal's checks and warnings run once,
@@ -201,19 +201,17 @@ end
 
 # A `Bramble` factorization is a constant to Enzyme: its type depends on `sym` at run time, so
 # `sparse_factorize` returns a `Union`, which forward mode cannot give a shadow.
-EnzymeRules.inactive_type(::Type{<:Bramble.SuiteSparseFactorization}) = true
+EnzymeRules.inactive_type(::Type{<:Bramble.DefaultFactorization}) = true
 EnzymeRules.inactive_type(::Type{<:Bramble.AccelerateFactorization}) = true
 EnzymeRules.inactive_type(::Type{<:Bramble.MUMPSFactorization}) = true
-EnzymeRules.inactive_type(::Type{<:Bramble.SparspakFactorization}) = true
 
 # The factorization the adjoint solve runs against, `nothing` when there is none. A
-# `Bramble` SuiteSparse factorization holds the `UmfpackLU` or `CHOLMOD.Factor` that
+# `Bramble` default factorization holds the `UmfpackLU` or `CHOLMOD.Factor` that
 # `fact'` applies to; the other backends have no adjoint solve.
 _adjoint_factor(fact::Factorization) = fact
-_adjoint_factor(fact::Bramble.SuiteSparseFactorization) = fact.fact
+_adjoint_factor(fact::Bramble.DefaultFactorization) = fact.fact
 _adjoint_factor(::Bramble.AccelerateFactorization) = nothing
 _adjoint_factor(::Bramble.MUMPSFactorization) = nothing
-_adjoint_factor(::Bramble.SparspakFactorization) = nothing
 
 _adjoint_solve(fact, ū) = _adjoint_factor(fact)' \ ū
 

@@ -1,18 +1,18 @@
 # precompile/solver_sessions.jl: the direct-solve entry points `pde_solve` reaches without
-# any solver package loaded -- `A \ F` (`:default`), `:spqr` (`SparseArrays.SPQR`, no
-# extension needed) -- and the two SPQR functions `:spqr` wraps
-# (`suitesparse_qr_factorize`/`suitesparse_qr_solve`, src/solvers/suitesparse_solver.jl) --
-# so a fresh process's very first `pde_solve(A, F)` after `assemble` compiles nothing.
+# any solver package loaded -- `A \ F` (`:default`) and, for a rectangular `A`, the sparse QR
+# solve it sends there (`_sparse_qr_solve`, src/solvers/default_factorization.jl) -- so a
+# fresh process's very first `pde_solve(A, F)` after `assemble` compiles nothing.
 #
-# `_pc_suitesparse_session` warms the SuiteSparse wrapper (src/solvers/suitesparse_solver.jl):
-# `suitesparse_factorize`, `suitesparse_solve`, `suitesparse_refactor!`, the two `ldiv!`
+# `_pc_default_session` warms the `:default` factorization
+# (src/solvers/default_factorization.jl): `_default_factorize`, `_default_solve`,
+# `_default_refactor!`, the two `ldiv!`
 # methods (one into a plain `Vector`, one into a `VectorElement`, which needs its own
 # disambiguating method) and the `sparse_factorize`/`refactor!`/`pde_solve` entry points
 # routed to it. It covers `:spd` (CHOLMOD) and `:unsymmetric` (UMFPACK) factorizations in 1D
 # and 2D, since the `VectorElement` type the second `ldiv!` dispatches on depends on the
 # mesh dimension.
 #
-# One tiny 1D mesh: `pde_solve`/`suitesparse_qr_*` only dispatch on
+# One tiny 1D mesh: `pde_solve` and `_sparse_qr_solve` only dispatch on
 # `A::SparseMatrixCSC{Float64,Int}`/`F::Vector{Float64}`, not on mesh dimension, so a 2D
 # shape would compile the same methods again for no new coverage.
 function _pc_solver_session()
@@ -26,11 +26,10 @@ function _pc_solver_session()
     A = assemble(a; dirichlet = :boundary)
     F = assemble(l; dirichlet = :boundary => x -> 0.0)
 
-    suitesparse_qr_factorize(A)
-    suitesparse_qr_solve(A, F)
-    qr(A) \ F  # the `\` on a QRSparse directly, same call `suitesparse_qr_solve` makes internally
+    _sparse_qr_solve(A, F)
+    qr(A) \ F  # the `\` on a QRSparse directly, same call `_sparse_qr_solve` makes internally
     pde_solve(A, F)
-    pde_solve(A, F; solver = :spqr)
+    pde_solve([A; A[1:1, :]], [F; F[1]])  # rectangular `A`: the sparse QR route
 
     # The calls above run as static calls inside this function, so the compiler inlines
     # straight to each callee's body and never caches the entry signature itself as a
@@ -43,8 +42,7 @@ function _pc_solver_session()
         Core.kwcall,
         (NamedTuple{(:solver,), Tuple{Symbol}}, typeof(pde_solve), typeof(A), typeof(F))
     )
-    precompile(suitesparse_qr_factorize, (typeof(A),))
-    precompile(suitesparse_qr_solve, (typeof(A), typeof(F)))
+    precompile(_sparse_qr_solve, (typeof(A), typeof(F)))
 
     # The matrix-free path, which nothing above reaches: the
     # operator's apply and the Jacobi and Chebyshev preconditioners in 1D, 2D and 3D on
@@ -68,11 +66,11 @@ function _pc_solver_session()
     # Left to first use, #1435: 1D `v_cycle!` (a 1D `gmg_preconditioner`) first runs in 161 ms.
     # Caching it here added 0.55 s to the core precompile.
 
-    _pc_suitesparse_session()
+    _pc_default_session()
     return nothing
 end
 
-function _pc_suitesparse_session()
+function _pc_default_session()
     for D in (1, 2)
         S = D == 1 ? interval(0.0, 1.0) : interval(0.0, 1.0) × interval(0.0, 1.0)
         Ω = domain(S, :boundary => boundary_symbols(S))
@@ -87,18 +85,18 @@ function _pc_suitesparse_session()
         x = zeros(length(F))
         uₕ = element(Wₕ, 0.0)
         for sym in (:spd, :unsymmetric)
-            fact = suitesparse_factorize(A; sym = sym)
+            fact = _default_factorize(A; sym = sym)
             ldiv!(x, fact, F)
             ldiv!(uₕ, fact, F)
-            suitesparse_refactor!(fact, A)
-            suitesparse_solve(A, F; sym = sym)
+            _default_refactor!(fact, A)
+            _default_solve(A, F; sym = sym)
         end
-        suitesparse_solve(A, F)
-        suitesparse_solve(A, element(Wₕ, 1.0))
+        _default_solve(A, F)
+        _default_solve(A, element(Wₕ, 1.0))
 
         fs = sparse_factorize(A)
         refactor!(fs, A)
-        pde_solve(A, F; solver = :suitesparse)
+        pde_solve(A, F; solver = :default)
     end
     return nothing
 end
