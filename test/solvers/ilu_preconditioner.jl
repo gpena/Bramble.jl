@@ -20,6 +20,7 @@ function _dense_ilu0(A)
     M = Matrix(A)
     mask = Matrix(A) .!= 0
     for i in 2:n, k in 1:(i - 1)
+
         mask[i, k] || continue
         M[i, k] /= M[k, k]
         for j in (k + 1):n
@@ -33,6 +34,7 @@ function _packed(P)
     n = size(P, 1)
     M = zeros(eltype(P), n, n)
     for j in 1:n, p in P.colptr[j]:(P.colptr[j + 1] - 1)
+
         M[P.rowval[p], j] = P.nzval[p]
     end
     return M
@@ -41,6 +43,7 @@ end
 @testset "ILU(0) factorization" begin
     rng = MersenneTwister(7)
     for n in (1, 2, 12, 60), T in (Float64, ComplexF64)
+
         A = sprand(rng, T, n, n, min(1.0, 4 / n)) + 6 * I
         P = ilu_preconditioner(A)
         @test P isa ILU0Preconditioner
@@ -69,7 +72,8 @@ end
         @test _packed(P) ≈ _dense_ilu0(B)
         ilu0!(P, B)
         @test (@allocated ilu0!(P, B)) == 0
-        x = rand(rng, 30); y = similar(x)
+        x = rand(rng, 30)
+        y = similar(x)
         ldiv!(y, P, x)
         @test (@allocated ldiv!(y, P, x)) == 0
         z = copy(x)
