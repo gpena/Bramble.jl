@@ -97,6 +97,19 @@ end
                 @test ForwardDiff.partials.(x, 1) ≈ A0 \ collect(1.0:m) rtol = 1.0e-12
             end
         end
+        # The default factorization's `\` is `pde_solve`: the same parts, and the derivative
+        # of the solve against a central difference.
+        fact = sparse_factorize(A0)
+        x = fact \ bd
+        @test x isa Vector{<:ForwardDiff.Dual}
+        @test ForwardDiff.value.(x) ≈ x0 rtol = 1.0e-12
+        @test ForwardDiff.partials.(x, 1) ≈ A0 \ collect(1.0:m) rtol = 1.0e-12
+        @test ForwardDiff.value.(x) == ForwardDiff.value.(pde_solve(fact, bd))
+        @test ForwardDiff.partials.(x, 1) == ForwardDiff.partials.(pde_solve(fact, bd), 1)
+        w = [sin(i) for i in 1:m]
+        loss(t) = sum(w .* (fact \ (b .+ t .* collect(1.0:m))))
+        h = 1.0e-5
+        @test ForwardDiff.derivative(loss, 0.3) ≈ (loss(0.3 + h) - loss(0.3 - h)) / 2h rtol = 1.0e-8
         # A factor of the `Dual` matrix itself carries the load's tag, so the load is not
         # split: its own `\` is the oracle.
         fd = lu(Matrix(Ad))

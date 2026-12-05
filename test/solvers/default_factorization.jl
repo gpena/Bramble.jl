@@ -503,6 +503,31 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         end
     end
 
+    # `fact \ F` is `pde_solve(fact, F)` on the default factorization, so a `Dual` load, as a
+    # `Vector` or a `VectorElement`, is split into its parts instead of reaching
+    # `convert(Vector{Float64}, ...)` (gpena/Bramble.jl#1469). The oracle is the dense solve of
+    # the value and of each partial.
+    @testset "Dual load: \\ is pde_solve" begin
+        n = 12
+        A = spdiagm(-1 => -ones(n - 1), 0 => 3.0 .+ (1:n) ./ n, 1 => -ones(n - 1))
+        Dl = ForwardDiff.Dual{:t, Float64, 2}
+        v, p1, p2 = sin.(1:n), cos.(1:n), (1:n) ./ n
+        d = [Dl(v[i], ForwardDiff.Partials((p1[i], p2[i]))) for i in 1:n]
+        Wₕ = gridspace(mesh(domain(interval(0.0, 1.0)), n, false))
+        @test ndofs(Wₕ) == n
+        e = element(Wₕ, Dl)
+        parent(e) .= d
+        for sym in (:spd, :auto, :unsymmetric), (kind, F) in (("Vector", d), ("VectorElement", e))
+            fact = sparse_factorize(A; sym)
+            x = fact \ F
+            @test x isa Vector{Dl}
+            @test ForwardDiff.value.(x) ≈ Matrix(A) \ v rtol = 1.0e-10
+            @test ForwardDiff.partials.(x, 1) ≈ Matrix(A) \ p1 rtol = 1.0e-10
+            @test ForwardDiff.partials.(x, 2) ≈ Matrix(A) \ p2 rtol = 1.0e-10
+            @test x == pde_solve(fact, F)
+        end
+    end
+
     # CHOLMOD solves in place only a load of the factor's own element type, so a `Float32`,
     # `Int` or complex load on a real factor ended in a `MethodError` (gpena/Bramble.jl#1468).
     # Oracle: the complex dense `\` of the assembled matrix.

@@ -904,6 +904,44 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
                 @test parent(Fe) == F₀
             end
 
+            # `fact \ F` on a default factorization is the solve `pde_solve(fact, F)` is, so
+            # it differentiates with the same rules (gpena/Bramble.jl#1470). A load linear in
+            # four parameters is assembled under each policy, and the four factorizations
+            # (CHOLMOD and UMFPACK, chosen by `:auto` and by `sym`) take Enzyme's reverse and
+            # forward gradients against ForwardDiff's.
+            for policy in (CpuSerial(), CpuPolyester())
+                Wp = gridspace(mesh(domain(interval(0.0, 1.0)), 9, false;
+                    backend = backend(policy = policy)))
+                np = ndofs(Wp)
+                Asp = sparse(spdiagm(-1 => fill(-1.0, np - 1), 0 => fill(2.5, np),
+                    1 => fill(-1.0, np - 1)))
+                Aup = Asp + spdiagm(1 => fill(-0.2, np - 1))
+                cp = [sin(2i) for i in 1:np]
+                Bp = [sin(i * j) for i in 1:np, j in 1:4]
+                function load(p)
+                    u = element(Wp, eltype(p))
+                    parent(u) .= Bp * p
+                    return assemble(form(Wp, v -> innerₕ(u, v)))
+                end
+                p0 = [0.5 + 0.3 * sin(k) for k in 1:4]
+                for (fact, chol) in (
+                    (sparse_factorize(Asp), true),
+                    (sparse_factorize(Asp; sym = :spd), true),
+                    (sparse_factorize(Aup), false),
+                    (sparse_factorize(Asp; sym = :unsymmetric), false))
+                    @test (fact.fact isa SparseArrays.CHOLMOD.Factor) == chol
+                    backslash(p) = sum(cp .* (fact \ load(p)))
+                    by_solve(p) = sum(cp .* Bramble.pde_solve(fact, load(p)))
+                    ref = ForwardDiff.gradient(backslash, p0)
+                    @test maximum(abs, ref) > 1e-6
+                    @test ref ≈ ForwardDiff.gradient(by_solve, p0) rtol=1e-12
+                    for mode in (rev, fwd)
+                        g = collect(Enzyme.gradient(mode, Enzyme.Const(backslash), p0)[1])
+                        @test g ≈ ref rtol=1e-10
+                    end
+                end
+            end
+
             # `ldiv!` is in place: with the destination an argument, the cotangent it holds
             # after the call is read and then cleared, and the primal solution is written.
             fact = sparse_factorize(A₀)
