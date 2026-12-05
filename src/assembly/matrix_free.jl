@@ -1,6 +1,6 @@
 # matrix_free.jl: `MatrixFreeOperator`, a `BilinearForm` applied to a vector without its
 # matrix. `mul!` walks the form's (term, block) units exactly as the
-# serial replay does (`_replay_summands!`/`_replay_blocks!`, bilinear_execution.jl), through
+# serial replay does (`_fold_units`, bilinear_execution.jl), through
 # the same `visit_bilinear_stencil`, and hands each entry to an `ActionSink` that adds
 # `α * weight * x[col]` into `y[row]` instead of into a stored `nzval`; the interior of most
 # units is gathered row by row instead, from the same `local_stencil` (see "The gathered
@@ -455,11 +455,10 @@ Base.show(io::IO, ::MIME"text/plain", op::MatrixFreeOperator) = show(io, op)
 
 # --- The (term, block) units, walked as the serial replay walks them ----------------- #
 #
-# The same unit walk as `_replay_bilinear_core!` (bilinear_execution.jl), sink for segment:
-# a scalar form one summand at a time, a composite one block by block, a transposed pair in
-# one walk. Every method `@noinline` for the reason given there: each term's walk stays its
-# own method instance instead of inlining into one grown with the term count. `policy` is the
-# operator's, and decides only how each unit is walked (`_mf_visit!`, `_mf_visit_pair!`).
+# The replay's own fold (`_fold_units`, bilinear_execution.jl), sink for segment: a scalar
+# form one summand at a time, a composite one block by block, a transposed pair in one walk.
+# `policy` is the operator's, and decides only how each unit is walked (`_mf_visit!`,
+# `_mf_visit_pair!`).
 #
 # The walk is generic over the sink: any sink with a `_sink_entry!` method (`ActionSink`,
 # `ContractionSink`, `DiagonalSink`) walks the same units. Only an `ActionSink` fuses a
@@ -476,117 +475,32 @@ _mf_apply!(policy, s, a::BilinearForm) = _mf_apply_parts!(
 # capture without putting `Polyester.@batch`'s argument box on the heap. `walk` cuts a
 # scalar form's serial walk to its points and rows (`_mf_walked_mul!`), or is `nothing`.
 function _mf_apply_parts!(policy, s, Wu, Wv, ast, walk = nothing)
-    if _is_block_pair(Wu, Wv)
-        _mf_blocks!(policy, s, ast, leaf_spaces_offsets(Wu), leaf_spaces_offsets(Wv))
-        return nothing
-    end
-    bound = _bind_interp_spaces(ast, Wu, Wv)
-    _check_block_meshes(bound, Wu, Wv)
-    # Each summand walks its own leaf (`_summand_leaves`, `_walked_leaf`), as the assembly
-    # replay does: one leaf for the whole sum walked `⟨πₕu, v⟩ + ⟨u, πₕv⟩` between a fine
-    # and a coarse space on the fine grid, rows past the coarse space's count (#398).
-    trs, tes = _summand_leaves(leaf -> _restrict_walk(host_weights(leaf), walk), bound, Wu, Wv)
-    _mf_summands!(policy, s, bound, trs, tes)
+    _fold_units(_MFUnits(policy, s), nothing, Wu, Wv, ast, walk)
     return nothing
 end
 
-@noinline function _mf_summands!(policy, s, op::OperatorAdd, trs, tes)
-    _foldl_pairs(
-        (_, t) -> _mf_summands!(policy, s, t, trs, tes),
-        (_, t1, t2) -> _mf_pair!(policy, s, t1, t2, _walked_leaf(t1, trs, tes)),
-        nothing,
-        _summands(op)
-    )
-    return nothing
+# The product's units. Each summand walks its own leaf (`_summand_leaves`, `_walked_leaf`),
+# as the assembly replay does: one leaf for the whole sum walked `⟨πₕu, v⟩ + ⟨u, πₕv⟩`
+# between a fine and a coarse space on the fine grid, rows past the coarse space's count
+# (#398). Only an `ActionSink` fuses a transposed pair (`_PairActionSink`); any other sink
+# walks the pair's two terms one after the other, in that order, so `a(u, v)` sums as before.
+struct _MFUnits{P, S}
+    policy::P
+    s::S
 end
-
-@noinline function _mf_summands!(policy, s, term::TERM, trs, tes) where {TERM}
-    _mf_visit!(policy, s, term, _walked_leaf(term, trs, tes), 0, 0)
-    return nothing
-end
-
-@noinline function _mf_pair!(policy, s::ActionSink, t1, t2, sp)
-    sink = _pair_action_sink(s, s.α * _term_scale(t1), s.α * _term_scale(t2), 0, 0, 0)
-    _mf_visit_pair!(policy, sink, _bare_product(t1), _bare_product(t2), sp, 0, 0)
-    return nothing
-end
-
-@noinline function _mf_pair!(policy, s, t1, t2, sp)
-    _mf_summands!(policy, s, t1, sp, sp)
-    _mf_summands!(policy, s, t2, sp, sp)
-    return nothing
-end
-
-@noinline function _mf_blocks!(
-        policy, s, op::OperatorAdd, trial_leaves, test_leaves
-)
-    _foldl_pairs(
-        (_, t) -> _mf_blocks!(policy, s, t, trial_leaves, test_leaves),
-        (_, t1, t2) -> _mf_pair_blocks!(policy, s, t1, t2, trial_leaves, test_leaves),
-        nothing,
-        _summands(op)
-    )
-    return nothing
-end
-
-@noinline function _mf_blocks!(
-        policy, s, term::TERM, trial_leaves, test_leaves
-) where {TERM}
-    _foldl_blocks(nothing, blocks(term, trial_leaves, test_leaves)) do _, blk
-        bound = _bind_interp_spaces(term, blk.trial_leaf, blk.test_leaf)
-        _check_block_meshes(bound, blk.trial_leaf, blk.test_leaf)
-        sp = host_weights(_walked_leaf(bound, blk.trial_leaf, blk.test_leaf))
-        _mf_visit!(policy, s, bound, sp, blk.row_offset, blk.col_offset)
-        return nothing
-    end
-    return nothing
-end
-
-# `_replay_pair_blocks!`'s walk: block `k` of the second term holds the transposes of block
-# `k` of the first, walked on one leaf when both blocks share it and once per leaf, one half
-# each, when they do not.
-@noinline function _mf_pair_blocks!(policy, s::ActionSink, t1, t2, trial_leaves, test_leaves)
-    p1 = _bare_product(t1)
-    p2 = _bare_product(t2)
-    b1 = blocks(p1, trial_leaves, test_leaves)
-    b2 = blocks(p2, trial_leaves, test_leaves)
-    if _pair_blocks_ok(b1, b2)
-        α1 = s.α * _term_scale(t1)
-        α2 = s.α * _term_scale(t2)
-        _foldl_block_pairs(nothing, b1, b2) do _, blk, blk2
-            bound = _bind_interp_spaces(p1, blk.trial_leaf, blk.test_leaf)
-            _check_block_meshes(bound, blk.trial_leaf, blk.test_leaf)
-            _check_block_meshes(p2, blk2.trial_leaf, blk2.test_leaf)
-            sp = _walked_leaf(bound, blk.trial_leaf, blk.test_leaf)
-            dr, dc = _pair_shift(blk, blk2)
-            ro, co = blk.row_offset, blk.col_offset
-            if sp === blk2.test_leaf
-                _mf_visit_pair!(
-                    policy, _pair_action_sink(s, α1, α2, dr, dc, 0), bound, p2,
-                    host_weights(sp), ro, co
-                )
-            else
-                _mf_visit_pair!(
-                    policy, _pair_action_sink(s, α1, α2, dr, dc, 1), bound, p2,
-                    host_weights(sp), ro, co
-                )
-                _mf_visit_pair!(
-                    policy, _pair_action_sink(s, α1, α2, dr, dc, 2), bound, p2,
-                    host_weights(blk2.test_leaf), ro, co
-                )
-            end
-            return nothing
-        end
-        return nothing
-    end
-    Base.inferencebarrier(_mf_blocks!)(policy, s, t1, trial_leaves, test_leaves)
-    Base.inferencebarrier(_mf_blocks!)(policy, s, t2, trial_leaves, test_leaves)
-    return nothing
-end
-
-@noinline function _mf_pair_blocks!(policy, s, t1, t2, trial_leaves, test_leaves)
-    _mf_blocks!(policy, s, t1, trial_leaves, test_leaves)
-    _mf_blocks!(policy, s, t2, trial_leaves, test_leaves)
+@inline _summand_leaf(::_MFUnits, leaf, walk) = _restrict_walk(host_weights(leaf), walk)
+@inline _block_leaf(::_MFUnits, leaf) = host_weights(leaf)
+@inline _fuses_pairs(::_MFUnits) = false
+@inline _fuses_pairs(::_MFUnits{P, <:ActionSink}) where {P} = true
+@inline _unit(m::_MFUnits, ::Nothing, term, sp, ro::Int, co::Int) = (
+    _mf_visit!(m.policy, m.s, term, sp, ro, co); nothing)
+@inline function _pair_unit(
+        m::_MFUnits{P, <:ActionSink}, ::Nothing, t1, t2, p1, p2, sp, ro::Int, co::Int,
+        dr::Int, dc::Int, half::Int
+) where {P}
+    s = m.s
+    sink = _pair_action_sink(s, s.α * _term_scale(t1), s.α * _term_scale(t2), dr, dc, half)
+    _mf_visit_pair!(m.policy, sink, p1, p2, sp, ro, co)
     return nothing
 end
 

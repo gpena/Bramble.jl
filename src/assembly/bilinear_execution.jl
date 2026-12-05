@@ -209,27 +209,7 @@ function _replay_bilinear_core!(
         mode::_ReplayMode, A::AbstractMatrix, trial_space, test_space, ast::AST_TYPE,
         segments::Vector{Segment{D}}, α, walk = nothing
 ) where {AST_TYPE, D}
-    if _is_block_pair(trial_space, test_space)
-        _replay_blocks!(
-            mode,
-            A,
-            ast,
-            leaf_spaces_offsets(trial_space),
-            leaf_spaces_offsets(test_space),
-            segments,
-            0,
-            α
-        )
-        return nothing
-    end
-    bound = _bind_interp_spaces(ast, trial_space, test_space)
-    _check_block_meshes(bound, trial_space, test_space)
-    # `host_weights` once per fill for each leaf the summands walk, never once per unit: on a
-    # device leaf it rebuilds a host mesh and weights, which per unit made a multi-term refill
-    # slower than the search it replaces. A no-op on a host leaf.
-    trs, tes = _summand_leaves(
-        s -> _restrict_walk(host_weights(s), walk), bound, trial_space, test_space)
-    _replay_summands!(mode, A, bound, trs, tes, segments, 0, α)
+    _fold_units(_ReplayUnits(mode, A, segments, α), 0, trial_space, test_space, ast, walk)
     return nothing
 end
 
@@ -252,13 +232,14 @@ _all_test_interp(op) = _has_test_interp(op)
 
 # --- The (term, block) units, in segment order ---------------------------------------- #
 #
-# `_foreach_unit` (setup: the coordinate walk) and `_replay_summands!`/`_replay_blocks!`
-# (every fill) visit the same units in the same order, so segment `k` of the one is unit `k`
-# of the other. A sum's terms are walked as `_summands(op)` (`stencil_eval.jl`), not by
-# recursing left/right, for the reason given there. Every method is `@noinline`, so each
-# term's block loop stays its own method instance instead of inlining into the walk (3D
-# `innerₕ(εcₕ(u), εcₕ(v))`, first assemble: 13.0–13.5 s with the barrier, 14.2–14.4 s
-# without). One call per term per assembly is what it costs at run time.
+# One fold, `_fold_units`, walks the units for the recording (`_foreach_unit`, setup: the
+# coordinate walk), the replay (`_replay_bilinear_core!`, every fill) and the matrix-free
+# product (`_mf_apply_parts!`, matrix_free.jl), so segment `k` of the recording is unit `k`
+# of the replay by construction. A sum's terms are walked as `_summands(op)`
+# (`stencil_eval.jl`), not by recursing left/right, for the reason given there. Every walk
+# method is `@noinline`, so each term's block loop stays its own method instance instead of
+# inlining into the walk (3D `innerₕ(εcₕ(u), εcₕ(v))`, first assemble: 13.0–13.5 s with the
+# barrier, 14.2–14.4 s without). One call per term per assembly is what it costs at run time.
 #
 # A scalar form's top-level sum is one unit per summand, as a composite form's blocks
 # already are, never one fused stencil: fused, every grid-point walk inlines the whole sum's
@@ -272,151 +253,182 @@ _all_test_interp(op) = _has_test_interp(op)
 # 9 such pairs: 11.9 s unpaired, 4.9 s paired; 3D `innerₕ(εcₕ(u), εcₕ(v))` (3 pairs among 15
 # summands) 14.8 s to 13.0 s, and its warm `assemble!` on 24³ 5.0 ms to 3.65 ms.
 #
-# `f(term, sp, row_offset, col_offset, dr, dc, half)` is called once per unit: `half` is `-1`
-# for a term walked alone, and for a pair's unit `0`, `1` or `2` as `_PairReplaySink` reads
-# it, `dr`/`dc` moving an entry from the first term's block to the second's.
+# `f`, the units object, is an immutable struct holding what its walk needs (`_RecordUnits`,
+# `_ReplayUnits`, `_MFUnits` in matrix_free.jl). `acc` goes into and comes out of every
+# method by return value, never through a captured `Ref`, so no closure boxes it: the
+# replay's segment index `next`, `nothing` for the other two walks. Each walk answers
+#   `_summand_leaf(f, s, walk)`  a scalar sum's leaf, prepared once per walk (`walk` cuts it);
+#   `_block_leaf(f, s)`    a block unit's leaf, prepared after the identity test on the leaves;
+#   `_fuses_pairs(f)`      whether a transposed pair is one unit (`true` unless overridden):
+#                          unfused, its two terms are walked in turn, in that order;
+#   `_unit(f, acc, term, sp, ro, co)` and
+#   `_pair_unit(f, acc, t1, t2, p1, p2, sp, ro, co, dr, dc, half)`, each returning `acc`.
+# `half` is `0`, `1` or `2` as `_PairReplaySink` reads it, and `dr`/`dc` move an entry from
+# the first term's block to the second's.
+@inline _fuses_pairs(_) = true
+
+# The recording's entry: `f(term, sp, row_offset, col_offset, dr, dc, half)` once per unit.
 function _foreach_unit(f::F, trial_space, test_space, ast) where {F}
+    _fold_units(_RecordUnits(f), nothing, trial_space, test_space, ast, nothing)
+    return nothing
+end
+
+# `walk` cuts a scalar form's units to its points (`_WalkRows`), or is `nothing`; a block
+# form drops it, as a walk names one space's points.
+@noinline function _fold_units(f::F, acc, trial_space, test_space, ast, walk = nothing) where {F}
     if _is_block_pair(trial_space, test_space)
-        _foreach_block_unit(
-            f, ast, leaf_spaces_offsets(trial_space), leaf_spaces_offsets(test_space)
-        )
-        return nothing
+        return _fold_blocks(
+            f, acc, ast, leaf_spaces_offsets(trial_space), leaf_spaces_offsets(test_space))
     end
     bound = _bind_interp_spaces(ast, trial_space, test_space)
     _check_block_meshes(bound, trial_space, test_space)
-    trs, tes = _summand_leaves(identity, bound, trial_space, test_space)
-    _foreach_summand_unit(f, bound, trs, tes)
-    return nothing
+    trs, tes = _summand_leaves(s -> _summand_leaf(f, s, walk), bound, trial_space, test_space)
+    return _fold_summands(f, acc, bound, trs, tes)
 end
 
-@noinline function _foreach_summand_unit(f::F, op::OperatorAdd, trs, tes) where {F}
-    _foldl_pairs(
-        (_, t) -> _foreach_summand_unit(f, t, trs, tes),
-        (_, t1, t2) -> f(_bare_product(t1), _walked_leaf(t1, trs, tes), 0, 0, 0, 0, 0),
-        nothing,
+@noinline function _fold_summands(f::F, acc, op::OperatorAdd, trs, tes) where {F}
+    return _foldl_pairs(
+        (a, t) -> _fold_summands(f, a, t, trs, tes),
+        (a, t1, t2) -> _fold_pair(f, a, t1, t2, _walked_leaf(t1, trs, tes)),
+        acc,
         _summands(op)
     )
-    return nothing
 end
 
-@noinline function _foreach_summand_unit(f::F, term::TERM, trs, tes) where {F, TERM}
-    f(term, _walked_leaf(term, trs, tes), 0, 0, 0, 0, -1)
-    return nothing
+@noinline function _fold_summands(f::F, acc, term::TERM, trs, tes) where {F, TERM}
+    return _unit(f, acc, term, _walked_leaf(term, trs, tes), 0, 0)
 end
 
-@noinline function _foreach_block_unit(
-        f::F, op::OperatorAdd, trial_leaves, test_leaves
+@noinline function _fold_pair(f::F, acc, t1, t2, sp) where {F}
+    _fuses_pairs(f) ||
+        return _fold_summands(f, _fold_summands(f, acc, t1, sp, sp), t2, sp, sp)
+    return _pair_unit(
+        f, acc, t1, t2, _bare_product(t1), _bare_product(t2), sp, 0, 0, 0, 0, 0)
+end
+
+@noinline function _fold_blocks(
+        f::F, acc, op::OperatorAdd, trial_leaves, test_leaves
 ) where {F}
-    _foldl_pairs(
-        (_, t) -> _foreach_block_unit(f, t, trial_leaves, test_leaves),
-        (_, t1, t2) -> _foreach_pair_block_unit(f, t1, t2, trial_leaves, test_leaves),
-        nothing,
+    return _foldl_pairs(
+        (a, t) -> _fold_blocks(f, a, t, trial_leaves, test_leaves),
+        (a, t1, t2) -> _fold_pair_blocks(f, a, t1, t2, trial_leaves, test_leaves),
+        acc,
         _summands(op)
     )
-    return nothing
 end
 
 # `blocks(term, …)` and the folds over it are called as `_component_blocks` and, for a
-# homogeneous result (`_block_run`), as a plain loop here and in the walks below: `blocks`,
-# `block_of` and the folds `_foldl_blocks`/`_foldl_block_pairs` each compiled once per term
-# type, and a component index or a block loop is all they add.
-@noinline function _foreach_block_unit(
-        f::F, term::TERM, trial_leaves, test_leaves
+# homogeneous result (`_block_run`), as a plain loop here and in `_fold_pair_blocks`:
+# `blocks`, `block_of` and the folds `_foldl_blocks`/`_foldl_block_pairs` each compiled once
+# per term type, and a component index or a block loop is all they add.
+@noinline function _fold_blocks(
+        f::F, acc, term::TERM, trial_leaves, test_leaves
 ) where {F, TERM}
-    unit = (_, blk) -> begin
+    unit = (a, blk) -> begin
         bound = _bind_interp_spaces(term, blk.trial_leaf, blk.test_leaf)
         _check_block_meshes(bound, blk.trial_leaf, blk.test_leaf)
-        sp = _walked_leaf(bound, blk.trial_leaf, blk.test_leaf)
-        f(bound, sp, blk.row_offset, blk.col_offset, 0, 0, -1)
-        return nothing
+        sp = _block_leaf(f, _walked_leaf(bound, blk.trial_leaf, blk.test_leaf))
+        return _unit(f, a, bound, sp, blk.row_offset, blk.col_offset)
     end
     bs = _component_blocks(
         trial_component_or_nothing(term), test_component_or_nothing(term), trial_leaves,
         test_leaves
     )
-    _block_run(bs) || return _foldl_blocks(unit, nothing, bs)
+    _block_run(bs) || return _foldl_blocks(unit, acc, bs)
     for blk in bs
-        unit(nothing, blk)
+        acc = unit(acc, blk)
     end
-    return nothing
+    return acc
 end
 
-# The replay counterpart, `next` threaded by value and returned, rather than via a mutable
-# `Ref`, so this stays allocation-free: the segment index the *next* unit should consume.
+# Block `k` of the second term holds the transposes of block `k` of the first, walked on one
+# leaf when both blocks share it (`half = 0`) and once per leaf, one half each, when they do
+# not. Unequal block counts walk each term alone, through a barrier so the fallback compiles
+# only where it is reached; `::ACC` keeps `acc` concrete (`Int` for the replay).
+@noinline function _fold_pair_blocks(
+        f::F, acc::ACC, t1, t2, trial_leaves, test_leaves
+) where {F, ACC}
+    _fuses_pairs(f) || return _fold_blocks(
+        f, _fold_blocks(f, acc, t1, trial_leaves, test_leaves), t2, trial_leaves,
+        test_leaves)
+    p1 = _bare_product(t1)
+    p2 = _bare_product(t2)
+    b1 = _component_blocks(
+        trial_component_or_nothing(p1), test_component_or_nothing(p1), trial_leaves,
+        test_leaves
+    )
+    b2 = _component_blocks(
+        trial_component_or_nothing(p2), test_component_or_nothing(p2), trial_leaves,
+        test_leaves
+    )
+    if _pair_blocks_ok(b1, b2)
+        unit = (a, blk, blk2) -> begin
+            bound = _bind_interp_spaces(p1, blk.trial_leaf, blk.test_leaf)
+            _check_block_meshes(bound, blk.trial_leaf, blk.test_leaf)
+            _check_block_meshes(p2, blk2.trial_leaf, blk2.test_leaf)
+            sp = _walked_leaf(bound, blk.trial_leaf, blk.test_leaf)
+            dr, dc = _pair_shift(blk, blk2)
+            ro, co = blk.row_offset, blk.col_offset
+            # The identity test on the leaves themselves; `_block_leaf` only after it.
+            sp === blk2.test_leaf && return _pair_unit(
+                f, a, t1, t2, bound, p2, _block_leaf(f, sp), ro, co, dr, dc, 0)
+            a = _pair_unit(f, a, t1, t2, bound, p2, _block_leaf(f, sp), ro, co, dr, dc, 1)
+            return _pair_unit(
+                f, a, t1, t2, bound, p2, _block_leaf(f, blk2.test_leaf), ro, co, dr, dc, 2)
+        end
+        _block_run(b1) && _block_run(b2) || return _foldl_block_pairs(unit, acc, b1, b2)
+        for (blk, blk2) in zip(b1, b2)
+            acc = unit(acc, blk, blk2)
+        end
+        return acc
+    end
+    acc = Base.inferencebarrier(_fold_blocks)(f, acc, t1, trial_leaves, test_leaves)::ACC
+    return Base.inferencebarrier(_fold_blocks)(f, acc, t2, trial_leaves, test_leaves)::ACC
+end
+
+# The recording's units: `f` is the coordinate pass (`_CoordPass`, bilinear_pattern.jl), a
+# callback `f(term, sp, row_offset, col_offset, dr, dc, half)` with `half = -1` for a term
+# walked alone. The pass takes `host_weights` and its own walk per unit itself.
+struct _RecordUnits{F}
+    f::F
+end
+@inline _summand_leaf(::_RecordUnits, s, _walk) = s
+@inline _block_leaf(::_RecordUnits, s) = s
+@inline _unit(r::_RecordUnits, ::Nothing, term, sp, ro::Int, co::Int) = (
+    r.f(term, sp, ro, co, 0, 0, -1); nothing)
+@inline _pair_unit(r::_RecordUnits, ::Nothing, _t1, _t2, p1, _p2, sp, ro::Int, co::Int,
+    dr::Int, dc::Int, half::Int) = (r.f(p1, sp, ro, co, dr, dc, half); nothing)
+
+# The replay's units: `next`, the segment index the next unit consumes, is the fold's `acc`.
 # `mode` reaches only the leaves (`_replay_unit!`/`_replay_pair_unit!`), so the serial and
 # the threaded replay match units to segments by the very same walk.
-@noinline function _replay_summands!(
-        mode::_ReplayMode, A::AbstractMatrix, op::OperatorAdd, trs, tes,
-        segments::Vector{Segment{D}}, next::Int, α
-) where {D}
-    return _foldl_pairs(
-        (n, t) -> _replay_summands!(mode, A, t, trs, tes, segments, n, α),
-        (n, t1, t2) -> _replay_pair!(
-            mode, A, t1, t2, _walked_leaf(t1, trs, tes), segments, n, α),
-        next,
-        _summands(op)
-    )
+struct _ReplayUnits{M <: _ReplayMode, AM <: AbstractMatrix, D, T}
+    mode::M
+    A::AM
+    segments::Vector{Segment{D}}
+    α::T
 end
-
-@noinline function _replay_summands!(
-        mode::_ReplayMode, A::AbstractMatrix, term::TERM, trs, tes,
-        segments::Vector{Segment{D}}, next::Int, α
-) where {TERM, D}
-    next += 1
-    _replay_unit!(mode, A, term, _walked_leaf(term, trs, tes), 0, 0, segments[next], α)
-    return next
+# `host_weights` once per fill for each leaf the summands walk, never once per unit: on a
+# device leaf it rebuilds a host mesh and weights, which per unit made a multi-term refill
+# slower than the search it replaces. A no-op on a host leaf.
+@inline _summand_leaf(::_ReplayUnits, s, walk) = _restrict_walk(host_weights(s), walk)
+# `host_weights` per block: a device leaf's weights cannot be read point by point.
+@inline _block_leaf(::_ReplayUnits, s) = host_weights(s)
+@inline function _unit(r::_ReplayUnits, n::Int, term, sp, ro::Int, co::Int)
+    n += 1
+    _replay_unit!(r.mode, r.A, term, sp, ro, co, r.segments[n], r.α)
+    return n
 end
-
-@noinline function _replay_blocks!(
-        mode::_ReplayMode,
-        A::AbstractMatrix,
-        op::OperatorAdd,
-        trial_leaves,
-        test_leaves,
-        segments::Vector{Segment{D}},
-        next::Int,
-        α
-) where {D}
-    return _foldl_pairs(
-        (n, t) -> _replay_blocks!(mode, A, t, trial_leaves, test_leaves, segments, n, α),
-        (n, t1, t2) -> _replay_pair_blocks!(
-            mode, A, t1, t2, trial_leaves, test_leaves, segments, n, α
-        ),
-        next,
-        _summands(op)
+@inline function _pair_unit(
+        r::_ReplayUnits, n::Int, t1, t2, p1, p2, sp, ro::Int, co::Int, _dr::Int, _dc::Int,
+        half::Int
+)
+    n += 1
+    _replay_pair_unit!(
+        r.mode, r.A, p1, p2, sp, ro, co, r.segments[n], r.α * _term_scale(t1),
+        r.α * _term_scale(t2), half
     )
-end
-
-@noinline function _replay_blocks!(
-        mode::_ReplayMode,
-        A::AbstractMatrix,
-        term::TERM,
-        trial_leaves,
-        test_leaves,
-        segments::Vector{Segment{D}},
-        next::Int,
-        α
-) where {TERM, D}
-    unit = (n, blk) -> begin
-        bound = _bind_interp_spaces(term, blk.trial_leaf, blk.test_leaf)
-        _check_block_meshes(bound, blk.trial_leaf, blk.test_leaf)
-        # `host_weights` per block: a device leaf's weights cannot be read point by point.
-        sp = host_weights(_walked_leaf(bound, blk.trial_leaf, blk.test_leaf))
-        n += 1
-        _replay_unit!(
-            mode, A, bound, sp, blk.row_offset, blk.col_offset, segments[n], α
-        )
-        return n
-    end
-    bs = _component_blocks(
-        trial_component_or_nothing(term), test_component_or_nothing(term), trial_leaves,
-        test_leaves
-    )
-    _block_run(bs) || return _foldl_blocks(unit, next, bs)
-    for blk in bs
-        next = unit(next, blk)
-    end
-    return next
+    return n
 end
 
 # --- Transposed pairs: one kernel for ⟨Au, Bv⟩ + ⟨Bu, Av⟩ ---------------------------- #
@@ -430,14 +442,13 @@ end
 # transposed half on the second's: the same kernel, so nothing new is compiled when the
 # leaves share a type, and nothing is dispatched at run time.
 
-# The serial leaves: one unit, one walk (`_visit_stencil!`). `p2`, the pair's second
-# bare product, and `offsets2`, its block's `(row_offset, col_offset)`, are unused here; the
-# threaded leaf needs `p2`'s reach to colour the sweep.
+# The serial leaves: one unit, one walk (`_visit_stencil!`). `p2`, the pair's second bare
+# product, is unused here; the threaded leaf needs its reach to colour the sweep.
 @inline _replay_unit!(::_SerialReplay, A, term, sp, row_offset, col_offset, segment, α) = _replay_segment!(
     A, term, sp, row_offset, col_offset, segment, α)
 @inline function _replay_pair_unit!(
         ::_SerialReplay, A::AbstractMatrix, p1, _p2, sp, row_offset::Int, col_offset::Int,
-        _offsets2, segment::Segment, α1, α2, half::Int
+        segment::Segment, α1, α2, half::Int
 )
     sink = _PairReplaySink(
         A, segment.point_ptr, segment.positions, segment.positions_t, α1, α2, half
@@ -446,129 +457,12 @@ end
     return nothing
 end
 
-@noinline function _replay_pair!(
-        mode::_ReplayMode, A::AbstractMatrix, t1, t2, sp, segments::Vector{Segment{D}},
-        next::Int, α
-) where {D}
-    next += 1
-    _replay_pair_unit!(
-        mode, A, _bare_product(t1), _bare_product(t2), sp, 0, 0, (0, 0), segments[next],
-        α * _term_scale(t1), α * _term_scale(t2), 0
-    )
-    return next
-end
-
 # Block `k` of the second term holds the transposes of block `k` of the first. Decided by the
 # tuple types, so the fallback folds away.
 @inline _pair_blocks_ok(b1::Tuple, b2::Tuple) = length(b1) == length(b2)
 
 # Entry `(row, col)` of the first term's block moves to `(col + dr, row + dc)` in the second's.
 @inline _pair_shift(blk, blk2) = (blk2.row_offset - blk.col_offset, blk2.col_offset - blk.row_offset)
-
-@noinline function _foreach_pair_block_unit(
-        f::F, t1, t2, trial_leaves, test_leaves
-) where {F}
-    p1 = _bare_product(t1)
-    p2 = _bare_product(t2)
-    b1 = _component_blocks(
-        trial_component_or_nothing(p1), test_component_or_nothing(p1), trial_leaves,
-        test_leaves
-    )
-    b2 = _component_blocks(
-        trial_component_or_nothing(p2), test_component_or_nothing(p2), trial_leaves,
-        test_leaves
-    )
-    if _pair_blocks_ok(b1, b2)
-        unit = (_, blk, blk2) -> begin
-            bound = _bind_interp_spaces(p1, blk.trial_leaf, blk.test_leaf)
-            _check_block_meshes(bound, blk.trial_leaf, blk.test_leaf)
-            _check_block_meshes(p2, blk2.trial_leaf, blk2.test_leaf)
-            sp = _walked_leaf(bound, blk.trial_leaf, blk.test_leaf)
-            dr, dc = _pair_shift(blk, blk2)
-            ro, co = blk.row_offset, blk.col_offset
-            if sp === blk2.test_leaf
-                f(bound, sp, ro, co, dr, dc, 0)
-            else
-                f(bound, sp, ro, co, dr, dc, 1)
-                f(bound, blk2.test_leaf, ro, co, dr, dc, 2)
-            end
-            return nothing
-        end
-        _block_run(b1) && _block_run(b2) || return _foldl_block_pairs(unit, nothing, b1, b2)
-        for (blk, blk2) in zip(b1, b2)
-            unit(nothing, blk, blk2)
-        end
-    else
-        Base.inferencebarrier(_foreach_block_unit)(f, t1, trial_leaves, test_leaves)
-        Base.inferencebarrier(_foreach_block_unit)(f, t2, trial_leaves, test_leaves)
-    end
-    return nothing
-end
-
-@noinline function _replay_pair_blocks!(
-        mode::_ReplayMode,
-        A::AbstractMatrix,
-        t1,
-        t2,
-        trial_leaves,
-        test_leaves,
-        segments::Vector{Segment{D}},
-        next::Int,
-        α
-) where {D}
-    p1 = _bare_product(t1)
-    p2 = _bare_product(t2)
-    b1 = _component_blocks(
-        trial_component_or_nothing(p1), test_component_or_nothing(p1), trial_leaves,
-        test_leaves
-    )
-    b2 = _component_blocks(
-        trial_component_or_nothing(p2), test_component_or_nothing(p2), trial_leaves,
-        test_leaves
-    )
-    if _pair_blocks_ok(b1, b2)
-        α1 = α * _term_scale(t1)
-        α2 = α * _term_scale(t2)
-        unit = (n, blk, blk2) -> begin
-            bound = _bind_interp_spaces(p1, blk.trial_leaf, blk.test_leaf)
-            _check_block_meshes(bound, blk.trial_leaf, blk.test_leaf)
-            sp = _walked_leaf(bound, blk.trial_leaf, blk.test_leaf)
-            ro, co = blk.row_offset, blk.col_offset
-            off2 = (blk2.row_offset, blk2.col_offset)
-            # The identity test on the leaves themselves, as `_foreach_pair_block_unit`
-            # records it; only the walk takes `host_weights`.
-            if sp === blk2.test_leaf
-                n += 1
-                _replay_pair_unit!(
-                    mode, A, bound, p2, host_weights(sp), ro, co, off2, segments[n],
-                    α1, α2, 0
-                )
-            else
-                _replay_pair_unit!(
-                    mode, A, bound, p2, host_weights(sp), ro, co, off2,
-                    segments[n + 1], α1, α2, 1
-                )
-                _replay_pair_unit!(
-                    mode, A, bound, p2, host_weights(blk2.test_leaf), ro, co, off2,
-                    segments[n + 2], α1, α2, 2
-                )
-                n += 2
-            end
-            return n
-        end
-        _block_run(b1) && _block_run(b2) || return _foldl_block_pairs(unit, next, b1, b2)
-        for (blk, blk2) in zip(b1, b2)
-            next = unit(next, blk, blk2)
-        end
-        return next
-    end
-    next = Base.inferencebarrier(_replay_blocks!)(
-        mode, A, t1, trial_leaves, test_leaves, segments, next, α
-    )::Int
-    return Base.inferencebarrier(_replay_blocks!)(
-        mode, A, t2, trial_leaves, test_leaves, segments, next, α
-    )::Int
-end
 
 # Picks recording (cache miss: a fresh `A`, a changed `ast`, or the first call ever) or replay
 # (cache hit) and keeps `cache` in step with whichever one ran. `ast` is checked as well as
@@ -926,7 +820,7 @@ end
 # trial-side one in `p1`, which becomes a transposed row) fall back to one thread.
 @noinline function _replay_pair_unit!(
         ::_ThreadedReplay, A::AbstractMatrix, p1::P1, p2::P2, sp, row_offset::Int,
-        col_offset::Int, _offsets2::Tuple{Int, Int}, segment::Segment, α1, α2, half::Int
+        col_offset::Int, segment::Segment, α1, α2, half::Int
 ) where {P1, P2}
     target = _PairReplaySink(
         A, segment.point_ptr, segment.positions, segment.positions_t, α1, α2, half
