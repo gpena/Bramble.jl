@@ -2,7 +2,7 @@
 #
 # `suitesparse_factorize`/`suitesparse_solve`/`suitesparse_refactor!`: SuiteSparse (CHOLMOD
 # Cholesky/LDLT and UMFPACK LU) sparse direct factorizations for the sparse linear systems
-# Bramble discretizes. Implemented in `BrambleSuiteSparseExt`.
+# Bramble discretizes. CHOLMOD and UMFPACK come with `SparseArrays`, so no package is loaded.
 
 """
     SuiteSparseFactorization{T} <: Factorization{T}
@@ -35,13 +35,12 @@ SuiteSparse (CHOLMOD for symmetric positive-definite systems, UMFPACK for unsymm
 
 A `BilinearForm` on a dense or CSR backend is converted to `SparseMatrixCSC` first.
 
-Requires `SuiteSparse.jl`; call `using SuiteSparse` before calling this function.
+Needs no package: CHOLMOD and UMFPACK come with `SparseArrays`.
 
 # Examples
 
 ```julia
 using Bramble: suitesparse_factorize
-using SuiteSparse
 
 A, F = assemble(a, l; dirichlet = :boundary => x -> 0.0, symmetrize = true)
 fact = suitesparse_factorize(A; sym = :spd)
@@ -76,7 +75,7 @@ Cholesky, `:auto` still lets CHOLMOD decide.
 
 A `BilinearForm` on a dense or CSR backend is converted to `SparseMatrixCSC` first.
 
-Requires `SuiteSparse.jl`; call `using SuiteSparse` before calling this function.
+Needs no package: CHOLMOD and UMFPACK come with `SparseArrays`.
 
 See also [`suitesparse_factorize`](@ref), [`refactor!`](@ref), [`pde_solve`](@ref).
 """
@@ -121,21 +120,227 @@ See also [`refactor!`](@ref), [`suitesparse_factorize`](@ref).
 """
 function suitesparse_refactor! end
 
-function _suitesparse_factorize(A; kwargs...)
-    return _ext_fallback(:BrambleSuiteSparseExt, "suitesparse_factorize", A)
+mutable struct DefaultFactorization{T, FType <: Factorization} <: SuiteSparseFactorization{T}
+    fact::FType
+    sym::Symbol
+    dim::Int
+    auto::Bool
 end
 
-function _suitesparse_solve(A, ::Any; kwargs...)
-    return _ext_fallback(:BrambleSuiteSparseExt, "suitesparse_solve", A)
+# The type `lu(A)` returns: UMFPACK factors `Float64` and `ComplexF64`, widening the rest, with
+# an `Int32` or `Int64` index. CHOLMOD takes other index types, so the `Union` built from this
+# type must exist for every matrix `cholesky` accepts.
+function _umfpack_type(A::SparseMatrixCSC{T, Ti}) where {T, Ti}
+    SparseArrays.UMFPACK.UmfpackLU{T <: Complex ? ComplexF64 : Float64, Ti === Int32 ? Int32 : Int64}
 end
 
-function suitesparse_refactor!(::SuiteSparseFactorization, A)
-    return _ext_fallback(:BrambleSuiteSparseExt, "suitesparse_refactor!", A)
+for T in (:DefaultFactorization,)
+    @eval begin
+        Base.size(fact::$T) = (fact.dim, fact.dim)
+        Base.size(fact::$T, d::Integer) = d <= 2 ? fact.dim : 1
+
+        # Disambiguates the two equally specific candidates for a `VectorElement` destination:
+        # Bramble's generic `ldiv!(::VectorElement, ::Factorization, ::AbstractVector)` and
+        # the `ldiv!(::AbstractVector, ::$T, ::AbstractVector)` of this file.
+        # `VectorElement <: AbstractVector` and `$T <: Factorization`, so neither is more
+        # specific and `ldiv!(uₕ, fact, F)` would otherwise be an ambiguity error. Takes
+        # Bramble's method, so a `Dual` load (`BrambleForwardDiffExt`) is split into parts
+        # the same way on every backend.
+        function ldiv!(
+                uₕ::VectorElement, fact::$T, b::AbstractVector
+        )
+            return invoke(
+                ldiv!, Tuple{VectorElement, Factorization, AbstractVector},
+                uₕ, fact, b)
+        end
+
+        # `LinearAlgebra` defines `\(::Factorization{T}, ::Vector{Complex{T}})` for real
+        # factorizations against a complex right-hand side, and `$T <: Factorization`, so
+        # that method and the `\` of this file are equally specific for a complex
+        # vector, so the call would be ambiguous without this one.
+        function Base.:\(
+                fact::$T{S}, b::Vector{Complex{S}}
+        ) where {S <: Union{Float32, Float64}}
+            return complex.(fact \ real(b), fact \ imag(b))
+        end
+    end
+end
+
+function _suitesparse_sym_flag(A::AbstractMatrix, sym)
+    if sym === :auto
+        # `ishermitian`, not `issymmetric`: CHOLMOD rejects a complex symmetric, non-Hermitian
+        # matrix (Helmholtz with absorption) in `symbolic`, before `issuccess` can fall back
+        # to LU. The two tests agree on a real matrix.
+        if ishermitian(A)
+            d = diag(A)
+            return (!isempty(d) && all(x -> real(x) > 0, d)) ? :spd : :symmetric
+        else
+            return :unsymmetric
+        end
+    elseif sym === :spd || sym === :definite || sym == 1
+        return :spd
+    elseif sym === :symmetric || sym == 2
+        return :symmetric
+    elseif sym === :unsymmetric || sym == 0
+        return :unsymmetric
+    else
+        throw(
+            ArgumentError(
+            "Unknown SuiteSparse symmetry option: $sym. Expected :auto, :spd, :symmetric, or :unsymmetric.",
+        ),
+        )
+    end
+end
+
+# CHOLMOD reads one triangle. A real matrix keeps the old `Symmetric` behaviour; a complex
+# one must be Hermitian, or the other triangle's conjugate would be factored silently.
+_cholmod_input(A::SparseMatrixCSC{<:Real}) = Hermitian(A)
+function _cholmod_input(A::SparseMatrixCSC)
+    ishermitian(A) ||
+        throw(ArgumentError("CHOLMOD needs a Hermitian complex matrix; use sym = :unsymmetric"))
+    return Hermitian(A)
+end
+
+# UMFPACK and CHOLMOD factor a matrix whose entries convert to a machine float, real or
+# complex, as `Integer` and `Rational` entries do. Any type that does not convert, a
+# `ForwardDiff.Dual` above all, ends in a `StackOverflowError` or a `TypeError`.
+function _check_eltype(::Type{T}) where {T}
+    float(real(T)) <: Union{Float16, Float32, Float64} && return nothing
+    throw(
+        ArgumentError(
+        "SuiteSparse factors matrices whose entries convert to a machine float, real or " *
+        "complex, and this matrix has element type $T. For a `Dual` matrix call " *
+        "`pde_solve`, which factors the values and solves each partial, or use Sparspak, " *
+        "which factors a `Dual` matrix.",
+    ),
+    )
+end
+
+function _suitesparse_factorize(A::SparseMatrixCSC; sym = :auto, kwargs...)
+    _check_eltype(eltype(A))
+    m, n = size(A)
+    m == n || throw(DimensionMismatch("Matrix must be square for sparse direct solve, got $(m)×$(n)"))
+
+    sym_flag = _suitesparse_sym_flag(A, sym)
+
+    if sym_flag === :spd && sym === :auto
+        # A symmetric matrix with a positive diagonal is only a Cholesky candidate: CHOLMOD
+        # decides, and a failure falls back to UMFPACK, which reports a singular matrix.
+        c = cholesky(Hermitian(A); kwargs..., check = false)
+        if issuccess(c)
+            # `refactor!` may replace the factor by an LU one, so `FType` is a `Union`.
+            FType = Union{typeof(c), _umfpack_type(A)}
+            return DefaultFactorization{eltype(A), FType}(c, :spd, n, true)
+        end
+        lu_fact = lu(A; kwargs...)
+        return DefaultFactorization{eltype(A), typeof(lu_fact)}(
+            lu_fact, :symmetric, n, true)
+    elseif sym_flag === :spd
+        c = cholesky(_cholmod_input(A); kwargs...)
+        return DefaultFactorization{eltype(A), typeof(c)}(c, :spd, n, false)
+    else
+        lu_fact = lu(A; kwargs...)
+        return DefaultFactorization{eltype(A), typeof(lu_fact)}(
+            lu_fact, sym_flag, n, sym === :auto)
+    end
+end
+
+# CHOLMOD solves dense `Vector`s only, so the solves below hand the factor a `VectorElement`'s
+# own storage (`_mf_data`); UMFPACK takes either.
+function ldiv!(
+        x::AbstractVector, fact::DefaultFactorization, b::AbstractVector
+)
+    n = fact.dim
+    _check_rhs(b, n)
+    _check_rhs(x, n, "Output vector length")
+    _ldiv!(_mf_data(x), fact.fact, _mf_data(b))
+    return x
+end
+
+# UMFPACK factors `Float64` and `ComplexF64` and solves nothing narrower: a narrower
+# right-hand side is widened as `\` does, and the result converted back into `x` or `b`.
+# A right-hand side of the factor's own precision takes the in-place solve.
+function _ldiv!(x, f::SparseArrays.UMFPACK.UmfpackLU{Tv}, b) where {Tv}
+    real(eltype(b)) === real(Tv) ? ldiv!(x, f, b) : copyto!(x, f \ b)
+end
+_ldiv!(x, f, b) = ldiv!(x, f, b)
+
+function _ldiv!(f::SparseArrays.UMFPACK.UmfpackLU{Tv}, b) where {Tv}
+    real(eltype(b)) === real(Tv) ? ldiv!(f, b) : copyto!(b, f \ b)
+end
+function _ldiv!(f, b)
+    x = similar(b)
+    ldiv!(x, f, b)
+    return copyto!(b, x)
+end
+
+function ldiv!(
+        fact::DefaultFactorization, b::AbstractVector
+)
+    n = fact.dim
+    _check_rhs(b, n, "Vector length")
+    _ldiv!(fact.fact, _mf_data(b))
+    return b
+end
+
+# UMFPACK factors only `Float64` and `ComplexF64`: `lu` of a `Float32` matrix widens it, and
+# so does its solve. The result is converted back to the promoted type of the factorization
+# and `b`, as the Accelerate extension does, so a `Float32` system returns `Float32`.
+function Base.:\(fact::DefaultFactorization{T}, b::AbstractVector) where {T}
+    S = float(promote_type(T, eltype(b)))
+    return convert(Vector{S}, fact.fact \ _mf_data(b))
+end
+
+# Only an `:auto` factorization that chose CHOLMOD reaches this, and its `FType` holds the
+# `lu(A)` type. `lu` throws for a singular `A` before the assignment, so the failed CHOLMOD
+# factor stays in `fact` and refuses to solve.
+function _fall_back_to_lu!(fact::DefaultFactorization, A::SparseMatrixCSC)
+    fact.fact = lu(A)
+    fact.sym = :symmetric
+    return fact
+end
+
+function suitesparse_refactor!(fact::DefaultFactorization, A::SparseMatrixCSC)
+    _check_refactor_size(A, fact.dim)
+
+    f = fact.fact
+    if f isa SparseArrays.CHOLMOD.Factor
+        # CHOLMOD reads one triangle, so an unsymmetric `A` would be factored as its upper
+        # triangle. Refused before `cholesky!`: the factors are untouched and `fact` still
+        # solves the previous matrix.
+        ishermitian(A) || throw(
+            ArgumentError(
+            "CHOLMOD factors a Hermitian matrix, and this $(eltype(A)) matrix is not " *
+            "Hermitian. Refactor onto a Hermitian matrix, or build a new factorization " *
+            "with `sym = :unsymmetric`.",
+        ),
+        )
+        if fact.auto
+            # `:auto` only tried Cholesky: a Hermitian matrix that is not positive definite
+            # moves the factorization to UMFPACK, as `_suitesparse_factorize` does.
+            cholesky!(f, _cholmod_input(A); check = false)
+            issuccess(f) || _fall_back_to_lu!(fact, A)
+        else
+            cholesky!(f, _cholmod_input(A))
+        end
+    elseif f isa SparseArrays.UMFPACK.UmfpackLU
+        lu!(f, A)
+    else
+        throw(ArgumentError("Unsupported underlying factorization type: $(typeof(f))"))
+    end
+    return fact
+end
+
+function _suitesparse_solve(A::SparseMatrixCSC, F::AbstractVector; sym = :auto, kwargs...)
+    return _form_solve(_suitesparse_factorize, A, F; sym = sym, kwargs...)
+end
+
+function factorize(A::SparseMatrixCSC, ::Type{<:SuiteSparseFactorization}; kwargs...)
+    return _suitesparse_factorize(A; kwargs...)
 end
 
 # `qr` on a `SparseMatrixCSC` is SPQR (`SparseArrays.SPQR`), always available since
-# `SparseArrays` is a hard dependency of Bramble -- unlike `suitesparse_factorize` above,
-# these need no `using SuiteSparse` and no extension.
+# `SparseArrays` is a hard dependency of Bramble.
 
 """
     suitesparse_qr_factorize(A::SparseMatrixCSC; tol = ..., ordering = ..., kwargs...) -> QRSparse

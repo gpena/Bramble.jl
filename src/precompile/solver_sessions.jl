@@ -4,9 +4,13 @@
 # (`suitesparse_qr_factorize`/`suitesparse_qr_solve`, src/solvers/suitesparse_solver.jl) --
 # so a fresh process's very first `pde_solve(A, F)` after `assemble` compiles nothing.
 #
-# `suitesparse_factorize`/`suitesparse_solve`/`sparse_factorize`/`refactor!` are out of
-# scope: they dispatch into `BrambleSuiteSparseExt`, only loaded once the caller does `using
-# SuiteSparse`, so the package's own workload cannot reach them.
+# `_pc_suitesparse_session` warms the SuiteSparse wrapper (src/solvers/suitesparse_solver.jl):
+# `suitesparse_factorize`, `suitesparse_solve`, `suitesparse_refactor!`, the two `ldiv!`
+# methods (one into a plain `Vector`, one into a `VectorElement`, which needs its own
+# disambiguating method) and the `sparse_factorize`/`refactor!`/`pde_solve` entry points
+# routed to it. It covers `:spd` (CHOLMOD) and `:unsymmetric` (UMFPACK) factorizations in 1D
+# and 2D, since the `VectorElement` type the second `ldiv!` dispatches on depends on the
+# mesh dimension.
 #
 # One tiny 1D mesh: `pde_solve`/`suitesparse_qr_*` only dispatch on
 # `A::SparseMatrixCSC{Float64,Int}`/`F::Vector{Float64}`, not on mesh dimension, so a 2D
@@ -63,6 +67,39 @@ function _pc_solver_session()
 
     # Left to first use, #1435: 1D `v_cycle!` (a 1D `gmg_preconditioner`) first runs in 161 ms.
     # Caching it here added 0.55 s to the core precompile.
+
+    _pc_suitesparse_session()
+    return nothing
+end
+
+function _pc_suitesparse_session()
+    for D in (1, 2)
+        S = D == 1 ? interval(0.0, 1.0) : interval(0.0, 1.0) × interval(0.0, 1.0)
+        Ω = domain(S, :boundary => boundary_symbols(S))
+        Ωₕ = D == 1 ? mesh(Ω, 8, false) : mesh(Ω, (2, 2), (false, false))
+        Wₕ = gridspace(Ωₕ)
+        a_spd = form(Wₕ, Wₕ, (u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
+        fₕ = Rₕ(Wₕ, x -> 1.0)
+        l = form(Wₕ, v -> innerₕ(fₕ, v))
+        A = assemble(a_spd)
+        F = assemble(l)
+
+        x = zeros(length(F))
+        uₕ = element(Wₕ, 0.0)
+        for sym in (:spd, :unsymmetric)
+            fact = suitesparse_factorize(A; sym = sym)
+            ldiv!(x, fact, F)
+            ldiv!(uₕ, fact, F)
+            suitesparse_refactor!(fact, A)
+            suitesparse_solve(A, F; sym = sym)
+        end
+        suitesparse_solve(A, F)
+        suitesparse_solve(A, element(Wₕ, 1.0))
+
+        fs = sparse_factorize(A)
+        refactor!(fs, A)
+        pde_solve(A, F; solver = :suitesparse)
+    end
     return nothing
 end
 

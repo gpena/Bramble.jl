@@ -79,7 +79,6 @@ using Aqua
     # Only extensions whose trigger package is loadable are checked; the rest are reported
     # and skipped, so this file stays runnable wherever one of them is missing.
     ext_triggers = [
-        :SuiteSparse => :BrambleSuiteSparseExt,
         :Sparspak => :BrambleSparspakExt,
         :MUMPS => :BrambleMUMPSExt,
         :AppleAccelerate => :BrambleAppleAccelerateExt,
