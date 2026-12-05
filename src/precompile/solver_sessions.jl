@@ -1,7 +1,7 @@
 # precompile/solver_sessions.jl: the direct-solve entry points `pde_solve` reaches without
-# any solver package loaded -- `A \ F` (`:default`) and, for a rectangular `A`, the sparse QR
-# solve it sends there (`_sparse_qr_solve`, src/solvers/default_factorization.jl) -- so a
-# fresh process's very first `pde_solve(A, F)` after `assemble` compiles nothing.
+# any solver package loaded, so a fresh process's first `pde_solve(A, F)` after `assemble`
+# compiles nothing. They are `A \ F` (`:default`) and, for a rectangular `A`, the sparse QR
+# solve it sends there (`_sparse_qr_solve`, src/solvers/default_factorization.jl).
 #
 # `_pc_default_session` warms the `:default` factorization
 # (src/solvers/default_factorization.jl): `_default_factorize`, `_default_solve`,

@@ -85,8 +85,7 @@ chain differentiable.
   symmetric `A` and real `w`, `:default` factors it by LU (or by Accelerate's pivoting
   ``LDL^T``) and `:accelerate` and `:mumps` by ``LDL^T``; for any other `A` they use LU.
   A `w`, `F` or `A` of mismatched size is a `DimensionMismatch`. Without `mean_zero` or
-  `gauge`, a
-  square `A` with `‖A 1‖∞ ≤ max(1e-10, 8 ε) ‖A‖∞` (constants in its kernel), where
+  `gauge`, a square `A` with `‖A 1‖∞ ≤ max(1e-10, 8 ε) ‖A‖∞` (constants in its kernel), where
   `ε = eps(T)` for the real float type `T` of `A`'s elements, logs a warning naming
   `mean_zero`, and the solve proceeds. The bound is `1e-10` for `Float64`. In `Float32`, on
   a fine or strongly graded mesh, a reaction term or a Dirichlet row whose sum falls below
@@ -98,8 +97,7 @@ chain differentiable.
   which makes its component in the kernel deterministic. With `mean_zero = w` too, the
   border is `[w Z]`. The routing, the element type and the refusals are those of
   `mean_zero`, a `Z` whose row count is not that of `A` being a `DimensionMismatch`. A complex
-  `A`
-  or `Z` is accepted; the border is transposed, not conjugated. `Z` is used as given, and
+  `A` or `Z` is accepted; the border is transposed, not conjugated. `Z` is used as given, and
   the values in the kernel are deterministic only when its columns span the whole kernel.
   A `Z` that spans only part of it is not detected: the factorisation usually proceeds (a
   `SingularException` is a matter of rounding), the physical part is still the solution of

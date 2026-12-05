@@ -108,8 +108,8 @@ macOS routing to Accelerate for a symmetric `A` and falls back to `A \ F` elsewh
 All three support symbolic reuse through the [`refactor!`](@ref) driver, for transient time
 loops and Newton iterations.
 
-Of the names documented below, the two factorization types, `sparse_factorize`, `refactor!`
-and `sparse_refactor!` are `public`. The `accelerate_*` and `mumps_*` functions are neither
+Of the names documented below, `AccelerateFactorization`, `MUMPSFactorization`,
+`sparse_factorize`, `refactor!` and `sparse_refactor!` are `public`. The `accelerate_*` and `mumps_*` functions are neither
 exported nor `public`: call them as `Bramble.accelerate_solve` and so on.
 
 ```@docs

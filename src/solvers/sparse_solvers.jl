@@ -225,8 +225,7 @@ docstrings give the detail and the exception types.
   (`:spd`, `:symmetric` and `:auto`, also after its fallback) and Accelerate's Cholesky and
   ``LDL^T`` refuse this way. `:default` does when it holds CHOLMOD. A `:default`
   factorization that fell back to UMFPACK is an LU one and takes any matrix of its pattern.
-  To refactor an unsymmetric matrix, factorize with
-  `sym = :unsymmetric`.
+  To refactor an unsymmetric matrix, factorize with `sym = :unsymmetric`.
 - An `:auto` factorization follows an indefinite matrix where a chosen `:spd` one throws:
   MUMPS and Accelerate move to ``LDL^T`` and `:default` to LU.
 - A refactor refused in the numeric step (a singular matrix, or one that is not positive
