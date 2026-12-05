@@ -71,8 +71,6 @@ using ThreadTeams: ThreadTeams
     # - `_vtk_axes`, `_vtk_data` (BrambleVTKExt): reshape a mesh/field into what
     #   `vtk_grid`/`vtk[name] = ...` want. Neither touches a WriteVTK type, so both live in
     #   core `Bramble` (src/exporters/vtk_export.jl) rather than in the extension.
-    # - `CHOLMOD`, `UMFPACK` (BrambleSuiteSparseExt): SuiteSparse's own Cholesky/LU submodules,
-    #   reached for the factorization backends.
     # - `AAFactorization`, `SparseFactorizationCholesky`, `SparseFactorizationLDLT`,
     #   `SparseFactorizationLUTPP`, `SparseFactorizationQR` (BrambleAppleAccelerateExt):
     #   AppleAccelerate's own factorization type and the kind names its factorizations
@@ -221,8 +219,6 @@ using ThreadTeams: ThreadTeams
                 :_vtk_axes,
                 :_vtk_data,
                 :AbstractSpaceType,
-                :CHOLMOD,
-                :UMFPACK,
                 :AAFactorization,
                 # `AASparseMatrix`, `ATT_ORDINARY`: LU/QR's untagged full storage (#653)
                 :AASparseMatrix,
@@ -283,12 +279,7 @@ using ThreadTeams: ThreadTeams
                 :_launch_fused_curl2d!,
                 :_launch_fused_curl3d!,
                 :_launch_fused_laplacian!,
-                :_launch_fused_strain_offdiag!,
-                :suitesparse_solve,
-                :suitesparse_refactor!,
-                :sparspak_factorize,
-                :sparspak_solve,
-                :sparspak_refactor!
+                :_launch_fused_strain_offdiag!
             )
         ) === nothing
     end
@@ -329,14 +320,9 @@ using ThreadTeams: ThreadTeams
     #   `amg_preconditioner` function's own `_`-prefixed fallback.
     # - `_export_vtk_collection` (BrambleVTKExt): the same `_`-prefixed fallback idiom as
     #   `_export_vtk` above, for the `export_vtk` method that needs a weak dependency.
-    # - `_linear_in_parts` (BrambleSparspakExt, BrambleForwardDiffExt): the per-number-type
-    #   hook the Sparspak split consults, which ForwardDiff's extension extends for `Dual`.
     # - `_value_and_derivative` (BrambleForwardDiffExt): `jacobian_form`'s hook for a
     #   coefficient function's value and derivative, whose `src/` method throws naming
     #   ForwardDiff; the same `_`-prefixed fallback idiom.
-    # - `_sparspak_factorize`, `_sparspak_refactor!`, `_sparspak_solve` (BrambleSparspakExt):
-    #   the preconditioner-building hooks its `factorize`/`refactor!`/`\` methods reach,
-    #   the same `_`-prefixed fallback idiom as `_amg_operator` above.
     # - `_accelerate_factorize`, `_accelerate_refactor!`, `_accelerate_solve`
     #   (BrambleAppleAccelerateExt): the same `_`-prefixed fallback idiom, one entry point
     #   per AppleAccelerate-backed `factorize`/`refactor!`/`\` method.
@@ -350,10 +336,7 @@ using ThreadTeams: ThreadTeams
     # - `Finalized`, `is_finalized` (BrambleMUMPSExt): the finalizer skips the free once
     #   MPI has shut down and refuses a finalized instance (gpena/Bramble.jl#715); neither
     #   package makes them public.
-    # - `_suitesparse_factorize`, `_suitesparse_refactor!`, `_suitesparse_solve`
-    #   (BrambleSuiteSparseExt): the same `_`-prefixed fallback idiom again, one entry point
-    #   per SuiteSparse-backed `factorize`/`refactor!`/`\` method.
-    # - `_mf_data` (BrambleSuiteSparseExt, BrambleEnzymeExt): the storage a load hands a
+    # - `_mf_data` (BrambleEnzymeExt): the storage a load hands a
     #   solver, `parent` for a `VectorElement` and the vector itself otherwise. CHOLMOD
     #   takes dense `Vector`s only; `parent` is no substitute, it returns a `view`'s whole
     #   parent array.
@@ -379,6 +362,10 @@ using ThreadTeams: ThreadTeams
                 :_each_marked,
                 :_kron_coeff,
                 :_kron_scalar,
+                # `DefaultFactorization` (BrambleEnzymeExt): the type `:default` factors into,
+                # which the Enzyme rules mark inactive and take the adjoint factor from. Not
+                # public: users never name it.
+                :DefaultFactorization,
                 # `_throw_plot_composite`, `_throw_plot_dim` (BrambleMakieExt):
                 # the shared refusals the plotting extension raises for a composite or a
                 # non-2D element, called as `Bramble.name(...)`. Not a user call.
@@ -581,10 +568,6 @@ using ThreadTeams: ThreadTeams
                 :_amg_operator,
                 :_amg_preconditioner,
                 :_export_vtk_collection,
-                :_sparspak_factorize,
-                :sparspak_refactor!,
-                :_sparspak_solve,
-                :_linear_in_parts,
                 :_value_and_derivative,
                 # `_solve_promoted` (core `pde_solve`'s dispatch point on the promoted element
                 # type, which BrambleForwardDiffExt adds the `Dual` method to) and
@@ -596,8 +579,8 @@ using ThreadTeams: ThreadTeams
                 # BrambleForwardDiffExt adds the `Dual` method to): a `Bramble` hook, not public.
                 :_solve_by_parts,
                 # `_check_tag_order` (refuses a nested `Dual` type against ForwardDiff's tag
-                # order, which BrambleForwardDiffExt adds the `Dual` method to; the Sparspak
-                # extension calls it): a `Bramble` hook, not public.
+                # order, which BrambleForwardDiffExt adds the `Dual` method to): a `Bramble` hook,
+                # not public.
                 :_check_tag_order,
                 # `_bordered_promoted`, `_bordered_factorize`, `_bordered_system` and
                 # `_bordered_eltype` (the same, for the bordered solve of `mean_zero` and
@@ -632,15 +615,17 @@ using ThreadTeams: ThreadTeams
                 :invoke_mumps!,
                 :Finalized,
                 :is_finalized,
-                :_suitesparse_factorize,
-                :suitesparse_refactor!,
-                :_suitesparse_solve,
                 :_mf_data,
+                # `SparseArrays.CHOLMOD`, `SparseArrays.UMFPACK` (src/solvers/default_factorization.jl):
+                # the Cholesky and LU submodules the default factorization uses; the stdlib
+                # does not make them public.
+                :CHOLMOD,
+                :UMFPACK,
                 # `_check_rhs`, `_check_refactor_size`, `_form_solve`, `_release!`,
-                # `_require_macos` (BrambleSuiteSparseExt, BrambleAppleAccelerateExt,
-                # BrambleMUMPSExt, BrambleSparspakExt): the length and size checks, the
-                # solve entry and its release hook the four sparse backends share, and the
-                # macOS refusal of the Accelerate stubs. None is public.
+                # `_require_macos` (BrambleAppleAccelerateExt, BrambleMUMPSExt):
+                # the length and size checks, the solve entry and its
+                # release hook the sparse backends share, and the macOS refusal of the
+                # Accelerate stubs. None is public.
                 :_check_rhs,
                 :_check_refactor_size,
                 :_form_solve,

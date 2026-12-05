@@ -20,7 +20,6 @@ increasingly ill-conditioned under refinement (`O(h^-2)`).
 
 ```@example byproblem
 using Bramble
-using SuiteSparse
 using SciMLBase, LinearSolve, LinearAlgebra, SparseArrays
 using AlgebraicMultigrid: aspreconditioner
 using Random
@@ -45,7 +44,7 @@ issymmetric(A), size(A)
 A direct solve takes one line and has no tolerance to pick:
 
 ```@example byproblem
-fact = sparse_factorize(A; sym = :spd)   # SuiteSparse CHOLMOD
+fact = sparse_factorize(A; sym = :spd)   # CHOLMOD
 u_direct = fact \ F
 nothing # hide
 ```
@@ -100,7 +99,7 @@ issymmetric(Acd)
 A direct solve changes only the symmetry hint:
 
 ```@example byproblem
-fact_cd = sparse_factorize(Acd; sym = :unsymmetric)   # SuiteSparse UMFPACK
+fact_cd = sparse_factorize(Acd; sym = :unsymmetric)   # UMFPACK
 u_direct_cd = fact_cd \ Fcd
 nothing # hide
 ```

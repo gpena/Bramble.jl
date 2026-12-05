@@ -24,7 +24,7 @@ if Sys.isapple()
     using AppleAccelerate
 end
 
-# The direct-solver contract this backend shares with SuiteSparse, MUMPS and Sparspak
+# The direct-solver contract this backend shares with the default factorization and MUMPS
 # lives in test/ext/SolverContracts.jl, which test/runtests.jl includes just before this
 # file. The contract calls stay inside the `Sys.isapple()` branch below: building the
 # closures is safe anywhere, since `accelerate_factorize` exists unconditionally with a
@@ -364,7 +364,8 @@ Core.eval(@__MODULE__, REFACTOR_ROUNDS)
 
         # The pivoted LDLᵀ and LUTPP return a solution for a singular matrix, so `:auto`
         # checks each factorization once against a fixed vector: every route throws, for a
-        # consistent right-hand side too, as SuiteSparse does (gpena/Bramble.jl#668).
+        # consistent right-hand side too, as the default factorization does
+        # (gpena/Bramble.jl#668).
         @testset ":auto: singular throws on every route" begin
             cases = (
                 ([0.0 0; 0 1], [1.0, 1]),     # direct LDLᵀ, non-positive diagonal

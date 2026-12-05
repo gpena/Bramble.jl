@@ -22,7 +22,6 @@ time, so the matrix changes value at every step and keeps its pattern:
 
 ```@example timestep
 using Bramble
-using SuiteSparse
 using SciMLBase, LinearSolve, LinearAlgebra, SparseArrays
 import Bramble: sparse_factorize, refactor!
 

@@ -2,15 +2,11 @@ module BrambleForwardDiffExt
 
 using Bramble: Bramble
 using ForwardDiff: ForwardDiff
-using LinearAlgebra: LinearAlgebra, Factorization, rank, ×
+using LinearAlgebra: LinearAlgebra, Factorization, ×
 using SparseArrays: SparseArrays, SparseMatrixCSC
 using Bramble: interval, domain, boundary_symbols, mesh, gridspace, element, form, innerₕ, inner₊, ∇ₕ,
                ndofs, jacobian_form, jacobian_prototype, jacobian!
 using PrecompileTools: @setup_workload, @compile_workload
-
-# A `ForwardDiff.Dual` is linear in its parts (value and partials), so a Sparspak solve may
-# split a `Dual` load into one solve per part (src/solvers/sparspak_solver.jl).
-Bramble._linear_in_parts(::Type{<:ForwardDiff.Dual}) = true
 
 # `(f(x), f′(x))` from one `Dual` evaluation of `f`, for `jacobian_form`'s refill
 # (src/assembly/assembled_jacobian.jl). `f::F` so each coefficient function is specialised
@@ -45,10 +41,6 @@ function Bramble._solve_promoted(
     end
     fact = Bramble._primal_factorize(_innermost(A), eltype(_innermost(F)), solver, sym, kwargs)
     return _run_and_finalize(fact) do fact
-        # A rank-deficient least-squares `Dual` solve has a value that is not smooth in the
-        # parameter, so the formula below would be silently wrong: refuse it.
-        eltype(A) <: ForwardDiff.Dual && solver === :spqr &&
-            _check_full_rank(fact, size(A, 2))
         _promoted_dual_solve(fact, A, F)
     end
 end
@@ -89,7 +81,7 @@ _inverted(T, S) = false
 
 # Throws an `ArgumentError` for the first pair of nested tags of a `Dual` type that goes
 # against ForwardDiff's order. `what` names the argument, a load or a matrix. Reads types
-# only. `sparspak_solve` calls it too (ext/BrambleSparspakExt.jl).
+# only.
 function Bramble._check_tag_order(
         ::Type{ForwardDiff.Dual{T, V, N}}, what::AbstractString = "load") where {T, V, N}
     for S in _tags(V)
@@ -229,18 +221,6 @@ function _run_and_finalize(f, fact)
     finally
         finalize(fact)
     end
-end
-
-function _check_full_rank(fact, n::Integer)
-    r = rank(fact)
-    r == n || throw(
-        ArgumentError(
-        "pde_solve of a ForwardDiff.Dual matrix with solver = :spqr needs a full-rank A, got " *
-        "rank $r of $n: the forward derivative of a rank-deficient least-squares solve is not " *
-        "the one this formula gives.",
-    ),
-    )
-    return nothing
 end
 
 # The innermost values: `value` taken until the element type is no longer a `Dual`.
