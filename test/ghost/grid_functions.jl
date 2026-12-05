@@ -356,6 +356,11 @@ end
         @test_throws ArgumentError normₕ(ug)
         @test_throws ArgumentError norm₁ₕ(ug)
         @test_throws ArgumentError interpolate_at(ug, (0.4, 0.4))
+        # norminf reads no weights, so a ghost leaf and a composite of ghosts keep their
+        # value, as the plain element of the moved mesh does
+        @test norminf(element(gridspace(Ωₕ), 1.0)) === 1.0
+        @test norminf(ug) === 1.0
+        @test norminf(cg) === 1.0
     end
 
     # #1069: a ghost norm is the plain norm of the physical grid function, so it equals the

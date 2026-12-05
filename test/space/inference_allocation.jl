@@ -142,7 +142,8 @@ using ..TestUtils: alloc_test, WITH_3D_TESTS, @test_allocs
     # #1069: every norm walks the leaves of the element once, so a ghost leaf, a composite of
     # ghost spaces and a polygon trial space infer as a plain space does. Under `Serial()`
     # the ghost ones allocate nothing; the polygon trial space builds its grid function on
-    # Ω̄ₕ, one vector of the mesh's size, and no more.
+    # Ω̄ₕ, one vector of the mesh's size, and no more, except for `norminf`, which takes the
+    # maximum over the degrees of freedom and allocates nothing.
     @testset "Ghost and polygon norms (#1069)" begin
         Wg = gridspace(Ωₕ2; ghosts = :boundary)
         ug = element(Wg)
@@ -163,7 +164,11 @@ using ..TestUtils: alloc_test, WITH_3D_TESTS, @test_allocs
             @test @inferred(f(up)) isa Float64
             @test alloc_test(f, ug) == 0
             @test alloc_test(f, cg) == 0
-            @test 0 < alloc_test(f, up) <= grid
+            if f === norminf
+                @test alloc_test(f, up) == 0
+            else
+                @test 0 < alloc_test(f, up) <= grid
+            end
         end
     end
 
