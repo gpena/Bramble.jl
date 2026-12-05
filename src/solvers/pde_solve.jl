@@ -166,9 +166,8 @@ a real `fact` and a `Dual` load solve the value and each partial of `F` against 
 solve being linear in `F`. `sparse_factorize` of a `Dual` matrix (or of a form whose
 coefficients are `Dual`) factors its `Float64` values by the backend and keywords given and
 keeps the matrix, so `pde_solve(fact, F)` gives the derivative of `pde_solve(A, F)`. For a
-real `fact` and a `Dual` load, the `\\` of the default factorization (`sparse_factorize(A)`)
-is routed the same way, so `fact \\ F` equals `pde_solve(fact, F)`. The `:accelerate` and
-`:mumps` factorizations' `\\` is not: call `pde_solve(fact, F)` on those.
+real `fact` and a `Dual` load, the `\\` of every kept factorization (the default,
+`:accelerate` and `:mumps`) is routed the same way, so `fact \\ F` equals `pde_solve(fact, F)`.
 
 # Examples
 
