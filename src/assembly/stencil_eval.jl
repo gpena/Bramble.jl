@@ -1271,7 +1271,7 @@ _is_source_only(::LazyOp) = false
 # The summands of a sum, left to right, in one flat tuple. A splat `(left..., right...)`
 # past `_INLINED_ENTRIES` entries stops unrolling and allocates: 17504 B per warm
 # `assemble!` of a 40-term sum, whose tuple is built twice (`_check_block_meshes`,
-# `_replay_summands!`). `concatenate_stencils` builds the longer tuples out of line
+# `_fold_summands`). `concatenate_stencils` builds the longer tuples out of line
 # instead (gpena/Bramble.jl#992).
 @inline _summands(op::OperatorAdd) = concatenate_stencils(
     _summands(op.left_op), _summands(op.right_op))

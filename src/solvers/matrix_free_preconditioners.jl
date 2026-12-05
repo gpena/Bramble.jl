@@ -398,7 +398,7 @@ end
 
 # The unit walk's `policy` for one band of the diagonal walk: the owned last-axis slices
 # `own` and the plan's row reach `omin:omax`. Only `_mf_visit!` needs a method: a diagonal
-# sink walks a transposed pair's two terms one after the other (`_mf_pair!`).
+# sink walks a transposed pair's two terms one after the other (`_fold_pair`).
 struct _DiagonalBand
     own::UnitRange{Int}
     omin::Int
