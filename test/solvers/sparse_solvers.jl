@@ -241,9 +241,14 @@ end
     # before, converting the load to the matrix's real type.
     Fc = complex.(Fv, cos.(1:n))
     @test pde_solve(A, Fc) ≈ Matrix(A) \ Fc rtol = 1e-10
-    # Known: the symmetric route of SparseArrays' `\` converts a `ComplexF32` load to the
-    # real matrix's type and throws `InexactError` (the pairs above carry no imaginary part).
-    @test_broken pde_solve(A, ComplexF32.(Fc)) ≈ Matrix(A) \ Fc rtol = 1e-5
+    # A complex load of the other precision on a real symmetric `A`. SparseArrays' symmetric
+    # route converts the load to the matrix's real type and threw `InexactError`.
+    u = @inferred pde_solve(A, ComplexF32.(Fc))
+    @test u isa Vector{ComplexF64}
+    @test u ≈ Matrix(A) \ Fc rtol = 1e-4
+    u = @inferred pde_solve(SparseMatrixCSC{Float32, Int}(A), Fc)
+    @test u isa Vector{ComplexF64}
+    @test u ≈ Matrix(A) \ Fc rtol = 1e-4
 
     # An overdetermined `A`: `:default` hands it to `\` and returns the promoted type.
     # Oracle: the dense least-squares solve of the `Float64` copy.
@@ -259,6 +264,26 @@ end
     @test pde_solve(spzeros(Float64, 0, 0), Vector{Union{}}(undef, 0)) isa Vector{Float64}
     @test pde_solve(spzeros(Float64, 0, 3), Vector{Union{}}(undef, 0)) == zeros(3)
     @test_throws DimensionMismatch pde_solve(spzeros(Float64, 2, 2), Vector{Union{}}(undef, 0))
+end
+
+# A `Float16` matrix is not a `_BLASFloat`, so `:default` reaches the generic `\`, where CHOLMOD
+# converts a `ComplexF64` load to `Float32` and threw `InexactError` (gpena/Bramble.jl#1474).
+# Oracle: dense solve of the `Float64` copy; 1e-2 is the limit of `Float16` entries solved
+# through `Float32`.
+@testset "pde_solve, Float16 matrix (#1474)" begin
+    n = 12
+    sym = spdiagm(-1 => -ones(n - 1), 0 => 4ones(n), 1 => -ones(n - 1))
+    unsym = spdiagm(-1 => -1.25ones(n - 1), 0 => 4ones(n), 1 => -ones(n - 1))
+    for M in (sym, unsym), TF in (Float16, Float32, Float64, ComplexF32, ComplexF64)
+
+        A = SparseMatrixCSC{Float16, Int}(M)
+        F = TF <: Complex ? TF.(sin.(1:n) .+ im .* cos.(1:n)) : TF.(sin.(1:n))
+        F0 = copy(F)
+        u = pde_solve(A, F)
+        @test u isa Vector{promote_type(Float16, TF)}
+        @test u ≈ ComplexF64.(Matrix(A)) \ ComplexF64.(F) rtol = 1e-2
+        @test F == F0
+    end
 end
 
 @testset "pde_solve, assembled promotion (#1321)" begin

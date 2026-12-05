@@ -503,6 +503,92 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         end
     end
 
+    # `fact \ F` is `pde_solve(fact, F)` on the default factorization, so a `Dual` load, as a
+    # `Vector` or a `VectorElement`, is split into its parts instead of reaching
+    # `convert(Vector{Float64}, ...)` (gpena/Bramble.jl#1469). The oracle is the dense solve of
+    # the value and of each partial.
+    @testset "Dual load: \\ is pde_solve" begin
+        n = 12
+        A = spdiagm(-1 => -ones(n - 1), 0 => 3.0 .+ (1:n) ./ n, 1 => -ones(n - 1))
+        Dl = ForwardDiff.Dual{:t, Float64, 2}
+        v, p1, p2 = sin.(1:n), cos.(1:n), (1:n) ./ n
+        d = [Dl(v[i], ForwardDiff.Partials((p1[i], p2[i]))) for i in 1:n]
+        Wₕ = gridspace(mesh(domain(interval(0.0, 1.0)), n, false))
+        @test ndofs(Wₕ) == n
+        e = element(Wₕ, Dl)
+        parent(e) .= d
+        for sym in (:spd, :auto, :unsymmetric), (kind, F) in (("Vector", d), ("VectorElement", e))
+
+            fact = sparse_factorize(A; sym)
+            x = fact \ F
+            @test x isa Vector{Dl}
+            @test ForwardDiff.value.(x) ≈ Matrix(A) \ v rtol = 1.0e-10
+            @test ForwardDiff.partials.(x, 1) ≈ Matrix(A) \ p1 rtol = 1.0e-10
+            @test ForwardDiff.partials.(x, 2) ≈ Matrix(A) \ p2 rtol = 1.0e-10
+            @test x == pde_solve(fact, F)
+        end
+    end
+
+    # CHOLMOD solves in place only a load of the factor's own element type, so a `Float32`,
+    # `Int` or complex load on a real factor ended in a `MethodError` (gpena/Bramble.jl#1468).
+    # Oracle: the complex dense `\` of the assembled matrix.
+    @testset "ldiv!: load of another element type" begin
+        n = 12
+        A = spdiagm(-1 => -ones(n - 1), 0 => 3.0 .+ (1:n) ./ n, 1 => -ones(n - 1))
+        s, c = sin.(1:n), cos.(1:n)
+        # CHOLMOD's `\` takes only a strided load: a range and an indexed view must be copied.
+        loads = (s, Float32.(s), collect(1:n), complex.(s, c), ComplexF32.(complex.(s, c)),
+            1:n, view(collect(1:(2n)), collect(1:2:(2n))), range(0.0f0, 1.0f0; length = n))
+        for sym in (:spd, :auto, :unsymmetric), b in loads
+
+            fact = sparse_factorize(A; sym)
+            @test (fact.fact isa SparseArrays.CHOLMOD.Factor) == (sym !== :unsymmetric)
+            ref = ComplexF64.(Matrix(A)) \ ComplexF64.(b)
+            b0 = copy(b)
+            x = zeros(promote_type(Float64, eltype(b)), n)
+            @test ldiv!(x, fact, b) === x
+            @test x ≈ ref rtol = 1.0e-10
+            @test b == b0
+            # An `Int` load cannot hold its solution, nor a range any value.
+            (eltype(b) <: Integer || b isa AbstractRange) && continue
+            @test ldiv!(fact, b) === b
+            @test b ≈ ref rtol = (real(eltype(b)) === Float32 ? 1.0e-5 : 1.0e-10)
+        end
+    end
+
+    # CHOLMOD's in-place `ldiv!` ignores a stride: a `Float64` view with stride 2 was solved
+    # from the wrong entries and written between its own (gpena/Bramble.jl#1475). The entries
+    # between the view's own hold 7.0 and must keep it. Oracle: the dense `\`.
+    @testset "ldiv!: strided Float64 load or output" begin
+        n = 12
+        A = spdiagm(-1 => -ones(n - 1), 0 => 4ones(n), 1 => -ones(n - 1))
+        s = sin.(1:n)
+        ref = Matrix(A) \ s
+        interleaved() = (v = fill(7.0, 2n); v[1:2:(2n)] .= s; v)
+        for sym in (:auto, :spd)
+            fact = sparse_factorize(A; sym)
+            @test fact.fact isa SparseArrays.CHOLMOD.Factor
+            # strided `b`, plain `x`
+            bs = interleaved()
+            x = zeros(n)
+            @test ldiv!(x, fact, view(bs, 1:2:(2n))) === x
+            @test x ≈ ref rtol = 1.0e-10
+            @test bs == interleaved()
+            # strided `x`, plain `b`
+            xs = fill(7.0, 2n)
+            x = view(xs, 1:2:(2n))
+            @test ldiv!(x, fact, copy(s)) === x
+            @test x ≈ ref rtol = 1.0e-10
+            @test all(==(7.0), view(xs, 2:2:(2n)))
+            # strided `b`, two-argument
+            bs = interleaved()
+            b = view(bs, 1:2:(2n))
+            @test ldiv!(fact, b) === b
+            @test b ≈ ref rtol = 1.0e-10
+            @test all(==(7.0), view(bs, 2:2:(2n)))
+        end
+    end
+
     # A `Dual` matrix has no UMFPACK or CHOLMOD method and used to end in a bare
     # `StackOverflowError`. With ForwardDiff loaded `sparse_factorize` routes a `Dual` matrix
     # to its own kept factorization, so the wrapper's element-type check is called directly

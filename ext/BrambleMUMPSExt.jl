@@ -208,10 +208,19 @@ function LinearAlgebra.ldiv!(
     return b
 end
 
-function Base.:\(fact::ConcreteMUMPSFactorization{T}, b::AbstractVector) where {T}
+function _mumps_backslash(fact::ConcreteMUMPSFactorization{T}, b::AbstractVector) where {T}
     x = similar(b, promote_type(T, eltype(b)))
     return ldiv!(x, fact, b)
 end
+
+# `fact \ F` is `pde_solve(fact, F)`: a `Dual` load is split into its parts there, which a
+# direct call of `_mumps_backslash` does not do. The generic `pde_solve(::Factorization, F)`
+# calls `\`, so this method must not.
+function Bramble.pde_solve(fact::ConcreteMUMPSFactorization, F::AbstractVector)
+    return Bramble._solve_by_parts(b -> _mumps_backslash(fact, b), F)
+end
+
+Base.:\(fact::ConcreteMUMPSFactorization, b::AbstractVector) = Bramble.pde_solve(fact, b)
 
 # A finalized instance makes every MUMPS.jl call a silent no-op, so refuse it here
 function _check_usable(fact::ConcreteMUMPSFactorization)

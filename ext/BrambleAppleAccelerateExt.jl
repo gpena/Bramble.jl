@@ -525,11 +525,20 @@ using SparseArrays: SparseArrays, SparseMatrixCSC
         return X
     end
 
-    function Base.:\(fact::ConcreteAccelerateFactorization, b::AbstractVector)
+    function _aa_backslash(fact::ConcreteAccelerateFactorization, b::AbstractVector)
         _aa_assert_usable(fact)
         T = promote_type(eltype(fact), eltype(b))
         return _aa_solve!(fact.aa_fact, copyto!(similar(b, T, size(b)), b))
     end
+
+    # `fact \ F` is `pde_solve(fact, F)`: a `Dual` load is split into its parts there, which a
+    # direct call of `_aa_backslash` does not do. The generic `pde_solve(::Factorization, F)`
+    # calls `\`, so this method must not.
+    function Bramble.pde_solve(fact::ConcreteAccelerateFactorization, F::AbstractVector)
+        return Bramble._solve_by_parts(b -> _aa_backslash(fact, b), F)
+    end
+
+    Base.:\(fact::ConcreteAccelerateFactorization, b::AbstractVector) = Bramble.pde_solve(fact, b)
 
     function Bramble.accelerate_refactor!(fact::ConcreteAccelerateFactorization, A::SparseMatrixCSC)
         Bramble._check_refactor_size(A, fact.dim)
