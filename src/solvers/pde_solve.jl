@@ -208,7 +208,10 @@ end
 function _solve_promoted(::Type, A::SparseMatrixCSC, F::AbstractVector; solver::Symbol, sym, kwargs...)
     if solver === :default
         _reject_unknown_kwargs(:pde_solve, "solver = :default", kwargs, (:kind,))
+        # Accelerate refuses a system with no rows, and a `Union{}` load is empty: both go to
+        # `_sparse_backslash`, which answers them as it does without the extension.
         if Sys.isapple() && _ext_loaded(:BrambleAppleAccelerateExt) &&
+           eltype(F) !== Union{} && size(A, 1) > 0 &&
            _default_accelerate_eltypes(eltype(A), float(promote_type(eltype(A), eltype(F)))) &&
            _default_wants_accelerate(A, sym)
             return accelerate_solve(A, F; sym = sym, kwargs...)
@@ -296,7 +299,8 @@ _check_tag_order(::Type, what::AbstractString = "load") = nothing
 function _primal_factorize(A::SparseMatrixCSC, ::Type{S}, solver::Symbol, sym, kwargs) where {S}
     if solver === :default
         _reject_unknown_kwargs(:pde_solve, "solver = :default", kwargs, (:kind,))
-        if Sys.isapple() && _ext_loaded(:BrambleAppleAccelerateExt) &&
+        # An empty system goes to `factorize`, as in `_solve_promoted`.
+        if Sys.isapple() && _ext_loaded(:BrambleAppleAccelerateExt) && size(A, 1) > 0 &&
            _default_accelerate_eltypes(eltype(A), float(promote_type(eltype(A), S))) &&
            _default_wants_accelerate(A, sym)
             return accelerate_factorize(A; sym = sym, kwargs...)
