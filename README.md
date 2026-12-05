@@ -28,7 +28,7 @@ Problems are bilinear and linear forms of discrete operators, in notation close 
 - **Discrete calculus and forms.** `∇ₕ`, `divₕ`, `curlₕ`, `Δₕ`, `εₕ`, jumps, means, inner products and point sources, combined in a `form`. `assemble` builds a sparse matrix; `kronecker_operator` and `matrix_free_operator` apply a form without one.
 - **Boundary conditions.** Dirichlet values on named boundary parts. Neumann, Robin and second-normal-derivative conditions are written as relations, such as `:xmin => ∂ₙ(u) => g`, with no hand-built stencils, and pure Neumann problems solve with a mean-zero constraint.
 - **Systems and time.** Composite spaces for coupled equations, assembled block by block. `ode_problem` hands `M u' = F(t) - A u` to OrdinaryDiffEq and the rest of SciML.
-- **Solvers and differentiation.** Sparse direct factorizations (SuiteSparse, Apple Accelerate, MUMPS, Sparspak), algebraic and geometric multigrid, ILU(0). Forward (ForwardDiff) and reverse (Enzyme) mode through DifferentiationInterface.
+- **Solvers and differentiation.** Sparse direct factorizations (CHOLMOD and UMFPACK by default, Apple Accelerate, MUMPS), algebraic and geometric multigrid, ILU(0). Forward (ForwardDiff) and reverse (Enzyme) mode through DifferentiationInterface.
 - **Backends and export.** Serial and threaded execution (Base threads, Polyester or `CpuThreadTeams`), experimental Metal GPU support, CSC or CSR storage. Makie plots, VTK and PGFPlots/TikZ output.
 
 ## Installation

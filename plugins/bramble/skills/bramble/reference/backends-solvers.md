@@ -47,9 +47,9 @@ linear_problem(a, l; kwargs...)              # steady linear system, to LinearSo
 nonlinear_problem(residual, u0; kwargs...)   # steady nonlinear residual, to NonlinearSolve
 ```
 
-Each `*_solve` below also takes `(a::BilinearForm, l::LinearForm; dirichlet,
+Each `accelerate_solve` and `mumps_solve` below also takes `(a::BilinearForm, l::LinearForm; dirichlet,
 dirichlet_components, symmetrize, kwargs...)`, assembling and solving in one call
-(`suitesparse_solve(a, l; dirichlet = bcs)`).
+(`accelerate_solve(a, l; dirichlet = bcs)`).
 
 ```julia
 pde_solve(A, F)                              # A \ F with a ChainRulesCore adjoint rule
@@ -59,11 +59,11 @@ amg_preconditioner(A), ilu_preconditioner(A) # multigrid / ILU(0), each its own 
 
 Bramble.sparse_factorize(A; solver = :default, sym = :auto)   # dispatches to a backend below
 Bramble.refactor!(fact, A)                           # reuse a factorization's symbolic structure
-Bramble.suitesparse_factorize(A), suitesparse_qr_factorize(A) # CHOLMOD/UMFPACK, SPQR
+# :default needs no package: CHOLMOD/UMFPACK, SPQR for a rectangular A
+# (private type Bramble.DefaultFactorization; keywords sym, perm, q, control)
 accelerate_factorize(A)                      # macOS libSparse
 mumps_factorize(A)                           # parallel multifrontal
-sparspak_factorize(A)                        # pure Julia, works with Dual/BigFloat
-# each *_factorize has a matching *_solve and *_refactor!
+# accelerate_ and mumps_ each have a matching *_solve and *_refactor!
 
 Bramble.type_cached_assemble!(...)                   # one sparsity pattern per coefficient element type
 ```
@@ -73,16 +73,16 @@ load (`1ᵀF = 0`), or add a rank-one penalty (`forms-assembly.md`). On ghost sp
 `matrix_free_operator`, `gmg_solve`, `gmg_preconditioner` (Neumann, Robin, mixed, pure
 Neumann), and the `jacobi_`, `chebyshev_`, `ilu_` and `amg_preconditioner`s work on a
 scalar constrained space; device backends and the composite-space paths the support table
-marks refuse with an `ArgumentError`. `:spqr` refuses a `RankOneUpdate`.
+marks refuse with an `ArgumentError`.
 
 `Bramble.neumann_compatibility(problem, Ωₕ)` (public, not exported) checks a pure-Neumann
 datum: `problem(Ωₕ)` returns `(A, F, w)`, and the check rebuilds it on twice-refined copies
 of the mesh. An incompatible datum logs a warning and returns `compatible = false`; it
 throws nothing, and a small defect or a flux singular at a boundary point can be misjudged.
 A form that differences the ghosts (`innerₕ(Δₕ(u), Δₕ(v))`) leaves ghost-only kernel
-vectors: `pde_solve(A, F; gauge = Bramble.ghost_kernel(A, Wₕ))` fixes them (not with
-`:spqr` or `:sparspak`). `ghost_kernel` misses a kernel vector spread over the ghosts of
-several nodes, and a gauge that spans part of the kernel is not detected.
+vectors: `pde_solve(A, F; gauge = Bramble.ghost_kernel(A, Wₕ))` fixes them.
+`ghost_kernel` misses a kernel vector spread over the ghosts of several nodes, and a gauge
+that spans part of the kernel is not detected.
 
 For a Laplacian-like form on a tensor mesh, the `fdm_*` solvers skip assembly
 (`reference/forms-assembly.md`, Kronecker path).

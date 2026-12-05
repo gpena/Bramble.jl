@@ -8,17 +8,16 @@ CurrentModule = Bramble
 
 | Problem | Solve with |
 |---|---|
-| Symmetric positive definite, one solve | `pde_solve(A, F; solver = :suitesparse, sym = :spd)` |
+| Symmetric positive definite, one solve | `pde_solve(sparse_factorize(A; sym = :spd), F)` |
 | Symmetric positive definite, many solves with one sparsity pattern | `sparse_factorize` once, then `refactor!` |
 | Symmetric positive definite, 3D with many unknowns | CG with [`amg_preconditioner`](@ref) |
 | Non-symmetric, for example convection-dominated | `pde_solve(A, F)`, or GMRES with [`ilu_preconditioner`](@ref) |
 | Pure Neumann | `pde_solve(A, F; mean_zero = w)` |
-| Element type other than `Float64`, or no binary dependency | `pde_solve(A, F; solver = :sparspak)` |
 
 The blocks below solve one system per row of the table and assert its residual. The first builds a Poisson system on a random non-uniform grid, with one row per node, ``40^2 = 1600``.
 
 ```@example howto_solvers
-using Bramble, LinearAlgebra, Random, SparseArrays, SuiteSparse
+using Bramble, LinearAlgebra, Random, SparseArrays
 using Bramble: sparse_factorize, refactor!
 
 relres(A, u, F) = norm(A * u - F) / norm(F)
@@ -51,11 +50,12 @@ size(A)
 
 ## Symmetric positive definite: one solve
 
-`solver = :suitesparse` with `sym = :spd` factors with CHOLMOD and skips the symmetry test. The default `A \ F` tries Cholesky only on an exactly symmetric matrix, so one that is symmetric up to rounding goes to UMFPACK.
+`sparse_factorize(A; sym = :spd)` factors with CHOLMOD and skips the symmetry test. The default `A \ F` tries Cholesky only on an exactly symmetric matrix, so one that is symmetric up to rounding goes to UMFPACK.
 
 ```@example howto_solvers
-u = pde_solve(A, F; solver = :suitesparse, sym = :spd)
+u = pde_solve(sparse_factorize(A; sym = :spd), F)
 @assert relres(A, u, F) < 1e-10
+@assert norm(u - Matrix(A) \ F) < 1e-8 * norm(u)   # against a dense solve
 relres(A, u, F)
 ```
 
@@ -75,7 +75,7 @@ relres(A_next, fact \ F, F)
 
 ## Non-symmetric systems
 
-Advection makes the matrix non-symmetric. The default `pde_solve` factors it with UMFPACK, and `sym = :unsymmetric` selects UMFPACK without a symmetry test. For an iterative solve, GMRES takes the place of CG, and ILU(0) preconditions it. Convection-dominated matrices are far from an M-matrix, and algebraic multigrid degrades on them ([#244](https://github.com/gpena/Bramble.jl/issues/244)), so ILU(0) is the preconditioner here.
+Advection makes the matrix non-symmetric. The default `pde_solve` factors it with UMFPACK, and `sparse_factorize` with `sym = :unsymmetric` selects UMFPACK without a symmetry test. For an iterative solve, GMRES takes the place of CG, and ILU(0) preconditions it. Convection-dominated matrices are far from an M-matrix, and algebraic multigrid degrades on them ([#244](https://github.com/gpena/Bramble.jl/issues/244)), so ILU(0) is the preconditioner here.
 
 ```@example howto_solvers
 using LinearSolve, ILUZero
@@ -94,8 +94,9 @@ end
 Acd, Fcd = convection_diffusion_system(Ω₂, (40, 40))
 @assert !issymmetric(Acd)
 
-u_direct = pde_solve(Acd, Fcd; solver = :suitesparse, sym = :unsymmetric)
+u_direct = pde_solve(sparse_factorize(Acd; sym = :unsymmetric), Fcd)
 @assert relres(Acd, u_direct, Fcd) < 1e-10
+@assert norm(u_direct - Matrix(Acd) \ Fcd) < 1e-8 * norm(u_direct)   # against a dense solve
 
 problem = LinearProblem(Acd, Fcd)
 plain = solve(problem, KrylovJL_GMRES(); reltol = 1e-10, abstol = 1e-10)
@@ -135,19 +136,10 @@ size(A₃, 1), cg.iters, cg_amg.iters
 
 ## Other direct solvers
 
-Each backend loads with its package and takes the same `pde_solve` and [`sparse_factorize`](@ref) keywords:
+The default backend needs no package. The others load with theirs. [`sparse_factorize`](@ref) takes the same `solver` values:
 
 | `solver` | Use it for | Needs |
 |---|---|---|
-| `:default` | `A \ F`; on macOS the Accelerate route, when it is loaded and `A` is symmetric | |
-| `:suitesparse` | CHOLMOD for a symmetric `A`, UMFPACK otherwise, chosen by `sym` | `using SuiteSparse` |
-| `:spqr` | least squares, or a rectangular `A` | |
+| `:default` | CHOLMOD for a symmetric `A`, UMFPACK otherwise, SPQR for a rectangular `A`; in `pde_solve` on macOS the Accelerate route, when it is loaded and `A` is symmetric | |
 | `:accelerate` | Apple's `libSparse`: Cholesky, LDLᵀ, LU and QR | macOS, `using AppleAccelerate` |
 | `:mumps` | MUMPS multifrontal factorization | `using MUMPS` |
-| `:sparspak` | a pure Julia LU that factors `Float32` and `BigFloat` entries | `using Sparspak` |
-
-```julia
-using Sparspak, SparseArrays
-
-u32 = pde_solve(SparseMatrixCSC{Float32}(A), Float32.(F); solver = :sparspak)
-```
