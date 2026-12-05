@@ -147,9 +147,8 @@ built; the rest, with reasons:
 - **MUMPS.jl, Apple Accelerate (`AppleAccelerate.jl`)**: both are internally
   `SparseMatrixCSC`-only (confirmed: `mumps_solver.jl` and `accelerate_solver.jl`
   pin their factorize/refactor methods to `A::SparseMatrixCSC`).
-  A "CSR path" for either can only ever be convert-then-delegate -- exactly the
-  fallback built here, which already covers both (and the default) uniformly through
-  the `solver` keyword. There is no separate per-backend integration to do.
+  A "CSR path" for either can only convert, then delegate. The fallback built here does
+  that, for both and for the default, through the `solver` keyword. There is no separate per-backend integration to do.
 - **Krylov.jl**: reachable today only indirectly, via `LinearSolve.jl`'s `KrylovJL_CG`/
   `KrylovJL_GMRES` wrappers -- not a direct dependency of Bramble, and, like AMG/ILUZero,
   an iterative rather than direct solver. Resolvable in principle, out of scope for a
