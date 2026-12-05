@@ -15,7 +15,6 @@ using Bramble
 import Bramble
 using Bramble: lift, polygon, polygon_spaces, D₋ₓ, D₋ᵧ, Dcₓ, Dcᵧ
 using AlgebraicMultigrid: aspreconditioner
-using ILUZero: ILUZero
 using LinearSolve: KrylovJL_GMRES, LinearProblem, solve
 using SciMLBase: ReturnCode
 using WriteVTK: WriteVTK
@@ -123,7 +122,7 @@ apply(P, x) = ldiv!(similar(x), P, x)
         u = A \ F
         x = rand(Xoshiro(2), size(A, 1))
         Pi = ilu_preconditioner(a)
-        @test Pi isa ILUZero.ILU0Precon
+        @test Pi isa Bramble.ILU0Preconditioner
         @test apply(Pi, x) == apply(ilu_preconditioner(A), x)
         Pa = aspreconditioner(amg_preconditioner(a))
         @test apply(Pa, x) == apply(aspreconditioner(amg_preconditioner(A)), x)

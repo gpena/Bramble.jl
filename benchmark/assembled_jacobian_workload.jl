@@ -3,7 +3,7 @@
 # `docs/notes/internals/assembled_jacobian_workload.md`.
 #
 # Each Newton step: the residual `R(u) = A(u) u - F`, the Jacobian, an ILU(0) of that
-# Jacobian (ILUZero) and GMRES (LinearSolve's `KrylovJL_GMRES`) to a fixed tolerance. The
+# Jacobian (`ilu_preconditioner`) and GMRES (LinearSolve's `KrylovJL_GMRES`) to a fixed tolerance. The
 # Jacobian comes from one of two routes:
 #
 #   assembled   `jacobian_form` (`a + ∂a`, one `assemble!` per evaluation)
@@ -42,7 +42,6 @@ using DifferentiationInterface: DifferentiationInterface, AutoSparse, AutoForwar
 using ForwardDiff: ForwardDiff
 using SparseConnectivityTracer: SparseConnectivityTracer
 using SparseMatrixColorings: GreedyColoringAlgorithm
-using ILUZero: ilu0
 using LinearSolve: LinearSolve, LinearProblem, KrylovJL_GMRES
 using LinearAlgebra: mul!, norm
 using SparseArrays: SparseMatrixCSC, nnz
@@ -195,7 +194,7 @@ end
 # One linear solve: ILU(0) of `J` (rebuilt from this Jacobian), then GMRES to GMRES_RTOL.
 # A GMRES that stops short of the tolerance is an error: its time is not a Newton step.
 function linear_solve(J, rhs)
-    P = ilu0(J)
+    P = Bramble.ilu_preconditioner(J)
     sol = LinearSolve.solve(LinearProblem(J, rhs), KrylovJL_GMRES(); Pl = P,
         abstol = 0.0, reltol = GMRES_RTOL)
     sol.stats.solved || error("GMRES stopped after $(sol.stats.niter) iterations, unsolved")
@@ -314,8 +313,8 @@ function time_case(m, policy; reps = 5, solve_reps = 3)
     jac_fd = _min_time(() -> evaluate!(fd, u), reps)
     jac_ast = _min_time(() -> evaluate!(ast, u), reps)
     residual!(r, p, u)
-    ilu_fd = _min_time(() -> ilu0(fd.matrix), reps)
-    ilu_ast = _min_time(() -> ilu0(ast.matrix), reps)
+    ilu_fd = _min_time(() -> Bramble.ilu_preconditioner(fd.matrix), reps)
+    ilu_ast = _min_time(() -> Bramble.ilu_preconditioner(ast.matrix), reps)
     gm_fd = _min_time(() -> linear_solve(fd.matrix, r), reps)
     gm_ast = _min_time(() -> linear_solve(ast.matrix, r), reps)
     krylov_fd = linear_solve(fd.matrix, r).stats.niter

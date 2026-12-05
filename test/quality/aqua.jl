@@ -82,8 +82,7 @@ using Aqua
         :SuiteSparse => :BrambleSuiteSparseExt,
         :Sparspak => :BrambleSparspakExt,
         :MUMPS => :BrambleMUMPSExt,
-        :AppleAccelerate => :BrambleAppleAccelerateExt,
-        :ILUZero => :BrambleILUZeroExt
+        :AppleAccelerate => :BrambleAppleAccelerateExt
     ]
 
     loaded_exts = Module[]

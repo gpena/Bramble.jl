@@ -15,4 +15,6 @@ isdefined(Main, :TestUtils) || include(joinpath(@__DIR__, "..", "TestUtils.jl"))
     include("gauge_solve.jl")
     include("neumann_compatibility.jl")
     include("rank_one_solve.jl")
+    # ILU(0) factors, refactor and apply, against dense references.
+    include("ilu_preconditioner.jl")
 end
