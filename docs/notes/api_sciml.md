@@ -6,7 +6,7 @@ As they stood. The headings and `@docs` blocks stay on the published page.
 
 `pde_solve(A, F)` is `A \ F` under a name `ChainRulesCore.rrule` can attach an adjoint rule
 to -- no source-level AD tool, forward or reverse, can differentiate through `\`
-itself, since it dispatches into compiled BLAS/SuiteSparse code. `assemble`/`dirichlet_bc!`
+itself, since it dispatches into compiled BLAS/CHOLMOD code. `assemble`/`dirichlet_bc!`
 are already reverse-mode-differentiable on their own (see the
 [automatic differentiation tutorial](tutorials/autodiff.md)), so wrapping only this one
 function is enough to differentiate an entire `θ -> assemble(a(θ), l(θ); dirichlet = θ) ->
