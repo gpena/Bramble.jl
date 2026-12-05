@@ -241,9 +241,14 @@ end
     # before, converting the load to the matrix's real type.
     Fc = complex.(Fv, cos.(1:n))
     @test pde_solve(A, Fc) ≈ Matrix(A) \ Fc rtol = 1e-10
-    # Known: the symmetric route of SparseArrays' `\` converts a `ComplexF32` load to the
-    # real matrix's type and throws `InexactError` (the pairs above carry no imaginary part).
-    @test_broken pde_solve(A, ComplexF32.(Fc)) ≈ Matrix(A) \ Fc rtol = 1e-5
+    # A complex load of the other precision on a real symmetric `A`. SparseArrays' symmetric
+    # route converts the load to the matrix's real type and threw `InexactError`.
+    u = @inferred pde_solve(A, ComplexF32.(Fc))
+    @test u isa Vector{ComplexF64}
+    @test u ≈ Matrix(A) \ Fc rtol = 1e-4
+    u = @inferred pde_solve(SparseMatrixCSC{Float32, Int}(A), Fc)
+    @test u isa Vector{ComplexF64}
+    @test u ≈ Matrix(A) \ Fc rtol = 1e-4
 
     # An overdetermined `A`: `:default` hands it to `\` and returns the promoted type.
     # Oracle: the dense least-squares solve of the `Float64` copy.
