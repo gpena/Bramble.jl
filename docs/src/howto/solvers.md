@@ -78,7 +78,7 @@ relres(A_next, fact \ F, F)
 Advection makes the matrix non-symmetric. The default `pde_solve` factors it with UMFPACK, and `sparse_factorize` with `sym = :unsymmetric` selects UMFPACK without a symmetry test. For an iterative solve, GMRES takes the place of CG, and ILU(0) preconditions it. Convection-dominated matrices are far from an M-matrix, and algebraic multigrid degrades on them ([#244](https://github.com/gpena/Bramble.jl/issues/244)), so ILU(0) is the preconditioner here.
 
 ```@example howto_solvers
-using LinearSolve, ILUZero
+using LinearSolve
 
 function convection_diffusion_system(Ω, n; ε = 1.0e-2)
     Ωₕ = mesh(Ω, n, (false, false))
@@ -143,3 +143,13 @@ The default backend needs no package. The others load with theirs. [`sparse_fact
 | `:default` | CHOLMOD for a symmetric `A`, UMFPACK otherwise, SPQR for a rectangular `A`; in `pde_solve` on macOS the Accelerate route, when it is loaded and `A` is symmetric | |
 | `:accelerate` | Apple's `libSparse`: Cholesky, LDLᵀ, LU and QR | macOS, `using AppleAccelerate` |
 | `:mumps` | MUMPS multifrontal factorization | `using MUMPS` |
+
+## Which direct solver to pick
+
+The default is the stdlib factorizations: CHOLMOD for a symmetric positive definite `A`, UMFPACK otherwise. Load another backend only for the case it suits:
+
+- `:accelerate` (macOS): the best general choice there. It helps most on large systems and when one pattern is refactorized many times, and it uses the least memory. On small non-symmetric systems UMFPACK is faster.
+- `:mumps`: large non-symmetric 3D systems. On 2D and symmetric positive definite systems CHOLMOD is faster.
+- KLU.jl: not recommended. Its ordering suits circuit matrices, not mesh matrices.
+
+On other platforms use the default route. For 3D systems past a few hundred thousand unknowns, use the iterative route of the previous section.

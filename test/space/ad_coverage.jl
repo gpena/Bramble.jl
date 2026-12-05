@@ -775,6 +775,18 @@ function build_chebyshev(policy, kind)
     return f, _start()
 end
 
+# The ILU(0) preconditioner built from a form with active coefficients and applied to a
+# scaled load: the factorization and both triangular sweeps are differentiated.
+function build_ilu(policy, kind)
+    W = gridspace(_solver_mesh(policy, kind))
+    x = [sin(i) for i in 1:ndofs(W)]
+    function f(p)
+        a = form(W, W, (u, v) -> p[2] * innerₕ(u, v) + p[1] * inner₊(∇ₕ(u), ∇ₕ(v)))
+        return sum(abs2, ilu_preconditioner(a) \ ((1 + p[3]) .* x))
+    end
+    return f, _start()
+end
+
 # --- The cells -------------------------------------------------------------------- #
 
 # `feature` is the row of the page and `group` the child process that runs the cell's Enzyme
@@ -1000,7 +1012,8 @@ const CELLS = (
     cell(:chebyshev, "chebyshev", :chebyshev, build_chebyshev,
         rev = (CpuSerial = :throws, CpuThreaded = :ok, CpuPolyester = :ok),
         fwd = (CpuSerial = :throws, CpuThreaded = :ok, CpuPolyester = :ok),
-        rev_err = (CpuSerial = "IllegalTypeAnalysisException", CpuThreaded = "", CpuPolyester = ""))
+        rev_err = (CpuSerial = "IllegalTypeAnalysisException", CpuThreaded = "", CpuPolyester = "")),
+    cell(:ilu, "ilu_preconditioner", :ilu, build_ilu)
 )
 
 # --- Enzyme, in a child process ------------------------------------------------------ #
@@ -1364,7 +1377,7 @@ if CHILD == ""
             groups = (:dense, :assemble, :three, :boundary, :geometry, :solve, :operators, :ghost_fast,
                 :relation_data, :relation_robin, :relation_conormal,
                 :relation_composite, :ghost_composite, :inputs, :levelset, :polygon, :factor_matrix,
-                :factor_kept, :rank_one, :fdm, :gmg_load, :gmg_coefficient, :chebyshev)
+                :factor_kept, :rank_one, :fdm, :gmg_load, :gmg_coefficient, :chebyshev, :ilu)
             WITH_3D_TESTS && (groups = (groups..., :threed))
             SLOW && (groups = (groups..., unique(c.group for c in CELLS if c.slow)...))
             for pname in keys(POLICIES), half in (:a, :b)

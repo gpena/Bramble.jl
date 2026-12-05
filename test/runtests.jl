@@ -424,7 +424,7 @@ if __bramble_with_ext_backends
             include("ext/meshes_ext.jl")
             include("ext/sciml_ext.jl")
             include("ext/algebraicmultigrid_ext.jl")
-            include("ext/iluzero_ext.jl")
+            include("ext/ilu_preconditioner_ext.jl")
             # Off macOS it checks the refusals; on macOS it needs a working AppleAccelerate.
             (TestUtils.WITH_ACCELERATE || !Sys.isapple()) &&
                 include("ext/appleaccelerate_ext.jl")

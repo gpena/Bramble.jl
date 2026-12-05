@@ -22,7 +22,6 @@ increasingly ill-conditioned under refinement (`O(h^-2)`).
 using Bramble
 using SciMLBase, LinearSolve, LinearAlgebra, SparseArrays
 using AlgebraicMultigrid: aspreconditioner
-using ILUZero
 using Random
 import Bramble: sparse_factorize
 

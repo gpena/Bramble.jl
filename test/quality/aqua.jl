@@ -80,8 +80,7 @@ using Aqua
     # and skipped, so this file stays runnable wherever one of them is missing.
     ext_triggers = [
         :MUMPS => :BrambleMUMPSExt,
-        :AppleAccelerate => :BrambleAppleAccelerateExt,
-        :ILUZero => :BrambleILUZeroExt
+        :AppleAccelerate => :BrambleAppleAccelerateExt
     ]
 
     loaded_exts = Module[]

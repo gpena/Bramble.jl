@@ -25,7 +25,7 @@ using SparseArrays
 using SparseMatricesCSR
 using LinearAlgebra: issymmetric, I, Diagonal
 using Random
-using MUMPS, ILUZero
+using MUMPS
 using SciMLBase: SciMLBase, ODEFunction, solve
 using OrdinaryDiffEqBDF: FBDF
 using OrdinaryDiffEqRosenbrock: Rodas5P
@@ -503,7 +503,7 @@ end
         calls = Function[
             () -> Bramble._default_factorize(D), () -> Bramble._default_solve(D, ones(3)),
             () -> Bramble._mumps_factorize(D), () -> Bramble._mumps_solve(D, ones(3)),
-            () -> ilu_preconditioner(D), () -> Bramble._ilu_operator(D)
+            () -> ilu_preconditioner(D)
         ]
         # AppleAccelerate, and with it the extension, loads only under WITH_ACCELERATE
         if WITH_ACCELERATE
@@ -522,10 +522,6 @@ end
             @test occursin("takes a SparseMatrixCSC; got a $(typeof(D))", msg)
             @test !occursin("requires", msg)
         end
-        @test_throws ArgumentError(
-            "preconditioner = :ilu0 takes a SparseMatrixCSC; got a $(typeof(D))."
-        ) Bramble._ilu_operator(D)
-        @test_throws ArgumentError ilu_preconditioner(Matrix(D))
     end
 
     # A taller-than-wide CSR matrix zeroes the constrained rows past its last column, as

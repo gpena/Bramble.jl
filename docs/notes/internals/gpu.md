@@ -343,7 +343,7 @@ operator:
   method assembles the full form it is given; the `AbstractMatrix` method accepts any matrix,
   so a coarser or lower-order proxy could be passed in, but Bramble builds no such proxy
   today and none has been measured.
-- **ILUZero** ([`ilu_preconditioner`](@ref), `BrambleILUZeroExt`): ILU(0) factors reuse
+- **ILU(0)** ([`ilu_preconditioner`](@ref)): ILU(0) factors reuse
   `A`'s own sparsity pattern, so it needs that pattern and its values. The same two methods
   as for AMG, the same absence of a proxy.
 - **The sparse direct solvers** (`sparse_factorize`, `pde_solve`, `refactor!`): the default CHOLMOD/UMFPACK

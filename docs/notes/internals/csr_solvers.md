@@ -150,7 +150,7 @@ built; the rest, with reasons:
   A "CSR path" for either can only convert, then delegate. The fallback built here does
   that, for both and for the default, through the `solver` keyword. There is no separate per-backend integration to do.
 - **Krylov.jl**: reachable today only indirectly, via `LinearSolve.jl`'s `KrylovJL_CG`/
-  `KrylovJL_GMRES` wrappers -- not a direct dependency of Bramble, and, like AMG/ILUZero,
+  `KrylovJL_GMRES` wrappers -- not a direct dependency of Bramble, and, like AMG and ILU(0),
   an iterative rather than direct solver. Resolvable in principle, out of scope for a
   *direct*-solver issue.
 - **ThreadedSparseCSR.jl**: zero trace in this repository (no `ext/`, no `[weakdeps]`

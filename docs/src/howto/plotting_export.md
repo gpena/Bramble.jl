@@ -130,6 +130,20 @@ export_vtk(joinpath(out, "sampled"), Wt, sol; times = 0:0.1:1.0)
 nothing # hide
 ```
 
+Extra `name => data` pairs go after `sol`. Plain data, such as a fixed reference field, is
+written unchanged at every step. A function is called as `f(t, uₕ)` at each step, for a
+derived quantity such as an error:
+
+```@example plotting_export
+k = Rₕ(Wt, x -> x[1])
+export_vtk(joinpath(out, "multi"), Wt, sol, "k" => k, "twice" => (t, uₕ) -> 2 .* parent(uₕ))
+
+step = joinpath(out, first(filter(f -> startswith(f, "multi_") && endswith(f, ".vtr"), readdir(out))))
+step_xml = read(step, String)
+@assert all(occursin("Name=\"$n\"", step_xml) for n in ("u", "k", "twice"))
+nothing # hide
+```
+
 ## Write a PGFPlots table for LaTeX
 
 [`export_pgfplots`](@ref) writes a whitespace-separated text table that `pgfplots` reads

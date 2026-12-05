@@ -68,13 +68,9 @@ using ThreadTeams: ThreadTeams
     #   `LinearSolution` into a `VectorElement` over the right space.
     # - `semidiscretize_rhs` (BrambleSciMLExt): the `(du, u, p, t)` residual the extension
     #   warms with `NullParameters`; not declared `public` in Bramble.
-    # - `_vtk_axes`, `_vtk_data` (BrambleVTKExt, BrambleVTKSciMLExt): reshape a mesh/field
-    #   into what `vtk_grid`/`vtk[name] = ...` want. Neither touches a WriteVTK type, so both
-    #   live in core `Bramble` (src/exporters/vtk_export.jl) rather than in either extension,
-    #   letting the two share them without one depending on the other.
-    # - `AbstractSpaceType` (BrambleVTKSciMLExt): narrows `export_vtk`'s solution-export
-    #   method to a real discretisation space, the same reason `BrambleSciMLExt` reaches for
-    #   it below.
+    # - `_vtk_axes`, `_vtk_data` (BrambleVTKExt): reshape a mesh/field into what
+    #   `vtk_grid`/`vtk[name] = ...` want. Neither touches a WriteVTK type, so both live in
+    #   core `Bramble` (src/exporters/vtk_export.jl) rather than in the extension.
     # - `AAFactorization`, `SparseFactorizationCholesky`, `SparseFactorizationLDLT`,
     #   `SparseFactorizationLUTPP`, `SparseFactorizationQR` (BrambleAppleAccelerateExt):
     #   AppleAccelerate's own factorization type and the kind names its factorizations
@@ -318,15 +314,12 @@ using ThreadTeams: ThreadTeams
     # - `_element_coefficients`, `_as_csc` (BrambleSciMLExt): `_`-prefixed Bramble internals
     #   the extension extends for a `LinearSolution` and calls to get a CSC matrix, neither
     #   of them public.
-    # - `_amg_operator` (BrambleAlgebraicMultigridExt), `_ilu_operator` (BrambleILUZeroExt):
-    #   the preconditioner-building hooks `solve`'s `preconditioner = :amg`/`:ilu0` keywords
-    #   reach.
-    # - `_amg_preconditioner` (BrambleAlgebraicMultigridExt), `_ilu_preconditioner`
-    #   (BrambleILUZeroExt): the public `amg_preconditioner`/`ilu_preconditioner` functions'
-    #   own `_`-prefixed fallbacks.
-    # - `_export_vtk_collection` (BrambleVTKExt), `_export_vtk_solution`
-    #   (BrambleVTKSciMLExt): the same `_`-prefixed fallback idiom as `_export_vtk` above, one
-    #   entry point per `export_vtk` method that needs a weak dependency.
+    # - `_amg_operator` (BrambleAlgebraicMultigridExt): the preconditioner-building hook
+    #   `solve`'s `preconditioner = :amg` keyword reaches.
+    # - `_amg_preconditioner` (BrambleAlgebraicMultigridExt): the public
+    #   `amg_preconditioner` function's own `_`-prefixed fallback.
+    # - `_export_vtk_collection` (BrambleVTKExt): the same `_`-prefixed fallback idiom as
+    #   `_export_vtk` above, for the `export_vtk` method that needs a weak dependency.
     # - `_value_and_derivative` (BrambleForwardDiffExt): `jacobian_form`'s hook for a
     #   coefficient function's value and derivative, whose `src/` method throws naming
     #   ForwardDiff; the same `_`-prefixed fallback idiom.
@@ -574,10 +567,7 @@ using ThreadTeams: ThreadTeams
                 :_as_csc,
                 :_amg_operator,
                 :_amg_preconditioner,
-                :_ilu_operator,
-                :_ilu_preconditioner,
                 :_export_vtk_collection,
-                :_export_vtk_solution,
                 :_value_and_derivative,
                 # `_solve_promoted` (core `pde_solve`'s dispatch point on the promoted element
                 # type, which BrambleForwardDiffExt adds the `Dual` method to) and
