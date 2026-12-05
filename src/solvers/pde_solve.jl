@@ -248,6 +248,16 @@ function _sparse_backslash(A::SparseMatrixCSC{TA}, F::Vector{TF}) where {TA <: _
     end
     T = promote_type(TA, TF)
     size(A, 1) == size(A, 2) || return _sparse_qr_solve(A, F)::Vector{T}
+    # The symmetric route of `\` (CHOLMOD) converts a complex load to the real matrix's
+    # type, so a complex load of the other precision throws `InexactError`. Such a pair is
+    # solved in `real(T)` and `T`, copying only the operand whose type differs. No
+    # SparseArrays issue was found for this.
+    if TA <: Real && TF <: Complex && real(TF) !== TA
+        R = real(T)
+        Ā = TA === R ? A : SparseMatrixCSC{R}(A)
+        F̄ = TF === T ? F : convert(Vector{T}, F)
+        return (Ā \ F̄)::Vector{T}
+    end
     return (A \ F)::Vector{T}
 end
 
