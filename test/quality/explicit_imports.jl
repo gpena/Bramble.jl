@@ -75,8 +75,6 @@ using ThreadTeams: ThreadTeams
     # - `AbstractSpaceType` (BrambleVTKSciMLExt): narrows `export_vtk`'s solution-export
     #   method to a real discretisation space, the same reason `BrambleSciMLExt` reaches for
     #   it below.
-    # - `CHOLMOD`, `UMFPACK` (BrambleSuiteSparseExt): SuiteSparse's own Cholesky/LU submodules,
-    #   reached for the factorization backends.
     # - `AAFactorization`, `SparseFactorizationCholesky`, `SparseFactorizationLDLT`,
     #   `SparseFactorizationLUTPP`, `SparseFactorizationQR` (BrambleAppleAccelerateExt):
     #   AppleAccelerate's own factorization type and the kind names its factorizations
@@ -225,8 +223,6 @@ using ThreadTeams: ThreadTeams
                 :_vtk_axes,
                 :_vtk_data,
                 :AbstractSpaceType,
-                :CHOLMOD,
-                :UMFPACK,
                 :AAFactorization,
                 # `AASparseMatrix`, `ATT_ORDINARY`: LU/QR's untagged full storage (#653)
                 :AASparseMatrix,
@@ -288,8 +284,6 @@ using ThreadTeams: ThreadTeams
                 :_launch_fused_curl3d!,
                 :_launch_fused_laplacian!,
                 :_launch_fused_strain_offdiag!,
-                :suitesparse_solve,
-                :suitesparse_refactor!,
                 :sparspak_factorize,
                 :sparspak_solve,
                 :sparspak_refactor!
@@ -357,10 +351,7 @@ using ThreadTeams: ThreadTeams
     # - `Finalized`, `is_finalized` (BrambleMUMPSExt): the finalizer skips the free once
     #   MPI has shut down and refuses a finalized instance (gpena/Bramble.jl#715); neither
     #   package makes them public.
-    # - `_suitesparse_factorize`, `_suitesparse_refactor!`, `_suitesparse_solve`
-    #   (BrambleSuiteSparseExt): the same `_`-prefixed fallback idiom again, one entry point
-    #   per SuiteSparse-backed `factorize`/`refactor!`/`\` method.
-    # - `_mf_data` (BrambleSuiteSparseExt, BrambleEnzymeExt): the storage a load hands a
+    # - `_mf_data` (BrambleEnzymeExt): the storage a load hands a
     #   solver, `parent` for a `VectorElement` and the vector itself otherwise. CHOLMOD
     #   takes dense `Vector`s only; `parent` is no substitute, it returns a `view`'s whole
     #   parent array.
@@ -642,15 +633,17 @@ using ThreadTeams: ThreadTeams
                 :invoke_mumps!,
                 :Finalized,
                 :is_finalized,
-                :_suitesparse_factorize,
-                :suitesparse_refactor!,
-                :_suitesparse_solve,
                 :_mf_data,
+                # `SparseArrays.CHOLMOD`, `SparseArrays.UMFPACK` (src/solvers/suitesparse_solver.jl):
+                # the Cholesky and LU submodules the SuiteSparse wrapper factors with; the stdlib
+                # does not make them public.
+                :CHOLMOD,
+                :UMFPACK,
                 # `_check_rhs`, `_check_refactor_size`, `_form_solve`, `_release!`,
-                # `_require_macos` (BrambleSuiteSparseExt, BrambleAppleAccelerateExt,
-                # BrambleMUMPSExt, BrambleSparspakExt): the length and size checks, the
-                # solve entry and its release hook the four sparse backends share, and the
-                # macOS refusal of the Accelerate stubs. None is public.
+                # `_require_macos` (BrambleAppleAccelerateExt, BrambleMUMPSExt,
+                # BrambleSparspakExt): the length and size checks, the solve entry and its
+                # release hook the three sparse backends share, and the macOS refusal of the
+                # Accelerate stubs. None is public.
                 :_check_rhs,
                 :_check_refactor_size,
                 :_form_solve,

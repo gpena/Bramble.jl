@@ -81,7 +81,7 @@ end
 # root project (which loads none) built from `Base.julia_cmd()`, so that it keeps the parent's
 # coverage flag. The oracle is the exact error message the fallback owes the user.
 const FALLBACK_CHILD = raw"""
-using Bramble, SparseArrays, Random
+using Bramble, SparseArrays, LinearAlgebra, Random
 using Bramble: refactor!, sparse_factorize, sparspak_factorize, sparspak_solve, sparspak_refactor!,
                mumps_factorize, mumps_solve, mumps_refactor!, suitesparse_factorize,
                suitesparse_solve, suitesparse_refactor!, SuiteSparseFactorization,
@@ -93,7 +93,6 @@ a = form(W, W, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
 l = form(W, v -> innerₕ(Rₕ(W, x -> sin(π * x)), v))
 bc = :boundary => x -> 0.0
 A, F = assemble(a, l; dirichlet = bc, symmetrize = true)
-struct FakeSS <: SuiteSparseFactorization{Float64} end
 struct FakeAcc <: AccelerateFactorization{Float64} end
 struct FakeMUMPS <: MUMPSFactorization{Float64} end
 struct FakeSparspak <: SparspakFactorization{Float64} end
@@ -103,6 +102,14 @@ function probe(label, f)
         "NOERROR"
     catch e
         e isa ErrorException ? e.msg : "OTHER " * sprint(showerror, e)
+    end
+    println(label, "\t", replace(msg, '\n' => ' '))
+end
+function works(label, f)
+    msg = try
+        f() ? "WORKS" : "WRONG"
+    catch e
+        "OTHER " * sprint(showerror, e)
     end
     println(label, "\t", replace(msg, '\n' => ' '))
 end
@@ -124,12 +131,18 @@ probe("mumps_solve", () -> mumps_solve(A, F))
 probe("mumps_solve_form", () -> mumps_solve(a, l; dirichlet = bc))
 probe("mumps_refactor", () -> mumps_refactor!(FakeMUMPS(), A))
 probe("refactor_mumps", () -> refactor!(FakeMUMPS(), A))
-probe("suitesparse_factorize", () -> suitesparse_factorize(A))
-probe("suitesparse_factorize_form", () -> suitesparse_factorize(a; dirichlet = bc))
-probe("suitesparse_solve", () -> suitesparse_solve(A, F))
-probe("suitesparse_solve_form", () -> suitesparse_solve(a, l; dirichlet = bc, symmetrize = true))
-probe("suitesparse_refactor", () -> suitesparse_refactor!(FakeSS(), A))
-probe("refactor_suitesparse", () -> refactor!(FakeSS(), A))
+uref = Matrix(A) \ F
+works("suitesparse_factorize", () -> suitesparse_factorize(A) \ F ≈ uref)
+works("suitesparse_factorize_form", () -> suitesparse_factorize(a; dirichlet = bc) \ F ≈ uref)
+works("suitesparse_solve", () -> suitesparse_solve(A, F) ≈ uref)
+works("suitesparse_solve_form", () -> collect(suitesparse_solve(a, l; dirichlet = bc, symmetrize = true)) ≈ uref)
+function refactored(refactor, A, F)
+    f = suitesparse_factorize(A)
+    refactor(f, 2A)
+    return f isa SuiteSparseFactorization && f \ F ≈ Matrix(2A) \ F
+end
+works("suitesparse_refactor", () -> refactored(suitesparse_refactor!, A, F))
+works("refactor_suitesparse", () -> refactored(refactor!, A, F))
 probe("accelerate_factorize", () -> sparse_factorize(A; solver = :accelerate))
 probe("accelerate_solve", () -> pde_solve(A, F; solver = :accelerate))
 probe("refactor_accelerate", () -> refactor!(FakeAcc(), A))
@@ -138,12 +151,12 @@ probe("acc_factorize_form", () -> Bramble.accelerate_factorize(a; dirichlet = bc
 probe("acc_solve_direct", () -> Bramble.accelerate_solve(A, F))
 probe("acc_solve_form", () -> Bramble.accelerate_solve(a, l; dirichlet = bc, symmetrize = true))
 probe("acc_refactor_direct", () -> Bramble.accelerate_refactor!(FakeAcc(), A))
-probe("pde_suitesparse", () -> pde_solve(A, F; solver = :suitesparse))
+works("pde_suitesparse", () -> pde_solve(A, F; solver = :suitesparse) ≈ uref)
 probe("pde_mumps", () -> pde_solve(A, F; solver = :mumps))
 probe("pde_sparspak", () -> pde_solve(A, F; solver = :sparspak))
 probe("sparse_factorize_mumps", () -> sparse_factorize(A; solver = :mumps))
 probe("sparse_factorize_sparspak", () -> sparse_factorize(A; solver = :sparspak))
-probe("sparse_factorize_suitesparse", () -> sparse_factorize(A; solver = :suitesparse))
+works("sparse_factorize_suitesparse", () -> sparse_factorize(A; solver = :suitesparse) \ F ≈ uref)
 """
 
 function _fallback_messages()
@@ -187,14 +200,11 @@ end
         @test msg[k] == needs("MUMPS", "mumps_refactor!")
     end
 
-    for k in ("suitesparse_factorize", "suitesparse_factorize_form", "sparse_factorize_suitesparse")
-        @test msg[k] == needs("SuiteSparse", "suitesparse_factorize")
-    end
-    for k in ("suitesparse_solve", "suitesparse_solve_form", "pde_suitesparse")
-        @test msg[k] == needs("SuiteSparse", "suitesparse_solve")
-    end
-    for k in ("suitesparse_refactor", "refactor_suitesparse")
-        @test msg[k] == needs("SuiteSparse", "suitesparse_refactor!")
+    # The SuiteSparse wrapper needs no package: every entry solves.
+    for k in ("suitesparse_factorize", "suitesparse_factorize_form", "sparse_factorize_suitesparse",
+        "suitesparse_solve", "suitesparse_solve_form", "pde_suitesparse",
+        "suitesparse_refactor", "refactor_suitesparse")
+        @test msg[k] == "WORKS"
     end
 
     # Off macOS the wrapper rejects the platform first; on macOS the fallback speaks.
@@ -239,7 +249,7 @@ end
     @test Bramble._normalize_sym.((:spd, :definite, 1, :symmetric, 2, :unsymmetric, 0, :auto, nothing, :x)) ==
           (:spd, :spd, :spd, :symmetric, :symmetric, :unsymmetric, :unsymmetric, :auto, :auto, :unknown)
     @test_throws ErrorException Bramble._ext_fallback(:BrambleNoSuchExt, "f", A)
-    @test_throws ArgumentError Bramble._ext_fallback(:BrambleSuiteSparseExt, "f", Matrix(A))
+    @test_throws ArgumentError Bramble._ext_fallback(:BrambleForwardDiffExt, "f", Matrix(A))
 
     # A dense matrix is not a sparse system: no method.
     @test_throws MethodError pde_solve(Matrix(A), F)
