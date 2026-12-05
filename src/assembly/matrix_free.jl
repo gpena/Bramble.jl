@@ -776,58 +776,43 @@ _mf_tapped(_) = _MF_LONG
 @inline _mf_walk!(s, term, sp, ro::Int, co::Int, ::Val{false}) = (
     visit_bilinear_stencil(s, term, sp, ro, co); nothing)
 @inline function _mf_walk!(s, term::TERM, sp, ro::Int, co::Int, ::Val{true}) where {TERM}
-    grid_inds = indices(mesh(sp))
-    margin = _stencil_margin(term)
-    if _peelable(axes(grid_inds), margin)
-        _mf_gather_unit!(s, term, sp, ro, co, _full_range(last(axes(grid_inds))))
-        _mf_whole(s.geom, term, sp) || _mf_scatter_shell!(s, term, sp, ro, co)
+    leaf = _unwalk(sp)
+    grid_inds = indices(mesh(leaf))
+    if _peelable(axes(grid_inds), _stencil_margin(term))
+        _mf_gather_unit!(
+            s, term, leaf, ro, co, _full_range(last(axes(grid_inds))), _mf_live_lines(sp))
+        _mf_whole(s.geom, term, leaf) || _mf_scatter_shell!(s, term, sp, ro, co)
     else
         visit_bilinear_stencil(s, term, sp, ro, co)
     end
     return nothing
 end
 
-# A serial unit over the points and rows of a cut walk (`_RowRestricted`): the walk's rows
-# gathered and its points of the shell scattered. Each row the walk keeps takes every entry,
-# from the box's points and from the shell's, each of which is a point of the walk.
-@inline function _mf_walk!(
-        s, term::TERM, rsp::_RowRestricted, ro::Int, co::Int, ::Val{true}) where {TERM}
-    sp = rsp.space
-    grid_inds = indices(mesh(sp))
-    if _peelable(axes(grid_inds), _stencil_margin(term))
-        _mf_gather_unit!(
-            s, term, sp, ro, co, _full_range(last(axes(grid_inds))), rsp.walk.rows)
-        _mf_whole(s.geom, term, sp) || _mf_scatter_shell!(s, term, rsp, ro, co)
-    else
-        visit_bilinear_stencil(s, term, rsp, ro, co)
-    end
-    return nothing
-end
+# What a walked space `sp` cuts a unit to. A cut walk (`_RowRestricted`) gives the rows the
+# gather keeps, the points the walk visits (`_GridLines`), and a band's slices moved to
+# balance those points (`_walk_own`); a whole leaf gives `nothing`, `nothing` and the band's
+# own slices. A cut walk gathers its rows and scatters its points of the shell. Each row it
+# keeps takes every entry, from the box's points and from the shell's, each of which is a
+# point of the walk.
+@inline _mf_live_lines(_) = nothing
+@inline _mf_live_lines(rsp::_RowRestricted) = rsp.walk.rows
+@inline _mf_walked_lines(_) = nothing
+@inline _mf_walked_lines(rsp::_RowRestricted) = rsp.walk.points
+@inline _mf_own(_, own::UnitRange{Int}) = own
+@inline _mf_own(rsp::_RowRestricted, own::UnitRange{Int}) = _walk_own(rsp.walk, own)
 
-# `visit_bilinear_stencil`'s boundary shell alone.
+# `visit_bilinear_stencil`'s boundary shell alone, on a cut walk its points alone, each slab
+# cut into the walk's pieces. It reads the leaf through its walk state (`_walk_space`).
 @noinline function _mf_scatter_shell!(s::SINK, term::TERM, sp, ro::Int, co::Int) where {SINK, TERM}
-    Ωₕ = mesh(sp)
-    bound, mesh_markers = _mf_bind_walk(term, sp)
-    grid_inds = indices(Ωₕ)
+    leaf = _unwalk(sp)
+    bound, mesh_markers = _mf_bind_walk(term, leaf)
+    wsp = _walk_space(leaf, TERM)
+    pts = _mf_walked_lines(sp)
+    grid_inds = indices(mesh(leaf))
     lin_indices = LinearIndices(grid_inds)
     @inbounds for slab in _boundary_shell_slabs(axes(grid_inds), _stencil_margin(term))
-        _visit_guarded_region!(s, bound, sp, mesh_markers, lin_indices, slab, ro, co)
-    end
-    return nothing
-end
-
-# The shell's points of a cut walk, each slab cut into the walk's pieces.
-@noinline function _mf_scatter_shell!(
-        s::SINK, term::TERM, rsp::_RowRestricted, ro::Int, co::Int) where {SINK, TERM}
-    sp = rsp.space
-    bound, mesh_markers = _mf_bind_walk(term, sp)
-    wsp = _walk_space(sp, TERM)
-    grid_inds = indices(mesh(sp))
-    lin_indices = LinearIndices(grid_inds)
-    for slab in _boundary_shell_slabs(axes(grid_inds), _stencil_margin(term))
-        _each_piece(slab, rsp.walk.points) do piece
-            _visit_guarded_region!(s, bound, wsp, mesh_markers, lin_indices, piece, ro, co)
-        end
+        _visit_pieces!(_visit_guarded_region!, s, bound, wsp, mesh_markers, lin_indices,
+            slab, pts, ro, co)
     end
     return nothing
 end
@@ -1468,48 +1453,27 @@ end
 # `lo`, `core` and `hi` are the widened range cut in three, in increasing order (the whole
 # range is `lo` when the band is too narrow to have a core). A gathered unit cuts only its
 # shell this way. Each of its interior rows is summed from every point it reads, so the band
-# gathers exactly the rows it owns, with no rim.
+# gathers exactly the rows it owns, with no rim. On a cut walk (`_RowRestricted`, #884) the
+# band's slices are moved to balance the walk's points (`_mf_own`), the gather keeps the
+# walk's rows, and each piece below is cut to the walk's line pieces in the region's own
+# order, so a row the walk keeps still takes its entries in the serial cut walk's order.
 @inline function _mf_visit_band!(p::_MFPass, s, term::TERM, sp, ro::Int, co::Int) where {TERM}
-    dims = size(indices(mesh(sp)))
+    leaf = _unwalk(sp)
+    dims = size(indices(mesh(leaf)))
     len = last(dims)
     stride = prod(Base.front(dims))
-    a, b = first(p.own), last(p.own)
-    vlo, vhi = max(1, a - p.omax), min(len, b - p.omin)
-    clo, chi = max(vlo, a - p.omin), min(vhi, b - p.omax)
-    owned = _mf_owned(s, (a - 1) * stride + 1, b * stride, ro, co)
-    lo, core, hi = clo > chi ? (vlo:vhi, 1:0, 1:0) : (vlo:(clo - 1), clo:chi, (chi + 1):vhi)
-    if _mf_gathers(term) && _peelable(axes(indices(mesh(sp))), _stencil_margin(term))
-        _mf_gather_unit!(s, term, sp, ro, co, p.own)
-        _mf_whole(s.geom, term, sp) || _mf_visit_shell!(s, owned, term, sp, ro, co, lo, core, hi)
-    else
-        _mf_visit_slab!(s, owned, term, sp, ro, co, lo, core, hi)
-    end
-    return nothing
-end
-
-# The same over a cut walk (`_RowRestricted`, #884), on the band's slices moved to balance
-# the walk's points (`_walk_own`): the walk's rows of the owned slices gathered, and its
-# points of each region cut to `lo`, `core` and `hi` as below, each piece then cut to the
-# walk's line pieces (`_each_piece`) in the region's own order, so a row the walk keeps
-# still takes its entries in the serial cut walk's order.
-@inline function _mf_visit_band!(
-        p::_MFPass, s, term::TERM, rsp::_RowRestricted, ro::Int, co::Int) where {TERM}
-    sp = rsp.space
-    dims = size(indices(mesh(sp)))
-    len = last(dims)
-    stride = prod(Base.front(dims))
-    own = _walk_own(rsp.walk, p.own)
+    own = _mf_own(sp, p.own)
     a, b = first(own), last(own)
     vlo, vhi = max(1, a - p.omax), min(len, b - p.omin)
     clo, chi = max(vlo, a - p.omin), min(vhi, b - p.omax)
     owned = _mf_owned(s, (a - 1) * stride + 1, b * stride, ro, co)
     lo, core, hi = clo > chi ? (vlo:vhi, 1:0, 1:0) : (vlo:(clo - 1), clo:chi, (chi + 1):vhi)
-    if _mf_gathers(term) && _peelable(axes(indices(mesh(sp))), _stencil_margin(term))
-        _mf_gather_unit!(s, term, sp, ro, co, own, rsp.walk.rows)
-        _mf_whole(s.geom, term, sp) ||
-            _mf_visit_shell!(s, owned, term, rsp, ro, co, lo, core, hi)
+    if _mf_gathers(term) && _peelable(axes(indices(mesh(leaf))), _stencil_margin(term))
+        _mf_gather_unit!(s, term, leaf, ro, co, own, _mf_live_lines(sp))
+        _mf_whole(s.geom, term, leaf) ||
+            _mf_visit_shell!(s, owned, term, sp, ro, co, lo, core, hi)
     else
-        _mf_visit_slab!(s, owned, term, rsp, ro, co, lo, core, hi)
+        _mf_visit_slab!(s, owned, term, sp, ro, co, lo, core, hi)
     end
     return nothing
 end
@@ -1521,29 +1485,38 @@ end
 # them, since within a piece the points are visited column-major, the last axis slowest, as
 # serially: the threaded product is bitwise the serial one. The regions are the same
 # `CartesianIndices` of `UnitRange{Int}`s the whole-grid walk passes, so the two share their
-# compiled walks.
+# compiled walks. The leaf is read through its walk state (`_walk_space`), as serially; on
+# a cut walk, only its points are visited.
 @noinline function _mf_visit_slab!(
         s::SINK, owned::OWNED, term::TERM, sp, ro::Int, co::Int, lo::UnitRange{Int},
         core::UnitRange{Int}, hi::UnitRange{Int}
 ) where {SINK, OWNED, TERM}
-    Ωₕ = mesh(sp)
-    bound, mesh_markers = _mf_bind_walk(term, sp)
-    grid_inds = indices(Ωₕ)
+    leaf = _unwalk(sp)
+    bound, mesh_markers = _mf_bind_walk(term, leaf)
+    wsp = _walk_space(leaf, TERM)
+    pts = _mf_walked_lines(sp)
+    grid_inds = indices(mesh(leaf))
     lin_indices = LinearIndices(grid_inds)
     margin = _stencil_margin(term)
     ax = axes(grid_inds)
     if _peelable(ax, margin)
         interior = map(r -> _interior_range(r, margin), ax)
         front, r = Base.front(interior), last(interior)
-        _mf_piece!(owned, bound, sp, mesh_markers, lin_indices, front, r, lo, ro, co, true)
-        _mf_piece!(s, bound, sp, mesh_markers, lin_indices, front, r, core, ro, co, true)
-        _mf_piece!(owned, bound, sp, mesh_markers, lin_indices, front, r, hi, ro, co, true)
+        _mf_piece!(owned, bound, wsp, mesh_markers, lin_indices, front, r, lo, ro, co, true,
+            pts)
+        _mf_piece!(s, bound, wsp, mesh_markers, lin_indices, front, r, core, ro, co, true,
+            pts)
+        _mf_piece!(owned, bound, wsp, mesh_markers, lin_indices, front, r, hi, ro, co, true,
+            pts)
         _mf_visit_shell!(s, owned, term, sp, ro, co, lo, core, hi)
     else
         front, r = map(_full_range, Base.front(ax)), _full_range(last(ax))
-        _mf_piece!(owned, bound, sp, mesh_markers, lin_indices, front, r, lo, ro, co, false)
-        _mf_piece!(s, bound, sp, mesh_markers, lin_indices, front, r, core, ro, co, false)
-        _mf_piece!(owned, bound, sp, mesh_markers, lin_indices, front, r, hi, ro, co, false)
+        _mf_piece!(owned, bound, wsp, mesh_markers, lin_indices, front, r, lo, ro, co, false,
+            pts)
+        _mf_piece!(s, bound, wsp, mesh_markers, lin_indices, front, r, core, ro, co, false,
+            pts)
+        _mf_piece!(owned, bound, wsp, mesh_markers, lin_indices, front, r, hi, ro, co, false,
+            pts)
     end
     return nothing
 end
@@ -1553,104 +1526,46 @@ end
         s::SINK, owned::OWNED, term::TERM, sp, ro::Int, co::Int, lo::UnitRange{Int},
         core::UnitRange{Int}, hi::UnitRange{Int}
 ) where {SINK, OWNED, TERM}
-    Ωₕ = mesh(sp)
-    bound, mesh_markers = _mf_bind_walk(term, sp)
-    grid_inds = indices(Ωₕ)
+    leaf = _unwalk(sp)
+    bound, mesh_markers = _mf_bind_walk(term, leaf)
+    wsp = _walk_space(leaf, TERM)
+    pts = _mf_walked_lines(sp)
+    grid_inds = indices(mesh(leaf))
     lin_indices = LinearIndices(grid_inds)
     @inbounds for shell in _boundary_shell_slabs(axes(grid_inds), _stencil_margin(term))
         front, r = Base.front(shell.indices), last(shell.indices)
-        _mf_piece!(owned, bound, sp, mesh_markers, lin_indices, front, r, lo, ro, co, false)
-        _mf_piece!(s, bound, sp, mesh_markers, lin_indices, front, r, core, ro, co, false)
-        _mf_piece!(owned, bound, sp, mesh_markers, lin_indices, front, r, hi, ro, co, false)
-    end
-    return nothing
-end
-
-# `_mf_visit_slab!` and `_mf_visit_shell!` over the points of a cut walk alone, reading the
-# leaf as the serial cut walk does (`_walk_space`).
-@noinline function _mf_visit_slab!(
-        s::SINK, owned::OWNED, term::TERM, rsp::_RowRestricted, ro::Int, co::Int,
-        lo::UnitRange{Int}, core::UnitRange{Int}, hi::UnitRange{Int}
-) where {SINK, OWNED, TERM}
-    bound, mesh_markers = _mf_bind_walk(term, rsp.space)
-    sp = _walk_space(rsp.space, TERM)
-    pts = rsp.walk.points
-    grid_inds = indices(mesh(sp))
-    lin_indices = LinearIndices(grid_inds)
-    margin = _stencil_margin(term)
-    ax = axes(grid_inds)
-    if _peelable(ax, margin)
-        interior = map(r -> _interior_range(r, margin), ax)
-        front, r = Base.front(interior), last(interior)
-        _mf_piece!(owned, bound, sp, mesh_markers, lin_indices, front, r, lo, ro, co, true,
+        _mf_piece!(owned, bound, wsp, mesh_markers, lin_indices, front, r, lo, ro, co, false,
             pts)
-        _mf_piece!(s, bound, sp, mesh_markers, lin_indices, front, r, core, ro, co, true,
+        _mf_piece!(s, bound, wsp, mesh_markers, lin_indices, front, r, core, ro, co, false,
             pts)
-        _mf_piece!(owned, bound, sp, mesh_markers, lin_indices, front, r, hi, ro, co, true,
-            pts)
-        _mf_visit_shell!(s, owned, term, rsp, ro, co, lo, core, hi)
-    else
-        front, r = map(_full_range, Base.front(ax)), _full_range(last(ax))
-        _mf_piece!(owned, bound, sp, mesh_markers, lin_indices, front, r, lo, ro, co, false,
-            pts)
-        _mf_piece!(s, bound, sp, mesh_markers, lin_indices, front, r, core, ro, co, false,
-            pts)
-        _mf_piece!(owned, bound, sp, mesh_markers, lin_indices, front, r, hi, ro, co, false,
-            pts)
-    end
-    return nothing
-end
-
-@noinline function _mf_visit_shell!(
-        s::SINK, owned::OWNED, term::TERM, rsp::_RowRestricted, ro::Int, co::Int,
-        lo::UnitRange{Int}, core::UnitRange{Int}, hi::UnitRange{Int}
-) where {SINK, OWNED, TERM}
-    bound, mesh_markers = _mf_bind_walk(term, rsp.space)
-    sp = _walk_space(rsp.space, TERM)
-    pts = rsp.walk.points
-    grid_inds = indices(mesh(sp))
-    lin_indices = LinearIndices(grid_inds)
-    @inbounds for shell in _boundary_shell_slabs(axes(grid_inds), _stencil_margin(term))
-        front, r = Base.front(shell.indices), last(shell.indices)
-        _mf_piece!(owned, bound, sp, mesh_markers, lin_indices, front, r, lo, ro, co, false,
-            pts)
-        _mf_piece!(s, bound, sp, mesh_markers, lin_indices, front, r, core, ro, co, false,
-            pts)
-        _mf_piece!(owned, bound, sp, mesh_markers, lin_indices, front, r, hi, ro, co, false,
+        _mf_piece!(owned, bound, wsp, mesh_markers, lin_indices, front, r, hi, ro, co, false,
             pts)
     end
     return nothing
 end
 
 # One piece of the whole-grid walk (`front` by `r`), cut to the last-axis range `cut`, and
-# to the line pieces of the walk's points `pts` (`_GridLines`) when given.
+# to the line pieces of the walk's points `pts` (`_GridLines`) unless it is `nothing`. The
+# pieces' arguments are passed, not captured (`_visit_pieces!`).
 @inline function _mf_piece!(
-        sink, term, sp, mesh_markers, lin_indices, front, r, cut, ro, co, unguarded::Bool
+        sink, term, sp, mesh_markers, lin_indices, front, r, cut, ro, co, unguarded::Bool,
+        pts
 )
     region = CartesianIndices((front..., intersect(r, cut)))
     isempty(region) && return nothing
     if unguarded
-        _visit_interior!(sink, term, sp, mesh_markers, lin_indices, region, ro, co)
+        _visit_pieces!(_mf_interior_visit(pts), sink, term, sp, mesh_markers, lin_indices,
+            region, pts, ro, co)
     else
-        _visit_guarded_region!(sink, term, sp, mesh_markers, lin_indices, region, ro, co)
+        _visit_pieces!(_visit_guarded_region!, sink, term, sp, mesh_markers, lin_indices,
+            region, pts, ro, co)
     end
     return nothing
 end
-@inline function _mf_piece!(
-        sink, term, sp, mesh_markers, lin_indices, front, r, cut, ro, co, unguarded::Bool,
-        pts::_GridLines
-)
-    region = CartesianIndices((front..., intersect(r, cut)))
-    isempty(region) && return nothing
-    _each_piece(region, pts) do piece
-        if unguarded
-            _mf_interior_piece!(sink, term, sp, mesh_markers, lin_indices, piece, ro, co)
-        else
-            _visit_guarded_region!(sink, term, sp, mesh_markers, lin_indices, piece, ro, co)
-        end
-    end
-    return nothing
-end
+
+# The unguarded walk of a piece: inlined on a whole leaf, behind its own call on a cut walk.
+@inline _mf_interior_visit(::Nothing) = _visit_interior!
+@inline _mf_interior_visit(::_GridLines) = _mf_interior_piece!
 
 # An unguarded piece, behind a call of its own as the guarded walk is: inlined into the
 # piece loop of a `CpuPolyester` band, the stencil's evaluation was left out of line and the

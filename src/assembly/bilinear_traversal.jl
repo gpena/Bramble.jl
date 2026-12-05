@@ -314,12 +314,13 @@ end
 # a forced-threaded sweep always threads; it has no answer for a `GpuPolicy` backend, which
 # reaches it because `_assemble_bilinear!` (`bilinear.jl`) sends anything that is not
 # `CpuSerial` down the same forced-parallel path. The band-coloured sweep itself is already
-# matrix-type generic (`_sweep_bilinear_colour!`/`_sweep_band_colour!`, `bilinear_execution.jl`
-# -- both dispatch on `CpuThreaded`/`CpuPolyester` and reach storage only through
-# `_scatter_position`/`_scatter_add!` above), so a `GpuPolicy` backend can run the exact same
-# `Threads.@threads` sweep as any CPU one: coloring already keeps two concurrently-swept
-# points from writing the same row, which is the only safety property either side of this
-# seam needs.
+# matrix-type generic: it reaches storage only through `_scatter_position`/`_scatter_add!`
+# above, and launches through `_sweep_bands!`/`_sweep_points!` (`bilinear_execution.jl`),
+# whose `CpuThreaded` methods hand the point functor to the `Threads.@threads` runners
+# (`CpuPolyester` alone spreads it into `_sweep_band_colour!`/`_sweep_bilinear_colour!`).
+# So a `GpuPolicy` backend, coerced to `CpuThreaded`, runs the exact same sweep as any CPU
+# one: coloring already keeps two concurrently-swept points from writing the same row,
+# which is the only safety property either side of this seam needs.
 @inline _coerce_serial_to_threaded(::GpuPolicy) = CpuThreaded()
 
 # Whether an earlier entry already named the same pair of offsets. `entries` is anything
@@ -1305,6 +1306,10 @@ end
     end
     return nothing
 end
+# The whole region in one visit, for a walk that keeps every point.
+@inline _visit_pieces!(visit::V, sink, term, wsp, mesh_markers, lin_indices,
+    region::CartesianIndices, ::Nothing, row_offset::Int, col_offset::Int) where {V} = visit(
+    sink, term, wsp, mesh_markers, lin_indices, region, row_offset, col_offset)
 
 # `_visit_stencil!` over the points of the walk alone: the same regions, cut into pieces.
 @inline function _visit_stencil!(
