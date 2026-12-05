@@ -435,9 +435,9 @@ value of the solution. The test space `W` throws an `ArgumentError`.
 
 @inline _innerₕ_self(uₕ::VectorElement) = innerₕ(uₕ, uₕ)
 
-# What every norm reads of `uₕ`: one scalar grid function per leaf of its space, depth-first
-# (`components` flattens any nesting). A composite is sliced by offsets, so its length is
-# checked first. `op` names the norm in a refusal.
+# What the weighted norms read of `uₕ`: one scalar grid function per leaf of its space,
+# depth-first (`components` flattens any nesting). A composite is sliced by offsets, so its
+# length is checked first. `op` names the norm in a refusal.
 @inline function _measured_leaves(op::Symbol, uₕ::VectorElement)
     return map(leaf -> _measured(op, leaf), _norm_leaves(op, uₕ))
 end
@@ -509,18 +509,25 @@ an element of a constrained composite, `constrained(Cₕ × Cₕ, relations)`, w
 names `Bramble.lift(Vₕ, parent(uₕ))`. The lifted grid function `Bramble.lift(Cₕ, u)` lives
 on the padded space, so `norminf` of it reads the whole padded box, ghosts included. On a
 composite of ghost spaces, `Cₕ × Cₕ` or `Cₕ^N`, it is the maximum over the components, each
-read so. After `change_points!` of `Ωₕ` a ghost element throws, as for the other norms. On
-the trial space of [`Bramble.polygon_spaces`](@ref) it is the maximum over the interior
-nodes, the degrees of freedom, as for [`normₕ`](@ref).
+read so. It reads no weights, so after `change_points!` of `Ωₕ` a ghost element keeps its
+value, as a plain one does. On the trial space of [`Bramble.polygon_spaces`](@ref) it is the
+maximum over the interior nodes, the degrees of freedom, as for [`normₕ`](@ref).
 
 See also: [`normₕ`](@ref), [`norm₁ₕ`](@ref)
 """
-@inline norminf(uₕ::VectorElement) = maximum(_maxabs, _measured_leaves(:norminf, uₕ))
+@inline norminf(uₕ::VectorElement) = maximum(_leaf_maxabs, _norm_leaves(:norminf, uₕ))
 
-@inline function _maxabs(uₕ::VectorElement)
-    data = parent(uₕ)
-    return mapreduce(abs, max, data; init = abs(zero(eltype(data))))
+# The maximum of one leaf. It reads no weights, so a ghost leaf takes its physical values
+# without `_physical_element`, whose weights read throws once the mesh has moved. A polygon
+# trial space is 0 off the interior nodes, so its maximum is that over the degrees of freedom.
+@inline _leaf_maxabs(uₕ::VectorElement{<:ScalarGridSpace}) = _maxabs(parent(uₕ))
+@inline function _leaf_maxabs(uₕ::VectorElement{<:GhostGridSpace})
+    _checked_length(:norminf, uₕ)
+    _is_polygon_trial(uₕ.space) && return _maxabs(parent(uₕ))
+    return _maxabs(_physical_values(:norminf, uₕ))
 end
+
+@inline _maxabs(data) = mapreduce(abs, max, data; init = abs(zero(eltype(data))))
 
 @inline norminf(uₕ::NTuple{<:Any, VectorElement}) = maximum(norminf, uₕ)
 
