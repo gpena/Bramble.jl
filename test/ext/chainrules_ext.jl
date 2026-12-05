@@ -4,7 +4,6 @@ using Test
 using Bramble
 using ChainRulesCore: ChainRulesCore, rrule
 using SparseArrays
-using SuiteSparse
 using LinearAlgebra: Tridiagonal, dot
 using Random: Random
 using ..TestUtils: _fd
@@ -107,13 +106,11 @@ using ..TestUtils: _fd
         csym = sparse(Tridiagonal(fill(-1.0 + 0.2im, n - 1), fill(4.0 + 0.3im, n),
             fill(-1.0 + 0.2im, n - 1)))
         cases = (
-            (real_spd, collect(1.0:n), (; solver = :suitesparse)),
             (real_spd, collect(1.0:n), (; sym = :spd)),
-            (real_spd, collect(1.0:n), (; solver = :suitesparse, sym = :spd)),
-            (real_unsym, collect(1.0:n), (; solver = :suitesparse, sym = :unsymmetric)),
-            (cunsym, ComplexF64.(1:n) .+ 0.5im, (; solver = :suitesparse)),
-            (cunsym, ComplexF64.(1:n) .+ 0.5im, (; solver = :suitesparse, sym = :unsymmetric)),
-            (csym, ComplexF64.(1:n) .+ 0.5im, (; solver = :suitesparse, sym = :symmetric))
+            (real_unsym, collect(1.0:n), (; solver = :default, sym = :unsymmetric)),
+            (cunsym, ComplexF64.(1:n) .+ 0.5im, (; solver = :default)),
+            (cunsym, ComplexF64.(1:n) .+ 0.5im, (; solver = :default, sym = :unsymmetric)),
+            (csym, ComplexF64.(1:n) .+ 0.5im, (; solver = :default, sym = :symmetric))
         )
         for (A, F, kw) in cases
             @testset "$(eltype(A)) $(kw)" begin
@@ -249,17 +246,17 @@ using ..TestUtils: _fd
     @testset "rrule: pullback captures no Core.Box" begin
         A = sparse([4.0 1 0; 2 4 1; 0 3 4])
         F = [1.0, 2.0, 3.0]
-        for kw in ((;), (; solver = :suitesparse))
+        for kw in ((;), (; solver = :default))
             _, pullback = rrule(Bramble.pde_solve, A, F; kw...)
             @test !any(T -> T === Core.Box, fieldtypes(typeof(pullback)))
         end
     end
 
-    # A rectangular `A` (a `:spqr` least-squares solve) is refused: the square adjoint omits
-    # the residual term of the least-squares pullback.
+    # A rectangular `A` (a least-squares solve) is refused: the square adjoint omits the
+    # residual term of the least-squares pullback.
     @testset "rrule: rectangular A throws" begin
         A = sparse([1.0 0.0; 0.0 2.0; 1.0 1.0])
-        @test_throws ArgumentError rrule(Bramble.pde_solve, A, [1.0, 2.0, 0.0]; solver = :spqr)
+        @test_throws ArgumentError rrule(Bramble.pde_solve, A, [1.0, 2.0, 0.0])
     end
 
     # ∂J/∂A must match a central difference when A(θ) genuinely varies with θ.
