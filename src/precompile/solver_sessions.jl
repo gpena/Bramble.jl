@@ -28,6 +28,13 @@ function _pc_solver_session()
     pde_solve(A, F)
     pde_solve(A, F; solver = :spqr)
 
+    # ILU(0) of the same matrix: the factorization, its refactor, and the three ways to apply it.
+    P = ilu_preconditioner(A)
+    ilu0!(P, A)
+    P \ F
+    ldiv!(zeros(length(F)), P, F)
+    ldiv!(P, copy(F))
+
     # The calls above run as static calls inside this function, so the compiler inlines
     # straight to each callee's body and never caches the entry signature itself as a
     # standalone method instance -- the positional wrapper `pde_solve(A, F)`, and the

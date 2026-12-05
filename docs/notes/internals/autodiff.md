@@ -87,6 +87,7 @@ The solver routes of v4.2.4, each a cell of `test/space/ad_coverage.jl`; [`ad_co
 | `gmg_solve(build, Ωₕ, b)` with `b` active | works | works, both modes |
 | `gmg_solve` with a scalar or a grid-function coefficient of `build` active | works | reverse works, forward throws `ArgumentError` |
 | `chebyshev_preconditioner(a) \ x` with a coefficient of `a` active | works | throws `IllegalTypeAnalysisException` |
+| `ilu_preconditioner(a) \ x` with a coefficient of `a` active | works | works, both modes |
 
 Where a call throws, this is what to call instead:
 
