@@ -150,15 +150,30 @@ end
 function _ldiv!(x, f::SparseArrays.UMFPACK.UmfpackLU{Tv}, b) where {Tv}
     real(eltype(b)) === real(Tv) ? ldiv!(x, f, b) : copyto!(x, f \ b)
 end
-_ldiv!(x, f, b) = ldiv!(x, f, b)
 
 function _ldiv!(f::SparseArrays.UMFPACK.UmfpackLU{Tv}, b) where {Tv}
     real(eltype(b)) === real(Tv) ? ldiv!(f, b) : copyto!(b, f \ b)
 end
-function _ldiv!(f, b)
+
+# CHOLMOD solves in place only when `x` and the load hold the factor's own element type. Any
+# other load is copied into a `Vector` of that type, which CHOLMOD's `\` needs (it takes no
+# range or non-strided view), solved by `\`, and the result converted into `x` or `b`. `\`
+# has no method for a `ComplexF32` load on a real factor, so a complex load on a real factor
+# is solved by its real and imaginary parts.
+function _ldiv!(x, f::SparseArrays.CHOLMOD.Factor{Tv}, b) where {Tv}
+    eltype(x) === eltype(b) === Tv ? ldiv!(x, f, b) : copyto!(x, _cholmod_solve(f, b))
+end
+
+function _ldiv!(f::SparseArrays.CHOLMOD.Factor{Tv}, b) where {Tv}
+    eltype(b) === Tv || return copyto!(b, _cholmod_solve(f, b))
     x = similar(b)
     ldiv!(x, f, b)
     return copyto!(b, x)
+end
+
+function _cholmod_solve(f::SparseArrays.CHOLMOD.Factor{Tv}, b) where {Tv}
+    Tv <: Real && eltype(b) <: Complex || return f \ convert(Vector{Tv}, b)
+    return complex.(_cholmod_solve(f, real(b)), _cholmod_solve(f, imag(b)))
 end
 
 function ldiv!(
