@@ -249,17 +249,29 @@ function _sparse_backslash(A::SparseMatrixCSC{TA}, F::Vector{TF}) where {TA <: _
     end
     T = promote_type(TA, TF)
     size(A, 1) == size(A, 2) || return _sparse_qr_solve(A, F)::Vector{T}
-    # The symmetric route of `\` (CHOLMOD) converts a complex load to the real matrix's
-    # type, so a complex load of the other precision throws `InexactError`. Such a pair is
-    # solved in `real(T)` and `T`, copying only the operand whose type differs. No
-    # SparseArrays issue was found for this.
+    return _backslash_promoted(A, F, T)::Vector{T}
+end
+
+# A `Float16` matrix is not a `_BLASFloat`, so it would reach the generic method, where CHOLMOD
+# converts a `ComplexF64` load to `Float32` and throws `InexactError`. A real load of any
+# type is solved by `\` as before.
+function _sparse_backslash(A::SparseMatrixCSC{Float16}, F::Vector{TF}) where {TF <: Union{ComplexF32, ComplexF64}}
+    TF === Union{} && return A \ F
+    return _backslash_promoted(A, F, promote_type(Float16, TF))
+end
+
+# The symmetric route of `\` (CHOLMOD) converts a complex load to the real matrix's
+# type, so a complex load of the other precision throws `InexactError`. Such a pair is
+# solved in `real(T)` and `T`, copying only the operand whose type differs. No
+# SparseArrays issue was found for this.
+function _backslash_promoted(A::SparseMatrixCSC{TA}, F::Vector{TF}, ::Type{T}) where {TA, TF, T}
     if TA <: Real && TF <: Complex && real(TF) !== TA
         R = real(T)
         Ā = TA === R ? A : SparseMatrixCSC{R}(A)
         F̄ = TF === T ? F : convert(Vector{T}, F)
-        return (Ā \ F̄)::Vector{T}
+        return Ā \ F̄
     end
-    return (A \ F)::Vector{T}
+    return A \ F
 end
 
 pde_solve(fact::Factorization, F::AbstractVector) = _solve_by_parts(b -> fact \ b, F)
