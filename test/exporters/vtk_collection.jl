@@ -189,7 +189,7 @@ _bytes(path::AbstractString) = read(path)
             @test all(e -> isfile(joinpath(dir, e.file)), entries)
 
             xml = read(joinpath(dir, entries[1].file), String)
-            @test occursin("Name=\"u\" NumberOfComponents=\"1\"", xml)
+            @test occursin(r"Name=\"u\"[^>]*NumberOfComponents=\"1\"", xml)
 
             # Each step wrote its own state.
             for (i, u) in enumerate((u0, u1, u2))
@@ -213,7 +213,7 @@ _bytes(path::AbstractString) = read(path)
             @test [e.timestep for e in entries] ≈ collect(interp_times)
 
             xml = read(joinpath(dir, entries[1].file), String)
-            @test occursin("Name=\"temperature\" NumberOfComponents=\"1\"", xml)
+            @test occursin(r"Name=\"temperature\"[^>]*NumberOfComponents=\"1\"", xml)
         end
 
         # Linear interpolation: t = 0.25 is 0.625 of the way across [0, 0.4], and t = 0.75
