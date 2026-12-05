@@ -5,8 +5,8 @@
 #
 # No source-level AD tool can differentiate through `\` itself: it dispatches into compiled
 # BLAS/CHOLMOD/UMFPACK code, opaque to every one of them, the same reason none can
-# differentiate through any other library call written in C or Fortran. Everything *around* the solve,
-# `assemble` and `dirichlet_bc!`, differentiates on its own (`docs/notes/internals/
+# differentiate through any other library call written in C or Fortran. Everything *around*
+# the solve, `assemble` and `dirichlet_bc!`, differentiates on its own (`docs/notes/internals/
 # autodiff.md`), so this one function is the gap between differentiating Bramble and using it
 # inside a gradient-based inverse problem or a PDE-constrained training loop without paying
 # one factorisation per parameter.
