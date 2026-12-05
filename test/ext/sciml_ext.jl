@@ -31,18 +31,6 @@ struct _ParamsG
     g::Float64
 end
 
-# Stand-in solution for the streaming test: `sol(t)` records how many step files (not the
-# `.pvd`) are in `dir` at that moment.
-struct _StreamProbeSol <: SciMLBase.AbstractODESolution{Float64, 1, Any}
-    n::Int
-    dir::String
-    seen::Vector{Int}
-end
-function (s::_StreamProbeSol)(t)
-    push!(s.seen, count(f -> !endswith(f, ".pvd"), readdir(s.dir)))
-    return fill(float(t), s.n)
-end
-
 # BrambleSciMLExt: the `ODEFunction`/`ODEProblem`/`LinearProblem` wrapping of a
 # `Semidiscretization`. The semidiscretisation itself is covered without any solver package
 # in test/form/semidiscrete.jl, and its orders through these wrappers in
@@ -625,9 +613,7 @@ end
 end
 
 # The `.pvd` collection's `<DataSet>` entries, read with LightXML as
-# test/exporters/vtk_collection.jl does. The solution-export testset below lives here rather
-# than there because it loads SciMLBase, and with it BrambleSciMLExt and BrambleVTKSciMLExt,
-# which the `unit` group that runs exporters/ must not pay for.
+# test/exporters/vtk_collection.jl does.
 function _dataset_entries(pvd_path::AbstractString)
     xdoc = parse_file(pvd_path)
     collection = something(find_element(root(xdoc), "Collection"))
@@ -639,11 +625,10 @@ function _dataset_entries(pvd_path::AbstractString)
     return entries
 end
 
-# A `SciMLBase.AbstractODESolution` without actually integrating anything: the same
-# `build_solution` construction `BrambleVTKSciMLExt`'s own precompile workload uses,
-# since no solver package (`OrdinaryDiffEq` and the rest) is a dependency of that
-# extension either.
-@testset "One-call SciMLBase solution export" begin
+# The solution export itself is tested against a duck-typed solution in
+# test/exporters/vtk_collection.jl; this pins it against the real `AbstractODESolution`,
+# built without integrating anything, since no solver package is needed to make one.
+@testset "SciMLBase solution through export_vtk" begin
     Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (4, 4), (true, true))
     Wₕ = gridspace(Ωₕ)
 
@@ -655,60 +640,26 @@ end
     prob = ODEProblem((du, u, p, t) -> nothing, u0, (0.0, 1.0))
     sol = SciMLBase.build_solution(prob, nothing, ts, [u0, u1, u2])
 
-    @testset "every saved step" begin
-        mktempdir() do dir
-            pvd_path = joinpath(dir, "sol")
-            files = export_vtk(pvd_path, Wₕ, sol)
-            @test length(files) == length(ts) + 1
+    mktempdir() do dir
+        pvd_path = joinpath(dir, "sol")
+        files = export_vtk(pvd_path, Wₕ, sol)
+        @test length(files) == length(ts) + 1
+        entries = _dataset_entries(pvd_path * ".pvd")
+        @test [e.timestep for e in entries] == ts
+        @test all(e -> isfile(joinpath(dir, e.file)), entries)
+        @test occursin("Name=\"u\" NumberOfComponents=\"1\"", read(joinpath(dir, entries[1].file), String))
 
-            entries = _dataset_entries(pvd_path * ".pvd")
-            @test [e.timestep for e in entries] == ts
-            @test all(e -> isfile(joinpath(dir, e.file)), entries)
-
-            xml = read(joinpath(dir, entries[1].file), String)
-            @test occursin("Name=\"u\" NumberOfComponents=\"1\"", xml)
-        end
-
-        # The (t, u) pairs written: the appended data is compressed, so they are read where
-        # the extension builds them, against the hand-built solution's own states.
-        VE = Base.get_extension(Bramble, :BrambleVTKSciMLExt)
-        @test VE._step_times(sol, nothing) == ts
-        @test [VE._step_state(sol, nothing, i, t) for (i, t) in enumerate(ts)] == [u0, u1, u2]
-    end
-
-    @testset "interpolated times, custom field name" begin
-        mktempdir() do dir
-            pvd_path = joinpath(dir, "sol_interp")
-            interp_times = range(0.0, 1.0; length = 5)
-            export_vtk(pvd_path, Wₕ, sol; name = "temperature", times = interp_times)
-
-            entries = _dataset_entries(pvd_path * ".pvd")
-            @test length(entries) == length(interp_times)
-            @test [e.timestep for e in entries] ≈ collect(interp_times)
-
-            xml = read(joinpath(dir, entries[1].file), String)
-            @test occursin("Name=\"temperature\" NumberOfComponents=\"1\"", xml)
-        end
-
-        # `build_solution` interpolates linearly: t = 0.25 is 0.625 of the way across
-        # [0, 0.4], and t = 0.75 is 0.35/0.6 of the way across [0.4, 1].
-        VE = Base.get_extension(Bramble, :BrambleVTKSciMLExt)
-        itimes = VE._step_times(sol, range(0.0, 1.0; length = 5))
-        @test itimes == collect(range(0.0, 1.0; length = 5))
-        states = [VE._step_state(sol, itimes, i, t) for (i, t) in enumerate(itimes)]
-        @test states[1] ≈ u0
-        @test states[2] ≈ u0 .+ 0.625 .* (u1 .- u0)
-        @test states[3] ≈ u1 .+ (0.1 / 0.6) .* (u2 .- u1)
-        @test states[4] ≈ u1 .+ (0.35 / 0.6) .* (u2 .- u1)
-        @test states[5] ≈ u2
-    end
-
-    @testset "interpolated times stream states" begin
-        mktempdir() do dir
-            probe = _StreamProbeSol(ndofs(Wₕ), dir, Int[])
-            export_vtk(joinpath(dir, "s"), Wₕ, probe; times = (0.0, 0.5, 1.0))
-            @test probe.seen == [0, 1, 2]
-        end
+        # `build_solution` interpolates linearly: t = 0.25 is 0.625 of the way across [0, 0.4].
+        interp_path = joinpath(dir, "interp")
+        export_vtk(interp_path, Wₕ, sol, "k" => Rₕ(Wₕ, x -> x[2]); name = "temperature", times = (0.0, 0.25, 1.0))
+        entries = _dataset_entries(interp_path * ".pvd")
+        @test [e.timestep for e in entries] == [0.0, 0.25, 1.0]
+        xml = read(joinpath(dir, entries[2].file), String)
+        @test occursin("Name=\"temperature\" NumberOfComponents=\"1\"", xml)
+        @test occursin("Name=\"k\"", xml)
+        export_vtk(joinpath(dir, "direct"), Ωₕ, "temperature" => Bramble.element(Wₕ, u0 .+ 0.625 .* (u1 .- u0)), "k" =>
+            Rₕ(Wₕ, x -> x[2]))
+        @test read(joinpath(dir, entries[2].file)) == read(joinpath(dir, "direct.vtr"))
     end
 end
 

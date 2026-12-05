@@ -10,8 +10,7 @@ geometric multigrid that serve iterative solves. Time integration and the SciML 
 are in [Scientific computing](../api_sciml.md).
 
 The default direct solver needs no package. The others load with theirs: `AlgebraicMultigrid`
-for `amg_preconditioner`, `ILUZero` for `ilu_preconditioner`, and `AppleAccelerate` or `MUMPS`
-for the matching direct solver.
+for `amg_preconditioner`, and `AppleAccelerate` or `MUMPS` for the matching direct solver.
 
 ## Linear solve
 
@@ -34,6 +33,8 @@ amg_preconditioner
 
 ```@docs
 ilu_preconditioner
+ILU0Preconditioner
+ilu0!
 ```
 
 ## Matrix-free preconditioners

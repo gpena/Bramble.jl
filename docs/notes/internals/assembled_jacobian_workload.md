@@ -27,7 +27,7 @@ only by `git add -f`.
 - **Sparse ForwardDiff Jacobian:** `AutoSparse(AutoForwardDiff())` seeded by
   `ast_sparsity_detector(a, U -> Mₕ(U))` with `GreedyColoringAlgorithm`, its residual built by
   `type_cached_assemble!`, as in `docs/src/examples/poisson_nonlinear.jl`.
-- **Linear solve:** one ILU(0) of the route's own Jacobian (`ILUZero.ilu0`), rebuilt at every
+- **Linear solve:** one ILU(0) of the route's own Jacobian (`ilu_preconditioner`), rebuilt at every
   Newton step, then GMRES (`LinearSolve`'s `KrylovJL_GMRES`, default restart) with relative
   tolerance `1e-8` and absolute tolerance `0`. A GMRES that stops short is an error.
 - **Newton stopping:** `‖R‖₂ ≤ 1e-8 ‖R(0)‖₂`.
