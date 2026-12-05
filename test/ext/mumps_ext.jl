@@ -18,7 +18,7 @@ using LinearAlgebra
 using SparseArrays
 using MUMPS
 
-# The direct-solver contract this backend shares with SuiteSparse, Sparspak and
+# The direct-solver contract this backend shares with the default factorization and
 # AppleAccelerate lives in test/ext/SolverContracts.jl, which test/runtests.jl includes
 # just before this file. Everything below the contract calls is MUMPS's own: the symmetric
 # indefinite path no other backend here has, factorization reuse across right-hand sides,
@@ -240,7 +240,7 @@ end
             fact = mumps_factorize(p.A; sym = sym)
             @test_throws SingularException mumps_refactor!(fact, Z)
             @test_throws SingularException refactor!(fact, Z)
-            # as SuiteSparse does after its own refused refactorization
+            # as the default factorization does after its own refused refactorization
             @test_throws SingularException fact \ p.F
             @test_throws SingularException ldiv!(similar(p.F), fact, p.F)
             b = copy(p.F)

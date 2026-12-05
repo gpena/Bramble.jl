@@ -1,23 +1,21 @@
 # The contract every sparse direct solver backend satisfies, written once.
 #
-# suitesparse_ext.jl, mumps_ext.jl, sparspak_ext.jl and appleaccelerate_ext.jl shared one
+# test/solvers/default_factorization.jl, mumps_ext.jl and appleaccelerate_ext.jl share one
 # skeleton almost verbatim: the same 1D/2D/3D Poisson fixture, the same solve-and-compare
 # sequence, the same factorize/ldiv!/refactor! walk, and the same validation testset. What
-# actually differs between them is which keyword each entry point accepts -- `sym = :spd`
-# for three of them, nothing at all for Sparspak, whose methods take no keywords
-# (src/solvers/sparspak_solver.jl:46,81) -- so every entry point arrives here as a CLOSURE
-# with those keywords already applied, and nothing below ever asks which backend it is
-# running against.
+# differs between them is which keywords each entry point accepts, so every entry point
+# arrives here as a CLOSURE with those keywords already applied, and nothing below ever
+# asks which backend it is running against.
 #
-# Nothing here names an ext package, and its own dependencies are unconditional. It is
-# included from the `ext` group only because nothing else needs it.
+# Nothing here names an ext package, and its own dependencies are unconditional. The
+# `unit` group includes it for default_factorization.jl, the `ext` group for the others.
 #
 # Reached as `using ..ExtSolverContracts: ...`, relying on test/runtests.jl including this
 # file first -- the same ordering contract autodiff_backends.jl -> autodiff_heavy.jl uses
 # (STANDARDS.md, Tests). To run one backend file standalone:
 #
 #   julia --project=test -e 'using Bramble, Test; include("test/TestUtils.jl");
-#     include("test/ext/SolverContracts.jl"); include("test/ext/suitesparse_ext.jl")'
+#     include("test/ext/SolverContracts.jl"); include("test/solvers/default_factorization.jl")'
 module ExtSolverContracts
 
 using Test
@@ -27,7 +25,7 @@ using Bramble: refactor!, sparse_factorize, sparse_refactor!
 import Bramble: D₊ₓ, D₊ᵧ
 using LinearAlgebra: ldiv!
 using SparseArrays: SparseMatrixCSC, spzeros
-using ..TestUtils: _grid, _sine_source, _unit_cube
+using ..TestUtils: WITH_3D_TESTS, _grid, _sine_source, _unit_cube
 
 export ZERO_BC, poisson_system, convection_diffusion_system,
        poisson_solve_contract, refactor_contract, unsymmetric_refactor_contract,
@@ -101,9 +99,9 @@ dispatcher in 1D and 3D, the backend's own matrix method in 2D, its `(a, l)` for
 factorisation.
 
 The closures carry each backend's own keywords, so `sym` never appears below:
-`(A, F) -> suitesparse_solve(A, F; sym = :spd)` against `(A, F) -> sparspak_solve(A, F)`.
+`(A, F) -> sparse_factorize(A; sym = :spd) \\ F` against `(A, F) -> mumps_solve(A, F; sym = :spd)`.
 `unified_kwargs` is what the *dispatcher* is handed, which is a separate question from what
-the backend method accepts -- the dispatcher drops a `sym` Sparspak has no method for.
+the backend method accepts.
 """
 function poisson_solve_contract(
         ; atol::Real, solver::Symbol, facttype::Type, solve, solve_form,
@@ -127,8 +125,11 @@ function poisson_solve_contract(
         @test isapprox(fact \ p2.F, p2.u_ref; atol = atol)
     end
 
-    p3 = poisson_system(Val(3), 6)
-    @test isapprox(pde_solve(p3.A, p3.F; solver = solver), p3.u_ref; atol = atol)
+    # The `unit` group builds no 3D mesh (gpena/Bramble.jl#650); the 3D solve runs elsewhere.
+    if WITH_3D_TESTS
+        p3 = poisson_system(Val(3), 6)
+        @test isapprox(pde_solve(p3.A, p3.F; solver = solver), p3.u_ref; atol = atol)
+    end
     return nothing
 end
 
@@ -223,10 +224,8 @@ This is separate from `refactor_contract` rather than three more lines of it bec
 `refactor!(fact, a; dirichlet = ...)` assembles *without* symmetrising
 (src/solvers/sparse_solvers.jl:100), so the matrix it hands back is not symmetric. Feeding
 that to an SPD-flagged CHOLMOD/Accelerate/MUMPS factorisation is not a valid operation,
-which is why suitesparse_ext.jl and appleaccelerate_ext.jl only ever did this on their LU
-factorisation. `factorize` is therefore the unsymmetric-flagged constructor for the three
-backends that have a symmetry flag, and plain `sparspak_factorize` for the one that does
-not.
+which is why default_factorization.jl and appleaccelerate_ext.jl only ever did this on their
+LU factorisation. `factorize` is therefore the unsymmetric-flagged constructor of the backend.
 """
 function unsymmetric_refactor_contract(p; atol::Real, factorize)
     A_u, F_u = assemble(p.a, p.l; dirichlet = ZERO_BC, symmetrize = false)
@@ -252,8 +251,8 @@ end
     validation_contract(p; factorize, backend_refactor!, invalid_sym_solve = nothing)
 
 A rectangular matrix, both `ldiv!` dimension mismatches, and a size mismatch in
-`X_refactor!`. `invalid_sym_solve` is `nothing` for Sparspak and only for Sparspak: its
-entry points take no keywords, so there is no invalid symmetry option for it to reject.
+`X_refactor!`. `invalid_sym_solve` is `nothing` for a backend with no symmetry option to
+reject.
 """
 function validation_contract(p; factorize, backend_refactor!, invalid_sym_solve = nothing)
     A, F = p.A, p.F
