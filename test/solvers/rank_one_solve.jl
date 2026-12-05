@@ -331,7 +331,6 @@ end
     r = K * u - F
     @test norm(r - Z * (Matrix(Z) \ r)) <= 1.0e-7 * norm(F)
     @test relerr(u[1:np], x[1:np]) <= 1.0e-6
-    @test_throws ArgumentError pde_solve(K, F; gauge = Z, solver = :sparspak)
 end
 
 @testset "Rank-one solve: Float32 and inference" begin
@@ -358,8 +357,6 @@ end
     _, Ω = MESHES[1]
     _, A, w, F, _ = neumann_system(Ω)
     K = RankOneUpdate(A, 1.0, w, w)
-    e = @test_throws ArgumentError pde_solve(K, F; solver = :spqr)
-    @test occursin("RankOneUpdate", e.value.msg) && occursin(":suitesparse", e.value.msg)
     @test_throws ArgumentError pde_solve(K, F; solver = :bogus)
     @test_throws ArgumentError pde_solve(K, F; bogus = 1)
     @test_throws DimensionMismatch pde_solve(K, F[1:(end - 1)])
@@ -415,14 +412,13 @@ end
 end
 
 # The backends loaded in this session, then (slow group) a child that loads every backend
-# the environment has, Sparspak included.
+# the environment has.
 @testset "Rank-one solve: each solver backend" begin
     _, Ω = MESHES[2]
     W, A, w, F, Fc = neumann_system(Ω)
     σ = 2.0 / hₘₐₓ(Ω)
     loaded = filter(((s, ext),) -> Base.get_extension(Bramble, ext) !== nothing,
-        [(:suitesparse, :BrambleSuiteSparseExt), (:mumps, :BrambleMUMPSExt),
-            (:accelerate, :BrambleAppleAccelerateExt), (:sparspak, :BrambleSparspakExt)])
+        [(:mumps, :BrambleMUMPSExt), (:accelerate, :BrambleAppleAccelerateExt)])
     wt = 2 .* w
     for solver in (:default, first.(loaded)...), (ws, wt) in ((w, w), (w, wt))
 
@@ -431,7 +427,7 @@ end
     end
     if WITH_SLOW_TESTS
         code = raw"""
-        using Bramble, LinearAlgebra, SparseArrays, SuiteSparse, MUMPS, Sparspak
+        using Bramble, LinearAlgebra, SparseArrays, MUMPS
         acc = "accelerate" in ARGS
         acc && @eval using AppleAccelerate
         Bramble._seed_mesh1d_rng!(2)
@@ -442,8 +438,7 @@ end
         w = assemble(form(W, v -> innerₕ(x -> 1.0, v)))
         F = assemble(form(W, v -> innerₕ(x -> sum(x) + x[1]^2, v)))
         σ = 2.0 / hₘₐₓ(Ω)
-        for s in (:default, :suitesparse, :mumps, :sparspak,
-                (acc ? (:accelerate,) : ())...), wt in (w, 2 .* w)
+        for s in (:default, :mumps, (acc ? (:accelerate,) : ())...), wt in (w, 2 .* w)
             u = pde_solve(Bramble.RankOneUpdate(A, σ, w, wt), F; solver = s)
             ud = (Matrix(A) + σ * w * wt') \ F
             println(s, " ", norm(u - ud) / norm(ud))
@@ -453,7 +448,7 @@ end
         args = WITH_ACCELERATE ? ["accelerate"] : String[]
         cmd = `$(Base.julia_cmd()) --project=$project --startup-file=no --threads=1 -e $code $args`
         lines = split(read(cmd, String), '\n'; keepempty = false)
-        @test length(lines) == 2 * (WITH_ACCELERATE ? 5 : 4)
+        @test length(lines) == 2 * (WITH_ACCELERATE ? 3 : 2)
         for line in lines
             s, e = split(line)
             @test parse(Float64, e) <= 1.0e-9
