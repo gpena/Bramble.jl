@@ -14,7 +14,6 @@ import Bramble
 using Bramble: D₋ₓ, Dcₓ, closure, padded_space, polygon, polygon_spaces, levelset, CpuSerial,
                CpuThreaded
 using AlgebraicMultigrid: aspreconditioner
-using ILUZero: ILUZero
 using Kronecker: Kronecker
 using LinearAlgebra: Diagonal, Symmetric, diag, dot, eigen, isposdef, ldiv!, norm
 using Random: MersenneTwister
@@ -201,7 +200,7 @@ function check_preconditioners(C; dirichlet = nothing, reaches = true)
 
     @testset "ilu_preconditioner" begin
         P = ilu_preconditioner(a; dirichlet)
-        @test P isa ILUZero.ILU0Precon
+        @test P isa Bramble.ILU0Preconditioner
         @test apply(P, x) == apply(ilu_preconditioner(A), x)
         symmetric && converges(P, a, l)
     end

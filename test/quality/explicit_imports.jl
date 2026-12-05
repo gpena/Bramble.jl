@@ -323,12 +323,10 @@ using ThreadTeams: ThreadTeams
     # - `_element_coefficients`, `_as_csc` (BrambleSciMLExt): `_`-prefixed Bramble internals
     #   the extension extends for a `LinearSolution` and calls to get a CSC matrix, neither
     #   of them public.
-    # - `_amg_operator` (BrambleAlgebraicMultigridExt), `_ilu_operator` (BrambleILUZeroExt):
-    #   the preconditioner-building hooks `solve`'s `preconditioner = :amg`/`:ilu0` keywords
-    #   reach.
-    # - `_amg_preconditioner` (BrambleAlgebraicMultigridExt), `_ilu_preconditioner`
-    #   (BrambleILUZeroExt): the public `amg_preconditioner`/`ilu_preconditioner` functions'
-    #   own `_`-prefixed fallbacks.
+    # - `_amg_operator` (BrambleAlgebraicMultigridExt): the preconditioner-building hook
+    #   `solve`'s `preconditioner = :amg` keyword reaches.
+    # - `_amg_preconditioner` (BrambleAlgebraicMultigridExt): the public
+    #   `amg_preconditioner` function's own `_`-prefixed fallback.
     # - `_export_vtk_collection` (BrambleVTKExt): the same `_`-prefixed fallback idiom as
     #   `_export_vtk` above, for the `export_vtk` method that needs a weak dependency.
     # - `_linear_in_parts` (BrambleSparspakExt, BrambleForwardDiffExt): the per-number-type
@@ -582,8 +580,6 @@ using ThreadTeams: ThreadTeams
                 :_as_csc,
                 :_amg_operator,
                 :_amg_preconditioner,
-                :_ilu_operator,
-                :_ilu_preconditioner,
                 :_export_vtk_collection,
                 :_sparspak_factorize,
                 :sparspak_refactor!,
