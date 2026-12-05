@@ -257,8 +257,9 @@ _all_test_interp(op) = _has_test_interp(op)
 # `_ReplayUnits`, `_MFUnits` in matrix_free.jl). `acc` goes into and comes out of every
 # method by return value, never through a captured `Ref`, so no closure boxes it: the
 # replay's segment index `next`, `nothing` for the other two walks. Each walk answers
-#   `_summand_leaf(f, s, walk)`  a scalar sum's leaf, prepared once per walk (`walk` cuts it);
-#   `_block_leaf(f, s)`    a block unit's leaf, prepared after the identity test on the leaves;
+#   `_summand_prep(f, walk)`  the function preparing a scalar sum's leaves once per walk
+#                          (`walk` cuts them); it captures `walk` alone, never `f`;
+#   `_block_leaf(f, s)`    a block unit's leaf, prepared after the leaves' identity test;
 #   `_fuses_pairs(f)`      whether a transposed pair is one unit (`true` unless overridden):
 #                          unfused, its two terms are walked in turn, in that order;
 #   `_unit(f, acc, term, sp, ro, co)` and
@@ -266,6 +267,7 @@ _all_test_interp(op) = _has_test_interp(op)
 # `half` is `0`, `1` or `2` as `_PairReplaySink` reads it, and `dr`/`dc` move an entry from
 # the first term's block to the second's.
 @inline _fuses_pairs(_) = true
+@inline _host_walk(walk) = s -> _restrict_walk(host_weights(s), walk)
 
 # The recording's entry: `f(term, sp, row_offset, col_offset, dr, dc, half)` once per unit.
 function _foreach_unit(f::F, trial_space, test_space, ast) where {F}
@@ -282,7 +284,7 @@ end
     end
     bound = _bind_interp_spaces(ast, trial_space, test_space)
     _check_block_meshes(bound, trial_space, test_space)
-    trs, tes = _summand_leaves(s -> _summand_leaf(f, s, walk), bound, trial_space, test_space)
+    trs, tes = _summand_leaves(_summand_prep(f, walk), bound, trial_space, test_space)
     return _fold_summands(f, acc, bound, trs, tes)
 end
 
@@ -392,7 +394,7 @@ end
 struct _RecordUnits{F}
     f::F
 end
-@inline _summand_leaf(::_RecordUnits, s, _walk) = s
+@inline _summand_prep(::_RecordUnits, _walk) = identity
 @inline _block_leaf(::_RecordUnits, s) = s
 @inline _unit(r::_RecordUnits, ::Nothing, term, sp, ro::Int, co::Int) = (
     r.f(term, sp, ro, co, 0, 0, -1); nothing)
@@ -411,7 +413,7 @@ end
 # `host_weights` once per fill for each leaf the summands walk, never once per unit: on a
 # device leaf it rebuilds a host mesh and weights, which per unit made a multi-term refill
 # slower than the search it replaces. A no-op on a host leaf.
-@inline _summand_leaf(::_ReplayUnits, s, walk) = _restrict_walk(host_weights(s), walk)
+@inline _summand_prep(::_ReplayUnits, walk) = _host_walk(walk)
 # `host_weights` per block: a device leaf's weights cannot be read point by point.
 @inline _block_leaf(::_ReplayUnits, s) = host_weights(s)
 @inline function _unit(r::_ReplayUnits, n::Int, term, sp, ro::Int, co::Int)
