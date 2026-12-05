@@ -78,7 +78,7 @@ relres(A_next, fact \ F, F)
 Advection makes the matrix non-symmetric. The default `pde_solve` factors it with UMFPACK, and `sym = :unsymmetric` selects UMFPACK without a symmetry test. For an iterative solve, GMRES takes the place of CG, and ILU(0) preconditions it. Convection-dominated matrices are far from an M-matrix, and algebraic multigrid degrades on them ([#244](https://github.com/gpena/Bramble.jl/issues/244)), so ILU(0) is the preconditioner here.
 
 ```@example howto_solvers
-using LinearSolve, ILUZero
+using LinearSolve
 
 function convection_diffusion_system(Ω, n; ε = 1.0e-2)
     Ωₕ = mesh(Ω, n, (false, false))

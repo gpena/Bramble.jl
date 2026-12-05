@@ -2,21 +2,141 @@
 #
 # `ilu_preconditioner`: zero-fill incomplete LU (ILU(0)) preconditioning for the unsymmetric,
 # convection-dominated matrices Bramble's SBP forms assemble, where algebraic multigrid does
-# not degrade gracefully (gpena/Bramble.jl#244). Implemented in `BrambleILUZeroExt`, the same
-# `_`-prefixed fallback idiom `amg_preconditioner` uses (solvers/amg_preconditioner.jl):
-# the extension's method narrows on `A::AbstractMatrix`, a strict specialisation of this
-# file's `::Any` fallback.
+# not degrade gracefully (gpena/Bramble.jl#244). Written here, in core, with no dependency:
+# the factors share `A`'s sparsity pattern, so one `nzval` vector holds the strict lower part
+# of the unit-diagonal `L` and the whole of `U`, as in any in-place ILU(0). Rows within each
+# column must be sorted, which `SparseMatrixCSC` guarantees for matrices built by `sparse` and
+# by `assemble`.
 #
-# Unlike `amg_preconditioner`, which returns a bare `MultiLevel` hierarchy that still needs
-# `AlgebraicMultigrid.aspreconditioner` to gain `ldiv!`, `ILUZero.ilu0` already returns an
-# `ILU0Precon` with `ldiv!` defined directly -- so `ilu_preconditioner` and the `_`-prefixed
-# `_ilu_operator` `BrambleSciMLExt`'s `preconditioner = :ilu0` reaches are the same call, kept
-# as two names only for parity with the AMG pair.
+# The factorization is the column-oriented (left-looking) variant: column `j` is updated by
+# every earlier column `k` that has a stored entry in row `k` of column `j`, and an update is
+# kept only where `A` stores an entry (the zero-fill rule). `pos` maps a row to its slot in the
+# current column, so no search runs in the inner loop.
 
 """
-    ilu_preconditioner(A::AbstractMatrix; kwargs...) -> ILUZero.ILU0Precon
+    ILU0Preconditioner{Tv, Ti}
+
+Zero-fill incomplete LU factors of a square `SparseMatrixCSC`, built by
+[`ilu_preconditioner`](@ref). `ldiv!(y, P, x)` and `ldiv!(P, x)` apply `(LU)⁻¹`; `ilu0!(P, A)`
+refactors a matrix with the same sparsity pattern in place.
+
+See also [`ilu_preconditioner`](@ref).
+"""
+struct ILU0Preconditioner{Tv, Ti <: Integer}
+    n::Int
+    colptr::Vector{Ti}
+    rowval::Vector{Ti}
+    nzval::Vector{Tv}
+    diagptr::Vector{Ti}
+    pos::Vector{Int}
+end
+
+Base.size(P::ILU0Preconditioner) = (P.n, P.n)
+Base.size(P::ILU0Preconditioner, d::Integer) = d <= 2 ? P.n : 1
+Base.eltype(::ILU0Preconditioner{Tv}) where {Tv} = Tv
+
+@noinline function _throw_ilu0(msg::String, j::Integer)
+    throw(ArgumentError("ilu_preconditioner: $msg in column $j"))
+end
+
+function _ilu0_setup(A::SparseMatrixCSC{Tv, Ti}) where {Tv, Ti}
+    n = size(A, 1)
+    n == size(A, 2) || throw(DimensionMismatch("ilu_preconditioner needs a square matrix, got $(size(A))"))
+    colptr = copy(SparseArrays.getcolptr(A))
+    rowval = copy(rowvals(A))
+    diagptr = Vector{Ti}(undef, n)
+    @inbounds for j in 1:n
+        d = zero(Ti)
+        prev = 0
+        for p in colptr[j]:(colptr[j + 1] - 1)
+            i = rowval[p]
+            i > prev || _throw_ilu0("unsorted or repeated row indices", j)
+            prev = i
+            i == j && (d = Ti(p))
+        end
+        d == 0 && _throw_ilu0("no stored diagonal entry", j)
+        diagptr[j] = d
+    end
+    return colptr, rowval, diagptr
+end
+
+function _ilu0_factor!(P::ILU0Preconditioner{Tv}, a::AbstractVector{Tv}) where {Tv}
+    colptr, rowval, nzval, diagptr, pos = P.colptr, P.rowval, P.nzval, P.diagptr, P.pos
+    copyto!(nzval, a)
+    @inbounds for j in 1:(P.n)
+        lo, hi = colptr[j], colptr[j + 1] - 1
+        for p in lo:hi
+            pos[rowval[p]] = p
+        end
+        dj = diagptr[j]
+        # `U` part of column j, top to bottom: each entry is final before it updates the rows below.
+        for p in lo:(dj - 1)
+            k = rowval[p]
+            ukj = nzval[p]
+            for q in (diagptr[k] + 1):(colptr[k + 1] - 1)
+                t = pos[rowval[q]]
+                t != 0 && (nzval[t] -= nzval[q] * ukj)
+            end
+        end
+        piv = nzval[dj]
+        iszero(piv) && _throw_ilu0("zero pivot", j)
+        for p in (dj + 1):hi
+            nzval[p] /= piv
+        end
+        for p in lo:hi
+            pos[rowval[p]] = 0
+        end
+    end
+    return P
+end
+
+"""
+    ilu0!(P::ILU0Preconditioner, A::SparseMatrixCSC) -> ILU0Preconditioner
+
+Refactor `P` in place from `A`, which must have the sparsity pattern `P` was built from.
+Allocation-free. Throws `DimensionMismatch` for a different pattern and `ArgumentError` for a
+zero pivot.
+
+See also [`ilu_preconditioner`](@ref).
+"""
+function ilu0!(P::ILU0Preconditioner{Tv}, A::SparseMatrixCSC{Tv}) where {Tv}
+    (size(A) == (P.n, P.n) && SparseArrays.getcolptr(A) == P.colptr && rowvals(A) == P.rowval) ||
+        throw(DimensionMismatch("ilu0!: the sparsity pattern of A differs from the one P was built from"))
+    return _ilu0_factor!(P, nonzeros(A))
+end
+
+function ldiv!(y::AbstractVector, P::ILU0Preconditioner, x::AbstractVector)
+    (length(x) == P.n && length(y) == P.n) ||
+        _throw_dimmismatch(P, x, y, "cannot divide a vector of length", "into one of length")
+    Base.require_one_based_indexing(y, x)
+    y === x || copyto!(y, x)
+    colptr, rowval, nzval, diagptr = P.colptr, P.rowval, P.nzval, P.diagptr
+    @inbounds for j in 1:(P.n)
+        yj = y[j]
+        for p in (diagptr[j] + 1):(colptr[j + 1] - 1)
+            y[rowval[p]] -= nzval[p] * yj
+        end
+    end
+    @inbounds for j in (P.n):-1:1
+        yj = y[j] / nzval[diagptr[j]]
+        y[j] = yj
+        for p in colptr[j]:(diagptr[j] - 1)
+            y[rowval[p]] -= nzval[p] * yj
+        end
+    end
+    return y
+end
+
+ldiv!(P::ILU0Preconditioner, x::AbstractVector) = ldiv!(x, P, x)
+
+function Base.:\(P::ILU0Preconditioner{Tv}, x::AbstractVector) where {Tv}
+    return ldiv!(similar(x, promote_type(Tv, eltype(x))), P, x)
+end
+
+"""
+    ilu_preconditioner(A::AbstractMatrix) -> ILU0Preconditioner
     ilu_preconditioner(a::Union{BilinearForm, Bramble.GhostBilinearForm}; dirichlet = nothing,
-                        dirichlet_components = nothing, kwargs...) -> ILUZero.ILU0Precon
+                        dirichlet_components = nothing) -> ILU0Preconditioner
 
 Build a zero-fill incomplete LU (ILU(0)) preconditioner for the matrix `A` -- or for `a`
 assembled with the given Dirichlet conditions -- ready to use directly as `LinearSolve`'s
@@ -30,9 +150,6 @@ ILU(0) converged in 18 (gpena/Bramble.jl#244). ILU(0) reuses `A`'s own sparsity 
 its factors, so it has no fill-in parameter to tune and is cheap to build, at the cost of a
 weaker preconditioner than a tuned incomplete factorization on harder systems.
 
-# Keywords
-Forwarded to `ILUZero.ilu0`, which currently takes none beyond `A` itself.
-
 The `BilinearForm` method matches `assemble(a::BilinearForm; ...)`'s own default and does not
 symmetrize; ILU(0) does not assume symmetry, so this is the natural entry point for the
 unsymmetric, convection-dominated forms this preconditioner targets.
@@ -42,14 +159,9 @@ A `BilinearForm` on a dense or CSR backend is converted to `SparseMatrixCSC` fir
 A form on ghost spaces ([`GhostGridSpace`](@ref)) is assembled to its reduced matrix,
 `assemble(a; dirichlet, dirichlet_components)`, and factorised as any other.
 
-Requires [ILUZero.jl](https://github.com/mcovalt/ILUZero.jl); call `using ILUZero`
-before calling this function.
-
 # Examples
 
 ```julia
-using ILUZero
-
 A = assemble(a; dirichlet = :boundary)
 P = ilu_preconditioner(A)
 sol = solve(LinearProblem(A, F), KrylovJL_GMRES(); Pl = P)
@@ -58,24 +170,24 @@ sol = solve(LinearProblem(A, F), KrylovJL_GMRES(); Pl = P)
 uₕ = solve(a, l; dirichlet = bcs, preconditioner = :ilu0, solver = KrylovJL_GMRES())
 ```
 
-See also [`amg_preconditioner`](@ref), [`linear_problem`](@ref), [`assemble`](@ref).
+See also [`ILU0Preconditioner`](@ref), [`ilu0!`](@ref), [`amg_preconditioner`](@ref), [`linear_problem`](@ref), [`assemble`](@ref).
 """
-function ilu_preconditioner(A::AbstractMatrix; kwargs...)
-    return _ilu_preconditioner(A; kwargs...)
+function ilu_preconditioner(A::AbstractMatrix)
+    return _ilu0(_as_csc(A))
 end
 
 function ilu_preconditioner(
-        a::_AnyBilinearForm; dirichlet = nothing,
-        dirichlet_components = nothing, kwargs...
+        a::_AnyBilinearForm; dirichlet = nothing, dirichlet_components = nothing
 )
-    A = _assembled_csc(a; dirichlet = dirichlet, dirichlet_components = dirichlet_components)
-    return _ilu_preconditioner(A; kwargs...)
+    return _ilu0(_assembled_csc(a; dirichlet = dirichlet, dirichlet_components = dirichlet_components))
 end
 
-function _ilu_preconditioner(A; kwargs...)
-    return _ext_fallback(:BrambleILUZeroExt, "ilu_preconditioner", A)
-end
+_ilu0(A) = _throw_unsupported_matrix("ilu_preconditioner", A)
 
-function _ilu_operator(A; kwargs...)
-    return _ext_fallback(:BrambleILUZeroExt, "preconditioner = :ilu0", A)
+function _ilu0(A::SparseMatrixCSC)
+    colptr, rowval, diagptr = _ilu0_setup(A)
+    P = ILU0Preconditioner(
+        size(A, 1), colptr, rowval, similar(nonzeros(A)), diagptr, zeros(Int, size(A, 1))
+    )
+    return _ilu0_factor!(P, nonzeros(A))
 end

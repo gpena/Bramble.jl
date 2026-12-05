@@ -9,8 +9,7 @@ The linear solve `pde_solve`, the sparse direct solvers, and the preconditioners
 geometric multigrid that serve iterative solves. Time integration and the SciML interface
 are in [Scientific computing](../api_sciml.md).
 
-Each backend loads with its package: `AlgebraicMultigrid` for `amg_preconditioner`,
-`ILUZero` for `ilu_preconditioner`, and `SuiteSparse`, `AppleAccelerate`, `MUMPS` or
+Each backend loads with its package: `AlgebraicMultigrid` for `amg_preconditioner`, and `SuiteSparse`, `AppleAccelerate`, `MUMPS` or
 `Sparspak` for the matching direct solver.
 
 ## Linear solve
@@ -34,6 +33,8 @@ amg_preconditioner
 
 ```@docs
 ilu_preconditioner
+ILU0Preconditioner
+ilu0!
 ```
 
 ## Matrix-free preconditioners
