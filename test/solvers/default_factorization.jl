@@ -518,6 +518,7 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         e = element(Wₕ, Dl)
         parent(e) .= d
         for sym in (:spd, :auto, :unsymmetric), (kind, F) in (("Vector", d), ("VectorElement", e))
+
             fact = sparse_factorize(A; sym)
             x = fact \ F
             @test x isa Vector{Dl}
@@ -539,6 +540,7 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         loads = (s, Float32.(s), collect(1:n), complex.(s, c), ComplexF32.(complex.(s, c)),
             1:n, view(collect(1:(2n)), collect(1:2:(2n))), range(0.0f0, 1.0f0; length = n))
         for sym in (:spd, :auto, :unsymmetric), b in loads
+
             fact = sparse_factorize(A; sym)
             @test (fact.fact isa SparseArrays.CHOLMOD.Factor) == (sym !== :unsymmetric)
             ref = ComplexF64.(Matrix(A)) \ ComplexF64.(b)
