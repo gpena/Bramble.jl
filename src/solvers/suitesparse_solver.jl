@@ -335,6 +335,19 @@ function _suitesparse_solve(A::SparseMatrixCSC, F::AbstractVector; sym = :auto, 
     return _form_solve(_suitesparse_factorize, A, F; sym = sym, kwargs...)
 end
 
+# A matrix that is not a `SparseMatrixCSC` lands here and the error names its type.
+function _suitesparse_factorize(A; kwargs...)
+    return _throw_unsupported_matrix("suitesparse_factorize", A)
+end
+
+function _suitesparse_solve(A, ::Any; kwargs...)
+    return _throw_unsupported_matrix("suitesparse_solve", A)
+end
+
+function suitesparse_refactor!(::SuiteSparseFactorization, A)
+    return _throw_unsupported_matrix("suitesparse_refactor!", A)
+end
+
 function factorize(A::SparseMatrixCSC, ::Type{<:SuiteSparseFactorization}; kwargs...)
     return _suitesparse_factorize(A; kwargs...)
 end
