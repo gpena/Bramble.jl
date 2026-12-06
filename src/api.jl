@@ -125,6 +125,7 @@ export gmg_preconditioner, gmg_solve
 
 public KroneckerLinearOperator, MatrixFreeOperator, ode_function
 public RankOneUpdate
+public ILU0Preconditioner, ilu0!
 public AbstractMatrixFreePreconditioner, JacobiPreconditioner, ChebyshevPreconditioner
 public FDMPreconditioner
 public max_eigenvalue_estimate
@@ -136,10 +137,8 @@ public reaction, reaction_density, reaction!, reaction_density!
 public allocate_system_matrix, type_cached_assemble!, evaluate!, assemble_parallel!
 public Semidiscretization, SemidiscretizeRHS
 public mass_matrix, operator_matrix
-public SuiteSparseFactorization, suitesparse_factorize
 public AccelerateFactorization
 public MUMPSFactorization
-public SparspakFactorization
 public sparse_factorize, sparse_refactor!, refactor!
 public DirichletConstraint
 

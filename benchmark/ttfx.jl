@@ -139,20 +139,12 @@ const CASES = TTFXCase[
         "assemble_add!(A, a, 0.5)"
     ),
     TTFXCase(
-        "suitesparse_solve(A, F)",
-        :test,
-        ["SuiteSparse"],
+        "sparse_factorize(A) \\ F",
+        :core,
+        String[],
         250.0,
         "A = assemble(a_spd)\nF = assemble(l)",
-        "Bramble.suitesparse_solve(A, F)"
-    ),
-    TTFXCase(
-        "sparspak_solve(A, F)",
-        :test,
-        ["Sparspak"],
-        200.0,
-        "A = assemble(a_spd)\nF = assemble(l)",
-        "Bramble.sparspak_solve(A, F)"
+        "Bramble.sparse_factorize(A) \\ F"
     ),
     TTFXCase(
         "accelerate_solve(A, F)",
@@ -308,7 +300,7 @@ _core_precompile_cmd(
 ) = `julia --startup-file=no --threads=$threads --project=$tree -e "using Bramble"`
 function _ext_precompile_cmd(tree, threads)
     test_project = joinpath(tree, "test")
-    `julia --startup-file=no --threads=$threads --project=$test_project -e "using Bramble, SuiteSparse, Sparspak, Kronecker, SparseMatricesCSR, Polyester"`
+    `julia --startup-file=no --threads=$threads --project=$test_project -e "using Bramble, Kronecker, SparseMatricesCSR, Polyester"`
 end
 function _case_cmd(tree, case::TTFXCase, threads, script)
     project = _project_for(tree, case)
@@ -355,9 +347,9 @@ function _time_core_precompile(
     )
 end
 
-# Once, informational only: the extra wall time of `using Bramble, SuiteSparse, Sparspak,
-# Kronecker, SparseMatricesCSR` in a depot where core is already compiled (from
-# `_time_core_precompile`'s last run). This call also leaves all four extensions precompiled
+# Once, informational only: the extra wall time of `using Bramble, Kronecker,
+# SparseMatricesCSR` in a depot where core is already compiled (from
+# `_time_core_precompile`'s last run). This call also leaves both extensions precompiled
 # in that depot, so the same depot doubles as the "warm depot" §2 of the contract asks for.
 function _time_ext_precompile(tree::AbstractString, depot::AbstractString, threads::Int)
     env = _depot_env(depot)

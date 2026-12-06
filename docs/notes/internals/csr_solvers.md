@@ -16,13 +16,13 @@ the rest are recorded below as evaluated-and-excluded, with reasons, rather than
 ## What's implemented
 
 **A CSC-conversion fallback, nothing more.** Neither `SparseMatricesCSR.jl` itself nor
-SuiteSparse, MUMPS, Sparspak, or Apple Accelerate define a native `ldiv!`, `factorize`, or
+CHOLMOD/UMFPACK, MUMPS, or Apple Accelerate define a native `ldiv!`, `factorize`, or
 `\` that takes a `SparseMatrixCSR` -- confirmed directly by grepping the installed
 `SparseMatricesCSR.jl` package source (zero such methods). There is no native CSR solve
 path to integrate anywhere in this dependency stack. What `sparse_factorize(A::SparseMatrixCSR)`,
 `pde_solve(A::SparseMatrixCSR, F)`, and `refactor!(fact, A::SparseMatrixCSR)` do instead is
 convert `A` to a `SparseMatrixCSC` and delegate to the existing, unmodified `SparseMatrixCSC`
-methods -- every solver (`:default`/`:suitesparse`, `:accelerate`, `:mumps`, `:sparspak`),
+methods -- every solver (`:default`, `:accelerate`, `:mumps`),
 every symmetry hint, and every keyword `sparse_factorize`/`pde_solve` already support for
 `SparseMatrixCSC` therefore works for `SparseMatrixCSR` for free, with no bespoke CSR-native
 factorization code anywhere.
@@ -65,8 +65,8 @@ accepted a raw `SparseMatrixCSR` and factored it with dense `cholesky` or `lu`
 ### Entry points covered
 
 - `sparse_factorize(A::SparseMatrixCSR; solver = :default, sym = :auto, kwargs...)` --
-  converts, then dispatches through the ordinary `:default`/`:suitesparse`/`:accelerate`/
-  `:mumps`/`:sparspak` branches.
+  converts, then dispatches through the ordinary `:default`/`:accelerate`/`:mumps`
+  branches.
 - `pde_solve(A::SparseMatrixCSR, F::AbstractVector; kwargs...)` -- converts, then reuses
   the `SparseMatrixCSC` method's own `:default` narrowing (Accelerate on macOS for a
   symmetric system, `A \ F` otherwise) and every explicit `solver` choice.
@@ -80,7 +80,7 @@ and "Factorization reuse and refactoring" testsets, the latter running
 out-of-place and in-place forms, the `VectorElement` destination overload, a complex
 right-hand side, every route to a numeric refactorization, and rejection of a dense
 matrix) against a CSR-built Poisson system -- the same contract every other solver
-extension (SuiteSparse, MUMPS, Apple Accelerate, Sparspak) is tested against. A further
+extension (default, MUMPS, Apple Accelerate) is tested against. A further
 testset confirms a dense `Matrix` still raises a `MethodError` from `sparse_factorize` and
 `pde_solve`, and another runs `accelerate_factorize` on a raw CSR matrix.
 
@@ -96,8 +96,8 @@ CSR-built systems instead.
 An implicit ODE solve (`ode_problem`, `ode_function`) is the second route a `SparseMatrixCSR`
 takes into a solver, and it needs the same conversion for a different reason: OrdinaryDiffEq
 allocates its Jacobian and iteration matrix with `similar(jac_prototype)`, forms the
-iteration matrix by broadcasting, and factorizes it through LinearSolve, whose LU, KLU,
-UMFPACK and Sparspak methods throw on a CSR matrix. Handed the CSR prototype, a solve ended
+iteration matrix by broadcasting, and factorizes it through LinearSolve, whose LU, KLU
+and UMFPACK methods throw on a CSR matrix. Handed the CSR prototype, a solve ended
 on an unpreconditioned GMRES or a dense `Matrix` Jacobian, O(n²) per step.
 
 So `_ode_function` passes the prototype and the mass matrix through an internal
@@ -133,7 +133,7 @@ tagged `(#682)`.
 
 The conversion-then-delegate fallback costs about what the CSC solve costs, plus one O(nnz)
 triplet re-layout that is a small fraction of the solve. There is no algorithmic reason for
-CSR to be slower once the matrix reaches an actual solver: SuiteSparse only ever sees a
+CSR to be slower once the matrix reaches an actual solver: CHOLMOD/UMFPACK only ever see a
 `SparseMatrixCSC` either way.
 
 ## Evaluated and excluded
@@ -144,14 +144,13 @@ built; the rest, with reasons:
 - **Pardiso.jl**: requires a proprietary Intel MKL license and is entirely absent from this
   repository -- no `ext/` file, no `[weakdeps]` entry, no `Manifest.toml` entry. Untestable
   here without a license this project does not have.
-- **MUMPS.jl, Apple Accelerate (`AppleAccelerate.jl`), Sparspak.jl**: each is internally
-  `SparseMatrixCSC`-only (confirmed: `mumps_solver.jl`, `accelerate_solver.jl`,
-  `sparspak_solver.jl` all pin their factorize/refactor methods to `A::SparseMatrixCSC`).
-  A "CSR path" for any of them can only ever be convert-then-delegate -- exactly the
-  fallback built here, which already covers all three (and SuiteSparse) uniformly through
-  the `solver` keyword. There is no separate per-backend integration to do.
+- **MUMPS.jl, Apple Accelerate (`AppleAccelerate.jl`)**: both are internally
+  `SparseMatrixCSC`-only (confirmed: `mumps_solver.jl` and `accelerate_solver.jl`
+  pin their factorize/refactor methods to `A::SparseMatrixCSC`).
+  A "CSR path" for either can only convert, then delegate. The fallback built here does
+  that, for both and for the default, through the `solver` keyword. There is no separate per-backend integration to do.
 - **Krylov.jl**: reachable today only indirectly, via `LinearSolve.jl`'s `KrylovJL_CG`/
-  `KrylovJL_GMRES` wrappers -- not a direct dependency of Bramble, and, like AMG/ILUZero,
+  `KrylovJL_GMRES` wrappers -- not a direct dependency of Bramble, and, like AMG and ILU(0),
   an iterative rather than direct solver. Resolvable in principle, out of scope for a
   *direct*-solver issue.
 - **ThreadedSparseCSR.jl**: zero trace in this repository (no `ext/`, no `[weakdeps]`

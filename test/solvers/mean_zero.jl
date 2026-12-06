@@ -110,7 +110,6 @@ end
     @test_throws DimensionMismatch pde_solve(A, F; mean_zero = w[1:(end - 1)])
     @test_throws DimensionMismatch pde_solve(A, F[1:(end - 1)]; mean_zero = w)
     @test_throws DimensionMismatch pde_solve(A[:, 1:(end - 1)], F; mean_zero = w)
-    @test_throws ArgumentError pde_solve(A, F; mean_zero = w, solver = :spqr)
     @test_throws ArgumentError pde_solve(A, F; mean_zero = w, solver = :bogus)
     @test_throws ArgumentError pde_solve(A, F; mean_zero = w, bogus = 1)
 end

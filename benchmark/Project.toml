@@ -16,8 +16,6 @@ SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 SparseConnectivityTracer = "9f842d2f-2579-4b1d-911e-f412cf18a3f5"
 SparseMatricesCSR = "a0a7dd2c-ebf4-11e9-1f05-cf50bc540ca1"
 SparseMatrixColorings = "0a514795-09f3-496d-8182-132a7b665d35"
-Sparspak = "e56a9233-b9d6-4f03-8d0f-1825330902ac"
-SuiteSparse = "4607b0f0-06f3-5cda-b6b1-a6196a1729e9"
 
 [sources]
 Bramble = {path = ".."}

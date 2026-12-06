@@ -5,8 +5,9 @@ import Base: show, first, last, getindex, setindex!, iterate, size, firstindex, 
 
 using SparseArrays: SparseArrays, SparseMatrixCSC, spzeros, rowvals, nonzeros, nzrange, sparse, sparse!
 
-using LinearAlgebra: I, Diagonal, svd, Adjoint, Transpose, factorize
-import LinearAlgebra: mul!, issymmetric, isposdef, ldiv!, Factorization, ×, qr, dot, lu, cholesky, ⋅, norm, ishermitian
+using LinearAlgebra: I, Diagonal, svd, Adjoint, Transpose, Hermitian, cholesky!, lu!, diag, issuccess
+import LinearAlgebra: mul!, issymmetric, isposdef, ldiv!, Factorization, ×, qr, dot, lu, cholesky, ⋅, norm, ishermitian,
+                      factorize
 
 import Base: copy
 using Base: @propagate_inbounds
@@ -131,10 +132,9 @@ include("solvers/gmg_transfer.jl")
 include("solvers/gmg_smoothers.jl")
 include("solvers/gmg_cycles.jl")
 include("solvers/gmg_ghost.jl")
-include("solvers/suitesparse_solver.jl")
+include("solvers/default_factorization.jl")
 include("solvers/accelerate_solver.jl")
 include("solvers/mumps_solver.jl")
-include("solvers/sparspak_solver.jl")
 include("solvers/sparse_solvers.jl")
 include("solvers/pde_solve.jl")
 include("solvers/ghost_gauge.jl")

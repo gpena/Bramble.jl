@@ -29,10 +29,10 @@
 # `adjoint_solve` differentiates `J(κ) = ‖u(κ) - d‖²` with `u = pde_solve(assemble(a(κ)),
 # F)` and `np` free entries of κ. That is the inverse-problem shape, where reverse mode
 # should win as `np` grows. ForwardDiff and PolyesterForwardDiff solve with `solver =
-# :sparspak` and `F` promoted to `eltype(A)`, since the default `\` overflows the stack on
-# a `Dual` sparse matrix. Enzyme goes through its native `pde_solve` rule. ReverseDiff and
-# Mooncake go through the `ChainRulesCore` rrule where they can import it, and are
-# `unsupported` where they cannot.
+# :default` and `F` promoted to `eltype(A)`, which factors the `Float64` values once and
+# solves each partial against that factor. Enzyme goes through its native `pde_solve` rule.
+# ReverseDiff and Mooncake go through the `ChainRulesCore` rrule where they can import it,
+# and are `unsupported` where they cannot.
 #
 # `sparse_jacobian` takes the `AutoSparse` Jacobian of a nonlinear-diffusion residual. Its
 # reference is a colored central FiniteDiff Jacobian on the same known pattern.
@@ -80,7 +80,7 @@ const CHILD_CODE = quote
     using DifferentiationInterface: AutoSparse, AutoForwardDiff, AutoPolyesterForwardDiff,
                                     AutoReverseDiff, AutoMooncake, AutoEnzyme,
                                     AutoFiniteDiff
-    import ForwardDiff, FiniteDiff, Sparspak, Polyester, ChainRulesCore
+    import ForwardDiff, FiniteDiff, Polyester, ChainRulesCore
     import SparseConnectivityTracer, SparseMatrixColorings
     using SparseMatrixColorings: GreedyColoringAlgorithm
 
@@ -127,12 +127,12 @@ const CHILD_CODE = quote
     end
 
     # How the adjoint solve is reached, by backend. `:plain` is the default `\`, used for
-    # the Float64 reference only. `:sparspak` serves `Dual` matrices, whose default `\`
+    # the Float64 reference only. `:default` serves `Dual` matrices, whose plain `\`
     # overflows the stack, and promotes `F` to `eltype(A)`. `:native` is `pde_solve(A, F)`
     # with no keywords, the signature the Enzyme rule and the imported rrules match.
     solve(A, F, ::Val{:plain}) = pde_solve(A, F)
-    solve(A, F, ::Val{:sparspak}) = pde_solve(A, convert(Vector{eltype(A)}, F);
-        solver = :sparspak)
+    solve(A, F, ::Val{:default}) = pde_solve(A, convert(Vector{eltype(A)}, F);
+        solver = :default)
     solve(A, F, ::Val{:native}) = pde_solve(A, F)
 
     function adjoint_problem(policy, m, np, route)
@@ -278,7 +278,7 @@ const CHILD_CODE = quote
             ref = FiniteDiff.finite_difference_gradient(ref_prob.f, ref_prob.x, Val(:central))
             return (measure_gradient(ad, prob.f, prob.x)..., ref)
         elseif workload == "adjoint_solve"
-            route = backend_name in ("ForwardDiff", "PolyesterForwardDiff") ? Val(:sparspak) :
+            route = backend_name in ("ForwardDiff", "PolyesterForwardDiff") ? Val(:default) :
                     Val(:native)
             prob = adjoint_problem(pol, m, np, route)
             note_n(prob.n)
@@ -477,7 +477,7 @@ function build_environment(dir, threads)
         Pkg.add(name = "CpuId")
         Pkg.pin(name = "CpuId", version = "0.3.1")
         Pkg.add(["DifferentiationInterface", "ForwardDiff", "PolyesterForwardDiff",
-            "ReverseDiff", "Mooncake", "Enzyme", "FiniteDiff", "Sparspak",
+            "ReverseDiff", "Mooncake", "Enzyme", "FiniteDiff",
             "SparseConnectivityTracer", "SparseMatrixColorings", "ChainRulesCore",
             "Polyester"])
         try

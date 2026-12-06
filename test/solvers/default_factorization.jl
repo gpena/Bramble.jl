@@ -1,44 +1,43 @@
 # Normally test/runtests.jl includes test/ext/SolverContracts.jl immediately before this
 # file (SolverContracts.jl's own header comment documents that ordering contract), so
 # `Main.ExtSolverContracts` already exists by the time the `using ..ExtSolverContracts`
-# below runs. Included here too, guarded, so `include("test/ext/suitesparse_ext.jl")`
-# also works standalone without double-defining the module when
-# runtests.jl already loaded it.
+# below runs. Included here too, guarded, so
+# `include("test/solvers/default_factorization.jl")` also works standalone without
+# double-defining the module when runtests.jl already loaded it.
 if !isdefined(Main, :ExtSolverContracts)
-    include(joinpath(@__DIR__, "SolverContracts.jl"))
+    include(joinpath(@__DIR__, "..", "ext", "SolverContracts.jl"))
 end
 
-module TestSuiteSparseExt
+module SolversDefaultFactorizationTests
 
 using Test
 using Bramble
-using Bramble: SuiteSparseFactorization, suitesparse_factorize, suitesparse_qr_factorize,
-               suitesparse_qr_solve, suitesparse_refactor!, suitesparse_solve
-using Bramble: change_points!, refactor!, sparse_factorize
+using Bramble: DefaultFactorization, change_points!, refactor!, sparse_factorize, sparse_refactor!
 using LinearAlgebra
 using SparseArrays
-using SuiteSparse
 using ForwardDiff: ForwardDiff
 
-# The direct-solver contract this backend shares with MUMPS, Sparspak and AppleAccelerate
-# lives in test/ext/SolverContracts.jl, which test/runtests.jl includes just before this
-# file. Everything below the contract calls is SuiteSparse's own.
+# The direct-solver contract this backend shares with MUMPS and AppleAccelerate lives in
+# test/ext/SolverContracts.jl, which test/runtests.jl includes just before this file.
+# Everything below the contract calls is the `:default` factorization's own: CHOLMOD and
+# UMFPACK as `SparseArrays` ships them, with no package loaded.
 using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system,
                             poisson_solve_contract, refactor_contract,
                             unsymmetric_refactor_contract, validation_contract
 
-@testset "SuiteSparse extension" begin
+@testset "Default factorization" begin
     @testset "Poisson 1D/2D/3D (sym = :spd)" begin
         poisson_solve_contract(;
             atol = 1.0e-12,
-            solver = :suitesparse,
-            facttype = SuiteSparseFactorization,
+            solver = :default,
+            facttype = DefaultFactorization,
             unified_kwargs = (; sym = :spd),
-            solve = (A, F) -> suitesparse_solve(A, F; sym = :spd),
-            solve_form = (a, l) -> suitesparse_solve(
-                a, l; dirichlet = ZERO_BC, symmetrize = true, sym = :spd
-            ),
-            factorize_form = a -> suitesparse_factorize(a; dirichlet = ZERO_BC)
+            solve = (A, F) -> sparse_factorize(A; sym = :spd) \ F,
+            solve_form = (a, l) -> begin
+                A, F = assemble(a, l; dirichlet = ZERO_BC, symmetrize = true)
+                element(Bramble.trial_space(a), sparse_factorize(A; sym = :spd) \ F)
+            end,
+            factorize_form = a -> sparse_factorize(a; dirichlet = ZERO_BC)
         )
     end
 
@@ -46,11 +45,11 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         cd = convection_diffusion_system(10)
         @test !issymmetric(cd.A)
         @test isapprox(
-            suitesparse_solve(cd.A, cd.F; sym = :unsymmetric), cd.u_ref; atol = 1.0e-12
+            sparse_factorize(cd.A; sym = :unsymmetric) \ cd.F, cd.u_ref; atol = 1.0e-12
         )
 
         # Auto-detection correctly selects unsymmetric LU
-        u_auto = pde_solve(cd.A, cd.F; solver = :suitesparse, sym = :auto)
+        u_auto = pde_solve(cd.A, cd.F; solver = :default, sym = :auto)
         @test isapprox(u_auto, cd.u_ref; atol = 1.0e-12)
     end
 
@@ -61,17 +60,19 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         Au = T + spdiagm(1 => fill(0.3f0, n - 1))
         F = ones(Float32, n)
         for A in (T, Au)
-            u = @inferred pde_solve(A, F; solver = :suitesparse)
+            u = @inferred pde_solve(A, F; solver = :default)
             @test u isa Vector{Float32}
             @test A * u ≈ F atol = 1.0f-5
+            # the kept factorization solves in Float32 too
+            @test sparse_factorize(A) \ F isa Vector{Float32}
             # Float64 data stays Float64, also a Float64 rhs on a Float32 matrix.
-            @test pde_solve(Float64.(A), Float64.(F); solver = :suitesparse) isa Vector{Float64}
-            @test pde_solve(A, Float64.(F); solver = :suitesparse) isa Vector{Float64}
-            @test pde_solve(A, complex.(F); solver = :suitesparse) isa Vector{ComplexF32}
+            @test pde_solve(Float64.(A), Float64.(F); solver = :default) isa Vector{Float64}
+            @test pde_solve(A, Float64.(F); solver = :default) isa Vector{Float64}
+            @test pde_solve(A, complex.(F); solver = :default) isa Vector{ComplexF32}
         end
     end
 
-    # Exercises factorization reuse and suitesparse_refactor!.
+    # Exercises factorization reuse and the `sparse_refactor!` alias.
     @testset "factorization reuse, refactor" begin
         p = poisson_system(Val(2), 8; source = x -> 1.0)
 
@@ -79,17 +80,17 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         refactor_contract(
             p;
             atol = 1.0e-12,
-            solver = :suitesparse,
-            facttype = SuiteSparseFactorization,
+            solver = :default,
+            facttype = DefaultFactorization,
             unified_kwargs = (; sym = :spd),
-            factorize = A -> suitesparse_factorize(A; sym = :spd),
-            backend_refactor! = suitesparse_refactor!
+            factorize = A -> sparse_factorize(A; sym = :spd),
+            backend_refactor! = sparse_refactor!
         )
 
         # UMFPACK: the BilinearForm refactoring routes assemble without symmetrising, so
         # they need the factorization that can legally take that matrix.
         unsymmetric_refactor_contract(
-            p; atol = 1.0e-12, factorize = A -> suitesparse_factorize(A; sym = :unsymmetric)
+            p; atol = 1.0e-12, factorize = A -> sparse_factorize(A; sym = :unsymmetric)
         )
     end
 
@@ -102,55 +103,25 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         # right length still solves correctly; a wrong-length one must error, which is only
         # true if the keyword actually reaches CHOLMOD instead of being silently dropped.
         # On 1.14 the SparseArrays wrapper rejects the length before CHOLMOD sees it.
-        fact_perm = suitesparse_factorize(A; sym = :spd, perm = collect(n:-1:1))
+        fact_perm = sparse_factorize(A; sym = :spd, perm = collect(n:-1:1))
         @test isapprox(fact_perm \ F, p.u_ref; atol = 1.0e-12)
         bad_perm_exc = VERSION >= v"1.14-" ? DimensionMismatch : BoundsError
-        @test_throws bad_perm_exc suitesparse_factorize(A; sym = :spd, perm = [1])
+        @test_throws bad_perm_exc sparse_factorize(A; sym = :spd, perm = [1])
 
         # UMFPACK's `q`: same check on the unsymmetric path.
         A_unsym, F_unsym = assemble(a, p.l; dirichlet = ZERO_BC, symmetrize = false)
-        fact_q = suitesparse_factorize(A_unsym; sym = :unsymmetric, q = collect(n:-1:1))
+        fact_q = sparse_factorize(A_unsym; sym = :unsymmetric, q = collect(n:-1:1))
         @test isapprox(fact_q \ F_unsym, A_unsym \ F_unsym; atol = 1.0e-12)
         bad_q_exc = VERSION >= v"1.14-" ? DimensionMismatch : ArgumentError
-        @test_throws bad_q_exc suitesparse_factorize(A_unsym; sym = :unsymmetric, q = [1])
+        @test_throws bad_q_exc sparse_factorize(A_unsym; sym = :unsymmetric, q = [1])
 
         # UMFPACK's `control`, as `SparseArrays.UMFPACK.get_umfpack_control` returns it: an
         # edited vector must reach the factorization, which keeps its own copy of it.
         control = SparseArrays.UMFPACK.get_umfpack_control(Float64, Int)
         control[SparseArrays.UMFPACK.JL_UMFPACK_IRSTEP] = 3.0
-        fact_ctl = suitesparse_factorize(A_unsym; sym = :unsymmetric, control = control)
+        fact_ctl = sparse_factorize(A_unsym; sym = :unsymmetric, control = control)
         @test fact_ctl.fact.control == control
         @test isapprox(fact_ctl \ F_unsym, A_unsym \ F_unsym; atol = 1.0e-12)
-    end
-
-    # SPQR solves least-squares problems on rectangular systems.
-    @testset "SPQR: least squares" begin
-        p = poisson_system(Val(2), 8; source = x -> 1.0)
-        A, F, u_ref = p.A, p.F, p.u_ref
-
-        # Square system: same answer as the default sparse solve.
-        u_qr = pde_solve(A, F; solver = :spqr)
-        @test isapprox(u_qr, u_ref; atol = 1.0e-10)
-
-        fact = suitesparse_qr_factorize(A)
-        @test isapprox(fact \ F, u_ref; atol = 1.0e-10)
-
-        u_direct = suitesparse_qr_solve(A, F)
-        @test isapprox(u_direct, u_ref; atol = 1.0e-10)
-
-        u_elem = suitesparse_qr_solve(p.a, p.l; dirichlet = ZERO_BC)
-        @test u_elem isa Bramble.VectorElement
-        @test isapprox(parent(u_elem), u_ref; atol = 1.0e-10)
-
-        # Overdetermined least-squares: stack A on top of itself plus noise so the
-        # normal-equations solution differs from an exact solve of the top block.
-        A_ls = [A; A]
-        F_ls = [F; F .+ 1.0e-3]
-        u_ls = suitesparse_qr_solve(A_ls, F_ls)
-        @test length(u_ls) == size(A, 2)
-        # a genuine least-squares residual is orthogonal to A_ls's column space
-        residual = A_ls * u_ls - F_ls
-        @test isapprox(A_ls' * residual, zeros(size(A_ls, 2)); atol = 1.0e-8)
     end
 
     @testset "factorize(a): symmetrize refused" begin
@@ -166,16 +137,16 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         l = form(Wₕ, v -> innerₕ(Rₕ(Wₕ, x -> 1.0), v))
         bc = :boundary => x -> 1.0 + x[1]
         for symmetrize in (true, false)
-            @test_throws ArgumentError suitesparse_factorize(a; dirichlet = bc, symmetrize = symmetrize)
+            @test_throws ArgumentError sparse_factorize(a; dirichlet = bc, symmetrize = symmetrize)
             @test_throws ArgumentError sparse_factorize(
-                a; solver = :suitesparse, dirichlet = bc, symmetrize = symmetrize
+                a; solver = :default, dirichlet = bc, symmetrize = symmetrize
             )
         end
 
         # The plain call still solves, with the Dirichlet data lifted into F by assemble
         A, F = assemble(a, l; dirichlet = bc)
-        @test suitesparse_factorize(a; dirichlet = bc) \ F ≈ Matrix(A) \ F
-        @test sparse_factorize(a; solver = :suitesparse, dirichlet = bc) \ F ≈ Matrix(A) \ F
+        @test sparse_factorize(a; dirichlet = bc) \ F ≈ Matrix(A) \ F
+        @test sparse_factorize(a; solver = :default, dirichlet = bc) \ F ≈ Matrix(A) \ F
     end
 
     @testset "sym = :auto: indefinite and singular" begin
@@ -193,22 +164,22 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         @test minimum(eigvals(Symmetric(Matrix(A_h)))) < 0
         u_ref = Matrix(A_h) \ F_h
 
-        @test isapprox(suitesparse_factorize(A_h) \ F_h, u_ref; atol = 1.0e-10)
-        @test isapprox(sparse_factorize(A_h; solver = :suitesparse) \ F_h, u_ref; atol = 1.0e-10)
-        @test isapprox(pde_solve(A_h, F_h; solver = :suitesparse), u_ref; atol = 1.0e-10)
+        @test isapprox(sparse_factorize(A_h) \ F_h, u_ref; atol = 1.0e-10)
+        @test isapprox(sparse_factorize(A_h; solver = :default) \ F_h, u_ref; atol = 1.0e-10)
+        @test isapprox(pde_solve(A_h, F_h; solver = :default), u_ref; atol = 1.0e-10)
         # `symmetrize = true` no longer forces Cholesky
-        u_form = suitesparse_solve(a_helm, l_helm; dirichlet = ZERO_BC, symmetrize = true)
-        @test isapprox(parent(u_form), u_ref; atol = 1.0e-10)
+        u_form = sparse_factorize(A_h) \ F_h
+        @test isapprox(u_form, u_ref; atol = 1.0e-10)
 
         # Symmetric with a positive diagonal, a zero pivot in the LDLᵀ order: solvable
         M = sparse([1.0 1 0; 1 1 1; 0 1 1])
         b = [1.0, 2.0, 3.0]
-        @test isapprox(suitesparse_factorize(M) \ b, Matrix(M) \ b; atol = 1.0e-12)
+        @test isapprox(sparse_factorize(M) \ b, Matrix(M) \ b; atol = 1.0e-12)
 
         # Singular: the fallback reports it rather than returning a wrong answer
         Sg = sparse([1.0 1; 1 1])
-        @test_throws SingularException suitesparse_factorize(Sg) \ [1.0, 2.0]
-        @test_throws SingularException pde_solve(Sg, [1.0, 2.0]; solver = :suitesparse)
+        @test_throws SingularException sparse_factorize(Sg) \ [1.0, 2.0]
+        @test_throws SingularException pde_solve(Sg, [1.0, 2.0]; solver = :default)
 
         # The Cholesky route stays for a positive definite matrix, on a non-uniform mesh
         Ωn = mesh(domain(S2, :boundary => boundary_symbols(S2)), (9, 7), (true, true))
@@ -217,8 +188,8 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         a_spd = form(Wn, Wn, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)) + innerₕ(u, v))
         l_spd = form(Wn, v -> innerₕ(Rₕ(Wn, x -> 1.0), v))
         A_s, F_s = assemble(a_spd, l_spd; dirichlet = ZERO_BC, symmetrize = true)
-        @test suitesparse_factorize(A_s).sym === :spd
-        @test isapprox(suitesparse_factorize(A_s) \ F_s, Matrix(A_s) \ F_s; atol = 1.0e-12)
+        @test sparse_factorize(A_s).sym === :spd
+        @test isapprox(sparse_factorize(A_s) \ F_s, Matrix(A_s) \ F_s; atol = 1.0e-12)
     end
 
     # A CHOLMOD factorization reads one triangle, so `refactor!` onto an unsymmetric matrix
@@ -245,21 +216,21 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         A2 = SparseMatrixCSC(size(A0)..., copy(SparseArrays.getcolptr(A0)),
             copy(rowvals(A0)), 2 .* nonzeros(A0))
         for sym in (:auto, :spd)
-            fact = suitesparse_factorize(A0; sym)
+            fact = sparse_factorize(A0; sym)
             @test fact.sym === :spd
             u0 = Matrix(A0) \ b
-            @test_throws ArgumentError suitesparse_refactor!(fact, A1)
+            @test_throws ArgumentError sparse_refactor!(fact, A1)
             @test_throws ArgumentError refactor!(fact, A1)
             @test isapprox(fact \ b, u0; rtol = 1.0e-12)
 
             # A Hermitian refactor still works after a refusal
-            @test suitesparse_refactor!(fact, A2) === fact
+            @test refactor!(fact, A2) === fact
             @test isapprox(fact \ b, Matrix(A2) \ b; rtol = 1.0e-12)
         end
 
         # UMFPACK takes the unsymmetric matrix
-        lu_fact = suitesparse_factorize(A0; sym = :unsymmetric)
-        @test suitesparse_refactor!(lu_fact, A1) === lu_fact
+        lu_fact = sparse_factorize(A0; sym = :unsymmetric)
+        @test refactor!(lu_fact, A1) === lu_fact
         @test isapprox(lu_fact \ b, Matrix(A1) \ b; rtol = 1.0e-12)
     end
 
@@ -282,11 +253,11 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         @test rowvals(Ah) == rowvals(A0) && SparseArrays.getcolptr(Ah) == SparseArrays.getcolptr(A0)
         uh, u0 = Matrix(Ah) \ b, Matrix(A0) \ b
 
-        fact = suitesparse_factorize(A0)
+        fact = sparse_factorize(A0)
         @test fact.sym === :spd
-        @test suitesparse_refactor!(fact, Ah) === fact
+        @test refactor!(fact, Ah) === fact
         @test fact.sym === :symmetric
-        @test fact.fact isa SuiteSparse.UMFPACK.UmfpackLU
+        @test fact.fact isa SparseArrays.UMFPACK.UmfpackLU
         @test isapprox(fact \ b, uh; rtol = 1.0e-10)
         x = similar(b)
         ldiv!(x, fact, b)
@@ -302,26 +273,26 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         @test isapprox(fact \ b, uh; rtol = 1.0e-10)
 
         # A positive definite refactor keeps the Cholesky factor
-        fact = suitesparse_factorize(A0)
+        fact = sparse_factorize(A0)
         A2 = SparseMatrixCSC(size(A0)..., copy(SparseArrays.getcolptr(A0)),
             copy(rowvals(A0)), 2 .* nonzeros(A0))
         @test refactor!(fact, A2) === fact
-        @test fact.sym === :spd && fact.fact isa SuiteSparse.CHOLMOD.Factor
+        @test fact.sym === :spd && fact.fact isa SparseArrays.CHOLMOD.Factor
         @test isapprox(fact \ b, Matrix(A2) \ b; rtol = 1.0e-12)
 
         # Explicit :spd: the indefinite refactor throws and the factorization refuses to solve
-        spd = suitesparse_factorize(A0; sym = :spd)
+        spd = sparse_factorize(A0; sym = :spd)
         @test_throws PosDefException refactor!(spd, Ah)
-        @test spd.sym === :spd && spd.fact isa SuiteSparse.CHOLMOD.Factor
+        @test spd.sym === :spd && spd.fact isa SparseArrays.CHOLMOD.Factor
         @test_throws PosDefException spd \ b
         @test refactor!(spd, A0) === spd
         @test isapprox(spd \ b, u0; rtol = 1.0e-12)
 
         # Singular: LU throws, and the failed Cholesky factor stays and refuses to solve
         M0 = sparse([2.0 1; 1 2])
-        sing = suitesparse_factorize(M0)
+        sing = sparse_factorize(M0)
         @test_throws SingularException refactor!(sing, sparse([1.0 1; 1 1]))
-        @test sing.sym === :spd && sing.fact isa SuiteSparse.CHOLMOD.Factor
+        @test sing.sym === :spd && sing.fact isa SparseArrays.CHOLMOD.Factor
         @test_throws PosDefException sing \ [1.0, 2.0]
 
         # UMFPACK widens a Float32 matrix: the fallback keeps the factorization's type
@@ -329,7 +300,7 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
             (sparse(Float32[2 1; 1 2]), sparse(Float32[1 2; 2 1])),
             (sparse(ComplexF32[2 1+im; 1-im 2]), sparse(ComplexF32[1 2+im; 2-im 1]))
         )
-            fc = suitesparse_factorize(A)
+            fc = sparse_factorize(A)
             @test fc.sym === :spd
             @test refactor!(fc, H) === fc
             @test fc.sym === :symmetric
@@ -345,7 +316,7 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
             @test isapprox(y32, ref; rtol = 1.0e-5)
 
             # Built on the indefinite matrix, the fresh fallback solves the same way
-            fresh = suitesparse_factorize(H)
+            fresh = sparse_factorize(H)
             x32 .= 0
             ldiv!(x32, fresh, bt)
             @test isapprox(x32, ref; rtol = 1.0e-5)
@@ -357,7 +328,7 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         # CHOLMOD takes an index type UMFPACK does not: no factorization that stays Cholesky
         # may throw while building the type its refactor falls back to
         A16 = SparseMatrixCSC{Float64, Int16}(A0)
-        f16 = suitesparse_factorize(A16)
+        f16 = sparse_factorize(A16)
         @test f16.sym === :spd
         @test isapprox(f16 \ b, u0; rtol = 1.0e-12)
 
@@ -369,9 +340,9 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         U[i[k], j[k]] += 0.5
         @test !issymmetric(U) && rowvals(U) == rowvals(Ah)
         uu = Matrix(U) \ b
-        refac = suitesparse_factorize(A0)
+        refac = sparse_factorize(A0)
         refactor!(refac, Ah)
-        fresh = suitesparse_factorize(Ah)
+        fresh = sparse_factorize(Ah)
         @test fresh.sym === :symmetric
         for f in (refac, fresh)
             @test refactor!(f, U) === f
@@ -381,12 +352,12 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         end
 
         # The form route assembles without symmetrising, so its matrix is never Hermitian
-        fresh = suitesparse_factorize(Ah)
+        fresh = sparse_factorize(Ah)
         @test refactor!(fresh, a_of(-60.0); dirichlet = ZERO_BC) === fresh
         A60, _ = assemble(a_of(-60.0), l; dirichlet = ZERO_BC)
         @test isapprox(fresh \ b, Matrix(A60) \ b; rtol = 1.0e-10)
         for sym in (:symmetric, :unsymmetric)
-            fe = suitesparse_factorize(Ah; sym)
+            fe = sparse_factorize(Ah; sym)
             @test refactor!(fe, U) === fe
             @test isapprox(fe \ b, Matrix(U) \ b; rtol = 1.0e-10)
         end
@@ -406,20 +377,20 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         b = ComplexF64.(1:n) .+ 0.5im
         u_ref = Matrix(A) \ b
 
-        fact = suitesparse_factorize(A)
+        fact = sparse_factorize(A)
         @test fact.sym === :unsymmetric
         @test isapprox(fact \ b, u_ref; rtol = 1.0e-12)
-        @test isapprox(sparse_factorize(A; solver = :suitesparse) \ b, u_ref; rtol = 1.0e-12)
-        @test isapprox(pde_solve(A, b; solver = :suitesparse), u_ref; rtol = 1.0e-12)
+        @test isapprox(sparse_factorize(A; solver = :default) \ b, u_ref; rtol = 1.0e-12)
+        @test isapprox(pde_solve(A, b; solver = :default), u_ref; rtol = 1.0e-12)
 
         A2 = A + 0.3im * M
-        @test suitesparse_refactor!(fact, A2) === fact
+        @test refactor!(fact, A2) === fact
         @test isapprox(fact \ b, Matrix(A2) \ b; rtol = 1.0e-12)
 
         # A real symmetric positive definite matrix keeps the Cholesky route
         Ar = K + M
-        @test suitesparse_factorize(Ar).sym === :spd
-        @test isapprox(suitesparse_factorize(Ar) \ real(b), Matrix(Ar) \ real(b); rtol = 1.0e-12)
+        @test sparse_factorize(Ar).sym === :spd
+        @test isapprox(sparse_factorize(Ar) \ real(b), Matrix(Ar) \ real(b); rtol = 1.0e-12)
     end
 
     # Complex Hermitian with non-real off-diagonals: `Symmetric(A)` is not Hermitian for a
@@ -434,25 +405,25 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         @test isposdef(Matrix(A))
         b = ComplexF64.(1:n) .+ 0.5im
 
-        fact = suitesparse_factorize(A)
+        fact = sparse_factorize(A)
         @test fact.sym === :spd
         @test isapprox(fact \ b, Matrix(A) \ b; rtol = 1.0e-12)
-        @test isapprox(pde_solve(A, b; solver = :suitesparse), Matrix(A) \ b; rtol = 1.0e-12)
+        @test isapprox(pde_solve(A, b; solver = :default), Matrix(A) \ b; rtol = 1.0e-12)
 
         # CHOLMOD refactor onto another Hermitian positive definite matrix
         A2 = A + 2.0 * sparse(1.0I, n, n) + 0.3 * C
-        @test suitesparse_refactor!(fact, A2) === fact
+        @test refactor!(fact, A2) === fact
         @test isapprox(fact \ b, Matrix(A2) \ b; rtol = 1.0e-12)
 
         # A complex non-Hermitian matrix never reaches CHOLMOD, which would read one triangle
         Cs = sparse(ComplexF64[2 1im; 1im 2])
-        @test_throws ArgumentError suitesparse_factorize(Cs; sym = :spd)
-        @test_throws ArgumentError suitesparse_refactor!(fact, complex.(K) + 0.4im * I)
+        @test_throws ArgumentError sparse_factorize(Cs; sym = :spd)
+        @test_throws ArgumentError refactor!(fact, complex.(K) + 0.4im * I)
 
         # Hermitian indefinite: the Cholesky attempt fails and LU solves it
         B = sparse(ComplexF64[1 3im; -3im 1])
         @test minimum(eigvals(Hermitian(Matrix(B)))) < 0
-        fB = suitesparse_factorize(B)
+        fB = sparse_factorize(B)
         @test fB.sym === :symmetric
         @test isapprox(fB \ ComplexF64[1, 2], Matrix(B) \ ComplexF64[1, 2]; rtol = 1.0e-12)
     end
@@ -477,7 +448,7 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         u2 = A2 \ rhs    # dense LU: not the sparse code under test
         @test !(assemble(a1; dirichlet = bc) \ rhs ≈ u2)
 
-        fact = sparse_factorize(a1; solver = :suitesparse, dirichlet = bc)
+        fact = sparse_factorize(a1; solver = :default, dirichlet = bc)
         @test refactor!(fact, a2; dirichlet = bc) === fact
         @test fact \ rhs ≈ u2 rtol = 1e-10
     end
@@ -505,7 +476,7 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
             ref = Matrix(A) \ F
             for sym in (:spd, :auto, :unsymmetric)
                 fact = sparse_factorize(A; sym)
-                @test (fact.fact isa SuiteSparse.CHOLMOD.Factor) == (sym !== :unsymmetric)
+                @test (fact.fact isa SparseArrays.CHOLMOD.Factor) == (sym !== :unsymmetric)
                 load() = (Fₑ = element(Wₕ); parent(Fₑ) .= F; Fₑ)
 
                 @test pde_solve(fact, load()) ≈ ref rtol = 1.0e-10
@@ -532,45 +503,139 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         end
     end
 
+    # `fact \ F` is `pde_solve(fact, F)` on the default factorization, so a `Dual` load, as a
+    # `Vector` or a `VectorElement`, is split into its parts instead of reaching
+    # `convert(Vector{Float64}, ...)` (gpena/Bramble.jl#1469). The oracle is the dense solve of
+    # the value and of each partial.
+    @testset "Dual load: \\ is pde_solve" begin
+        n = 12
+        A = spdiagm(-1 => -ones(n - 1), 0 => 3.0 .+ (1:n) ./ n, 1 => -ones(n - 1))
+        Dl = ForwardDiff.Dual{:t, Float64, 2}
+        v, p1, p2 = sin.(1:n), cos.(1:n), (1:n) ./ n
+        d = [Dl(v[i], ForwardDiff.Partials((p1[i], p2[i]))) for i in 1:n]
+        Wₕ = gridspace(mesh(domain(interval(0.0, 1.0)), n, false))
+        @test ndofs(Wₕ) == n
+        e = element(Wₕ, Dl)
+        parent(e) .= d
+        for sym in (:spd, :auto, :unsymmetric), (kind, F) in (("Vector", d), ("VectorElement", e))
+
+            fact = sparse_factorize(A; sym)
+            x = fact \ F
+            @test x isa Vector{Dl}
+            @test ForwardDiff.value.(x) ≈ Matrix(A) \ v rtol = 1.0e-10
+            @test ForwardDiff.partials.(x, 1) ≈ Matrix(A) \ p1 rtol = 1.0e-10
+            @test ForwardDiff.partials.(x, 2) ≈ Matrix(A) \ p2 rtol = 1.0e-10
+            @test x == pde_solve(fact, F)
+        end
+    end
+
+    # CHOLMOD solves in place only a load of the factor's own element type, so a `Float32`,
+    # `Int` or complex load on a real factor ended in a `MethodError` (gpena/Bramble.jl#1468).
+    # Oracle: the complex dense `\` of the assembled matrix.
+    @testset "ldiv!: load of another element type" begin
+        n = 12
+        A = spdiagm(-1 => -ones(n - 1), 0 => 3.0 .+ (1:n) ./ n, 1 => -ones(n - 1))
+        s, c = sin.(1:n), cos.(1:n)
+        # CHOLMOD's `\` takes only a strided load: a range and an indexed view must be copied.
+        loads = (s, Float32.(s), collect(1:n), complex.(s, c), ComplexF32.(complex.(s, c)),
+            1:n, view(collect(1:(2n)), collect(1:2:(2n))), range(0.0f0, 1.0f0; length = n))
+        for sym in (:spd, :auto, :unsymmetric), b in loads
+
+            fact = sparse_factorize(A; sym)
+            @test (fact.fact isa SparseArrays.CHOLMOD.Factor) == (sym !== :unsymmetric)
+            ref = ComplexF64.(Matrix(A)) \ ComplexF64.(b)
+            b0 = copy(b)
+            x = zeros(promote_type(Float64, eltype(b)), n)
+            @test ldiv!(x, fact, b) === x
+            @test x ≈ ref rtol = 1.0e-10
+            @test b == b0
+            # An `Int` load cannot hold its solution, nor a range any value.
+            (eltype(b) <: Integer || b isa AbstractRange) && continue
+            @test ldiv!(fact, b) === b
+            @test b ≈ ref rtol = (real(eltype(b)) === Float32 ? 1.0e-5 : 1.0e-10)
+        end
+    end
+
+    # CHOLMOD's in-place `ldiv!` ignores a stride: a `Float64` view with stride 2 was solved
+    # from the wrong entries and written between its own (gpena/Bramble.jl#1475). The entries
+    # between the view's own hold 7.0 and must keep it. Oracle: the dense `\`.
+    @testset "ldiv!: strided Float64 load or output" begin
+        n = 12
+        A = spdiagm(-1 => -ones(n - 1), 0 => 4ones(n), 1 => -ones(n - 1))
+        s = sin.(1:n)
+        ref = Matrix(A) \ s
+        interleaved() = (v = fill(7.0, 2n); v[1:2:(2n)] .= s; v)
+        for sym in (:auto, :spd)
+            fact = sparse_factorize(A; sym)
+            @test fact.fact isa SparseArrays.CHOLMOD.Factor
+            # strided `b`, plain `x`
+            bs = interleaved()
+            x = zeros(n)
+            @test ldiv!(x, fact, view(bs, 1:2:(2n))) === x
+            @test x ≈ ref rtol = 1.0e-10
+            @test bs == interleaved()
+            # strided `x`, plain `b`
+            xs = fill(7.0, 2n)
+            x = view(xs, 1:2:(2n))
+            @test ldiv!(x, fact, copy(s)) === x
+            @test x ≈ ref rtol = 1.0e-10
+            @test all(==(7.0), view(xs, 2:2:(2n)))
+            # strided `b`, two-argument
+            bs = interleaved()
+            b = view(bs, 1:2:(2n))
+            @test ldiv!(fact, b) === b
+            @test b ≈ ref rtol = 1.0e-10
+            @test all(==(7.0), view(bs, 2:2:(2n)))
+        end
+    end
+
     # A `Dual` matrix has no UMFPACK or CHOLMOD method and used to end in a bare
-    # `StackOverflowError`. `pde_solve` factors the values, so it is the supported route.
+    # `StackOverflowError`. With ForwardDiff loaded `sparse_factorize` routes a `Dual` matrix
+    # to its own kept factorization, so the wrapper's element-type check is called directly
+    # for it, and through `sparse_factorize` with `BigFloat`, which no extension takes.
     @testset "Dual matrix refused" begin
         n = 12
         A = spdiagm(0 => fill(4.0, n), 1 => fill(-1.0, n - 1), -1 => fill(-1.2, n - 1))
         D = ForwardDiff.Dual{:t, Float64, 1}
-        Ad = SparseMatrixCSC(
-            A.m, A.n, A.colptr, A.rowval, ForwardDiff.Dual{:t}.(A.nzval, 0.5 .* A.nzval)
-        )
+        err = try
+            Bramble._check_eltype(D)
+            nothing
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test occursin(string(D), err.msg)
+        @test occursin("pde_solve", err.msg)
+
+        Ab = SparseMatrixCSC{BigFloat}(A)
         for sym in (:auto, :spd, :unsymmetric)
             err = try
-                suitesparse_factorize(Ad; sym)
+                sparse_factorize(Ab; sym)
                 nothing
             catch e
                 e
             end
             @test err isa ArgumentError
-            @test occursin(string(D), err.msg)
+            @test occursin(string(BigFloat), err.msg)
             @test occursin("pde_solve", err.msg)
-            @test occursin("Sparspak", err.msg)
         end
-        @test_throws ArgumentError suitesparse_solve(Ad, ones(n))
         # An element type that converts to a machine float keeps its path, `Rational` and
         # `Float16` included.
-        @test suitesparse_factorize(Float16.(A)) \ ones(Float16, n) isa Vector{Float16}
+        @test sparse_factorize(Float16.(A)) \ ones(Float16, n) isa Vector{Float16}
         Ar = SparseMatrixCSC{Rational{Int}}(round.(Int, A) .// 1)
-        xr = suitesparse_factorize(Ar) \ ones(Rational{Int}, n)
+        xr = sparse_factorize(Ar) \ ones(Rational{Int}, n)
         @test xr isa Vector{Float64}
         @test maximum(abs, Ar * xr .- 1) < 1.0e-12
-        @test suitesparse_factorize(Float32.(A)) \ ones(Float32, n) isa Vector{Float32}
-        @test suitesparse_factorize(ComplexF64.(A)) \ ones(ComplexF64, n) isa Vector{ComplexF64}
+        @test sparse_factorize(Float32.(A)) \ ones(Float32, n) isa Vector{Float32}
+        @test sparse_factorize(ComplexF64.(A)) \ ones(ComplexF64, n) isa Vector{ComplexF64}
     end
 
     @testset "Error handling & validation" begin
         validation_contract(
             poisson_system(Val(1), 5; source = x -> 1.0);
-            factorize = suitesparse_factorize,
-            backend_refactor! = suitesparse_refactor!,
-            invalid_sym_solve = (A, F) -> suitesparse_solve(A, F; sym = :invalid_sym)
+            factorize = sparse_factorize,
+            backend_refactor! = sparse_refactor!,
+            invalid_sym_solve = (A, F) -> sparse_factorize(A; sym = :invalid_sym) \ F
         )
     end
 end

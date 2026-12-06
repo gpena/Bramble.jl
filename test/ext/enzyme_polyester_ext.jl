@@ -18,7 +18,6 @@ using ForwardDiff
 using LinearAlgebra: mul!
 using Polyester
 using Random
-using Sparspak
 import DifferentiationInterface as DI
 using ..TestUtils: _have
 
@@ -679,8 +678,8 @@ function _dense_functional(policy)
 end
 
 # Workload 2: the misfit of `pde_solve` of the diffusion system against data, in the 16
-# nodal values `idx` of the coefficient. `fd` is the same misfit solved by Sparspak, the oracle's
-# route, since ForwardDiff does not go through the default solver.
+# nodal values `idx` of the coefficient. Under `CpuSerial` ForwardDiff differentiates it too:
+# `pde_solve` factors the primal matrix once and solves each partial against that factor.
 function _pde_inverse(policy)
     W = gridspace(EnzymePolicyCases._mesh(policy))
     n = ndofs(W)
@@ -699,9 +698,7 @@ function _pde_inverse(policy)
     kap = p -> (κ = zeros(eltype(p), n); copyto!(κ, κ0); κ[idx] .= p; κ)
     d = pde_solve(sys(κ0 .* [1 + 0.3 * cos(0.11k) for k in 1:n]), F)
     f = p -> sum(abs2, pde_solve(sys(kap(p)), F) .- d)
-    fd = p -> (A = sys(kap(p)); sum(abs2, pde_solve(A, convert(Vector{eltype(A)}, F);
-        solver = :sparspak) .- d))
-    return f, fd, κ0[idx]
+    return f, κ0[idx]
 end
 
 # A DI `AutoEnzyme` in `mode` with runtime activity, the function annotated `ann`.
@@ -737,11 +734,11 @@ function _dense_errors()
         plain = plain)
 end
 
-# The relative error of workload 2's reverse gradient against the Sparspak misfit's.
+# The relative error of workload 2's reverse gradient against ForwardDiff's under `CpuSerial`.
 function _pde_errors()
-    f, _, x = _pde_inverse(CpuPolyester())
-    _, fd, _ = _pde_inverse(CpuSerial())
-    ref = ForwardDiff.gradient(fd, x)
+    f, x = _pde_inverse(CpuPolyester())
+    f0, _ = _pde_inverse(CpuSerial())
+    ref = ForwardDiff.gradient(f0, x)
     return _relerr(DI.gradient(f, _auto(Enzyme.Reverse, Enzyme.Const), x), ref)
 end
 

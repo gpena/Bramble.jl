@@ -139,7 +139,7 @@ const SIDE_CODE = quote
         if workload == "dense_gradient"
             return dense_problem(pol, m, np), dense_problem(Serial(), m, np)
         elseif workload == "adjoint_solve"
-            route = backend_name == "ForwardDiff" ? Val(:sparspak) : Val(:native)
+            route = backend_name == "ForwardDiff" ? Val(:default) : Val(:native)
             return adjoint_problem(pol, m, np, route),
             adjoint_problem(Serial(), m, np, Val(:plain))
         end

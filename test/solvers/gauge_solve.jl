@@ -219,9 +219,6 @@ end
     @test_throws DimensionMismatch pde_solve(A, F; gauge = Z, mean_zero = w[1:(end - 1)])
     @test_throws DimensionMismatch pde_solve(A, F[1:(end - 1)]; gauge = Z)
     @test_throws DimensionMismatch pde_solve(A[:, 1:(end - 1)], F; gauge = Z[1:(end - 1), :])
-    @test_throws ArgumentError pde_solve(A, F; gauge = Z, solver = :spqr)
-    @test_throws ArgumentError pde_solve(A, F; gauge = Z, solver = :sparspak)
-    @test_throws ArgumentError pde_solve(A, F; gauge = Z, mean_zero = w, solver = :sparspak)
     @test_throws ArgumentError pde_solve(A, F; gauge = Z, solver = :bogus)
     @test_throws ArgumentError pde_solve(A, F; gauge = Z, bogus = 1)
     # the border is indefinite: a symmetric `A` keeps the symmetric (pivoting) route only
@@ -234,22 +231,20 @@ end
 # The backends loaded in this session, then (slow group) a child on the test project that
 # loads every backend the environment has, under a time limit: it loads the environment
 # (about 75 s) and then solves, and a solver that never returns fails the test, naming that
-# solver, instead of blocking the suite (gpena/Bramble.jl#1201). `:sparspak` refuses a gauge
-# (see refusals).
+# solver, instead of blocking the suite (gpena/Bramble.jl#1201).
 @testset "Gauged solve: each solver backend" begin
     Random.seed!(783)
     Ω = random_mesh(11, (interval(0.0, 1.0), interval(0.0, 2.0)), (6, 7))
     W = gridspace(Ω; ghosts = :boundary)
     A = assemble(form(W, W, Δform))
     loaded = filter(((s, ext),) -> Base.get_extension(Bramble, ext) !== nothing,
-        [(:suitesparse, :BrambleSuiteSparseExt), (:mumps, :BrambleMUMPSExt),
-            (:accelerate, :BrambleAppleAccelerateExt)])
+        [(:mumps, :BrambleMUMPSExt), (:accelerate, :BrambleAppleAccelerateExt)])
     for solver in (:default, first.(loaded)...)
         check_gauged(A, W, npoints(Ω); solver = solver)
     end
     if WITH_SLOW_TESTS
         code = raw"""
-        using Bramble, LinearAlgebra, SparseArrays, Random, SuiteSparse, MUMPS
+        using Bramble, LinearAlgebra, SparseArrays, Random, MUMPS
         "accelerate" in ARGS && @eval using AppleAccelerate
         Random.seed!(784)
         Bramble._seed_mesh1d_rng!(11)
@@ -269,7 +264,7 @@ end
         end
         """
         project = dirname(something(Base.active_project()))
-        child_solvers = [:default, :suitesparse, :mumps, (WITH_ACCELERATE ? (:accelerate,) : ())...]
+        child_solvers = [:default, :mumps, (WITH_ACCELERATE ? (:accelerate,) : ())...]
         cmd = `$(Base.julia_cmd()) --project=$project --startup-file=no --threads=1 -e $code $child_solvers`
         r = child_output(cmd; timeout = 600)
         lines = split(r.out, '\n'; keepempty = false)

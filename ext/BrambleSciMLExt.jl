@@ -203,8 +203,7 @@ entries are the space's [`ndofs`](@ref), not the mesh's points. The keywords are
 - `preconditioner`: `:amg` to precondition an iterative `solver` with
   [`amg_preconditioner`](@ref) (requires
   [AlgebraicMultigrid.jl](https://github.com/JuliaLinearAlgebra/AlgebraicMultigrid.jl)),
-  `:ilu0` for [`ilu_preconditioner`](@ref) (requires
-  [ILUZero.jl](https://github.com/mcovalt/ILUZero.jl); a better fit than `:amg` for
+  `:ilu0` for [`ilu_preconditioner`](@ref) (a better fit than `:amg` for
   unsymmetric, convection-dominated forms, see [`ilu_preconditioner`](@ref)), an
   already-built object with `ldiv!` to use as-is, or `nothing` (default) for none. Passed as
   `LinearSolve`'s `Pl` -- a `LinearProblem`'s own `Pl`/`Pr` keywords are not honoured by its
@@ -274,11 +273,10 @@ end
 # `preconditioner` is resolved here rather than inside `_linear_problem` -- a `LinearProblem`
 # built with `Pl`/`Pr` in its own keywords does not actually reach a Krylov algorithm's
 # solve; only a `Pl` given to `solve` itself does, verified against `LinearSolve` directly.
-# `:amg`/`:ilu0` reach AMG/ILU(0) through `Bramble._amg_operator`/`Bramble._ilu_operator`,
-# `BrambleAlgebraicMultigridExt`/`BrambleILUZeroExt`'s fallback-idiom counterparts to
-# `_amg_preconditioner`/`_ilu_preconditioner` (solvers/amg_preconditioner.jl,
-# solvers/ilu_preconditioner.jl) -- this extension calls them without ever depending on
-# `AlgebraicMultigrid`/`ILUZero` itself. `prob.A` is CSR on a `csr_backend()` mesh, which
+# `:amg` reaches AMG through `Bramble._amg_operator` (`BrambleAlgebraicMultigridExt`'s
+# fallback-idiom counterpart to `_amg_preconditioner`, solvers/amg_preconditioner.jl) without
+# this extension depending on `AlgebraicMultigrid`; `:ilu0` calls `Bramble.ilu_preconditioner`.
+# `prob.A` is CSR on a `csr_backend()` mesh, which
 # neither takes, so a `Symbol` preconditioner is built from its `SparseMatrixCSC` copy.
 _preconditioner_operator(::Nothing, ::AbstractMatrix) = nothing
 function _preconditioner_operator(preconditioner::Symbol, A::AbstractMatrix)
@@ -286,7 +284,7 @@ function _preconditioner_operator(preconditioner::Symbol, A::AbstractMatrix)
     if preconditioner === :amg
         return Bramble._amg_operator(A)
     elseif preconditioner === :ilu0
-        return Bramble._ilu_operator(A)
+        return Bramble.ilu_preconditioner(A)
     else
         throw(
             ArgumentError("Unknown preconditioner: $preconditioner. Expected :amg, :ilu0, or nothing."),

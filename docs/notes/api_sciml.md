@@ -6,7 +6,7 @@ As they stood. The headings and `@docs` blocks stay on the published page.
 
 `pde_solve(A, F)` is `A \ F` under a name `ChainRulesCore.rrule` can attach an adjoint rule
 to -- no source-level AD tool, forward or reverse, can differentiate through `\`
-itself, since it dispatches into compiled BLAS/SuiteSparse code. `assemble`/`dirichlet_bc!`
+itself, since it dispatches into compiled BLAS/CHOLMOD code. `assemble`/`dirichlet_bc!`
 are already reverse-mode-differentiable on their own (see the
 [automatic differentiation tutorial](tutorials/autodiff.md)), so wrapping only this one
 function is enough to differentiate an entire `θ -> assemble(a(θ), l(θ); dirichlet = θ) ->
@@ -49,11 +49,11 @@ amg_preconditioner
 algebraic multigrid failing to converge on an unsymmetric, convection-dominated system
 (diffusion `1e-2` against unit advection, `ruge_stuben` capped at 2000 GMRES iterations
 without converging) -- AMG assumes something close to an M-matrix, which strong advection
-breaks. `ILUZero.jl`'s zero-fill incomplete LU (ILU(0)) does not share that assumption: on
+breaks. Zero-fill incomplete LU (ILU(0)) does not share that assumption: on
 the same system, GMRES took 18 iterations against 179 unpreconditioned, at a fraction of
 AMG's setup cost, since ILU(0) reuses `A`'s own sparsity pattern with no fill-in parameter to
 tune. `ilu_preconditioner` mirrors [`amg_preconditioner`](@ref)'s shape, but returns an
-object with `ldiv!` directly -- `ILUZero.ilu0` needs no `aspreconditioner`-style wrapping the
+object with `ldiv!` directly -- `ilu_preconditioner` needs no `aspreconditioner`-style wrapping the
 way an AMG hierarchy does. `solve(a::BilinearForm, l::LinearForm; ...)` takes
 `preconditioner = :ilu0` the same way it takes `:amg`.
 
@@ -63,8 +63,6 @@ M-matrix-like assumption holds. ILU(0) is the better default for unsymmetric,
 convection-dominated forms, where AMG is this issue's own worked counter-example for why it
 should not be the only option offered -- see [`amg_preconditioner`](@ref) for the elliptic
 case.
-
-Requires [ILUZero.jl](https://github.com/mcovalt/ILUZero.jl).
 
 ```@docs
 ilu_preconditioner

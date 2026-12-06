@@ -39,7 +39,6 @@ using SparseArrays: SparseArrays, SparseMatrixCSC
                            SparseStatusOk,
                            SparseSymbolicFactorOptions,
                            _libsparse_throw,
-                           _REFACTOR_SYM,
                            _refactor_family
 
     mutable struct ConcreteAccelerateFactorization{T} <: AccelerateFactorization{T}
@@ -49,7 +48,7 @@ using SparseArrays: SparseArrays, SparseMatrixCSC
         # `checked` marks an `:auto` factorization, which `_aa_singular` tests once per
         # factorization and per `refactor!`. `failure` holds the exception of a failed
         # `refactor!` of any kind until one succeeds, and later solves rethrow it as
-        # SuiteSparse's throw; testing it costs one branch per solve.
+        # the default solver's throw; testing it costs one branch per solve.
         checked::Bool
         failure::Union{Nothing, Exception}
     end
@@ -336,7 +335,17 @@ using SparseArrays: SparseArrays, SparseMatrixCSC
     end
 
     # AppleAccelerate 0.7.0's `_sparse_refactor!`, one method per `_SparseRefactor*`
-    # symbol, with the workspace above.
+    # symbol, with the workspace above. The symbols are libSparse's own names; 0.7 kept
+    # them in a private table that 0.8 dropped, so the table is built here.
+    const _REFACTOR_SYM = Dict(
+        (T, family) => Symbol(:_SparseRefactor, family, :_, suffix)
+    for (T, suffix) in (
+        (Float32, :Float), (Float64, :Double),
+        (ComplexF32, :Complex_Float), (ComplexF64, :Complex_Double)
+    ) for family in (:Symmetric, :Hermitian, :QR, :LU)
+    if family !== :Hermitian || T <: Complex
+    )
+
     for ((T, family), sym) in _REFACTOR_SYM
         @eval function _aa_sparse_refactor!(
                 fact::Base.RefValue{SparseOpaqueFactorization{$T}}, matrix::SparseMatrix{$T},
@@ -516,11 +525,20 @@ using SparseArrays: SparseArrays, SparseMatrixCSC
         return X
     end
 
-    function Base.:\(fact::ConcreteAccelerateFactorization, b::AbstractVector)
+    function _aa_backslash(fact::ConcreteAccelerateFactorization, b::AbstractVector)
         _aa_assert_usable(fact)
         T = promote_type(eltype(fact), eltype(b))
         return _aa_solve!(fact.aa_fact, copyto!(similar(b, T, size(b)), b))
     end
+
+    # `fact \ F` is `pde_solve(fact, F)`: a `Dual` load is split into its parts there, which a
+    # direct call of `_aa_backslash` does not do. The generic `pde_solve(::Factorization, F)`
+    # calls `\`, so this method must not.
+    function Bramble.pde_solve(fact::ConcreteAccelerateFactorization, F::AbstractVector)
+        return Bramble._solve_by_parts(b -> _aa_backslash(fact, b), F)
+    end
+
+    Base.:\(fact::ConcreteAccelerateFactorization, b::AbstractVector) = Bramble.pde_solve(fact, b)
 
     function Bramble.accelerate_refactor!(fact::ConcreteAccelerateFactorization, A::SparseMatrixCSC)
         Bramble._check_refactor_size(A, fact.dim)

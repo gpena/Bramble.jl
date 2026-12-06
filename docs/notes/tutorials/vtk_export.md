@@ -119,8 +119,9 @@ four steps as one dataset with a working time slider, each at its own recorded `
 `0.1` and `0.3` a step apart, `0.3` and `1.0` much further, exactly as given. Passing
 `append = true` adds further steps to an existing collection instead of overwriting it.
 
-A `SciMLBase` solution -- what solving an [`ode_problem`](@ref) with `OrdinaryDiffEq` hands
-back -- has a one-call shorthand instead of a hand-written loop:
+The solution of an [`ode_problem`](@ref) has a one-call shorthand instead of a hand-written
+loop. Any `sol` with `sol.t`, `sol.u` and `sol(t)` works, so no solver package has to be
+loaded by the exporter:
 
 ```@example vtk
 using OrdinaryDiffEqBDF
@@ -141,6 +142,21 @@ sol = solve(prob, FBDF())
 export_vtk(joinpath(mktempdir(), "solution"), Wₕt, sol)                    # every saved step
 export_vtk(joinpath(mktempdir(), "solution"), Wₕt, sol; times = 0:0.1:1.0) # interpolated
 nothing # hide
+```
+
+Extra `name => data` pairs after `sol` are written beside the solution at every step. A
+function is called as `f(t, uₕ)` for a derived field; anything else is written unchanged:
+
+```julia
+export_vtk(joinpath(mktempdir(), "solution"), Wₕt, sol,
+    "f" => fₕ, "twice" => (t, uₕ) -> 2 .* parent(uₕ))
+```
+
+On a composite space, `name` is a string for one vector field or a tuple with one string per
+component for one scalar field each:
+
+```julia
+export_vtk(joinpath(mktempdir(), "solution"), Wₕ, sol; name = ("ux", "uy"))
 ```
 
 `Wₕt` (not just the mesh) is what turns each raw solution vector back into a properly shaped

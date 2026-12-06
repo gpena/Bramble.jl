@@ -1,20 +1,19 @@
-module ExtILUZeroExtTests
+module ExtILUPreconditionerTests
 
 using Test
 using Bramble
-using ILUZero: ILUZero, ILU0Precon
+using Bramble: ILU0Preconditioner
 using SciMLBase: LinearProblem, solve
 using LinearSolve: KrylovJL_GMRES
 using LinearAlgebra: ldiv!, norm, issymmetric
 using SparseMatricesCSR: SparseMatrixCSR
 
-# BrambleILUZeroExt: `ilu_preconditioner` builds the ILU(0) factorization
-# (solvers/ilu_preconditioner.jl explains the `_`-prefixed fallback idiom), and
-# `BrambleSciMLExt`'s `preconditioner = :ilu0` reaches the same object through `solve`. What
-# is checked here: the factorization from a plain matrix and from a `BilinearForm` agree, the
-# result has a working `ldiv!`, `preconditioner = :ilu0` in `solve` reaches the right answer,
-# and -- the point of #244/#255 -- GMRES needs far fewer iterations on a convection-dominated
-# system with ILU(0) than without, unlike AMG, which does not converge there at all.
+# The factors of `ilu_preconditioner` are tested against dense references in
+# test/solvers/ilu_preconditioner.jl. This file covers what needs LinearSolve and SciMLBase,
+# where `BrambleSciMLExt`'s `preconditioner = :ilu0` reaches the same object through `solve`:
+# the matrix and `BilinearForm` methods agree, `ldiv!` works, `preconditioner = :ilu0` reaches
+# the right answer, and GMRES needs far fewer iterations on a convection-dominated system with
+# ILU(0) than without (#244, #255). AMG does not converge there at all.
 #
 # `Bramble.domain`/`Bramble.mesh`/`Bramble.element` are qualified throughout for the reason
 # meshes_ext.jl gives: every ext file is included into the same `Main`, and other ext test
@@ -59,21 +58,21 @@ function _gmres_iters(a, l, bcs; preconditioned::Bool)
     return sol.iters
 end
 
-@testset "BrambleILUZeroExt" begin
+@testset "ILU(0) preconditioner" begin
     a, l, bcs = _convection_diffusion_2d(40)
     A, F = assemble(a, l; dirichlet = bcs, symmetrize = false)
     @test !issymmetric(A)
 
     @testset "ilu: matrix and form methods agree" begin
         P_matrix = ilu_preconditioner(A)
-        @test P_matrix isa ILU0Precon
+        @test P_matrix isa ILU0Preconditioner
 
         # `assemble(a; dirichlet = ...)` alone does not symmetrize (solvers/amg_preconditioner.jl
         # documents why `BilinearForm` methods here match that default) -- for an already
         # unsymmetric convection-dominated form the two matrices coincide exactly.
         P_form = ilu_preconditioner(a; dirichlet = :boundary)
         A_unsym = assemble(a; dirichlet = :boundary)
-        @test P_form.l_nzval == ilu_preconditioner(A_unsym).l_nzval
+        @test P_form.nzval == ilu_preconditioner(A_unsym).nzval
     end
 
     @testset "ilu: preconditioner supports ldiv!" begin
@@ -92,10 +91,7 @@ end
         ldiv!(P, b)
         @test b ≈ y
 
-        # Regression: a `VectorElement` destination used to hit a method ambiguity between
-        # `ILUZero`'s own `ldiv!(::AbstractVector, ::ILU0Precon, ::AbstractVector)` and
-        # Bramble's `ldiv!(::VectorElement, ::Factorization, ::AbstractVector)`, since
-        # `ILU0Precon <: Factorization`.
+        # A `VectorElement` destination is an `AbstractVector`, so it takes the same method.
         uₕ_pc = element(Bramble.trial_space(a))
         @test ldiv!(uₕ_pc, P, x) === uₕ_pc
         @test parent(uₕ_pc) ≈ y
@@ -119,7 +115,7 @@ end
         @test parent(uₕ_none)≈expected atol=1e-6 rtol=1e-6
     end
 
-    # A `csr_backend()` form assembles a `SparseMatrixCSR`, which ILUZero does not take: both
+    # A `csr_backend()` form assembles a `SparseMatrixCSR`, which the factorization does not take directly: both
     # entry points convert it, and match the CSC run on the same uniform mesh (uniform so
     # the two meshes are point-identical).
     @testset "ilu: CSR backend form" begin
@@ -128,10 +124,9 @@ end
         @test assemble(a_csr; dirichlet = :boundary) isa SparseMatrixCSR
 
         P_csr = ilu_preconditioner(a_csr; dirichlet = :boundary)
-        @test P_csr isa ILU0Precon
+        @test P_csr isa ILU0Preconditioner
         P_csc = ilu_preconditioner(a_csc; dirichlet = :boundary)
-        @test P_csr.l_nzval == P_csc.l_nzval
-        @test P_csr.u_nzval == P_csc.u_nzval
+        @test P_csr.nzval == P_csc.nzval
 
         u_csr = solve(a_csr, l_csr; dirichlet = bcs_csr, solver = KrylovJL_GMRES(),
             preconditioner = :ilu0, reltol = 1e-12, abstol = 1e-14)

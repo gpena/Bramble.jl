@@ -57,9 +57,20 @@ function Bramble._export_vtk_collection(f::Function, filename::AbstractString; a
     end
 end
 
+# The stand-in solution of the precompile workload below: `sol.t`, `sol.u` and `sol(t)` are
+# all the solution method of `export_vtk` (src/exporters/vtk_export.jl) reads, and no solver
+# package is available at this dependency level to integrate anything.
+struct _PrecompileSolution
+    t::Vector{Float64}
+    u::Vector{Vector{Float64}}
+end
+(sol::_PrecompileSolution)(t) = sol.u[1] .+ t .* (sol.u[2] .- sol.u[1])
+
 # Warms `export_vtk` (the public entry point calling `_export_vtk` above) for a 1D and a 2D
 # mesh, writing to a scratch directory removed once precompilation finishes. Only reachable
 # once `WriteVTK` is loaded, so only this extension's own precompile pass reaches it.
+# The solution method is warmed once per method, saved steps and `times`, which covers both
+# branches of `_step_times` and `_step_state`.
 if Bramble.PRECOMPILE_WORKLOAD
     @setup_workload begin
         Ωₕ1 = mesh(domain(interval(0.0, 1.0)), 5, true)
@@ -68,6 +79,7 @@ if Bramble.PRECOMPILE_WORKLOAD
         W2 = gridspace(Ωₕ2)
         u1 = Rₕ(W1, x -> x[1])
         u2 = Rₕ(W2, x -> x[1] * x[2])
+        sol = _PrecompileSolution([0.0, 1.0], [collect(parent(u2)), 2 .* parent(u2)])
 
         @compile_workload begin
             mktempdir() do dir
@@ -80,6 +92,9 @@ if Bramble.PRECOMPILE_WORKLOAD
                         pvd[t] = (joinpath(dir, "pc3_$i"), Ωₕ2, "u" => uₜ)
                     end
                 end
+
+                export_vtk(joinpath(dir, "pc4"), W2, sol, "k" => u2, "tu" => (t, uₕ) -> t .* parent(uₕ))
+                export_vtk(joinpath(dir, "pc5"), W2, sol; times = (0.0, 0.5, 1.0))
             end
         end
     end

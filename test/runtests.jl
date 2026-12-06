@@ -264,6 +264,10 @@ if __bramble_with_unit_tests
 
         if TestUtils.in_shard("rest")
             include("solvers/runtests.jl")
+            # The default factorization's tests share the contract the `ext` group's
+            # direct-solver files use, so the contract loads here when `ext` has not.
+            isdefined(Main, :ExtSolverContracts) || include("ext/SolverContracts.jl")
+            include("solvers/default_factorization.jl")
             include("exporters/runtests.jl")
         end
 
@@ -407,12 +411,12 @@ end
 
 if __bramble_with_ext_backends
     @testset verbose=true "Package extensions" begin
-        # The contract the four direct-solver backend files share, loaded before them and
+        # The contract the direct-solver backend files share, loaded before them and
         # reached as `using ..ExtSolverContracts: ...`. The guard lives here rather than
         # inside those modules: an `include` executed inside one of them would define
-        # `TestSuiteSparseExt.ExtSolverContracts`, which `using ..ExtSolverContracts` would
-        # not then resolve to. Same shape as the `TestUtils` guards in the subsystem
-        # runtests.jl files.
+        # `SolversDefaultFactorizationTests.ExtSolverContracts`, which
+        # `using ..ExtSolverContracts` would not then resolve to. Same shape as the
+        # `TestUtils` guards in the subsystem runtests.jl files.
         isdefined(Main, :ExtSolverContracts) || include("ext/SolverContracts.jl")
 
         if TestUtils.in_shard("ext-solvers")
@@ -420,15 +424,13 @@ if __bramble_with_ext_backends
             include("ext/meshes_ext.jl")
             include("ext/sciml_ext.jl")
             include("ext/algebraicmultigrid_ext.jl")
-            include("ext/iluzero_ext.jl")
-            include("ext/suitesparse_ext.jl")
+            include("ext/ilu_preconditioner_ext.jl")
             # Off macOS it checks the refusals; on macOS it needs a working AppleAccelerate.
             (TestUtils.WITH_ACCELERATE || !Sys.isapple()) &&
                 include("ext/appleaccelerate_ext.jl")
             include("ext/mumps_ext.jl")
-            include("ext/sparspak_ext.jl")
             # The `ForwardDiff.Dual` route of `pde_solve` (BrambleForwardDiffExt): the primal
-            # factored once for every partial. Sparspak and SuiteSparse above load its oracles.
+            # factored once for every partial. Its oracle is a dense `lu` of the `Dual` matrix.
             include("ext/forwarddiff_ext.jl")
             # The memory-scaling milestone's own backend/operator extensions (v3.3.0 plan S3.1,
             # S5.2, S7.2): SparseMatrixCSR assembly and the Kronecker.jl fast-diagonalisation
@@ -499,6 +501,14 @@ if __bramble_with_grids
         # stencil and D x shape grids; loads Polyester
         @testset "ext/polyester_ext.jl" begin
             include("ext/polyester_ext.jl")
+        end
+        # policy x type x dimension grids of the ghost backends
+        @testset "ghost/backends.jl" begin
+            include("ghost/backends.jl")
+        end
+        # the ghost-assembly cases outside the cover
+        @testset "form/ghost_assembly.jl" begin
+            include("form/ghost_assembly.jl")
         end
     end
 end

@@ -15,8 +15,7 @@ using ..TestUtils: WITH_SLOW_TESTS, WITH_3D_TESTS, TEST_DIMS, _nonuniform_points
                    MockDeviceMatrix, MockDeviceVector
 using ..SpaceVectorElementsTests: setup_test_grid
 
-include("kronecker_oracle.jl")
-using .KroneckerOracle: kronecker_operator_matrix, difference_shift, ⊗, _Eye, shift
+using ..TestUtils.KroneckerOracle: kronecker_operator_matrix, difference_shift, ⊗, _Eye, shift
 
 # Backward difference operators
 backward_ops(::Val{1}) = (diff₋ₓ, D₋ₓ)
