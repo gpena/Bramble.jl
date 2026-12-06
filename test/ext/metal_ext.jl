@@ -412,6 +412,31 @@ else
         @test !is_uniform(Ω2(2))
     end
 
+    # A mesh with one point (#1044): the metrics are built by the device kernels and compared
+    # bitwise with the host's, at build time and after `set_points!` to one point.
+    @testset "one-point device mesh matches host" begin
+        metrics(Ω) = map(f -> Array(f(Ω)), (points, half_points, spacings, half_spacings))
+        for (lo, hi, n) in ((0.5f0, 0.5f0, 1), (0.5f0, 0.5f0, 7), (0.0f0, 1.0f0, 1)), unif in (true, false)
+            Ω_host = mesh(domain(interval(lo, hi)), n, unif; backend = backend(Float32))
+            Ω_dev = mesh(domain(interval(lo, hi)), n, unif; backend = metal_backend())
+            @test npoints(Ω_host) == 1
+            @test npoints(Ω_dev) == 1
+            mh, md = metrics(Ω_host), metrics(Ω_dev)
+            for k in 1:4
+                @test md[k] == mh[k]
+            end
+
+            # A device vector on the device mesh, a host vector on the host one.
+            set_points!(Ω_host, Float32[0.25f0])
+            set_points!(Ω_dev, MtlVector(Float32[0.25f0]))
+            mh, md = metrics(Ω_host), metrics(Ω_dev)
+            @test mh[1] == Float32[0.25f0]
+            for k in 1:4
+                @test md[k] == mh[k]
+            end
+        end
+    end
+
     # Condition markers on device meshes match the host.
     @testset "device mesh markers (#309)" begin
         b = metal_backend()
