@@ -34,7 +34,9 @@ scripts sit beside it in `s11/`. Line numbers below are the base's.
   safepoint, the guard swallows the interrupt and the call ends in an `ErrorException`
   after a serial rerun (20 of 20 guarded trials). Deferring the signal across the join
   (candidate (a)) gave a clean `InterruptException` and left nothing behind in all 150 of
-  its trials.
+  its trials. It costs lag: when the work sits in the worker and the host's band is short,
+  the exception waits for the sweep to end, a median 0.86 to 1.06 s after the signal
+  against 0.01 s today.
 
 ## 1. The capture table
 
@@ -99,9 +101,11 @@ bytes come one call further in. A capturing closure arrives as a `_SlotRef`, whi
 
 The fix is to type every `@_task` argument on its own parameter (`a::T_a where T_a`), as
 the prototype does. That fix is independent of the merge: it would remove the 128 B and
-160 B on the base as well. Inside Bramble only `backend_profile.jl` and the tests hand
-`_sweep_for!` a bare closure. `Rₕ!` and `avgₕ!` wrap theirs in `_RₕKernel` or
-`_AvgKernel`, which are not `Function`s.
+160 B on the base as well. But nothing in `src/` reaches these bytes. `Rₕ!` and `avgₕ!`
+wrap their closures in `_RₕKernel` or `_AvgKernel`, and `backend_profile.jl:79` passes a
+`_ProfileKernel`. All three are plain structs, not `Function`s, and the profile sweep
+allocates 0 B on the base. So the typed `@_task` only helps user or test code that calls
+the private sweeps with a bare function.
 
 ### Where the two-line merge's bytes come from
 
@@ -326,11 +330,20 @@ ns across launches on every tree, too noisy to price anything. With a safepoint 
 (a) turns the 20 `ErrorException`s above into clean interrupts 0.7 to 0.8 s after the
 signal (the rest of the sweep), with no serial rerun.
 
-It makes nothing less interruptible than today. A kernel without safepoints already waits
-for the host's band. With five SIGINTs during a 23 s sweep, (a) threw at `sigatomic_end`
-once the sweep ended, as the base threw in the join (6 runs, 7 on the base). A kernel
-that never returns blocks the join under every policy, since signals reach only the host
-and the host waits for the worker. One condition: `sigatomic_end` must run on every exit,
+The price is lag when the work sits in the worker and the host's band is short. Today
+SIGINT lands in the join, a median 0.01 s after the signal in the host-light runs (0.01 s
+on the slot and erased paths, 0.02 s on bands, 0.01 s when bands was rerun). Under (a)
+the clean exception comes only when the sweep ends: 0.99, 0.86 and 1.06 s. With a 6 s
+worker band and one SIGINT at 1.5 s, the base throws at 1.55 s and (a) at 6.05 s. A
+worker that never returns is never interrupted under (a). The base throws early in that
+case, but the worker keeps running and Polyester keeps it reserved. When the host's own
+band is the long one, the two wait alike: with five SIGINTs during a 23 s sweep of a
+kernel without safepoints, (a) threw at `sigatomic_end` once the sweep ended, as the base
+threw in the join (6 runs, 7 on the base).
+
+For that lag, (a) buys a clean `InterruptException` on every path, no reserved worker, no
+leaked or unretired slot, no `ErrorException` after a serial rerun, and no host unwinding
+while the worker still runs. One condition: `sigatomic_end` must run on every exit,
 or SIGINT stays deferred for the rest of the task. The guarded loops cannot throw. The
 unguarded ones (`_batch_run_bands!`, `_batch_dot`, `_batch_dot_masked`, `_batch_broadcast!`,
 `_batch_kron_lines!`, `_batch_csr_spmv!`) would need `Base.disable_sigint`, which wraps the
@@ -344,22 +357,26 @@ there is no slot path, and (b) is the erased path as it is today.
 
 ## 5. What a merge deletes
 
-From `ext/BramblePolyesterExt.jl` (base line counts, code and comments):
+From `ext/BramblePolyesterExt.jl`, as the prototype's diff counts them (`git diff`, code
+and comments). A block that is rewritten rather than removed counts only its changed lines,
+so a row can delete fewer lines than its base range holds.
 
-| what | lines |
-|---|---|
-| The slot table: its header comment, `_Slots`, `_SlotRef`, `_SlotTable`, `_SLOT_TYPES` (256), `_SLOT_LOCK`, `_SLOT_TABLE`, `_SLOTS`, `_slots_id`, `_register_slots`, `_claim` (64 slots per type), `_release`, `_retire`, `_take(::_SlotRef)`, `_handed`, `_slot_types`, `_slots_quiescent`, `_quiescent`, `__init__` (`:294-446`) | 153 |
-| Whole-kernel fill runners: `_Lin`, `_Cart`, `_cover`, `_full`, `_Slabs`, `_whole_slab!`, `_whole_part!`, `_cover_run!`, `_batch_for_cover!`, `_slabs_run!`, `_batch_for_whole!` (`:650-719`) | 70 |
-| Per-index fill: `_for_one!`, `_each_run!`, the old `_batch_for_each!` (`:739-759`) | 21, replaced by 22 |
-| Whole-kernel and per-index scatter: `_scatter_range!`, `_scatter_whole_slab!`, `_scatter_whole_part!`, `_scatter_cover_run!`, `_scatter_slabs_run!`, `_batch_scatter_whole!`, `_scatter_one!`, `_scatter_each_run!`, the old `_batch_scatter_each!` (`:787-855`) | 69, replaced by 22 |
-| The encoder (`:578-625`) | 48, replaced by 73 |
-| The two routing lines (`:556`, `:860`) | 2 |
+| what (base lines) | deleted | added |
+|---|---|---|
+| The slot table: its header comment, `_Slots`, `_SlotRef`, `_SlotTable`, `_SLOT_TYPES` (256), `_SLOT_LOCK`, `_SLOT_TABLE`, `_SLOTS`, `_slots_id`, `_register_slots`, `_claim` (64 slots per type), `_release`, `_retire`, `_take(::_SlotRef)`, `_handed`, `_slot_types`, `_slots_quiescent`, `_quiescent`, `__init__` (`:294-446`) | 153 | 0 |
+| Whole-kernel fill runners: `_Lin`, `_Cart`, `_cover`, `_full`, `_Slabs`, `_whole_slab!`, `_whole_part!`, `_cover_run!`, `_batch_for_cover!`, `_slabs_run!`, `_batch_for_whole!` (`:650-719`) | 70 | 0 |
+| Whole-kernel and per-index scatter: `_scatter_range!`, `_scatter_whole_slab!`, `_scatter_whole_part!`, `_scatter_cover_run!`, `_scatter_slabs_run!`, `_batch_scatter_whole!`, `_scatter_one!`, `_scatter_each_run!`, the old `_batch_scatter_each!` (`:787-855`) | 62 | 13 |
+| The encoder: the `_U` struct, `_Raw`'s `setindex!`, and `_enc`/`_dec` rewritten as generated code (`_enc_type`, `_enc_expr`, `_dec_expr`, `_enc_value`, `_vptr`, `_Keep`) in place of `_enc_heap`, `_enc_field`, `_enc_field_heap` and `_enc_fields`; `_Obj`, `_Fields` and `_Raw` stay (`:583-625`) | 22 | 49 |
+| Per-index fill: `_for_one!`, `_each_run!`, the old `_batch_for_each!` (`:739-759`) | 13 | 15 |
+| `@_task` arguments typed one by one (`:274-277`) | 1 | 7 |
+| The two routing lines (`:556`, `:860`) | 2 | 0 |
+| `_take(k)` moved beside `_Opaque` (`:146`) | 1 | 2 |
+| total | 324 | 86 |
 
-The prototype's diff is 86 lines added and 324 deleted. The file goes from 1292 to 1054
-lines, from 17 `@batch` loops to 11 and from 11 `@_task`s to 7. The six loops that go
-(`_cover_run!`, `_slabs_run!`, `_each_run!` and their scatter twins) were typed on the
-kernel's handle, so each new whole kernel compiled Polyester code. Outside the file, a
-merge deletes the "slot exhaustion falls back" testset
+The file goes from 1292 to 1054 lines, from 17 `@batch` loops to 11 and from 11
+`@_task`s to 7. The six loops that go (`_cover_run!`, `_slabs_run!`, `_each_run!` and their
+scatter twins) were typed on the kernel's handle, so each new whole kernel compiled
+Polyester code. Outside the file, a merge deletes the "slot exhaustion falls back" testset
 (`test/ext/polyester_ext.jl:1600-1680`), the slot wording in
 `benchmark/polyester_closures.jl` (`:17`, `:29`, `:86`), the slot paragraphs of the
 extension's header (`:70-83`) and the helper names at
@@ -400,8 +417,10 @@ Today the outcome depends on where the signal lands. In the join, Polyester's wo
 reserved for the rest of the session. After the join, a slot leaks without being retired.
 In a guarded band, the call reruns serially and ends in an `ErrorException` that blames the
 kernel. In an unguarded band, the host unwinds while the worker still runs. Under (a), all
-150 trials gave a clean `InterruptException` right after the join, with no reserved worker
-and no leaked slot, at 0 B and about 1 ns per call. Users lose nothing they have today. A
-kernel without safepoints already cannot be interrupted before the host's band ends, and a
-kernel that never returns blocks the join under every policy. If the user keeps the slots,
+150 trials gave a clean `InterruptException` once the sweep ended, with no reserved worker
+and no leaked slot, at 0 B and about 1 ns per call. Users do lose a prompt interrupt when
+the work sits in the worker and the host's band is short. Today the exception arrives a
+median 0.01 s after the signal. Under (a) it waits for the sweep to end, 0.86 to 1.06 s in
+these runs, and never comes if the worker never returns. The base's early exception leaves
+that worker running and reserved for the rest of the session. If the user keeps the slots,
 (a) applies unchanged, with `_release` called before `sigatomic_end`.
