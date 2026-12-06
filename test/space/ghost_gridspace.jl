@@ -158,6 +158,29 @@ mass(u, v) = innerₕ(u, v)
         @test typeof(gridspace(Ωₕ; ghosts = ())) == typeof(gridspace(Ωₕ))
     end
 
+    # #964: the space stores the plain space of its physical mesh, built with the weights
+    # the padded space is built from, and the three-argument constructor makes the same.
+    @testset "Stored physical space (#964)" begin
+        Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 2.0)), (5, 7), (false, false))
+        W = gridspace(Ωₕ)
+        for Wg in (gridspace(Ωₕ; ghosts = :boundary), gridspace(Ωₕ; ghosts = (:xmin,)))
+            @test Wg.physical isa Bramble.ScalarGridSpace
+            @test mesh(Wg.physical) === Ωₕ
+            @test typeof(Wg.physical) == typeof(W)
+            @test weights(Wg.physical, Innerh()) == weights(W, Innerh())
+            @test weights(Wg.physical, Innerplus()) == weights(W, Innerplus())
+            E, d = closure(Wg)
+            W3 = GhostGridSpace(padded_space(Wg), E, d)
+            @test typeof(W3) == typeof(Wg)
+            @test weights(W3.physical, Innerh()) == weights(W, Innerh())
+        end
+        Wg = gridspace(Ωₕ; ghosts = :boundary)
+        ug = element(Wg, 1.0)
+        e = Bramble._physical_element(:snorm₁ₕ, ug)
+        @test space(e) === Wg.physical
+        @test e == ug[1:npoints(Ωₕ)]
+    end
+
     @testset "Refusals" begin
         Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 2.0)), (5, 7), (false, false))
         @test_throws ArgumentError gridspace(Ωₕ; ghosts = "xmin")

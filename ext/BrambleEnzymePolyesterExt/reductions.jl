@@ -1,19 +1,19 @@
 # reductions.jl: Enzyme rules for the `CpuPolyester` reductions `_batch_dot` and
-# `_batch_dot_masked` (ext/BramblePolyesterExt.jl). Each hook has a plain-weight method and a
-# `SeparableWeights` method; each rule takes `Duplicated` or `BatchDuplicated` arguments, the
-# width from `EnzymeRules.width(config)`.
+# `_batch_dot_masked` (ext/BramblePolyesterExt.jl), whose weight is a `SeparableWeights`. Each
+# rule takes `Duplicated` or `BatchDuplicated` arguments, the width from
+# `EnzymeRules.width(config)`.
 #
 # The value is z = Σᵢ conj(uᵢ) wᵢ vᵢ over the indices the mask keeps (all of them without a
 # mask). Every derivative loop runs in `@batch` bands over the linear indices, and each band
 # writes only its own entries. A forward band sums its share of every lane's tangent into its
-# own row of `partials`, in one `@batch`. A reverse band adds into ū, v̄ and a plain w̄ at its
-# own indices, in one `@batch`. A `SeparableWeights` weight is the product of its factors, so
-# its factor cotangents are gathered over the slice of the grid each factor index owns: one
-# `@batch` per factor, a band of that factor's index per task. The forward tangent of such a
-# weight is the product rule applied at each index, in the same band as the others.
+# own row of `partials`, in one `@batch`. A reverse band adds into ū and v̄ at its
+# own indices, in one `@batch`. The weight is the product of its factors, so its factor
+# cotangents are gathered over the slice of the grid each factor index owns: one `@batch` per
+# factor, a band of that factor's index per task. Its forward tangent is the product rule
+# applied at each index, in the same band as the others.
 #
-# A `SeparableWeights` weight whose factors are active gets factor shadows; an inactive factor
-# of an active weight gets a zero tangent, and its gathered cotangent is dropped.
+# A weight whose factors are active gets factor shadows; an inactive factor of an active
+# weight gets a zero tangent, and its gathered cotangent is dropped.
 #
 # The conjugations follow Enzyme's rules for `conj`: ū += conj(z̄) w v, v̄ += z̄ u conj(w),
 # w̄ += z̄ u conj(v). For real data these are the plain products. The harness is real, so
@@ -22,9 +22,7 @@
 const _DotFn = typeof(Bramble._batch_dot)
 const _MaskedDotFn = typeof(Bramble._batch_dot_masked)
 
-# The weight at linear index `i`: an entry of a vector, or the product of the factors at the
-# index's `CartesianIndex` for a `SeparableWeights` (`cart` is `nothing` for a vector).
-@inline _weight_at(w::AbstractVector, ::Nothing, i) = @inbounds w[i]
+# The weight at linear index `i`: the product of the factors at the index's `CartesianIndex`.
 @inline function _weight_at(w::Bramble.SeparableWeights, cart::CartesianIndices, i)
     return _factor_product(w.factors, @inbounds cart[i])
 end
@@ -39,7 +37,6 @@ end
     return ((word >> ((i - 1) & 63)) & 0x1) != 0
 end
 
-@inline _geometry(::AbstractVector) = nothing
 @inline _geometry(w::Bramble.SeparableWeights) = CartesianIndices(w.dims)
 
 @inline _mask_value(::Nothing) = nothing
@@ -54,12 +51,9 @@ end
         Val(D)))
 end
 
-# The weight's tangent term at index `i` of `s + ui dw vi`: a vector shadow's entry, the
-# factor product rule, or nothing when the weight is inactive.
+# The weight's tangent term at index `i` of `s + ui dw vi`: the factor product rule, or
+# nothing when the weight is inactive.
 @inline _dw_term(s, ::Nothing, w, cart, ui, vi, i, ::Type{T}) where {T} = s
-@inline function _dw_term(s, dw::AbstractVector, w, cart, ui, vi, i, ::Type{T}) where {T}
-    return muladd(ui * T(dw[i]), vi, s)
-end
 @inline function _dw_term(s, dfs::Tuple, w::Bramble.SeparableWeights, cart, ui, vi, i,
         ::Type{T}) where {T}
     return muladd(ui * T(_factor_tangent_at(dfs, w.factors, cart[i])), vi, s)
@@ -108,7 +102,7 @@ function _dot_tangents(uval, wval, vval, mask, dus, dws, dvs, ::Val{W}, ::Type{T
     return ntuple(k -> sum(view(partials, :, k)), Val(W))
 end
 
-# One band's adjoint of one lane: ū, v̄ and a plain w̄ at the kept indices of band `b`.
+# One band's adjoint of one lane: ū and v̄ at the kept indices of band `b`.
 @noinline function _adjoint_band!(u, w, cart, v, du, dw, dv, mask, z, n::Int, nb::Int, b::Int,
         ::Type{T}) where {T}
     zt = T(z)
@@ -119,7 +113,6 @@ end
         wi = T(_weight_at(w, cart, i))
         du === nothing || (du[i] += conj(zt) * wi * vi)
         dv === nothing || (dv[i] += zt * ui * conj(wi))
-        dw isa AbstractVector && (dw[i] += zt * ui * conj(vi))
     end
     return nothing
 end
@@ -194,8 +187,7 @@ end
     return map((df, f) -> df === f ? zeros(T, length(f)) : df, s.factors, w.factors)
 end
 
-# The weight's shadow in each lane: a vector's, or the factor shadows of a `SeparableWeights`.
-@inline _weight_shadows(w::Annotation{<:AbstractVector}, ::Val{W}, ::Type{T}) where {W, T} = _lanes(w, Val(W))
+# The weight's shadow in each lane: the factor shadows.
 @inline function _weight_shadows(w::Annotation{<:Bramble.SeparableWeights}, ::Val{W},
         ::Type{T}) where {W, T}
     return map(s -> _factor_shadows(s, w.val, T), _lanes(w, Val(W)))
@@ -252,26 +244,6 @@ function _reverse_dot(config, dret, tape, u, w, v, mask)
     return nothing
 end
 
-# The plain-weight methods of `_batch_dot`.
-function EnzymeRules.forward(config::FwdConfig, func::Const{_DotFn}, ::Type,
-        u::Annotation{<:AbstractVector}, w::Annotation{<:AbstractVector},
-        v::Annotation{<:AbstractVector})
-    return _forward_dot(config, :_batch_dot, func, u, w, v, nothing)
-end
-
-function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_DotFn}, ::Type,
-        u::Annotation{<:AbstractVector}, w::Annotation{<:AbstractVector},
-        v::Annotation{<:AbstractVector})
-    return _augmented_dot(config, :_batch_dot, func, u, w, v, nothing)
-end
-
-function EnzymeRules.reverse(config::RevConfig, func::Const{_DotFn}, dret, tape,
-        u::Annotation{<:AbstractVector}, w::Annotation{<:AbstractVector},
-        v::Annotation{<:AbstractVector})
-    _reverse_dot(config, dret, tape, u, w, v, nothing)
-    return (nothing, nothing, nothing)
-end
-
 # The `SeparableWeights` methods of `_batch_dot`.
 function EnzymeRules.forward(config::FwdConfig, func::Const{_DotFn}, ::Type,
         u::Annotation{<:AbstractVector}, w::Annotation{<:Bramble.SeparableWeights},
@@ -290,26 +262,6 @@ function EnzymeRules.reverse(config::RevConfig, func::Const{_DotFn}, dret, tape,
         v::Annotation{<:AbstractVector})
     _reverse_dot(config, dret, tape, u, w, v, nothing)
     return (nothing, nothing, nothing)
-end
-
-# The plain-weight methods of `_batch_dot_masked`.
-function EnzymeRules.forward(config::FwdConfig, func::Const{_MaskedDotFn}, ::Type,
-        u::Annotation{<:AbstractVector}, w::Annotation{<:AbstractVector},
-        v::Annotation{<:AbstractVector}, mask::Annotation)
-    return _forward_dot(config, :_batch_dot_masked, func, u, w, v, mask)
-end
-
-function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_MaskedDotFn}, ::Type,
-        u::Annotation{<:AbstractVector}, w::Annotation{<:AbstractVector},
-        v::Annotation{<:AbstractVector}, mask::Annotation)
-    return _augmented_dot(config, :_batch_dot_masked, func, u, w, v, mask)
-end
-
-function EnzymeRules.reverse(config::RevConfig, func::Const{_MaskedDotFn}, dret, tape,
-        u::Annotation{<:AbstractVector}, w::Annotation{<:AbstractVector},
-        v::Annotation{<:AbstractVector}, mask::Annotation)
-    _reverse_dot(config, dret, tape, u, w, v, mask)
-    return (nothing, nothing, nothing, nothing)
 end
 
 # The `SeparableWeights` methods of `_batch_dot_masked`.

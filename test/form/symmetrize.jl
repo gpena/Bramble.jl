@@ -296,18 +296,11 @@ using ..TestUtils: _tri, _nonuniform_points
     end
 
     @testset "Constraint method sharing" begin
-        # `EvaluatedDomainMarkers` holds the original alongside a timestamp, so it is a
-        # distinct type, but it answers `conditions`, `label` and `identifier`
-        # identically, and applying a condition never needs to tell the two apart. There
-        # used to be two byte-identical methods, one per type.
+        # `tb(t)` is a `DomainMarkers` like `tb`, and `dirichlet_bc!` writes its values at t.
         tb = dirichlet_constraints(
             Ωₕ, interval(0.0, 1.0), :bottom => ((x, t) -> t * x[1] + 1)
         )
         ev = tb(0.5)
-        @test ev isa Bramble.EvaluatedDomainMarkers
-
-        @test which(dirichlet_bc!, Tuple{Vector{Float64}, typeof(Ωₕ), typeof(tb), Symbol}) ===
-              which(dirichlet_bc!, Tuple{Vector{Float64}, typeof(Ωₕ), typeof(ev), Symbol})
 
         v = zeros(n)
         dirichlet_bc!(v, Ωₕ, ev, :bottom)

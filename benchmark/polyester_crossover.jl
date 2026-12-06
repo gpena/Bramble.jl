@@ -73,14 +73,14 @@
 # ## Workload 4's table is not a threading comparison -- read this before the table
 #
 # `assemble_parallel!` (`src/assembly/bilinear.jl`) always takes the band-coloured
-# sweep (`_assemble_bilinear_parallel_core!`), regardless of `trial_space`'s
-# own policy: `_effective_parallel_policy` (`src/assembly/bilinear_execution.jl:510-513`)
-# coerces `CpuSerial` to `CpuThreaded` on exactly this path, so there is no
-# space you can hand `assemble_parallel!` that makes it run the *sweep*
-# single-threaded. What this script's "serial (ms)" column measures instead
-# is `assemble!` on a `Serial()` space, which takes a completely different
-# code path -- `_assemble_bilinear_core_cached!`, the record/replay cache --
-# not the sweep run with one worker. So the "serial" vs "threads"/"batch"
+# sweep (`_assemble_bilinear_cached!` with `_ThreadedReplay()`), regardless of
+# `trial_space`'s own policy: `_effective_parallel_policy`
+# (`src/utils/linear_algebra.jl`) coerces `CpuSerial` to `CpuThreaded` on exactly
+# this path, so there is no space you can hand `assemble_parallel!` that makes
+# it run the *sweep* single-threaded. What this script's "serial (ms)" column
+# measures instead is `assemble!` on a `Serial()` space, which takes the serial
+# replay (`_assemble_bilinear_cached!` with `_SerialReplay()`), not the sweep
+# run with one worker. So the "serial" vs "threads"/"batch"
 # columns below compare two *algorithms*, not the same algorithm at two
 # thread counts, and "no crossover found" for this row means precisely:
 # *the band-coloured sweep, even at 4 threads, never gets fast enough to
@@ -568,8 +568,8 @@ function main()
         _out("=== assemble_parallel! core ===")
         _out(
             "NOT a threading comparison: \"serial\" is the cached-replay algorithm " *
-            "(assemble!/_assemble_bilinear_core_cached!), \"threads\"/\"batch\" are the " *
-            "band-coloured sweep (_assemble_bilinear_parallel_core!) -- a different " *
+            "(assemble!, _SerialReplay()), \"threads\"/\"batch\" are the " *
+            "band-coloured sweep (_ThreadedReplay()) -- a different " *
             "algorithm, always run even from a CpuSerial trial_space " *
             "(_effective_parallel_policy coerces it to CpuThreaded). See the header section " *
             "\"Workload 4's table is not a threading comparison\" before reading this table.",

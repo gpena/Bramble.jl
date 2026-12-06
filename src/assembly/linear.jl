@@ -863,7 +863,7 @@ end
 @inline _dirichlet_probed_eltype(::Nothing, space, components, T) = T
 
 function _dirichlet_probed_eltype(
-        dirichlet_conditions::ConstraintMarkers, space, components, T
+        dirichlet_conditions::DomainMarkers, space, components, T
 )
     leaves = _leaves_of(space)
     _validate_dirichlet_components(components, length(leaves))
@@ -1371,48 +1371,23 @@ end
 @inline (p::_LinearPoint)(I) = _scatter_linear_point!(
     p.b, p.sp, p.term, I, p.lin_indices, p.mesh_markers, p.offset, p.α)
 
-@inline _sweep_bands!(policy, p::_LinearPoint, ax, bidx, nbands::Int, rest) = _sweep_linear_band_colour!(
+@inline _sweep_bands!(policy::CpuPolyester, p::_LinearPoint, ax, bidx, nbands::Int, rest) = _sweep_linear_band_colour!(
     policy, p.b, p.sp, p.term, ax, bidx, nbands, rest, p.lin_indices, p.mesh_markers,
     p.offset, p.α)
-@inline _sweep_points!(policy, p::_LinearPoint, idxs) = _sweep_colour!(
+@inline _sweep_points!(policy::CpuPolyester, p::_LinearPoint, idxs) = _sweep_colour!(
     policy, p.b, p.sp, p.term, idxs, p.lin_indices, p.mesh_markers, p.offset, p.α)
 
 """
     _sweep_linear_band_colour!(policy, b, sp, term, ax, bidx, nbands, rest, lin_indices, mesh_markers, offset, α = true) -> Nothing
 
-Scatter one band colour of `term` into `b` across threads.
+Scatter one band colour of `term` into `b` under [`CpuPolyester`](@ref), the spread
+`_sweep_bands!` makes of a point.
 
 Two points collide only when they write the same entry of `b`, which needs their difference
 to lie inside the stencil's reach in every axis at once. Being at least `strides[D]` apart
 along the banded axis rules that out on its own, so alternate slabs never race. A term that
 reaches only its own point cannot collide at all, and then `bidx` is every band at once.
 """
-@noinline function _sweep_linear_band_colour!(
-        ::CpuThreaded,
-        b::AbstractVector,
-        sp,
-        term::TERM,
-        ax,
-        bidx,
-        nbands::Int,
-        rest,
-        lin_indices,
-        mesh_markers,
-        offset::Int,
-        α = true
-) where {TERM}
-    point = _LinearPoint(b, sp, term, lin_indices, mesh_markers, offset, α)
-    return _threaded_bands!(point, ax, bidx, nbands, rest)
-end
-
-@noinline function _sweep_linear_band_colour!(
-        ::CpuThreadTeams, b::AbstractVector, sp, term::TERM, ax, bidx, nbands::Int, rest,
-        lin_indices, mesh_markers, offset::Int, α = true
-) where {TERM}
-    point = _LinearPoint(b, sp, term, lin_indices, mesh_markers, offset, α)
-    return _team_bands_colour!(point, ax, bidx, nbands, rest)
-end
-
 @noinline function _sweep_linear_band_colour!(
         ::CpuPolyester,
         b::AbstractVector,
@@ -1437,7 +1412,7 @@ end
     _batch_linear_band_sweep!(b, sp, term, ax, bidx, nbands, rest, lin_indices, mesh_markers, offset, α) -> Nothing
 
 [`CpuPolyester`](@ref)'s counterpart of the `Threads.@threads` body in
-[`_sweep_linear_band_colour!`](@ref), filled by `BramblePolyesterExt`.
+`_launch_band_colour!`, filled by `BramblePolyesterExt`.
 Its `src/` method only throws, naming Polyester; `BramblePolyesterExt` defines the one that
 runs.
 """
@@ -1459,26 +1434,10 @@ end
         lin_indices, mesh_markers, offset, α)
 end
 
-# Dispatches on the *effective* execution policy (`_sweep_parallel!` computes it):
-# `CpuThreaded` runs the shared `Threads.@threads` loop, `CpuThreadTeams` the same loop on
-# its team; `CpuPolyester` reaches its own hook instead, so it never silently threads with
-# the wrong mechanism. `CpuSerial` never reaches this function --
+# One colour under `CpuPolyester`, reached from `_sweep_points!` on the *effective*
+# execution policy (`_sweep_parallel!` computes it), so a `CpuPolyester` sweep never
+# silently threads with the wrong mechanism. `CpuSerial` never reaches the sweeps:
 # `_effective_parallel_policy` hands it any policy but `CpuSerial`.
-@noinline function _sweep_colour!(
-        ::CpuThreaded, b::AbstractVector, sp, term::TERM, idxs, lin_indices, mesh_markers, offset::Int, α = true
-) where {TERM}
-    point = _LinearPoint(b, sp, term, lin_indices, mesh_markers, offset, α)
-    return _threaded_colour!(point, idxs)
-end
-
-@noinline function _sweep_colour!(
-        ::CpuThreadTeams, b::AbstractVector, sp, term::TERM, idxs, lin_indices, mesh_markers,
-        offset::Int, α = true
-) where {TERM}
-    point = _LinearPoint(b, sp, term, lin_indices, mesh_markers, offset, α)
-    return _team_colour!(Ref(point), idxs)
-end
-
 @noinline function _sweep_colour!(
         ::CpuPolyester, b::AbstractVector, sp, term::TERM, idxs, lin_indices, mesh_markers, offset::Int, α = true
 ) where {TERM}
@@ -1490,7 +1449,7 @@ end
 """
     _batch_linear_colour_sweep!(b, sp, term, idxs, lin_indices, mesh_markers, offset, α) -> Nothing
 
-[`CpuPolyester`](@ref)'s counterpart of the `Threads.@threads` body in `_sweep_colour!`,
+[`CpuPolyester`](@ref)'s counterpart of the `Threads.@threads` body in `_launch_colour!`,
 filled by `BramblePolyesterExt`. Its `src/` method only throws,
 naming Polyester; `BramblePolyesterExt` defines the one that runs.
 """

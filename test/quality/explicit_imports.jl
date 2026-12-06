@@ -95,7 +95,6 @@ using ThreadTeams: ThreadTeams
                 # masked-index iterator. None is public, and none should be.
                 :MarkedIndicesUnion,
                 :_band_range,
-                :_reduce_or_chunk,
                 :_mask_word,
                 :_mask_nwords,
                 :_mask_length,
@@ -181,12 +180,11 @@ using ThreadTeams: ThreadTeams
                 :_MF_NO_COLLECT,
                 :_mf_apply_parts!,
                 :_mf_host_ast,
-                # `_dot_band`, `_last_axis_chunks`, `_separable_line_band`,
-                # `_separable_block_band` (src/utils/linear_algebra.jl,
-                # src/space/inner_product.jl): the per-band bodies and the last-axis chunking of
-                # the dot product and the separable inner product, shared with the
-                # `CpuThreaded` methods so a `CpuPolyester` reduction cuts and sums identically.
-                :_dot_band,
+                # `_last_axis_chunks`, `_separable_line_band`, `_separable_block_band`
+                # (src/utils/linear_algebra.jl, src/space/inner_product.jl): the per-band
+                # bodies and the last-axis chunking of the separable inner product, shared
+                # with the `CpuThreaded` methods so a `CpuPolyester` reduction cuts and sums
+                # identically.
                 :_last_axis_chunks,
                 :_separable_line_band,
                 :_separable_block_band,
@@ -348,7 +346,7 @@ using ThreadTeams: ThreadTeams
                 # `_metal_backend` below already is. `_csr_backend` is the stub
                 # BrambleSparseMatricesCSRExt fills, exactly
                 # `_metal_backend`'s shape; `_backend_eye`/`_backend_zeros`,
-                # `_dirichlet_bc_rows!`/`_dirichlet_bc_indices!` and `_each_marked` are the
+                # `_dirichlet_bc_rows!` and `_each_marked` are the
                 # allocation and constraint internals a storage backend has to specialise;
                 # `_kron_coeff` is the scale a
                 # separable term carries, read when the extension rebuilds that sum as a
@@ -358,7 +356,6 @@ using ThreadTeams: ThreadTeams
                 :_backend_eye,
                 :_backend_zeros,
                 :_dirichlet_bc_rows!,
-                :_dirichlet_bc_indices!,
                 :_each_marked,
                 :_kron_coeff,
                 :_kron_scalar,

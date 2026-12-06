@@ -157,7 +157,8 @@ change.
 
 `_replay_unit!`/`_replay_pair_unit!` (`bilinear_execution.jl`) take a `_ReplayMode` argument,
 `_SerialReplay` or `_ThreadedReplay`, so the walk that matches a recording's units to its
-`Segment`s is the same code for both; only the leaf-level replay differs. A pair term
+`Segment`s is the same code for both; only the leaf-level replay differs. That walk is
+`_fold_units`, the one fold that the recording and the matrix-free product walk as well. A pair term
 `⟨Au, Bv⟩ + ⟨Bu, Av⟩` writes each entry twice, at `(row, col)` and at its transpose, so its
 colouring takes the union of both terms' row reach rather than one term's alone. In 1D, a difference
 term's interior has a constant per-tap stride, so its diagonal segment replays through its own
@@ -276,8 +277,9 @@ it from outside.
 
 A bilinear form is assembled one (term, block) unit at a time: every summand of a scalar
 form, every block a composite form's term routes to, and one unit for a transposed pair
-⟨Au, Bv⟩ + ⟨Bu, Av⟩ (`_pair_plan`, `symmetry.jl`). `_foreach_unit` (`bilinear_execution.jl`)
-enumerates the units in the order the replay consumes segments. Before the first fill each
+⟨Au, Bv⟩ + ⟨Bu, Av⟩ (`_pair_plan`, `symmetry.jl`). One fold, `_fold_units` (`bilinear_execution.jl`),
+enumerates the units for the recording (`_foreach_unit`), the replay and the matrix-free
+product, so the recording's units come in the order the replay consumes segments. Before the first fill each
 unit is walked once by `_coord_walk!` (`bilinear_pattern.jl`), in two passes over one sink
 type (`_CoordSink`). A counting pass sizes the coordinate vectors and fills the unit's
 `point_ptr`, a filling pass writes every entry's `(row, col)`, and for a pair also the
@@ -367,8 +369,8 @@ The band-coloured threaded sweep (`_sweep_bilinear!` and `_replay_point!`, in
 ([gpena/Bramble.jl#190](https://github.com/gpena/Bramble.jl/issues/190)): it replays the
 positions recorded for `A` through the generic `_scatter_storage`/`_replay_add!`, so a dense
 `Matrix` is coloured and threaded exactly like `SparseMatrixCSC`, through the same
-`_assemble_bilinear_parallel_cached!(A::AbstractMatrix, ...)`. There is no searching sweep:
-a refill that finds no recording records one serially first, and every threaded fill after it
+`_assemble_bilinear_cached!(_ThreadedReplay(), A::AbstractMatrix, ...)`. There is no
+searching sweep: a refill that finds no recording records one serially first, and every threaded fill after it
 replays.
 What has not been measured is whether threading a dense or banded backend is faster than the
 serial record/replay pass.

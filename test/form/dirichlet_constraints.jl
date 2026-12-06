@@ -12,7 +12,6 @@ import Bramble:
                 tuples,
                 conditions,
                 identifier,
-                EvaluatedDomainMarkers,
                 label,
                 markers,
                 point,
@@ -211,10 +210,7 @@ _dc_mixed(x::Real, t::Real) = 1.0 + 2t
         original_markers = markers(
             Ω, I, :moving_front => (x, t) -> x[1] > t, :moving_back => (x, t) -> x[1] < t
         )
-        lazy_markers_at_t = EvaluatedDomainMarkers(original_markers, 0.75)
-
-        @test lazy_markers_at_t isa EvaluatedDomainMarkers
-        @test lazy_markers_at_t.evaluation_time == 0.75
+        lazy_markers_at_t = original_markers(0.75)
 
         @test symbols(lazy_markers_at_t) === symbols(original_markers)
         evaluated_conditions = collect(conditions(lazy_markers_at_t))
@@ -416,7 +412,7 @@ Base.size(A::_MockDeviceCSR) = (length(A.rowPtr) - 1, length(A.rowPtr) - 1)
         leaves = Bramble.leaf_spaces_offsets(Vₕ)
         for (components, active) in ((nothing, (true, true, true)), (2, (false, true, false)), (
             (1, 3), (true, false, true)))
-            entries = Bramble._leaf_entries(leaves, :bottom, components)
+            entries = Bramble._leaf_entries(leaves, (:bottom,), components)
             @test length(entries) == 3
             for c in 1:3
                 mask, offset, n, act = entries[c]

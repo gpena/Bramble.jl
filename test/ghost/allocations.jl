@@ -116,6 +116,7 @@ function warm_rows(pol, ns)
     A2, F2 = copy(A), copy(F)
     out = (
         matrix = alloc(() -> assemble!(A, a; dirichlet = :xmin)),
+        matrix_two_labels = alloc(() -> assemble!(A, a; dirichlet = (:xmin, :xmax))),
         load = alloc(() -> assemble!(F, l)),
         load_dirichlet = alloc(() -> assemble!(F, l; dirichlet = :xmin => g)),
         pair_symmetrize = alloc(() -> assemble!(A2, F2, a, l; dirichlet = :xmin => g,

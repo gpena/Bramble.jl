@@ -32,10 +32,9 @@
 # `OPTIONAL_KERNELS` are included only when defined.
 #===========================================================================#
 
-const KERNELS = ["_foreach_summand_unit", "_foreach_block_unit", "_replay_summands!",
-    "_replay_blocks!", "_replay_pair!", "_foreach_pair_block_unit", "_replay_unit!",
-    "_replay_pair_unit!"]
-const OPTIONAL_KERNELS = ["_replay_pair_blocks!", "_visit_guarded_region!"]
+const KERNELS = ["_fold_summands", "_fold_blocks", "_fold_pair", "_fold_pair_blocks",
+    "_replay_unit!", "_replay_pair_unit!"]
+const OPTIONAL_KERNELS = ["_visit_guarded_region!"]
 
 using TOML
 

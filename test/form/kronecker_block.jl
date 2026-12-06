@@ -136,6 +136,21 @@ end
         @test occursin("trial component 2", err.msg)
     end
 
+    # `_kron_unindex` unindexes a node the walk projects and keeps any other one, indexed leaf
+    # included, so that the walk refuses it by its own name.
+    @testset "unindex keeps unsupported nodes" begin
+        B = Bramble
+        l = B.IndexedTrialFunction{2, 1}()
+        s = B.StarDifference{2, 1, typeof(l)}(l)
+        @test B._kron_unindex(s) === s
+        x = B.TrialFunction{2}()
+        d = B.BackwardDifference{2, 1, typeof(l)}(l)
+        @test B._kron_unindex(d) === B.BackwardDifference{2, 1, typeof(x)}(x)
+        r = B.restrict_to(:interior, d)
+        @test B._kron_unindex(r).inner_op === B.BackwardDifference{2, 1, typeof(x)}(x)
+        @test B._kron_unindex(B.TrialFunction{2}()) === x
+    end
+
     # A grid-function coefficient read in two blocks warns once; a `Ref` stays live.
     @testset "coefficients" begin
         Ωₕ = _graded_mesh((9, 7))

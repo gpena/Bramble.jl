@@ -65,9 +65,8 @@ end
 # and its `SparseMatrixCSC` path needs random-access `getindex` on the result (`index_in_marker[j]`
 # for an arbitrary column `j`, not a walk), which a lazy union can't offer without also
 # duplicating `BitVector`'s own bit-indexing math. So this stays eager; `_combined_marked_indices`
-# below is the allocation-free replacement (gpena/Bramble.jl#149) for its two callers,
-# `inner₊(..., ::Val{S})` and `_reaction_marked` (postprocessing/reaction.jl), which only walk
-# the result instead of indexing into it.
+# below is the allocation-free replacement (gpena/Bramble.jl#149) for its caller
+# `inner₊(..., ::Val{S})`, which only walks the result instead of indexing into it.
 function _combined_mask(Ωₕ, markers::NTuple{N, Symbol}) where {N}
     mask = copy(index_in_marker(Ωₕ, markers[1]))
     for k in 2:N
@@ -93,10 +92,10 @@ end
     return index_in_marker(Ωₕ, markers[1])
 end
 
-# `N > 1`: both callers, `inner₊(..., ::Val{S})` below and `_reaction_marked`
-# (postprocessing/reaction.jl), only walk the result and never index into it, so the union
-# can stay a lazy `MarkedIndicesUnion` (utils/linear_algebra.jl) instead of a freshly
-# allocated `BitVector` -- unlike `_combined_mask` above (gpena/Bramble.jl#149).
+# `N > 1`: its caller `inner₊(..., ::Val{S})` below only walks the result and never indexes
+# into it, so the union can stay a lazy `MarkedIndicesUnion` (utils/linear_algebra.jl)
+# instead of a freshly allocated `BitVector` -- unlike `_combined_mask` above
+# (gpena/Bramble.jl#149).
 @inline function _combined_marked_indices(Ωₕ, markers::NTuple{N, Symbol}) where {N}
     return MarkedIndicesUnion(ntuple(k -> index_in_marker(Ωₕ, markers[k]), Val(N)))
 end
@@ -306,18 +305,13 @@ end
 # (src/utils/linear_algebra.jl): a `CpuPolicy` reaches the host loop above unchanged, whatever
 # its concrete flavour, since `_surface_sum` above does no threading of its own; a `GpuPolicy`
 # reaches the device method below instead of scalar-indexing `u`/`v` and `half_spacings`.
-@inline _surface_sum(policy::ExecutionPolicy, Ωₕ, mask, u, v) = _surface_sum(
-    locality(policy), policy, Ωₕ, mask, u, v)
-
-@inline _surface_sum(::HostLocality, ::CpuSerial, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
-@inline _surface_sum(::HostLocality, ::CpuThreaded, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
-@inline _surface_sum(::HostLocality, ::CpuPolyester, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
-@inline _surface_sum(::HostLocality, ::CpuThreadTeams, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
-
-@noinline _surface_sum(loc::Locality, policy, Ωₕ, mask, u, v) = _throw_locality_mismatch(loc, policy)
+@inline _surface_sum(::CpuSerial, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
+@inline _surface_sum(::CpuThreaded, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
+@inline _surface_sum(::CpuPolyester, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
+@inline _surface_sum(::CpuThreadTeams, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
 
 """
-    _surface_sum(::DeviceLocality, ::GpuPolicy, Ωₕ, mask, u, v) -> Number
+    _surface_sum(::GpuPolicy, Ωₕ, mask, u, v) -> Number
 
 Device counterpart of [`_surface_sum`](@ref) above: a canonical face (or a union of them) is
 a set of at most `2D` axis-aligned `(D-1)`-dimensional slices of the grid, so the CPU walk
@@ -339,7 +333,7 @@ faces' contributions, which is the intended, non-double-counting definition docu
 `_face_mask`.
 """
 @noinline function _surface_sum(
-        ::DeviceLocality, ::GpuPolicy, Ωₕ::AbstractMeshType{D}, mask,
+        ::GpuPolicy, Ωₕ::AbstractMeshType{D}, mask,
         u::AbstractVector, v::AbstractVector
 ) where {D}
     dims = npoints(Ωₕ, Tuple)
@@ -437,20 +431,32 @@ error of a solve is `normₕ(element(U, u) - Rₕ(U, u_exact))`; the norm of
 `Bramble.lift(U, u)` would sum the (3.2) extension at the exterior nodes, which holds no
 value of the solution. The test space `W` throws an `ArgumentError`.
 """
-@inline normₕ(uₕ::VectorElement{<:ScalarGridSpace}) = sqrt(real(innerₕ(uₕ, uₕ)))
-@inline function normₕ(uₕ::VectorElement{<:CompositeGridSpace})
-    _checked_length(:normₕ, uₕ)
-    return sqrt(real(innerₕ(uₕ, uₕ)))
+@inline normₕ(uₕ::VectorElement) = sqrt(real(sum(_innerₕ_self, _measured_leaves(:normₕ, uₕ))))
+
+@inline _innerₕ_self(uₕ::VectorElement) = innerₕ(uₕ, uₕ)
+
+# What the weighted norms read of `uₕ`: one scalar grid function per leaf of its space,
+# depth-first (`components` flattens any nesting). A composite is sliced by offsets, so its
+# length is checked first. `op` names the norm in a refusal.
+@inline function _measured_leaves(op::Symbol, uₕ::VectorElement)
+    return map(leaf -> _measured(op, leaf), _norm_leaves(op, uₕ))
 end
 
-# A ghost space reads its physical nodes only, the first `npoints` degrees of freedom, with
-# the weights of the padded space, which are 0 at every ghost: the ghost values never enter.
-# A space whose degrees of freedom are not a grid function refuses (`_physical_values`).
-# A polygon trial space measures its grid function on Ω̄ₕ (`_polygon_element`).
-# A composite of ghost spaces sums the components' squares, as `norm₁ₕ` does.
-normₕ(uₕ::VectorElement{<:GhostGridSpace}) = sqrt(real(_normₕ_sq(uₕ)))
-normₕ(uₕ::VectorElement{<:_GhostCompositeSpace}) = sqrt(real(sum(
-    _normₕ_sq, components(_checked_length(:normₕ, uₕ)))))
+@inline _norm_leaves(op::Symbol, uₕ::VectorElement{<:CompositeGridSpace}) = components(_checked_length(op, uₕ))
+@inline _norm_leaves(::Symbol, uₕ::VectorElement) = (uₕ,)
+
+# The grid function a norm measures for one leaf. A plain leaf is itself. A ghost leaf is its
+# physical grid function on the plain space the ghost space stores (`_physical_element`), so
+# the ghost values never enter and its norms are those of the plain space, under any policy.
+# A space whose degrees of freedom are not a grid function refuses (`_physical_values`), a
+# moved mesh throws, and a polygon trial space gives its grid function on Ω̄ₕ
+# (`_polygon_element`). `normₕ` refuses a ghost element on device storage.
+@inline _measured(::Symbol, uₕ::VectorElement{<:ScalarGridSpace}) = uₕ
+@inline function _measured(op::Symbol, uₕ::VectorElement{<:GhostGridSpace})
+    op === :normₕ && locality(typeof(parent(_checked_length(op, uₕ)))) isa DeviceLocality &&
+        _throw_no_scalar_ghost_norm(parent(uₕ))
+    return _physical_element(op, uₕ)
+end
 
 # A composite or ghost element is sliced into components or cut to its physical values by
 # offsets alone, so a coefficient vector of another length than `ndofs` is refused first.
@@ -466,27 +472,12 @@ end
     "$op got a coefficient vector of length $L, but the space has $n degrees of freedom.",
 ))
 
-function _normₕ_sq(uₕ::VectorElement{<:GhostGridSpace})
-    _checked_length(:normₕ, uₕ)
-    locality(typeof(parent(uₕ))) isa DeviceLocality && _throw_no_scalar_ghost_norm(parent(uₕ))
-    if _is_polygon_trial(uₕ.space)
-        e = _polygon_element(uₕ)
-        return innerₕ(e, e)
-    end
-    u = _physical_values(:normₕ, uₕ)
-    w = weights(uₕ.space.padded, Innerh())   # throws once the mesh has moved
-    acc = zero(promote_type(eltype(uₕ), eltype(w)))
-    for (k, J) in enumerate(physical_indices(mesh(uₕ.space)))
-        @inbounds acc += conj(u[k]) * u[k] * w[J]
-    end
-    return acc
-end
-
 @noinline function _throw_no_scalar_ghost_norm(x)
     throw(
         ArgumentError(
-        "normₕ of a ghost-space element sums its physical nodes one at a time, which a " *
-        "device-backed element's scalar-indexing guard refuses; got a " *
+        "normₕ of a ghost-space element reads its physical nodes through a view, which " *
+        "the norm walks as host storage, one entry at a time, and a device-backed " *
+        "element's scalar-indexing guard refuses that; got a " *
         "$(nameof(typeof(x))): bring the element to the host first.",
     ),
     )
@@ -518,26 +509,25 @@ an element of a constrained composite, `constrained(Cₕ × Cₕ, relations)`, w
 names `Bramble.lift(Vₕ, parent(uₕ))`. The lifted grid function `Bramble.lift(Cₕ, u)` lives
 on the padded space, so `norminf` of it reads the whole padded box, ghosts included. On a
 composite of ghost spaces, `Cₕ × Cₕ` or `Cₕ^N`, it is the maximum over the components, each
-read so. On the trial space of
-[`Bramble.polygon_spaces`](@ref) it is the maximum over the interior nodes, the degrees of
-freedom, as for [`normₕ`](@ref).
+read so. It reads no weights, so after `change_points!` of `Ωₕ` a ghost element keeps its
+value, as a plain one does. On the trial space of [`Bramble.polygon_spaces`](@ref) it is the
+maximum over the interior nodes, the degrees of freedom, as for [`normₕ`](@ref).
 
 See also: [`normₕ`](@ref), [`norm₁ₕ`](@ref)
 """
-@inline function norminf(uₕ::VectorElement)
-    data = parent(uₕ)
-    return mapreduce(abs, max, data; init = abs(zero(eltype(data))))
-end
+@inline norminf(uₕ::VectorElement) = maximum(_leaf_maxabs, _norm_leaves(:norminf, uₕ))
 
-@inline function norminf(uₕ::VectorElement{<:GhostGridSpace})
+# The maximum of one leaf. It reads no weights, so a ghost leaf takes its physical values
+# without `_physical_element`, whose weights read throws once the mesh has moved. A polygon
+# trial space is 0 off the interior nodes, so its maximum is that over the degrees of freedom.
+@inline _leaf_maxabs(uₕ::VectorElement{<:ScalarGridSpace}) = _maxabs(parent(uₕ))
+@inline function _leaf_maxabs(uₕ::VectorElement{<:GhostGridSpace})
     _checked_length(:norminf, uₕ)
-    u = _is_polygon_trial(uₕ.space) ? parent(uₕ) : _physical_values(:norminf, uₕ)
-    return mapreduce(abs, max, u; init = abs(zero(eltype(u))))
+    _is_polygon_trial(uₕ.space) && return _maxabs(parent(uₕ))
+    return _maxabs(_physical_values(:norminf, uₕ))
 end
 
-# A flat composite of ghost spaces, `Cₕ × Cₕ` or `Cₕ^N`: its norms go component by component,
-# since the generic composite methods would read the ghosts of the concatenated vector.
-@inline norminf(uₕ::VectorElement{<:_GhostCompositeSpace}) = maximum(norminf, components(_checked_length(:norminf, uₕ)))
+@inline _maxabs(data) = mapreduce(abs, max, data; init = abs(zero(eltype(data))))
 
 @inline norminf(uₕ::NTuple{<:Any, VectorElement}) = maximum(norminf, uₕ)
 
@@ -577,7 +567,7 @@ end
 # `CartesianIndices(w.dims[2:D])`; for each line it forms the scalar
 # `c = ∏_{d ≥ 2} factors[d][I_d]` once, and the inner `@inbounds @simd` loop walks the
 # line's contiguous `dims[1]` entries, accumulating `conj(u[k]) * v[k] * factors[1][i₁]` with
-# the same `muladd` shape as the dense `_dot`. The line sum is then folded in as
+# a `muladd` per entry. The line sum is then folded in as
 # `s = muladd(c, line_sum, s)`. For D = 1 there is one line and `c = one(T)`. Nothing is
 # allocated and the weight tensor is never formed.
 #
@@ -618,36 +608,22 @@ end
 end
 
 @inline function _dot_masked(
-        u::AbstractVector, w::SeparableWeights{D}, v::AbstractVector, mask::BitVector
+        u::AbstractVector, w::SeparableWeights{D}, v::AbstractVector,
+        mask::Union{BitVector, MarkedIndicesUnion}
 ) where {D}
     n = length(w)
-    (length(u) == n == length(v) == length(mask)) ||
-        _throw_dot_dim_error(length(u), n, length(v), length(mask))
+    (length(u) == n == length(v) == _mask_length(mask)) ||
+        _throw_dot_dim_error(length(u), n, length(v), _mask_length(mask))
     T = promote_type(eltype(u), eltype(w), eltype(v))
     s = zero(T)
     cart = CartesianIndices(w.dims)
-    @inbounds for i in MarkedIndices(mask)
+    @inbounds for i in _mask_indices(mask)
         s = muladd(conj(T(u[i])) * T(v[i]), T(w[cart[i]]), s)
     end
     return s
 end
 
-@inline function _dot_masked(
-        u::AbstractVector, w::SeparableWeights{D}, v::AbstractVector, mask::MarkedIndicesUnion
-) where {D}
-    n = length(w)
-    (length(u) == n == length(v) == mask.len) ||
-        _throw_dot_dim_error(length(u), n, length(v), mask.len)
-    T = promote_type(eltype(u), eltype(w), eltype(v))
-    s = zero(T)
-    cart = CartesianIndices(w.dims)
-    @inbounds for i in mask
-        s = muladd(conj(T(u[i])) * T(v[i]), T(w[cart[i]]), s)
-    end
-    return s
-end
-
-# `CpuThreaded` counterparts of the three methods above, reached by dispatch on the weight
+# `CpuThreaded` counterparts of the methods above, reached by dispatch on the weight
 # type, so a `SeparableWeights` is never read through its linear `getindex`.
 #
 # The dense method splits `CartesianIndices(Base.tail(w.dims))` along its last axis into
@@ -738,7 +714,7 @@ end
 # `_last_axis_chunks` can return fewer blocks than threads, so the surplus sums are zeroed
 # first, as `CpuThreaded`'s fresh buffer has them.
 @noinline function _dot(
-        ::HostLocality, ::CpuThreadTeams, u::AbstractVector, w::SeparableWeights{D, <:Any, VT},
+        ::CpuThreadTeams, u::AbstractVector, w::SeparableWeights{D, <:Any, VT},
         v::AbstractVector
 ) where {D, VT}
     locality(VT) isa DeviceLocality && _throw_device_scalar_weights()
@@ -763,8 +739,9 @@ end
 end
 
 # The masked `SeparableWeights` reduction is `_threaded_dot_masked` itself
-# (`src/utils/linear_algebra.jl`), whose band reads `w` through `_masked_cart`. The term is
-# the one `_separable_masked_words_band` in `BramblePolyesterExt` keeps a copy of, so a change
+# (`src/utils/linear_algebra.jl`), whose band reads `w` through `_masked_cart`. These two are
+# the only methods of both, as no other weight reaches a masked reduction. The term is
+# the one `_separable_masked_band` in `BramblePolyesterExt` keeps a copy of, so a change
 # here must be made there too (gpena/Bramble.jl#473).
 @inline _masked_cart(w::SeparableWeights) = CartesianIndices(w.dims)
 
@@ -797,14 +774,14 @@ end
 end
 
 """
-    _dot(::DeviceLocality, ::GpuPolicy, u, w::SeparableWeights, v) -> Number
+    _dot(::GpuPolicy, u, w::SeparableWeights, v) -> Number
 
 The device counterpart of [`_dot`](@ref)`(u, w::SeparableWeights, v)` above: the weight
 tensor is materialized once via `_separable_weights_full`, then the product with
 `u` and `v` (reshaped to the grid's own `dims`, not copied) is one broadcasted reduction.
 """
 @noinline function _dot(
-        ::DeviceLocality, ::GpuPolicy, u::AbstractVector, w::SeparableWeights{D}, v::AbstractVector
+        ::GpuPolicy, u::AbstractVector, w::SeparableWeights{D}, v::AbstractVector
 ) where {D}
     n = length(w)
     (length(u) == n == length(v)) || _throw_dot_dim_error(length(u), n, length(v))
@@ -814,14 +791,14 @@ tensor is materialized once via `_separable_weights_full`, then the product with
 end
 
 """
-    _dot_masked(::DeviceLocality, ::GpuPolicy, u, w::SeparableWeights, v, mask::BitVector) -> Number
+    _dot_masked(::GpuPolicy, u, w::SeparableWeights, v, mask::BitVector) -> Number
 
 The device counterpart of the `BitVector`-masked specialization above: `mask` (always host
 memory, gpena/Bramble.jl#298) is copied onto `u`'s own device once, reshaped to `dims`
 alongside `u` and `v`, and the masked sum is one broadcasted reduction.
 """
 @noinline function _dot_masked(
-        ::DeviceLocality, ::GpuPolicy, u::AbstractVector, w::SeparableWeights{D},
+        ::GpuPolicy, u::AbstractVector, w::SeparableWeights{D},
         v::AbstractVector, mask::BitVector
 ) where {D}
     n = length(w)
@@ -835,13 +812,13 @@ alongside `u` and `v`, and the masked sum is one broadcasted reduction.
 end
 
 """
-    _dot_masked(::DeviceLocality, ::GpuPolicy, u, w::SeparableWeights, v, mask::MarkedIndicesUnion) -> Number
+    _dot_masked(::GpuPolicy, u, w::SeparableWeights, v, mask::MarkedIndicesUnion) -> Number
 
 The multi-marker counterpart: `mask` is walked once, on the host, into a plain `BitVector`,
 then handled exactly as the `BitVector` method above.
 """
 @noinline function _dot_masked(
-        ::DeviceLocality, ::GpuPolicy, u::AbstractVector, w::SeparableWeights{D},
+        ::GpuPolicy, u::AbstractVector, w::SeparableWeights{D},
         v::AbstractVector, mask::MarkedIndicesUnion
 ) where {D}
     n = length(w)
@@ -1316,8 +1293,9 @@ The result has the real type of the element type, as for [`normₕ`](@ref).
 # interior is walked.
 #   - d = 1, the line runs over `i₁ ∈ 2:n₁`, reading the weight factor `factors[1][i₁]` and
 #     dividing by the spacing `h[i₁]` per point; the backward neighbour is the previous entry.
-#     The division is kept, since on 2D 1000² this pass takes 1.21x a dense `_dot`, and 1.07x
-#     with a multiplication in its place, so it does not limit the speed.
+#     The division is kept, since on 2D 1000² this pass took 1.21x a dense `_dot` (a method
+#     since removed), and 1.07x with a multiplication in its place, so it does not limit the
+#     speed.
 #   - d ≥ 2, lines with `I_d = 1` are skipped. Along a line the spacing `h[I_d]` and every
 #     weight factor but the first are constant, so the line sum is `Σ factors[1][i₁] δ²`
 #     over the undivided differences `δ = u[k] - u[k - stride_d]`, and it is scaled once by
@@ -1325,7 +1303,8 @@ The result has the real type of the element type, as for [`normₕ`](@ref).
 #     `stride_d = n₁ ⋯ n_{d-1}`.
 # The weight factors are read directly, so `getindex`'s device guard is repeated.
 # On non-uniform 1000² and 100³ grids, snorm₁ₕ takes 2.56x (2D) and 3.82x (3D) the time of a
-# dense `_dot` over the collected `innerₕ` weights, about 1.3x per direction.
+# dense `_dot` over the collected `innerₕ` weights (a method since removed), about 1.3x per
+# direction.
 @inline function _seminorm_sq_along(data, space, Ωₕ, li, ::Val{d}, ::Val{D}) where {d, D}
     h = backward_spacings_for_derivative(Ωₕ(d))
     w = weights(space, Innerplus(), d)
@@ -1452,15 +1431,7 @@ grid function on Ω̄ₕ that [`normₕ`](@ref) reads, `uₕ` at the interior no
 boundary nodes: it sums every grid edge with both ends interior or on the boundary, and no
 edge joins an interior node to an exterior one.
 """
-@inline snorm₁ₕ(uₕ::VectorElement{<:ScalarGridSpace}) = sqrt(real(_snorm₁ₕ_sq(uₕ)))
-@inline snorm₁ₕ(uₕ::VectorElement{<:CompositeGridSpace}) = sqrt(real(_snorm₁ₕ_sq(_checked_length(:snorm₁ₕ, uₕ))))
-snorm₁ₕ(uₕ::VectorElement{<:GhostGridSpace}) = sqrt(real(_snorm₁ₕ_sq(uₕ)))
-
-# Squared seminorm summed over the leaves, so the composite never takes a root per
-# component.
-@inline _snorm₁ₕ_sq(uₕ::VectorElement{<:CompositeGridSpace}) = sum(
-    _snorm₁ₕ_sq, components(uₕ))
-_snorm₁ₕ_sq(uₕ::VectorElement{<:GhostGridSpace}) = _snorm₁ₕ_sq(_physical_element(:snorm₁ₕ, uₕ))
+@inline snorm₁ₕ(uₕ::VectorElement) = sqrt(real(sum(_snorm₁ₕ_sq, _measured_leaves(:snorm₁ₕ, uₕ))))
 
 """
     norm₁ₕ(uₕ::VectorElement) -> Number
@@ -1486,24 +1457,15 @@ On a [`GhostGridSpace`](@ref) it is the norm of the physical grid function, as f
 norm of the product space of those grid functions. On the trial space of
 [`Bramble.polygon_spaces`](@ref) it reads the nodes of Ω̄ₕ, as `normₕ` and `snorm₁ₕ` do.
 """
-@inline norm₁ₕ(uₕ::VectorElement{<:ScalarGridSpace}) = sqrt(real(innerₕ(uₕ, uₕ) + _snorm₁ₕ_sq(uₕ)))
-@inline function norm₁ₕ(uₕ::VectorElement{<:CompositeGridSpace})
-    _checked_length(:norm₁ₕ, uₕ)
-    return sqrt(real(innerₕ(uₕ, uₕ) + _snorm₁ₕ_sq(uₕ)))
-end
-norm₁ₕ(uₕ::VectorElement{<:GhostGridSpace}) = sqrt(real(_norm₁ₕ_sq(uₕ)))
-function norm₁ₕ(uₕ::VectorElement{<:_GhostCompositeSpace})
-    sqrt(real(sum(
-        _norm₁ₕ_sq, components(_checked_length(:norm₁ₕ, uₕ)))))
-end
-
-function _norm₁ₕ_sq(uₕ::VectorElement{<:GhostGridSpace})
-    e = _physical_element(:norm₁ₕ, uₕ)
-    return innerₕ(e, e) + _snorm₁ₕ_sq(e)
+@inline function norm₁ₕ(uₕ::VectorElement)
+    # Every leaf's squared norm, then every leaf's squared seminorm: the order of the plain
+    # composite's `innerₕ(uₕ, uₕ)` and seminorm, which a ghost composite now matches.
+    e = _measured_leaves(:norm₁ₕ, uₕ)
+    return sqrt(real(sum(_innerₕ_self, e) + sum(_snorm₁ₕ_sq, e)))
 end
 
 # The physical grid function of a ghost element: its first `npoints` degrees of freedom, a
-# view, on a plain space of the physical mesh, which builds its weights afresh. The padded
+# view, on the plain space of the physical mesh the ghost space stores. The padded
 # space's weights are read first, so a moved mesh throws as in `normₕ`. A polygon trial
 # space gives its grid function on Ω̄ₕ, 0 on the boundary nodes (`_polygon_element`).
 function _physical_element(op::Symbol, uₕ::VectorElement{<:GhostGridSpace})
@@ -1511,5 +1473,5 @@ function _physical_element(op::Symbol, uₕ::VectorElement{<:GhostGridSpace})
     _is_polygon_trial(uₕ.space) && return _polygon_element(uₕ)
     u = _physical_values(op, uₕ)
     weights(uₕ.space.padded)   # throws once the mesh has moved
-    return VectorElement(u, gridspace(physical_mesh(mesh(uₕ.space))))
+    return VectorElement(u, uₕ.space.physical)
 end
