@@ -84,20 +84,22 @@ Pages = ["utils/device_kernels.jl", ]
 This is the entire return on building this milestone on `KernelAbstractions.jl` rather
 than directly on `Metal.jl`, and it is what v3.5.0's CUDA/ROCm/oneAPI extensions
 (gpena/Bramble.jl#11) depend on: **a new backend inherits every kernel in
-`ext/BrambleKernelAbstractionsExt.jl` by supplying one [`ka_device`](@ref) method**,
-naming its own `KernelAbstractions.Backend`. `ext/BrambleMetalExt.jl`'s entire
-contribution to the kernel substrate is one line:
+`ext/BrambleKernelAbstractionsExt.jl` through its own array type**. Each `@kernel` there
+is written against `KernelAbstractions.Backend` alone and launched as
+`some_kernel!(get_backend(out))(args...; ndrange = ...)`, so the launcher reads the device
+off the array it fills (gpena/Bramble.jl#1070). The GPU package defines `get_backend` for its
+own arrays. So a `CuVector` destination picks up the mesh, grid-space, difference, average,
+vector-calculus and sparse SpMV/SpMM kernels with no further wiring. The operators pick
+their path from the same array, forking on `locality(typeof(dest))`. Device storage goes to
+the launcher, anything else to the host loop.
+
+A backend still supplies one [`ka_device`](@ref) method, the public answer to "which
+`KernelAbstractions.Backend` is this `Backend`'s device". `ext/BrambleMetalExt.jl`'s is one
+line:
 
 ```julia
 ka_device(::Backend{<:MtlVector, MT, EP}) where {MT, EP} = MetalBackend()
 ```
-
-Nothing else about a `@kernel` in the KernelAbstractions extension changes: every one of
-them is written against `KernelAbstractions.Backend` alone, launched as
-`some_kernel!(dev)(args...; ndrange = ...)` where `dev = ka_device(backend)` (or
-`get_backend(array)` for a kernel reached from an existing device array), so a future
-`ka_device(::Backend{<:CuVector, MT, EP}) where {MT, EP} = CUDABackend()` picks up the
-mesh, grid-space, difference, average and sparse SpMV/SpMM kernels with no further wiring.
 
 A backend also needs a `_gpu_functional(::Val{name})` method for its device probe
 (`BrambleMetalExt` supplies it, alongside `ka_device`; it returns the backend's own answer
@@ -105,7 +107,7 @@ only, `gpu_backend` handles the test override), a `locality` method for any stor
 that is not an `AbstractGPUArray`, and typically its own
 `vector`/`matrix`/`_backend_eye`/`_backend_zeros` allocation methods and a
 `metal_backend`-style constructor -- but none of that touches the kernels themselves.
-Once `ka_device` answers for a storage type, every `@kernel` in the extension is already
+Once `get_backend` answers for a storage type, every `@kernel` in the extension is already
 available on it.
 
 **What a device sparse type must provide.** A device-resident CSR matrix that wants to
@@ -133,15 +135,22 @@ own header states the rule it holds itself to: written against
 device array type. The file mentions `Mtl`/`Metal` only inside comments stating this
 agnosticism rule -- there is no executable reference to Metal anywhere in it. It carries:
 
-- Mesh coordinate kernels (`_half_points_kernel!`,
-  `_spacing_kernel!`, `_half_spacing_kernel!`, `_refine_indices_kernel!`), one per
-  `src/mesh/mesh1d.jl` CPU loop they mirror.
+- Mesh coordinate kernels: the fused `_uniform_mesh1d_init_kernel!` and
+  `_nonuniform_mesh1d_metrics_kernel!`, which fill a device mesh's points and metrics, and
+  `_refine_indices_kernel!`, which mirrors its `src/mesh/mesh1d.jl` CPU loop.
 - The generic `_gpu_for!`/`_gpu_scatter_for!` seam that `_sweep_for!`/`_sweep_scatter_for!`
   (`src/utils/linear_algebra.jl`) dispatch into for any `DeviceLocality` destination under
   a `GpuPolicy`.
-- [`Rₕ!`](@ref)'s and `avgₕ!`'s device kernels, in 1D and `D >= 2` forms.
+- [`Rₕ!`](@ref)'s and `avgₕ!`'s device kernels, one per rule covering every dimension,
+  scalar or scattered into a composite's leaves, masked or not. The points argument (a
+  vector in 1D, an `NTuple{D}` of axis vectors otherwise) picks how a point is built, and
+  the destination (a vector or a tuple of leaf vectors) picks how it is stored. Each
+  launches on `get_backend` of its destination.
 - The difference, jump and average operator kernels, one body each covering every
   dimension via a bits `NTuple{D,Int}` and `@index(Global, Cartesian)`.
+- The fused vector-calculus kernels. Divergence and Laplacian have one kernel each for
+  every dimension: the per-axis arrays arrive as tuples and the per-axis terms are summed
+  by a recursive left fold that unrolls at compile time. Curl keeps a 2D and a 3D kernel.
 - The row-parallel sparse SpMV/SpMM kernels (below).
 - [`ka_synchronize`](@ref)'s real method, `synchronize(get_backend(x))`.
 
@@ -167,8 +176,8 @@ GPUCompiler.KernelError: passing non-bitstype argument
 ```
 
 however small the wrapper. A `Tuple` of genuine arrays is fine -- `Adapt.jl` converts it
-element-wise -- which is why the `D >= 2` restriction and cell-average kernels take
-`pts::NTuple{D}`/`x::NTuple{D}` rather than the mesh itself, and why the difference
+element-wise -- which is why the restriction and cell-average kernels take a `D >= 2`
+mesh's axes as `pts::NTuple{D}`/`x::NTuple{D}` rather than the mesh itself, and why the difference
 kernels take `h` already resolved to a plain array or `nothing`
 (`Bramble._resolve_device_spacing`) rather than the `StarSpacings` wrapper that holds it
 on the host.

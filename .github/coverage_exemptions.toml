@@ -51,7 +51,7 @@ reason = "device-only: runs only on device-resident (Metal) data; no Metal backe
 
 [[exempt_function]]
 path = "src/mesh/mesh1d.jl"
-functions = ["_throw_no_ka_mesh_kernel", "_launch_uniform_mesh1d_init!", "_launch_half_points!", "_launch_spacing!", "_launch_half_spacing!", "_launch_nonuniform_mesh1d_metrics!", "_launch_refine_indices!"]
+functions = ["_throw_no_ka_mesh_kernel", "_launch_uniform_mesh1d_init!", "_launch_nonuniform_mesh1d_metrics!", "_launch_refine_indices!"]
 reason = "device-only: launches a KernelAbstractions kernel or its no-KernelAbstractions fallback, reached only with a device backend; no KernelAbstractions or Metal backend is in the test environment."
 
 [[exempt_function]]
@@ -61,7 +61,7 @@ reason = "device-only: launches a KernelAbstractions kernel or its no-KernelAbst
 
 [[exempt_function]]
 path = "src/operators/cell_average.jl"
-functions = ["_launch_cell_average!", "_launch_cell_average_scatter!", "_launch_cell_average_nd!", "_launch_cell_average_scatter_nd!", "_device_project!", "_device_scatter_project!"]
+functions = ["_launch_cell_average!", "_device_project!"]
 reason = "device-only: launches a KernelAbstractions kernel or its no-KernelAbstractions fallback, reached only with a device backend; no KernelAbstractions or Metal backend is in the test environment."
 
 [[exempt_function]]
@@ -71,12 +71,17 @@ reason = "device-only: launches a KernelAbstractions kernel or its no-KernelAbst
 
 [[exempt_function]]
 path = "src/operators/projection.jl"
-functions = ["_device_masked_project!", "_offload_project!"]
+functions = ["_device_masked_project!", "_offload_project!", "_first_leaf", "_zero_fill!", "_device_buffer"]
 reason = "device-only: runs only on device-resident (Metal) data; no Metal backend is in the test environment."
 
 [[exempt_function]]
+path = "src/operators/projection.jl"
+methods = ["_copy_back!(dst::Tuple"]
+reason = "device-only: copies a composite's device buffers back to the host leaves, called only by _offload_project! under GpuOffload; no Metal backend is in the test environment."
+
+[[exempt_function]]
 path = "src/operators/restriction.jl"
-functions = ["_no_ka_error", "_launch_restriction!", "_launch_restriction_scatter!", "_launch_restriction_nd!", "_launch_restriction_scatter_nd!", "_device_project!", "_device_scatter_project!"]
+functions = ["_no_ka_error", "_launch_restriction!", "_device_project!"]
 reason = "device-only: launches a KernelAbstractions kernel or its no-KernelAbstractions fallback, reached only with a device backend; no KernelAbstractions or Metal backend is in the test environment."
 
 [[exempt_function]]
@@ -106,14 +111,10 @@ reason = "device-only: runs only when the Metal extension is loaded but reports 
 [[exempt_function]]
 path = "src/mesh/mesh1d.jl"
 methods = [
-    "_points!(x::AbstractVector, I::CartesianProduct{1}, unif::Bool, backend)",
-    "half_points!(x::AbstractVector",
-    "spacing!(x::AbstractVector",
-    "half_spacing!(x::AbstractVector",
     "_nonuniform_mesh1d_metrics!(Ωₕ::_Mesh1DLike",
     "_refine_indices_fill!(new_points::AbstractVector",
 ]
-reason = "device-only: each is the non-Array method a host Array never dispatches to, and each calls ka_device and a _launch_* function; no KernelAbstractions or Metal backend is in the test environment."
+reason = "device-only: each is the non-Array method a host Array never dispatches to, and each calls a _launch_* function; no KernelAbstractions or Metal backend is in the test environment."
 
 [[exempt_function]]
 path = "src/mesh/mesh1d.jl"

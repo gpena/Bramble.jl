@@ -114,12 +114,11 @@ import Base: diff
                 @test eltype(Ωf) == Float32
                 @test all(>(0), spacings(Ωf))
             end
-            # The device fill method on a host vector: Float64 interval, Float32 storage.
+            # The fill a device mesh copies over: Float64 interval, Float32 storage.
             for seed in 1:5
                 Random.seed!(seed)
                 x = Vector{Float32}(undef, 10_000)
-                Bramble._points!(x, set(create_test_domain(0.0, 1.0)), false,
-                    backend(Float32))
+                Bramble._points!(x, set(create_test_domain(0.0, 1.0)), false)
                 @test all(>(0), diff(x))
             end
             # 100000 distinct Float32 points do not fit in (1, 1.01): 83886 values do.

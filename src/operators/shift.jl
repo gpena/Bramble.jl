@@ -71,7 +71,7 @@ end
 @inline function _check_shifted(vₕ, uₕ, ::Val{DIM}) where {DIM}
     _check_no_alias(vₕ, uₕ)
     _check_same_grid(vₕ, uₕ)
-    (execution_policy(space(uₕ)) isa GpuPolicy ||
+    (locality(backend(space(uₕ))) isa DeviceLocality ||
      locality(typeof(vₕ.data)) isa DeviceLocality ||
      locality(typeof(uₕ.data)) isa DeviceLocality) && _throw_no_device_kernel(:shift)
     _check_stencil_dim(DIM, length(_grid_dims(uₕ)))

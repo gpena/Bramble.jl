@@ -412,6 +412,32 @@ else
         @test !is_uniform(Ω2(2))
     end
 
+    # A mesh with one point (#1044): the metrics are built by the device kernels and compared
+    # bitwise with the host's, at build time and after `set_points!` to one point.
+    @testset "one-point device mesh matches host" begin
+        metrics(Ω) = map(f -> Array(f(Ω)), (points, half_points, spacings, half_spacings))
+        for (lo, hi, n) in ((0.5f0, 0.5f0, 1), (0.5f0, 0.5f0, 7), (0.0f0, 1.0f0, 1)), unif in (true, false)
+
+            Ω_host = mesh(domain(interval(lo, hi)), n, unif; backend = backend(Float32))
+            Ω_dev = mesh(domain(interval(lo, hi)), n, unif; backend = metal_backend())
+            @test npoints(Ω_host) == 1
+            @test npoints(Ω_dev) == 1
+            mh, md = metrics(Ω_host), metrics(Ω_dev)
+            for k in 1:4
+                @test md[k] == mh[k]
+            end
+
+            # A device vector on the device mesh, a host vector on the host one.
+            set_points!(Ω_host, Float32[0.25f0])
+            set_points!(Ω_dev, MtlVector(Float32[0.25f0]))
+            mh, md = metrics(Ω_host), metrics(Ω_dev)
+            @test mh[1] == Float32[0.25f0]
+            for k in 1:4
+                @test md[k] == mh[k]
+            end
+        end
+    end
+
     # Condition markers on device meshes match the host.
     @testset "device mesh markers (#309)" begin
         b = metal_backend()
@@ -811,7 +837,8 @@ else
 
     # Only a launcher that takes a user function rewords its error as "could not compile
     # the supplied function": a boxed capture in `Rₕ!` still does, while a host `Vector`
-    # handed to the average launcher (no user function) surfaces as its own error.
+    # input to the average launcher (no user function) surfaces as its own error. The
+    # launcher reads its device off the device destination.
     @testset "launch error wording (#712)" begin
         Ω = mesh(domain(interval(0.0f0, 1.0f0)), 9, true; backend = metal_backend())
         W = gridspace(Ω)
@@ -823,8 +850,7 @@ else
 
         err = try
             Bramble._launch_average_engine!(
-                zeros(Float32, 9), MtlVector(ones(Float32, 9)), (9,), Bramble.Forward(), Val(1),
-                Bramble.ka_device(metal_backend()))
+                MtlVector(zeros(Float32, 9)), ones(Float32, 9), (9,), Bramble.Forward(), Val(1))
             nothing
         catch e
             e
@@ -835,6 +861,12 @@ else
         @test nameof(typeof(err)) in (:KernelError, :ArgumentError)
         err isa ArgumentError && @test occursin("cannot use a CPU array", err.msg)
         @test !occursin("could not compile the supplied function", sprint(showerror, err))
+
+        # A host destination on the Metal space is refused by name (#1070), not with a
+        # MethodError from a host engine that has no `GpuKernel` method.
+        host_dest = Bramble.VectorElement(zeros(Float32, 9), W)
+        @test_throws ArgumentError Bramble.D₋ₓ!(host_dest, Rₕ(W, x -> x[1]))
+        @test_throws "host-backed destination on a device-backed space" Bramble.Mₓ!(host_dest, Rₕ(W, x -> x[1]))
     end
 end
 

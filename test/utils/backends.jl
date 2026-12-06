@@ -859,18 +859,17 @@ end
             E = ka_ext
             o = 1:(2 ^ 31)
             d = (2^16, 2^15)
-            dev = E.KernelAbstractions.CPU()
             F = Bramble.Forward()
             launches = (
-                "difference" => () -> E._launch_difference_onesided!(o, o, 1.0, d, F, Val(1), dev),
-                "difference" => () -> E._launch_difference_centered!(o, o, 1.0, d, F, Val(1), dev),
-                "average" => () -> E._launch_average_engine!(o, o, d, F, Val(1), dev),
-                "divergence" => () -> E._launch_fused_divergence!(o, (o, o), (1.0, 1.0), d, F, dev),
-                "curl" => () -> E._launch_fused_curl2d!(o, o, o, 1.0, 1.0, d, F, dev),
+                "difference" => () -> E._launch_difference_onesided!(o, o, 1.0, d, F, Val(1)),
+                "difference" => () -> E._launch_difference_centered!(o, o, 1.0, d, F, Val(1)),
+                "average" => () -> E._launch_average_engine!(o, o, d, F, Val(1)),
+                "divergence" => () -> E._launch_fused_divergence!(o, (o, o), (1.0, 1.0), d, F),
+                "curl" => () -> E._launch_fused_curl2d!(o, o, o, 1.0, 1.0, d, F),
                 "curl" => () -> E._launch_fused_curl3d!(
-                    o, o, o, o, o, o, 1.0, 1.0, 1.0, (2^11, 2^10, 2^10), F, dev),
-                "Laplacian" => () -> E._launch_fused_laplacian!(o, o, (1.0, 1.0), (1.0, 1.0), d, dev),
-                "strain" => () -> E._launch_fused_strain_offdiag!(o, o, o, 1.0, 1.0, d, Val(1), Val(2), dev),
+                    o, o, o, o, o, o, 1.0, 1.0, 1.0, (2^11, 2^10, 2^10), F),
+                "Laplacian" => () -> E._launch_fused_laplacian!(o, o, (1.0, 1.0), (1.0, 1.0), d),
+                "strain" => () -> E._launch_fused_strain_offdiag!(o, o, o, 1.0, 1.0, d, Val(1), Val(2)),
                 "Kronecker mul!" => () -> E._launch_kron_fused!(o, o, d, (1, 2^16), (), (), 0.0, true)
             )
             for (op, launch) in launches
@@ -884,6 +883,80 @@ end
                 @test occursin("$op on $(2^31) entries", sprint(showerror, err))
             end
         end
+    end
+
+    # 5. The device fork of the difference, average and vector-calculus operators reads the
+    #    locality of the destination's storage, not the space's policy (#1070). On a host
+    #    space a `FakeDev` destination (a host `Vector` underneath that claims
+    #    `DeviceLocality`) reaches the device launcher stub, which without KernelAbstractions
+    #    throws the ErrorException naming it and the package; a host destination takes the
+    #    host loop and matches the allocating operator. The strain tensor forks per entry: a
+    #    host diagonal with `FakeDev` off-diagonals reaches the fused off-diagonal stub. A child
+    #    process on the root project, where KernelAbstractions is never loaded, runs them.
+    @testset "Device dispatch without KA (child)" begin
+        code = """
+        using Bramble
+        const B = Bramble
+        struct FakeDev{T} <: DenseVector{T}
+            data::Vector{T}
+        end
+        Base.size(x::FakeDev) = size(x.data)
+        Base.getindex(x::FakeDev, i::Int) = x.data[i]
+        Base.setindex!(x::FakeDev, y, i::Int) = setindex!(x.data, y, i)
+        Base.IndexStyle(::Type{<:FakeDev}) = IndexLinear()
+        B.locality(::Type{<:FakeDev}) = B.DeviceLocality()
+        W1 = gridspace(mesh(domain(interval(0.0, 1.0)), 6, false))
+        W2 = gridspace(mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (5, 4), (false, false)))
+        u1 = Rₕ(W1, x -> sin(3x) + x^2)
+        f2 = (Rₕ(W2, x -> x[1]^2 + x[2]), Rₕ(W2, x -> x[1] * x[2]^2))
+        fake(W) = B.VectorElement(FakeDev(zeros(ndofs(W))), W)
+        dest(W, dev) = dev ? fake(W) : element(W)
+        pair(W, dev) = ((element(W), dest(W, dev)), (dest(W, dev), element(W)))
+        calls = (
+            "difference" => (dev -> B.D₋ₓ!(dest(W1, dev), u1), () -> B.D₋ₓ(u1)),
+            "average" => (dev -> B.Mₓ!(dest(W1, dev), u1), () -> B.Mₓ(u1)),
+            "divergence" => (dev -> B.divₕ!(dest(W2, dev), f2), () -> divₕ(f2)),
+            "curl" => (dev -> B.curlₕ!(dest(W2, dev), f2), () -> curlₕ(f2)),
+            "laplacian" => (dev -> B.Δₕ!(dest(W2, dev), f2[1]), () -> Δₕ(f2[1])),
+            "strain_pair" => (dev -> B.εₕ!(pair(W2, dev), f2), () -> εₕ(f2)),
+        )
+        println("KA_LOADED\\t", Base.get_extension(B, :BrambleKernelAbstractionsExt) !== nothing)
+        leaves(v) = v isa Tuple ? mapreduce(leaves, vcat, v) : [collect(parent(v))]
+        for (name, (op, ref)) in calls
+            for dev in (true, false)
+                key = string(name, dev ? "_dev" : "_host")
+                try
+                    r = op(dev)
+                    println(key, "\\tRETURNED ", leaves(r) == leaves(ref()))
+                catch e
+                    println(key, "\\t", nameof(typeof(e)), " ", replace(sprint(showerror, e), '\\n' => ' '))
+                end
+            end
+        end
+        """
+        root = pkgdir(Bramble)
+        cmd = `$(Base.julia_cmd()) --project=$root --startup-file=no --threads=1 -e $code`
+        out = Dict(
+            (p = split(l, '\t'; limit = 2); p[1] => p[2])
+        for l in split(readchomp(pipeline(cmd; stderr = devnull)), '\n')
+        )
+        @test out["KA_LOADED"] == "false"
+        for (name, stub) in (("difference", "_launch_difference_onesided!"),
+            ("average", "_launch_average_engine!"), ("divergence", "divₕ!/div₊ₕ!"),
+            ("curl", "curlₕ!/curl₊ₕ!"), ("laplacian", "Δₕ!"), ("strain_pair", "εₕ!"))
+            @test startswith(out["$(name)_dev"], "ErrorException $stub requires KernelAbstractions.jl")
+            @test out["$(name)_host"] == "RETURNED true"
+        end
+        # A host destination on a device space (a `GpuPolicy`) is refused with an
+        # ArgumentError, not a MethodError from the host engine. No `GpuPolicy` space can be
+        # built without KernelAbstractions, so the two forks are called with `GpuKernel()`.
+        h = zeros(6)
+        @test_throws ArgumentError Bramble._stencil_on!(
+            Bramble.locality(typeof(h)), GpuKernel(), h, ones(6), nothing, (6,), Bramble.Backward(), Val(1))
+        @test_throws ArgumentError Bramble._average_on!(
+            Bramble.locality(typeof(h)), GpuKernel(), h, ones(6), (6,), Bramble.Backward(), Val(1))
+        @test_throws "host-backed destination on a device-backed space" Bramble._average_on!(
+            Bramble.HostLocality(), GpuKernel(), h, ones(6), (6,), Bramble.Forward(), Val(1))
     end
 end
 

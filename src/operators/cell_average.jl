@@ -201,142 +201,54 @@ end
 #------------------------------------------------------------------------------------------#
 # Device kernel launch stubs (gpena/Bramble.jl#94, #174)
 #
-# `CellAverage`'s side of the `_device_project!`/`_device_scatter_project!` contract
-# (`operators/projection.jl`), keyed on `DeviceLocality` so `project!`'s locality-based
-# dispatch reaches them: the quadrature loop is exactly `_cell_average` above, called
-# per point with the mesh's own `half_points(Ωₕ)` vector as a top-level kernel argument
-# rather than nested inside a wrapper struct -- see `restriction.jl`'s stubs for why that
-# distinction matters on a device. Without the KA extension loaded, the launcher throws a
-# named diagnostic instead of failing several frames later on a scalar index.
+# `CellAverage`'s side of the `_device_project!` contract (`operators/projection.jl`),
+# keyed on `DeviceLocality` so `project!`'s locality-based dispatch reaches it: the
+# quadrature loop is exactly `_cell_average` above, called per point with the mesh's own
+# `half_points(Ωₕ)` arrays as top-level kernel arguments rather than nested inside a
+# wrapper struct -- see `restriction.jl`'s stubs for why that distinction matters on a
+# device. Without the KA extension loaded, the launcher throws a named diagnostic instead
+# of failing several frames later on a scalar index.
 #------------------------------------------------------------------------------------------#
 
 """
-    _launch_cell_average!(v::AbstractVector, x::AbstractVector, nodes, wts, f, dev, sel) -> Nothing
+    _launch_cell_average!(dest, x, idxs, nodes, wts, f, sel) -> Nothing
 
-Fills `v[i]` with the [`_cell_average`](@ref) of `f` over the 1D cell around grid point `i`,
-using the Gauss-Legendre `nodes`/`wts` and the mesh's half points `x` -- at every `i`, or
-only at the linear indices in `sel` when it is a device index vector rather than `nothing`
-(a masked call, see [`project!`](@ref)) -- via a `KernelAbstractions.@kernel` launch on
-`dev`, filled by
-`ext/BrambleKernelAbstractionsExt.jl`. `f` runs on the device: same GPU-compilability
-requirement as [`_gpu_for!`](@ref).
+Fills the destination with the [`_cell_average`](@ref) of `f` over the cell around each
+grid point, using the Gauss-Legendre `nodes`/`wts`, via one `KernelAbstractions.@kernel`
+launch on `dest`'s device, filled by `ext/BrambleKernelAbstractionsExt.jl`. `dest` is a
+device vector, or a tuple of them that each cell's average is scattered into one component
+per leaf. `x` is `half_points(Ωₕ)`: a vector in 1D, where cell `i` is indexed by its `Int`,
+or a tuple of `D` per-axis vectors, where it is the Cartesian index `idxs[i]`
+(`idxs = indices(Ωₕ)`). `sel` is `nothing` to fill every point, or a device index vector
+naming the only linear indices to fill (a masked call, see [`project!`](@ref)). `f` runs
+on the device: same GPU-compilability requirement as [`_gpu_for!`](@ref).
 
 # Throws
 - `ErrorException`: no `KernelAbstractions` extension is loaded, so there is no device
   kernel to reach (`_throw_no_device_kernel`).
 """
-_launch_cell_average!(v, x, nodes, wts, f, dev, sel) = _throw_no_device_kernel(:projection, "_launch_cell_average!")
-
-"""
-    _launch_cell_average_scatter!(mats::Tuple, x::AbstractVector, nodes, wts, f, dev, sel) -> Nothing
-
-The scatter counterpart of [`_launch_cell_average!`](@ref): computes the
-[`_cell_average`](@ref) of `f` over each 1D cell once and scatters its components into the
-destination tuple `mats`, via a `KernelAbstractions.@kernel` launch on `dev`. Same
-GPU-compilability requirement on `f`.
-
-# Throws
-- `ErrorException`: no `KernelAbstractions` extension is loaded (`_throw_no_device_kernel`).
-"""
-function _launch_cell_average_scatter!(mats, x, nodes, wts, f, dev, sel)
-    _throw_no_device_kernel(
-        :projection,
-        "_launch_cell_average_scatter!"
-    )
-end
-
-# The `D >= 2` counterparts: `half_points(Ωₕ::MeshnD) -> NTuple{D,AbstractVector}` is
-# already the exact shape `_cell_average`'s 2D/3D methods take as `x` -- one coordinate
-# vector per axis -- so the device kernel calls it directly with `x` (a `Tuple` of
-# top-level device arrays) and `idxs` (`indices(Ωₕ)`, a bits `CartesianIndices`), the same
-# non-nesting rule `restriction.jl`'s `_nd` launchers follow.
-"""
-    _launch_cell_average_nd!(v::AbstractVector, x::Tuple, idxs, nodes, wts, f, dev, sel) -> Nothing
-
-The `D >= 2` counterpart of [`_launch_cell_average!`](@ref): fills `v[i]` with the
-[`_cell_average`](@ref) of `f` over the cell at Cartesian index `idxs[i]`, using the
-per-axis half-point vectors `x` and the Gauss-Legendre `nodes`/`wts`, via a
-`KernelAbstractions.@kernel` launch on `dev`. Same GPU-compilability requirement on `f`.
-
-# Throws
-- `ErrorException`: no `KernelAbstractions` extension is loaded (`_throw_no_device_kernel`).
-"""
-function _launch_cell_average_nd!(v, x, idxs, nodes, wts, f, dev, sel)
-    _throw_no_device_kernel(:projection, "_launch_cell_average_nd!")
+function _launch_cell_average!(dest, x, idxs, nodes, wts, f, sel)
+    _throw_no_device_kernel(:projection, "_launch_cell_average!")
 end
 
 """
-    _launch_cell_average_scatter_nd!(mats::Tuple, x::Tuple, idxs, nodes, wts, f, dev, sel) -> Nothing
-
-The `D >= 2`, scatter counterpart of [`_launch_cell_average!`](@ref): computes the
-[`_cell_average`](@ref) of `f` over the cell at Cartesian index `idxs[i]` once and scatters
-its components into the destination tuple `mats`, via a `KernelAbstractions.@kernel` launch
-on `dev`. Same GPU-compilability requirement on `f`.
-
-# Throws
-- `ErrorException`: no `KernelAbstractions` extension is loaded (`_throw_no_device_kernel`).
-"""
-function _launch_cell_average_scatter_nd!(mats, x, idxs, nodes, wts, f, dev, sel)
-    _throw_no_device_kernel(
-        :projection,
-        "_launch_cell_average_scatter_nd!"
-    )
-end
-
-"""
-    _device_project!(::DeviceLocality, rule::CellAverage, raw::AbstractVector, sp::ScalarGridSpace{1}, sel = nothing) -> Bool
-    _device_project!(::DeviceLocality, rule::CellAverage, raw::AbstractVector, sp::ScalarGridSpace{D}, sel = nothing) where {D} -> Bool
+    _device_project!(::DeviceLocality, rule::CellAverage, raw, sp, sel = nothing) -> Bool
 
 Fills `raw` with the cell average of `rule.f` over every cell of the mesh `mesh(sp)`, via a
 device kernel that calls the same [`_cell_average`](@ref) quadrature the CPU sweep uses
-(gpena/Bramble.jl#94, #174) -- the 1D method reads `half_points(Ωₕ)` directly, the
-`D`-dimensional one (never reached for `D == 1`, since the method above is strictly more
-specific) hands it the per-axis tuple `_cell_average`'s own 2D/3D methods already expect.
-`rule.f` runs on the device either way: see [`_gpu_for!`](@ref) for what that requires of it.
-A device index vector `sel` (a masked call, see [`project!`](@ref)) restricts the fill to
-those linear indices, leaving the rest untouched.
+(gpena/Bramble.jl#94, #174). `raw` is a scalar space's coefficient vector, or the tuple of
+leaf vectors of a composite space whose leaves share one mesh, each cell's average then
+scattered into the leaves in the same kernel. The kernel hands `_cell_average` the mesh's
+`half_points(Ωₕ)` in the shape its methods take: a vector in 1D, a per-axis tuple
+otherwise. `rule.f` runs on the device: see [`_gpu_for!`](@ref) for what that requires of
+it. A device index vector `sel` (a masked call, see [`project!`](@ref)) restricts the fill
+to those linear indices, leaving the rest untouched.
 """
-@inline function _device_project!(
-        ::DeviceLocality, rule::CellAverage, raw::AbstractVector, sp::ScalarGridSpace{1}, sel = nothing
-)
+@inline function _device_project!(::DeviceLocality, rule::CellAverage, raw, sp, sel = nothing)
     Ωₕ = mesh(sp)
     nodes, wts = _gauss_rule(rule.nq, eltype(Ωₕ))
-    dev = ka_device(_device_backend(backend(sp)))
-    _launch_cell_average!(raw, _on_device(raw, half_points(Ωₕ)), nodes, wts, rule.f, dev, sel)
-    return true
-end
-
-@inline function _device_project!(
-        ::DeviceLocality, rule::CellAverage, raw::AbstractVector, sp::ScalarGridSpace{D}, sel = nothing
-) where {D}
-    Ωₕ = mesh(sp)
-    nodes, wts = _gauss_rule(rule.nq, eltype(Ωₕ))
-    dev = ka_device(_device_backend(backend(sp)))
-    _launch_cell_average_nd!(raw, _on_device(raw, half_points(Ωₕ)), indices(Ωₕ), nodes, wts, rule.f, dev, sel)
-    return true
-end
-
-"""
-    _device_scatter_project!(::DeviceLocality, rule::CellAverage, raws::Tuple, sp, ::Val{NC}, sel = nothing) -> Bool
-
-The scatter counterpart of [`_device_project!`](@ref) above, for an `NC`-component
-composite space `sp` whose leaves share one mesh. `sp` is typed generically for the same
-reason `restriction.jl`'s counterpart is: the mesh's own dimension, checked on `mesh(sp)`
-at runtime, picks the 1D or `D`-dimensional launcher. `sel` restricts the fill to a marker
-index list as in [`_device_project!`](@ref).
-"""
-@inline function _device_scatter_project!(
-        ::DeviceLocality, rule::CellAverage, raws::Tuple, sp, ::Val{NC}, sel = nothing
-) where {NC}
-    Ωₕ = mesh(sp)
-    nodes, wts = _gauss_rule(rule.nq, eltype(Ωₕ))
-    dev = ka_device(_device_backend(backend(sp)))
-    if Ωₕ isa AbstractMeshType{1}
-        _launch_cell_average_scatter!(raws, _on_device(raws[1], half_points(Ωₕ)), nodes, wts, rule.f, dev, sel)
-    else
-        _launch_cell_average_scatter_nd!(
-            raws, _on_device(raws[1], half_points(Ωₕ)), indices(Ωₕ), nodes, wts, rule.f, dev, sel)
-    end
+    x = _on_device(_first_leaf(raw), half_points(Ωₕ))
+    _launch_cell_average!(raw, x, indices(Ωₕ), nodes, wts, rule.f, sel)
     return true
 end
 
