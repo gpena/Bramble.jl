@@ -25,6 +25,11 @@ if Sys.isapple()
     using AppleAccelerate
 end
 
+# AppleAccelerate.jl 0.8.2 hands libSparse the C `malloc` and `free` itself, so its own
+# `factor!` no longer adopts a Julia thread (gpena/Bramble.jl#1201), and its in-place
+# `ldiv!(f, b)` allocates 16 B per call where 0.8.1 allocated none.
+const AA_AT_LEAST_082 = Sys.isapple() && pkgversion(AppleAccelerate) >= v"0.8.2"
+
 # The direct-solver contract this backend shares with the default factorization and MUMPS
 # lives in test/ext/SolverContracts.jl, which test/runtests.jl includes just before this
 # file. The contract calls stay inside the `Sys.isapple()` branch below: building the
@@ -604,7 +609,7 @@ Core.eval(@__MODULE__, REFACTOR_ROUNDS)
                 b3 = [1.0, 2, 3]
                 x3 = zeros(3)
                 @test ldiv_bytes(x3, fM, b3) == 0
-                @test ldiv_bytes!(fM, copy(b3)) == 0
+                @test ldiv_bytes!(fM, copy(b3)) <= (AA_AT_LEAST_082 ? 16 : 0)
                 accelerate_refactor!(fM, 2 * S)
                 @test ldiv_bytes(x3, fM, b3) == 0
                 @test isapprox(x3, (2 * M) \ b3; rtol = 1.0e-12)
@@ -1014,7 +1019,9 @@ Core.eval(@__MODULE__, REFACTOR_ROUNDS)
                 @test r.exited
                 # a child that did not exit prints nothing: the test above fails, not a parse
                 before, after = r.exited ? parse.(Int, split(strip(r.out))) : (0, 0)
-                @test after > before
+                # From 0.8.2 on upstream's own `factor!` adopts nothing, so the control has
+                # nothing to raise, and the rows above pass without exercising the guard.
+                @test AA_AT_LEAST_082 ? after == before : after > before
             end
         end
 
