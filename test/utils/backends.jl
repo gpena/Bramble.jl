@@ -947,6 +947,16 @@ end
             @test startswith(out["$(name)_dev"], "ErrorException $stub requires KernelAbstractions.jl")
             @test out["$(name)_host"] == "RETURNED true"
         end
+        # A host destination on a device space (a `GpuPolicy`) is refused with an
+        # ArgumentError, not a MethodError from the host engine. No `GpuPolicy` space can be
+        # built without KernelAbstractions, so the two forks are called with `GpuKernel()`.
+        h = zeros(6)
+        @test_throws ArgumentError Bramble._stencil_on!(
+            Bramble.locality(typeof(h)), GpuKernel(), h, ones(6), nothing, (6,), Bramble.Backward(), Val(1))
+        @test_throws ArgumentError Bramble._average_on!(
+            Bramble.locality(typeof(h)), GpuKernel(), h, ones(6), (6,), Bramble.Backward(), Val(1))
+        @test_throws "host-backed destination on a device-backed space" Bramble._average_on!(
+            Bramble.HostLocality(), GpuKernel(), h, ones(6), (6,), Bramble.Forward(), Val(1))
     end
 end
 

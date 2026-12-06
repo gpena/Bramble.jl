@@ -861,6 +861,12 @@ else
         @test nameof(typeof(err)) in (:KernelError, :ArgumentError)
         err isa ArgumentError && @test occursin("cannot use a CPU array", err.msg)
         @test !occursin("could not compile the supplied function", sprint(showerror, err))
+
+        # A host destination on the Metal space is refused by name (#1070), not with a
+        # MethodError from a host engine that has no `GpuKernel` method.
+        host_dest = Bramble.VectorElement(zeros(Float32, 9), W)
+        @test_throws ArgumentError Bramble.D₋ₓ!(host_dest, Rₕ(W, x -> x[1]))
+        @test_throws "host-backed destination on a device-backed space" Bramble.Mₓ!(host_dest, Rₕ(W, x -> x[1]))
     end
 end
 

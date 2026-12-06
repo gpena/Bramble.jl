@@ -90,6 +90,8 @@ end
     out, in_ref, dims, dir, dim_val)
 @inline _average_on!(::HostLocality, pol, out, in_ref, dims, dir, dim_val) = _average_engine!(
     pol, out, in_ref, dims, dir, dim_val)
+@inline _average_on!(::HostLocality, ::GpuPolicy, out, in_ref, dims, dir, dim_val) = _throw_host_on_device(
+    "an average operator (Mₓ, M₊ₓ, ...)")
 
 # A composite grid function is averaged one component at a time. The scalar method's checks
 # and write re-check aliasing and re-derive `_grid_dims` per leaf, every leaf checked before

@@ -245,6 +245,21 @@ end
 end
 @inline _stencil_on!(::HostLocality, pol, out, in_ref, h, dims, dir, dim_val) = _difference_engine!(
     pol, out, in_ref, h, dims, dir, dim_val)
+# A host destination on a device space has neither a host engine for the policy nor a kernel
+# that could write host memory: refuse it by name rather than with a `MethodError`.
+@inline _stencil_on!(::HostLocality, ::GpuPolicy, out, in_ref, h, dims, dir, dim_val) = _throw_host_on_device(
+    "a difference operator (D₋ₓ, D₊ₓ, D̃ₓ, Dcₓ, D̽ₓ, jumpₓ, ...)")
+
+# Shared with the average operators' `_average_on!` (operators/average.jl).
+@noinline function _throw_host_on_device(what::String)
+    throw(
+        ArgumentError(
+        "$what was given a host-backed destination on a device-backed space: its storage " *
+        "and the space's must both live on the device. Allocate the destination with " *
+        "`similar` or `element` on the space instead.",
+    ),
+    )
+end
 
 # --- Deriving h and checking preconditions from a leaf's own submesh -------------- #
 #
