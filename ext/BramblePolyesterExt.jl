@@ -448,7 +448,7 @@ end
 #
 # The counterparts of `_threaded_for!`/`_threaded_axis_for!`: `v[i] = f(i)` over `idxs`, a
 # linear range for `_batch_for!` and a `CartesianIndices` for `_batch_axis_for!`, one band of
-# `Threads.nthreads()` per `@batch` task (`_for_fill!`: a slab of the range, or of the last
+# `Threads.nthreads()` per `@batch` task (`_put_slab!`: a slab of the range, or of the last
 # axis of the `CartesianIndices`, as `Polyester` splits it itself).
 #
 # `v::AbstractArray` (rather than an unconstrained `v`) so each of these is a genuine
@@ -473,7 +473,7 @@ end
 # `isa Vector` branch reads differently. So does any other kernel, and a kernel the split
 # cannot take apart (a `BigFloat` target). A throwing kernel (a user function evaluated per
 # point) is caught in the task and rerun on the host (`@_task` below), so its exception
-# reaches the caller unchanged. A kernel crossing whole takes `_batch_for_whole!`, an index
+# reaches the caller unchanged. A kernel crossing whole takes `_batch_whole!`, an index
 # collection other than a unit range or a `CartesianIndices` (a `Vector{Int}`, a stepped
 # range) a per-index `@batch`.
 #
@@ -514,17 +514,36 @@ end
     return CartesianIndices((Base.front(ax)..., _band_range(last(ax), n, b)))
 end
 
-# `v[i] = k(i)` over a slab, a `CartesianIndices` one walked as `Polyester` walks it, a plain
+# The store each sweep makes at index `i`: `v[i] = k(i)` for `_batch_for!` and
+# `_write_components!(mats, k(i), i)` for `_batch_scatter_for!`. One isbits tag names it, and
+# one set of tasks and runners below serves both sweeps (`_put!` one index, `_put_slab!` a
+# slab). The destination, `v` or `mats`,
+# stays a top-level loop argument: a struct holding it would put Polyester's box on the heap.
+struct _Fill end
+struct _Scat end
+@inline _put!(::_Fill, v, k::K, i) where {K} = (@inbounds v[i] = k(i); nothing)
+@inline function _put!(::_Scat, mats, k::K, i) where {K}
+    @inbounds _write_components!(mats, k(i), i)
+    return nothing
+end
+# The array whose indices a covering sweep rebuilds, and the arrays the split takes as `hot`.
+@inline _lead(::_Fill, v) = v
+@inline _lead(::_Scat, mats) = mats[1]
+@inline _hot(::_Fill, v) = (v,)
+@inline _hot(::_Scat, mats) = mats
+
+# The store over a slab, a `CartesianIndices` one walked as `Polyester` walks it, a plain
 # loop over its last axis around one over the others. A loop over the slab as one
 # `CartesianIndices` ran the weight build 1.3x slower at 1025² (210 against 160 µs, 4
-# threads).
-@inline function _fill_slab!(v, k::K, r::AbstractUnitRange) where {K}
+# threads). The loops store directly, not through `_put!`: each call a new kernel reaches
+# is one more instance to infer.
+@inline function _put_slab!(::_Fill, v, k::K, r) where {K}
     for i in r
         @inbounds v[i] = k(i)
     end
     return nothing
 end
-@inline function _fill_slab!(v, k::K, c::CartesianIndices) where {K}
+@inline function _put_slab!(::_Fill, v, k::K, c::CartesianIndices) where {K}
     ax = c.indices
     inner = CartesianIndices(Base.front(ax))
     for j in last(ax), J in inner
@@ -534,7 +553,12 @@ end
     end
     return nothing
 end
-@inline _for_fill!(v, k::K, idxs, n::Int, b::Int) where {K} = _fill_slab!(v, k, _slab(idxs, n, b))
+@inline function _put_slab!(::_Scat, mats, k::K, r) where {K}
+    for i in r
+        @inbounds _write_components!(mats, k(i), i)
+    end
+    return nothing
+end
 
 # Each task copies its destination and rebuilt kernel through a local `Ref` before the loop.
 # A task body reads its arguments through pointers, and LLVM reloads a field read that way
@@ -543,23 +567,31 @@ end
 # boxed parent took. Copied into the `Ref`, the fields load once and the same build ran in
 # 90 µs. Written out in each task, not behind a helper: inlined through
 # one, the `Ref` was elided and the reloads came back.
-@_task function _for_slab!(skel, arrays, v, idxs, n, b)
-    w, k = Ref((v, _rejoin(skel, arrays)))[]
-    _for_fill!(w, k, idxs, n, b)
+@_task function _split_slab!(tag, skel, arrays, dst, idxs, n, b)
+    w, k = Ref((dst, _rejoin(skel, arrays)))[]
+    _put_slab!(tag, w, k, _slab(idxs, n, b))
     return nothing
 end
 
-function _batch_for_bands!(v::AbstractArray, idxs::Union{AbstractUnitRange, CartesianIndices},
-        f::F) where {F}
-    _offset(v, idxs) && return _batch_for_each!(v, idxs, f)
-    skel, arrays = _kernel_parts(f, v)
-    skel isa _Whole && return _batch_for_whole!(v, idxs, arrays)
-    n = Threads.nthreads()
-    failed = GC.@preserve f _erased_batch(_for_slab_threw, n, skel, arrays, v, idxs, n)
-    failed && Base.inferencebarrier(_rerun_bands!)(v, f, idxs, n)
+# Which index collections a sweep cuts into slabs: the fill takes unit ranges and
+# `CartesianIndices`, the scatter any range (stepped, descending). A type test, so it folds.
+_slabbed(::_Fill, ::Union{AbstractUnitRange, CartesianIndices}) = true
+_slabbed(::_Scat, ::AbstractRange) = true
+_slabbed(tag, idxs) = false
+
+# The sweep both entries share: per index for any other collection or on offset axes, else
+# split, else whole. The fill's entry has one method, as the stub's `RefValue` method beside
+# it needs (two would be ambiguous with it), so `_slabbed` sorts its index collections here.
+function _batch_sweep!(tag, dst, idxs, f::F) where {F}
+    (!_slabbed(tag, idxs) || _offset(idxs, _hot(tag, dst)...)) &&
+        return _batch_each!(tag, dst, idxs, f)
+    skel, arrays = _kernel_parts(f, _hot(tag, dst)...)
+    skel isa _Whole && return _batch_whole!(tag, dst, idxs, arrays)
+    a, n = _ascending(idxs), Threads.nthreads()
+    failed = GC.@preserve f _erased_batch(_split_slab_threw, n, tag, skel, arrays, dst, a, n)
+    failed && Base.inferencebarrier(_rerun!)(tag, dst, f, idxs)
     return nothing
 end
-
 # The split sweeps' `@batch` loop is typed on nothing that depends on the kernel, so a new
 # user function compiles no Polyester method. The guarded task and its arguments
 # (split kernel, its arrays, the destinations, the index range) are encoded as one isbits
@@ -644,8 +676,7 @@ end
     return GC.@preserve args r _erased_run(_slab_fptr(typeof(pay)),
         Ptr{Cvoid}(pointer_from_objref(r)), n)
 end
-@noinline _rerun_bands!(v, f, idxs, n) = _rerun_on_host(
-    b -> _for_fill!(v, f, idxs, n, b), 1:n)
+@noinline _rerun!(tag, dst, f, idxs) = _rerun_on_host(i -> _put!(tag, dst, f, i), idxs)
 
 # A whole kernel's loop runs one guarded slab per iteration, not one guarded index: a
 # guarded call per index ran an `avgₕ!` closure over an array 5% slower than a loop that
@@ -674,46 +705,46 @@ Base.@propagate_inbounds Base.getindex(s::_Slabs, b::Int) = _slab(
     s.idxs, Threads.nthreads(), b)
 
 # The whole kernel `h` reaches each task as itself or through its slot (`_handed` above).
-@_task function _whole_slab!(v, h, r)
-    _fill_slab!(v, _take(h), r)
+# An isbits kernel arrives as itself, and the task is compiled for `h::Function`. Inlined
+# there, the slab loop would call the kernel dynamically at every index and box what it
+# passes and returns; called, `_put_slab!` dispatches once per slab.
+@_task function _whole_slab!(tag, dst, h, r)
+    @noinline _put_slab!(tag, dst, _take(h), r)
     return nothing
 end
 
-@_task function _whole_part!(v, h, kind, b)
-    _fill_slab!(v, _take(h), _slab(_full(v, kind), Threads.nthreads(), b))
+@_task function _whole_part!(tag, dst, h, kind, b)
+    r = _slab(_full(_lead(tag, dst), kind), Threads.nthreads(), b)
+    @noinline _put_slab!(tag, dst, _take(h), r)
     return nothing
 end
 
-@noinline function _cover_run!(v, kind, h::H) where {H}
+@noinline function _cover_run!(tag, dst, kind, h::H) where {H}
     failed = false
     @batch reduction=((|, failed),) for b in Base.OneTo(Threads.nthreads())
-        failed |= _whole_part_threw(v, h, kind, b)
+        failed |= _whole_part_threw(tag, dst, h, kind, b)
     end
     return failed
 end
 
-# `idxs` covering `v`, as `kind` says: the slabs rebuilt from `v` in each task.
-function _batch_for_cover!(v::AbstractArray, kind, k::K) where {K}
-    failed = _handed(_cover_run!, k, v, kind)
-    failed && _rerun_on_host(b -> _fill_slab!(v, k, _slab(_full(v, kind),
-            Threads.nthreads(), b)), 1:Threads.nthreads())
-    return nothing
-end
-
-@noinline function _slabs_run!(v, idxs, h::H) where {H}
+@noinline function _slabs_run!(tag, dst, idxs, h::H) where {H}
     failed = false
     @batch reduction=((|, failed),) for r in _Slabs(idxs)
-        failed |= _whole_slab_threw(v, h, r)
+        failed |= _whole_slab_threw(tag, dst, h, r)
     end
     return failed
 end
 
-# A kernel crossing whole, unsplit, one slab per iteration behind the same guard.
-function _batch_for_whole!(v::AbstractArray, idxs, k::K) where {K}
-    kind = _cover(v, idxs)
-    kind === nothing || return _batch_for_cover!(v, kind, k)
-    failed = _handed(_slabs_run!, k, v, idxs)
-    failed && _rerun_on_host(r -> _fill_slab!(v, k, r), _Slabs(idxs))
+# A kernel crossing whole, unsplit, one slab per iteration behind the same guard: the
+# covering loop when `idxs` covers the destination, as `kind` says, the slabs otherwise.
+function _batch_whole!(tag, dst, idxs, k::K) where {K}
+    kind = _cover(_lead(tag, dst), idxs)
+    failed = if kind === nothing
+        _handed(_slabs_run!, k, tag, dst, _ascending(idxs))
+    else
+        _handed(_cover_run!, k, tag, dst, kind)
+    end
+    failed && _rerun_on_host(i -> _put!(tag, dst, k, i), idxs)
     return nothing
 end
 
@@ -727,7 +758,7 @@ end
 # skips every index, and on a `CartesianIndices` with a descending axis it hangs. Every
 # `@batch ... for x in idxs|bidx` below walks `_ascending(idxs)` instead, the same indices
 # in ascending order. Order does not matter, since each sweep writes distinct entries.
-# `_batch_scatter_for!`'s slabs are cut from `_ascending(idxs)` too: `_band_range` of a
+# The split and whole sweeps' slabs are cut from `_ascending(idxs)` too: `_band_range` of a
 # descending `StepRange{UInt, Int}` comes back with a corrupt step, which `@batch` reads as
 # empty. `_rerun_on_host` keeps the original collection, so a throwing kernel raises the
 # same first exception as `CpuSerial`.
@@ -736,32 +767,30 @@ end
 @inline _ascending(c::CartesianIndices) = CartesianIndices(map(_ascending, c.indices))
 @inline _ascending(idxs) = idxs
 
-@_task function _for_one!(v, h, i)
-    @inbounds v[i] = _take(h)(i)
+@_task function _put_one!(tag, dst, h, i)
+    _put!(tag, dst, _take(h), i)
     return nothing
 end
 
-@noinline function _each_run!(v, idxs, h::H) where {H}
+@noinline function _each_run!(tag, dst, idxs, h::H) where {H}
     failed = false
     @batch reduction=((|, failed),) for i in _ascending(idxs)
-        failed |= _for_one_threw(v, h, i)
+        failed |= _put_one_threw(tag, dst, h, i)
     end
     return failed
 end
 
-_batch_for_bands!(v::AbstractArray, idxs, f::F) where {F} = _batch_for_each!(v, idxs, f)
-
-function _batch_for_each!(v::AbstractArray, idxs, f::F) where {F}
+function _batch_each!(tag, dst, idxs, f::F) where {F}
     k = _for_host_raw(f)
-    failed = _handed(_each_run!, k, v, idxs)
-    failed && _rerun_on_host(i -> (@inbounds v[i] = k(i)), idxs)
+    failed = _handed(_each_run!, k, tag, dst, idxs)
+    failed && _rerun_on_host(i -> _put!(tag, dst, k, i), idxs)
     return nothing
 end
 
-Bramble._batch_for!(v::AbstractArray, idxs, f::F) where {F} = _batch_for_bands!(v, idxs, f)
+Bramble._batch_for!(v::AbstractArray, idxs, f::F) where {F} = _batch_sweep!(_Fill(), v, idxs, f)
 
 function Bramble._batch_axis_for!(v::AbstractArray, idxs::CartesianIndices, f::F) where {F}
-    return _batch_for_bands!(v, idxs, f)
+    return _batch_sweep!(_Fill(), v, idxs, f)
 end
 
 # --- _batch_scatter_for! (src/utils/linear_algebra.jl) ------------------------------ #
@@ -775,99 +804,12 @@ end
 # unconstrained signature (`_batch_scatter_for!(mats::Tuple, idxs, g)`). The range method
 # serves `project!` (operators/projection.jl), which passes `1:n`; any other index set, a
 # `Vector{Int}` or a `CartesianIndices`, takes the per-index loop of the array method below.
-@_task function _scatter_slab!(skel, arrays, mats, idxs, n, b)
-    # A local `Ref` copy, for the reason `_for_slab!` gives.
-    ms, k = Ref((mats, _rejoin(skel, arrays)))[]
-    for i in _band_range(idxs, n, b)
-        @inbounds _write_components!(ms, k(i), i)
-    end
-    return nothing
-end
-
-# A kernel crossing whole: one slab per iteration, as `_batch_for_whole!` above.
-@inline function _scatter_range!(mats, k::K, r) where {K}
-    for i in r
-        @inbounds _write_components!(mats, k(i), i)
-    end
-    return nothing
-end
-
-@_task function _scatter_whole_slab!(mats, h, r)
-    _scatter_range!(mats, _take(h), r)
-    return nothing
-end
-
-@_task function _scatter_whole_part!(mats, h, b)
-    _scatter_range!(mats, _take(h),
-        _band_range(Base.OneTo(length(mats[1])), Threads.nthreads(), b))
-    return nothing
-end
-
-@noinline function _scatter_cover_run!(mats, h::H) where {H}
-    hit = false
-    @batch reduction=((|, hit),) for b in Base.OneTo(Threads.nthreads())
-        hit |= _scatter_whole_part_threw(mats, h, b)
-    end
-    return hit
-end
-
-@noinline function _scatter_slabs_run!(mats, idxs, h::H) where {H}
-    failed = false
-    @batch reduction=((|, failed),) for r in _Slabs(idxs)
-        failed |= _scatter_whole_slab_threw(mats, h, r)
-    end
-    return failed
-end
-
-function _batch_scatter_whole!(mats::Tuple, idxs, k::K) where {K}
-    if _cover(mats[1], idxs) isa _Lin
-        n = Threads.nthreads()
-        hit = _handed(_scatter_cover_run!, k, mats)
-        hit && _rerun_on_host(b -> _scatter_range!(mats, k,
-                _band_range(Base.OneTo(length(mats[1])), n, b)), 1:n)
-        return nothing
-    end
-    failed = _handed(_scatter_slabs_run!, k, mats, _ascending(idxs))
-    failed && _rerun_on_host(i -> (@inbounds _write_components!(mats, k(i), i)), idxs)
-    return nothing
-end
-
-# Destinations or an index range with offset axes: one index per iteration, as
-# `_batch_for_each!` above.
-@_task function _scatter_one!(mats, h, i)
-    @inbounds _write_components!(mats, _take(h)(i), i)
-    return nothing
-end
-
-@noinline function _scatter_each_run!(mats, idxs, h::H) where {H}
-    failed = false
-    @batch reduction=((|, failed),) for i in _ascending(idxs)
-        failed |= _scatter_one_threw(mats, h, i)
-    end
-    return failed
-end
-
-function _batch_scatter_each!(mats::Tuple, idxs, g::G) where {G}
-    k = _for_host_raw(g)
-    failed = _handed(_scatter_each_run!, k, mats, idxs)
-    failed && _rerun_on_host(i -> (@inbounds _write_components!(mats, k(i), i)), idxs)
-    return nothing
-end
-
 function Bramble._batch_scatter_for!(mats::Tuple, idxs::AbstractRange, g::G) where {G}
-    _offset(idxs, mats...) && return _batch_scatter_each!(mats, idxs, g)
-    skel, arrays = _kernel_parts(g, mats...)
-    skel isa _Whole && return _batch_scatter_whole!(mats, idxs, arrays)
-    a, n = _ascending(idxs), Threads.nthreads()
-    failed = GC.@preserve g _erased_batch(_scatter_slab_threw, n, skel, arrays, mats, a, n)
-    failed && Base.inferencebarrier(_rerun_scatter!)(mats, g, idxs)
-    return nothing
+    return _batch_sweep!(_Scat(), mats, idxs, g)
 end
-@noinline _rerun_scatter!(mats, g, idxs) = _rerun_on_host(
-    i -> (@inbounds _write_components!(mats, g(i), i)), idxs)
 
 function Bramble._batch_scatter_for!(mats::Tuple, idxs::AbstractArray, g::G) where {G}
-    return _batch_scatter_each!(mats, idxs, g)
+    return _batch_each!(_Scat(), mats, idxs, g)
 end
 
 # --- _batch_bilinear_band_replay!/_batch_bilinear_colour_replay! ---- #
