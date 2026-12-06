@@ -483,11 +483,12 @@ absolute columns or a source's value.
 
 Five node types override this default outright rather than answering through the trait
 alone. Two are below; the others are `RegionRestriction` and `OperatorScale`
-(operators/region_restriction.jl) and `TappedNode` (assembly/stencil_eval.jl). The trait's two
-stock branches cannot express what the two below need. Re-evaluating the whole subtree at
-the shifted point is exact for a source, which carries only a value, but wrong for anything
-that also carries a trial or test column, since that column has to move by relabelling while
-whatever multiplies it has to be read at the new point:
+(operators/region_restriction.jl) and `TappedNode` (operators/node_family.jl, its method in
+assembly/stencil_eval.jl). The trait's two stock branches cannot express what the two below
+need. Re-evaluating the whole subtree at the shifted point is exact for a source, which
+carries only a value, but wrong for anything that also carries a trial or test column,
+since that column has to move by relabelling while whatever multiplies it has to be read
+at the new point:
 
   - `GridFunctionScale` shifts its operand by the operand's own rule (a recursive call to
     this same function), then reads its coefficient at the shifted point and scales by it,
