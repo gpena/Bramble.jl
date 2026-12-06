@@ -267,9 +267,12 @@ end
 if TRACE_TESTS && !haskey(ENV, "BRAMBLE_TEST_CHILD")
     let total_gb = Sys.total_memory() / 1024^3
         hint_gb = Base.JLOptions().heap_size_hint / 1024^3
+        hint = hint_gb == 0 ? "none" : @sprintf("%.2f GB", hint_gb)
         budget = MAXRSS_BUDGET_GB === nothing ? "none" : "$(MAXRSS_BUDGET_GB) GB"
-        println(@sprintf("memory: total %.2f GB, heap-size-hint %.2f GB", total_gb, hint_gb),
+        println(@sprintf("memory: total %.2f GB, heap-size-hint ", total_gb), hint,
             ", maxrss budget ", budget)
+        println("columns: wall time, peak RSS in GB (G), its growth in the file, ",
+            "compile time summed over threads (can exceed wall); ✗ marks a file with failures")
     end
     flush(stdout)
 end
@@ -278,7 +281,8 @@ end
 # Broken out so the `include` override below (installed once, outside this module) is a
 # one-line forward into it.
 #
-# Format: `▸ path` before the file, then `✓ path  time  peak (+growth)  jit` after it, with the
+# Format: `▸ path` before the file, then `✓ path  time  peak (+growth)  jit` after it (`✗`
+# and a trailing `N failed` when the file's tests recorded failures or errors), with the
 # columns aligned and nested includes indented two spaces per level, with the directory left
 # off a file that sits in its parent's (`test/timing.jl` restores it). The growth is how far
 # the process peak rose during this file, which is what tells files apart. `jit` is the
@@ -310,11 +314,12 @@ function trace_path(path)
 end
 
 # The run's progress, `[k/N]` on each test file's start line: `N` counts the leaf files (those
-# that include no other) the suite will reach, found once by walking runtests.jl's syntax and
+# that include no other test file; a helper with no `@testset` does not count) the suite will reach, found once by walking runtests.jl's syntax and
 # evaluating its `if`, `&&` and `||` conditions in `Main`; a condition that cannot be
 # evaluated there counts as true. Only the shards and groups decide the count, so it is exact
 # unless a file is included from a loop or a computed path.
 const TRACE_DONE = Ref(0)
+const TRACE_HELPERS = Set{String}()
 const TRACE_LEAVES = Ref{Union{Nothing, Set{String}}}(nothing)
 
 function _trace_cond(ex)
@@ -336,9 +341,18 @@ function _trace_walk!(leaves, file)
         e isa Expr || return
         if e.head === :call && e.args[1] === :include && length(e.args) == 2 &&
            e.args[2] isa String
-            found[] = true
             child = normpath(joinpath(dirname(file), e.args[2]))
-            isfile(child) && !_trace_walk!(leaves, child) && push!(leaves, child)
+            # TestUtils.jl is included before tracing starts, so it never ticks the count.
+            child == normpath(@__FILE__) && return
+            isfile(child) || return
+            # A file with no `@testset` (shared cases, an oracle) is a helper: it is neither
+            # counted nor traced, and the file that includes it can still be a leaf.
+            if !occursin("@testset", read(child, String))
+                push!(TRACE_HELPERS, child)
+                return
+            end
+            found[] = true
+            !_trace_walk!(leaves, child) && push!(leaves, child)
         elseif e.head === :if || e.head === :elseif
             _trace_cond(e.args[1]) ? walk(e.args[2]) : length(e.args) > 2 && walk(e.args[3])
         elseif e.head === :&&
@@ -360,6 +374,35 @@ function _trace_leaves()
         TRACE_LEAVES[] = leaves
     end
     return TRACE_LEAVES[]
+end
+
+# One line per `@test_broken` or `@test_skip` result recorded under `ts` that no earlier
+# file's line named, with the testsets it sits in, so the summary's Broken count can be
+# traced to its tests. A result's expression is all `Test` keeps of it, no line number.
+const TRACE_BROKEN_SEEN = Base.IdSet{Any}()
+
+# How many `@test` failures and errors are recorded under `ts`, nested testsets included.
+function _trace_failures(ts)
+    ts isa Test.DefaultTestSet || return 0
+    return sum(ts.results; init = 0) do r
+        r isa Union{Test.Fail, Test.Error} ? 1 : r isa Test.AbstractTestSet ? _trace_failures(r) : 0
+    end
+end
+
+function _trace_broken(ts, path = String[])
+    ts isa Test.DefaultTestSet || return nothing
+    path = [path; ts.description]
+    for r in ts.results
+        if r isa Test.Broken && !(r in TRACE_BROKEN_SEEN)
+            push!(TRACE_BROKEN_SEEN, r)
+            what = r.orig_expr isa AbstractString ? r.orig_expr : "`$(r.orig_expr)`"
+            println("  broken (", r.test_type === :skipped ? "@test_skip" : "@test_broken",
+                "): ", what, "  (", join(path, " / "), ")")
+        elseif r isa Test.AbstractTestSet
+            _trace_broken(r, path)
+        end
+    end
+    return nothing
 end
 
 # `s` cut to `width` characters by replacing its middle with `…`, so the extension survives.
@@ -643,6 +686,9 @@ end
 
 function traced_include(real_include::F, path) where {F}
     TRACE_TESTS || return real_include(Main, path)
+    full = normpath(isabspath(path) ? path : joinpath(Base.source_dir(), path))
+    _trace_leaves()
+    full in TRACE_HELPERS && return real_include(Main, path)
     indent = "  "^TRACE_DEPTH[]
     full_rel = trace_path(path)
     parent_dir = isempty(INCLUDE_STACK) ? "" : dirname(INCLUDE_STACK[end][1])
@@ -650,7 +696,6 @@ function traced_include(real_include::F, path) where {F}
     rel = !isempty(parent_dir) && startswith(full_rel, prefix) ? full_rel[(length(prefix) + 1):end] :
           full_rel
     leaves = _trace_leaves()
-    full = normpath(isabspath(path) ? path : joinpath(Base.source_dir(), path))
     k = full in leaves ? (TRACE_DONE[] += 1) : 0
     progress = k == 0 ? "" : "  [$k/$(length(leaves))]"
     tty = stdout isa Base.TTY
@@ -669,6 +714,7 @@ function traced_include(real_include::F, path) where {F}
     t0 = time()
     TRACE_DEPTH[] += 1
     testset = Test.get_testset()
+    failed0 = _trace_failures(testset)
     push!(INCLUDE_STACK, (full_rel, testset))
     _watchdog_enter(rel, testset)
     result = try
@@ -689,21 +735,25 @@ function traced_include(real_include::F, path) where {F}
         print("\r\e[2K")
         TRACE_PENDING[] = false
     end
+    failed = _trace_failures(testset) - failed0
+    mark = failed > 0 ? "✗ " : "✓ "
+    tail = failed > 0 ? "  $failed failed" : ""
     if tty
         w = 2 * ndigits(length(leaves)) + 1
         println(
-            "✓ ", lpad(k == 0 ? "" : "$k/$(length(leaves))", w), " ",
+            mark, lpad(k == 0 ? "" : "$k/$(length(leaves))", w), " ",
             rpad(indent * _trace_cut(rel, 26 - length(indent)), 26),
             @sprintf("%5.1fs %5.2fG +%.2f %4.1fs jit",
-                elapsed, maxrss_gb, maxrss_gb - rss0_gb, compile_s)
+                elapsed, maxrss_gb, maxrss_gb - rss0_gb, compile_s), tail
         )
     else
         println(
-            "✓ ", rpad(indent * rel, 36),
+            mark, rpad(indent * rel, 36),
             @sprintf("%7.2fs %5.2fG +%.2f %6.2fs jit",
-                elapsed, maxrss_gb, maxrss_gb - rss0_gb, compile_s)
+                elapsed, maxrss_gb, maxrss_gb - rss0_gb, compile_s), tail
         )
     end
+    _trace_broken(testset)
     flush(stdout)
     # A named, failing `@test` beats a SIGKILL with no indication which file was running --
     # the whole reason the trace above exists (see its comment). A `@testset` whose
@@ -1658,6 +1708,10 @@ function drop_warnings(pattern::Regex)
     Base.CoreLogging.global_logger(_DropWarnings(previous, pattern))
     return previous
 end
+
+# The Kronecker construction of the operator matrices, compiled once here for the seven test
+# files that check `stencil_matrix` against it. Not exported: they import what they use.
+include("space/kronecker_oracle.jl")
 
 end # module TestUtils
 

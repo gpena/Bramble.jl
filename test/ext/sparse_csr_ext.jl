@@ -18,20 +18,18 @@ using Bramble
 using Bramble: vector_type, matrix_type, execution_policy
 using Bramble: matrix, backend_eye, backend_zeros, allocate_system_matrix,
                assemble_parallel!, refactor!, sparse_factorize, sparse_refactor!,
-               SuiteSparseFactorization
+               DefaultFactorization
 # Internal since v3.0: defined and documented, not exported.
 using Bramble: D₊ₓ, D₊ᵧ, mass_matrix
 using SparseArrays
 using SparseMatricesCSR
 using LinearAlgebra: issymmetric, I, Diagonal
 using Random
-using Sparspak, SuiteSparse, MUMPS, ILUZero
+using MUMPS
 using SciMLBase: SciMLBase, ODEFunction, solve
 using OrdinaryDiffEqBDF: FBDF
 using OrdinaryDiffEqRosenbrock: Rodas5P
-using Bramble: sparspak_solve, suitesparse_solve, mumps_solve, accelerate_solve,
-               suitesparse_qr_solve, sparspak_factorize, suitesparse_factorize,
-               mumps_factorize, accelerate_factorize, suitesparse_qr_factorize
+using Bramble: mumps_solve, accelerate_solve, mumps_factorize, accelerate_factorize
 
 using ..TestUtils: WITH_ACCELERATE
 if WITH_ACCELERATE
@@ -50,6 +48,13 @@ using ..ExtSolverContracts: refactor_contract
 using ..TestUtils: _grid, _sine_source, _unit_cube
 
 const ZERO_BC = :dir => (x -> 0.0)
+
+# The `:default` counterpart of `mumps_solve(a, l; dirichlet)`: assemble, factor, wrap in an
+# element. `sparse(A)` hands the factorization the CSC matrix whatever the backend stored.
+function _default_solve(a, l; dirichlet)
+    A, F = assemble(a, l; dirichlet = dirichlet)
+    return element(Bramble.trial_space(a), sparse_factorize(sparse(A)) \ F)
+end
 
 # One matched CSC/CSR pair -- same domain, same mesh sizes, same discretisation -- for the
 # Poisson problem every backend file in test/ext/ shares (`SolverContracts.poisson_system`),
@@ -324,7 +329,7 @@ end
             @test isapprox(u, p.u_ref; atol = 1.0e-10)
 
             fact = sparse_factorize(p.A)
-            @test fact isa SuiteSparseFactorization
+            @test fact isa DefaultFactorization
             @test isapprox(fact \ p.F, p.u_ref; atol = 1.0e-10)
         end
     end
@@ -336,7 +341,7 @@ end
             p;
             atol = 1.0e-10,
             solver = :default,
-            facttype = SuiteSparseFactorization,
+            facttype = DefaultFactorization,
             factorize = sparse_factorize,
             backend_refactor! = sparse_refactor!
         )
@@ -450,10 +455,8 @@ end
         @test !(ref ≈ zero(ref))
 
         pairs = Any[
-            ("sparspak", sparspak_solve, sparspak_factorize),
-            ("suitesparse", suitesparse_solve, suitesparse_factorize),
-            ("mumps", mumps_solve, mumps_factorize),
-            ("suitesparse_qr", suitesparse_qr_solve, suitesparse_qr_factorize)
+            ("default", _default_solve, sparse_factorize),
+            ("mumps", mumps_solve, mumps_factorize)
         ]
         WITH_ACCELERATE && push!(pairs, ("accelerate", accelerate_solve, accelerate_factorize))
         for (name, solve, factorize) in pairs
@@ -462,8 +465,6 @@ end
                 @test factorize(ar; dirichlet = bc) \ F ≈ ref
             end
         end
-        # `qr` of a CSR matrix would densify to `QRCompactWY`: the factorization is sparse
-        @test suitesparse_qr_factorize(ar; dirichlet = bc) isa SparseArrays.SPQR.QRSparse
     end
 
     # A dense-backed form assembles into a `Matrix`: `_as_csc` makes every backend solve it.
@@ -486,10 +487,8 @@ end
         @test !(ref ≈ zero(ref))
 
         pairs = Any[
-            ("sparspak", sparspak_solve, sparspak_factorize),
-            ("suitesparse", suitesparse_solve, suitesparse_factorize),
-            ("mumps", mumps_solve, mumps_factorize),
-            ("suitesparse_qr", suitesparse_qr_solve, suitesparse_qr_factorize)
+            ("default", _default_solve, sparse_factorize),
+            ("mumps", mumps_solve, mumps_factorize)
         ]
         WITH_ACCELERATE && push!(pairs, ("accelerate", accelerate_solve, accelerate_factorize))
         for (name, solve, factorize) in pairs
@@ -498,16 +497,13 @@ end
                 @test factorize(a; dirichlet = bc) \ F ≈ ref
             end
         end
-        @test suitesparse_qr_factorize(a; dirichlet = bc) isa SparseArrays.SPQR.QRSparse
-        @test sparse_factorize(a; solver = :sparspak, dirichlet = bc) \ F ≈ ref
 
         # a matrix type no backend takes: the message names it, whichever backend is asked
         D = Diagonal(ones(3))
         calls = Function[
-            () -> Bramble._sparspak_factorize(D), () -> Bramble._sparspak_solve(D, ones(3)),
-            () -> Bramble._suitesparse_factorize(D), () -> Bramble._suitesparse_solve(D, ones(3)),
+            () -> Bramble._default_factorize(D), () -> Bramble._default_solve(D, ones(3)),
             () -> Bramble._mumps_factorize(D), () -> Bramble._mumps_solve(D, ones(3)),
-            () -> ilu_preconditioner(D), () -> Bramble._ilu_operator(D)
+            () -> ilu_preconditioner(D)
         ]
         # AppleAccelerate, and with it the extension, loads only under WITH_ACCELERATE
         if WITH_ACCELERATE
@@ -526,10 +522,6 @@ end
             @test occursin("takes a SparseMatrixCSC; got a $(typeof(D))", msg)
             @test !occursin("requires", msg)
         end
-        @test_throws ArgumentError(
-            "preconditioner = :ilu0 takes a SparseMatrixCSC; got a $(typeof(D))."
-        ) Bramble._ilu_operator(D)
-        @test_throws ArgumentError ilu_preconditioner(Matrix(D))
     end
 
     # A taller-than-wide CSR matrix zeroes the constrained rows past its last column, as

@@ -35,8 +35,8 @@ The verdict table as it stood on the published `api_sciml.md` until gpena/Brambl
 | `Sparspak.jl` | Done: [#247](https://github.com/gpena/Bramble.jl/issues/247) |
 | `Pardiso.jl` | Not adopted: no usable backend without a separate license, same shape as [#245](https://github.com/gpena/Bramble.jl/issues/245) |
 | `Krylov.jl` | Already available via `solve`'s `solver` keyword |
-| `IncompleteLU.jl` | Works, but `ILUZero.jl` dominates it here |
-| `ILUZero.jl` | Done: `ilu_preconditioner`, [#255](https://github.com/gpena/Bramble.jl/issues/255) |
+| `IncompleteLU.jl` | Works, but a zero-fill ILU(0) dominates it here |
+| Zero-fill ILU(0) | Done: `ilu_preconditioner`, [#255](https://github.com/gpena/Bramble.jl/issues/255) |
 | `Metis.jl` | **Recommended**: genuine fill/time win on 3D systems, usable today via existing `perm` forwarding |
 | `SymRCM.jl` | Not adopted: worse fill than the CHOLMOD default on the 3D Poisson system measured |
 
@@ -155,7 +155,7 @@ something this package can wire up as a first-class `solver` option for everyone
 
 Krylov methods are already reachable through `solve` with `solver =
 KrylovJL_GMRES()` etc. (`BrambleSciMLExt`), and [`amg_preconditioner`](@ref) already covers
-algebraic multigrid preconditioning. What #244 asked to evaluate is whether `ILUZero.jl` /
+algebraic multigrid preconditioning. What #244 asked to evaluate is whether a zero-fill ILU(0) /
 `IncompleteLU.jl` add anything beyond that. Measured on an unsymmetric 2D convection-diffusion
 system (90×90 grid, `n = 8100`, diffusion `1\mathrm{e}{-2}` against unit advection in both
 directions -- the convection-dominated regime the issue named), unrestarted GMRES to
@@ -166,13 +166,13 @@ directions -- the convection-dominated regime the issue named), unrestarted GMRE
 | none | 51.4 ms | 179 | yes |
 | AMG (`ruge_stuben`) | 6475.9 ms | 2000 (capped) | **no** |
 | `IncompleteLU.jl` (τ = 0.01) | 19.6 ms | 95 | yes |
-| `ILUZero.jl` (ILU(0)) | 4.5 ms | 18 | yes |
+| Zero-fill ILU(0) | 4.5 ms | 18 | yes |
 
 Classical algebraic multigrid assumes something close to an M-matrix and does not fail
 gracefully once advection dominates diffusion this strongly -- it neither converges nor
 finishes quickly here, which is a known limitation of `ruge_stuben`-style coarsening on
 non-symmetric, convection-dominated operators, not a bug in `AlgebraicMultigrid.jl`.
-`ILUZero.jl`'s zero-fill ILU(0), reusing `A`'s own sparsity pattern, is the clear winner:
+Zero-fill ILU(0), reusing `A`'s own sparsity pattern, is the clear winner:
 about 11× fewer iterations and 11× less wall time than no preconditioner, and 4× less than
 `IncompleteLU.jl`'s drop-tolerance variant, at a fraction of the setup cost either of the
 others carries. Built as [`ilu_preconditioner`](@ref) in

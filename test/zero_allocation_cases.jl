@@ -14,7 +14,7 @@
 module ZeroAllocationCases
 
 using Bramble
-using Bramble: assemble_parallel!, evaluate!, fmg!, jacobian!, jacobian_form, jacobian_prototype, prolongate!,
+using Bramble: assemble_parallel!, evaluate!, fmg!, ilu0!, jacobian!, jacobian_form, jacobian_prototype, prolongate!,
                reaction!, reaction_density!, type_cached_assemble!, v_cycle!, w_cycle!
 using ForwardDiff: ForwardDiff
 using Kronecker: Kronecker
@@ -382,8 +382,18 @@ function ldiv_case(name, D, make)
         (ldiv!, zeros(n), make(policy, W), fill(0.5, n))
     end
 end
+ilu_ldiv(policy, W) = ilu_preconditioner(VariableDiffusion()(W); dirichlet = :boundary)
 jacobi_ldiv(policy, W) = jacobi_preconditioner(matrix_free_operator(VariableDiffusion()(W)))
 chebyshev_ldiv(policy, W) = chebyshev_preconditioner(matrix_free_operator(VariableDiffusion()(W)))
+
+# `ilu0!(P, A)`: the refactor of the ILU(0) factors of the form's matrix.
+function ilu0_refactor_case(D)
+    return Case("ilu0! $(D)D", D) do policy
+        a = VariableDiffusion()(space(policy, D))
+        A = assemble(a; dirichlet = :boundary)
+        (ilu0!, ilu_preconditioner(A), A)
+    end
+end
 
 # `mul!(y, op, x)` of a matrix-free operator and of a Kronecker one.
 function mul_case(name, D, make)
@@ -479,6 +489,7 @@ function build_cases()
             cycle_case("v_cycle!", v_cycle!, D), cycle_case("w_cycle!", w_cycle!, D),
             fmg_case(D), prolongate_case(D), multigrid_ldiv_case(D),
             ldiv_case("jacobi", D, jacobi_ldiv), ldiv_case("chebyshev", D, chebyshev_ldiv),
+            ldiv_case("ilu0", D, ilu_ldiv), ilu0_refactor_case(D),
             mul_case("matrix-free", D, matrix_free), mul_case("Kronecker", D, kronecker),
             interpolation_case(D, false), interpolation_case(D, true), project_case(D),
             jacobian_form_case(D), jacobian_semidiscrete_case(D))

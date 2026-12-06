@@ -16,8 +16,7 @@ import Bramble: D₊ₓ, D₊ᵧ, D₊₂, D₊, div₊ₕ, curl₊ₕ, forward_
 # `M₊*` is `public`, not `export`ed (average.jl's own note on why).
 import Bramble: M₊ₓ, M₊ᵧ, M₊₂
 # The oracle `stencil_matrix` is checked against.
-include("kronecker_oracle.jl")
-using .KroneckerOracle: kronecker_operator_matrix
+using ..TestUtils.KroneckerOracle: kronecker_operator_matrix
 using Bramble:
                IdentityOperator,
                ZeroOperator,
@@ -223,10 +222,9 @@ end
 
 # `stencil_matrix`: every family's public per-axis alias routes through the single-pass
 # builder in `src/operators/stencil.jl`. The Kronecker products of shift matrices that
-# `kronecker_operator_matrix` builds (`test/space/kronecker_oracle.jl`) are the oracle.
-# Checked entrywise,
-# `nnz` included, on non-uniform meshes in 1D/2D/3D so a boundary weight that would only
-# coincidentally match on a uniform grid cannot hide a mistake.
+# `kronecker_operator_matrix` builds (the `KroneckerOracle` in TestUtils) are the oracle.
+# Checked entrywise, `nnz` included, on non-uniform meshes in 1D/2D/3D so a boundary weight
+# that would only coincidentally match on a uniform grid cannot hide a mistake.
 @testset "stencil_matrix vs Kronecker (#185)" begin
     meshes = (
         ("", mesh(domain(interval(0.0, 1.0)), 11, false)),

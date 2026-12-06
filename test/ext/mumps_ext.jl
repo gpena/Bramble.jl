@@ -14,11 +14,12 @@ using Test
 using Bramble
 using Bramble: MUMPSFactorization, mumps_factorize, mumps_refactor!, mumps_solve, refactor!
 using Bramble: change_points!, sparse_factorize
+using ForwardDiff: ForwardDiff
 using LinearAlgebra
 using SparseArrays
 using MUMPS
 
-# The direct-solver contract this backend shares with SuiteSparse, Sparspak and
+# The direct-solver contract this backend shares with the default factorization and
 # AppleAccelerate lives in test/ext/SolverContracts.jl, which test/runtests.jl includes
 # just before this file. Everything below the contract calls is MUMPS's own: the symmetric
 # indefinite path no other backend here has, factorization reuse across right-hand sides,
@@ -240,7 +241,7 @@ end
             fact = mumps_factorize(p.A; sym = sym)
             @test_throws SingularException mumps_refactor!(fact, Z)
             @test_throws SingularException refactor!(fact, Z)
-            # as SuiteSparse does after its own refused refactorization
+            # as the default factorization does after its own refused refactorization
             @test_throws SingularException fact \ p.F
             @test_throws SingularException ldiv!(similar(p.F), fact, p.F)
             b = copy(p.F)
@@ -437,6 +438,44 @@ end
         y = pde_solve(A, b; solver = :mumps)
         @test eltype(y) == Float32
         @test maximum(abs, A * y .- b) < 1.0f-5
+    end
+
+    @testset "Dual load: \\ is pde_solve" begin
+        n = 12
+        A = spdiagm(-1 => -ones(n - 1), 0 => 3.0 .+ (1:n) ./ n, 1 => -ones(n - 1))
+        Dl = ForwardDiff.Dual{:t, Float64, 2}
+        v, p1, p2 = sin.(1:n), cos.(1:n), (1:n) ./ n
+        d = [Dl(v[i], ForwardDiff.Partials((p1[i], p2[i]))) for i in 1:n]
+        Wₕ = gridspace(mesh(domain(interval(0.0, 1.0)), n, false))
+        e = element(Wₕ, Dl)
+        parent(e) .= d
+        for sym in (:spd, :unsymmetric), F in (d, e)
+
+            fact = mumps_factorize(A; sym)
+            x = fact \ F
+            @test x isa Vector{Dl}
+            @test ForwardDiff.value.(x) ≈ Matrix(A) \ v rtol = 1.0e-10
+            @test ForwardDiff.partials.(x, 1) ≈ Matrix(A) \ p1 rtol = 1.0e-10
+            @test ForwardDiff.partials.(x, 2) ≈ Matrix(A) \ p2 rtol = 1.0e-10
+            @test x == pde_solve(fact, F)
+            finalize(fact)
+        end
+    end
+
+    # A ForwardDiff gradient through `\` against a central difference. The load is linear in
+    # `p`, so the gradient of `sum(abs2, x)` is exact up to the difference's rounding.
+    @testset "ForwardDiff gradient through \\" begin
+        n = 12
+        A = spdiagm(-1 => -ones(n - 1), 0 => 3.0 .+ (1:n) ./ n, 1 => -ones(n - 1))
+        fact = mumps_factorize(A; sym = :spd)
+        q = cos.(1:n)
+        obj(p) = sum(abs2, fact \ (p[1] .* sin.(1:n) .+ p[2] .* q))
+        p0 = [0.7, -0.3]
+        g = ForwardDiff.gradient(obj, p0)
+        h = 1.0e-6
+        fd = [(obj(p0 .+ h .* (1:2 .== k)) - obj(p0 .- h .* (1:2 .== k))) / 2h for k in 1:2]
+        @test g ≈ fd rtol = 1.0e-6
+        finalize(fact)
     end
 
     @testset "Error handling & validation" begin

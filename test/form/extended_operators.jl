@@ -7,9 +7,9 @@ using Bramble: Dcₕ, D̃ₕ, D̽ₕ
 import Bramble: D₊ₓ, D₊ᵧ, M₊ₓ, M₊ᵧ
 using Random
 using ..TestUtils: WITH_3D_TESTS
-# The construction `stencil_matrix` is checked against, kept with the space tests.
-include(joinpath(@__DIR__, "..", "space", "kronecker_oracle.jl"))
-using .KroneckerOracle: kronecker_operator_matrix
+# The construction `stencil_matrix` is checked against, kept with the space tests and
+# compiled once in TestUtils.
+using ..TestUtils.KroneckerOracle: kronecker_operator_matrix
 using Bramble:
                IdentityOperator,
                TrialFunction,

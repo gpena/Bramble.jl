@@ -10,10 +10,10 @@ index 41086974..7ccbf18e 100755
  
  [weakdeps]
  ADTypes = "47edcb42-4c32-4615-8424-f2b9edc5f35b"
-@@ -100,6 +101,7 @@ Sparspak = "0.3"
- SuiteSparse = "1"
+@@ -95,6 +96,7 @@
  Supposition = "0.3"
  Test = "1"
+ ThreadTeams = "2"
 +Tracy = "0.1"
  WriteVTK = "1"
  julia = "1.13"

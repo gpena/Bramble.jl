@@ -3,12 +3,11 @@ module ExtChainRulesEnzymeExtTests
 using Test
 using Bramble
 using ChainRulesCore
-using SparseArrays: SparseMatrixCSC, findnz, nnz, nonzeros, sparse, spdiagm
+using SparseArrays: SparseArrays, SparseMatrixCSC, findnz, nnz, nonzeros, sparse, spdiagm
 using LinearAlgebra: I, NoPivot, dot, ldiv!, lu, norm
 using Random: Random
 using Polyester
 using ForwardDiff
-using SuiteSparse
 using Bramble: CpuSerial, CpuThreaded, CpuPolyester
 using Kronecker: Kronecker
 import DifferentiationInterface as DI
@@ -106,8 +105,8 @@ function _child_gradient(name::AbstractString; losses::AbstractString = CHILD_LO
 end
 
 # A factorization that solves with the matrix it holds and has no adjoint solve, standing for
-# a backend whose `fact'` is unavailable (Sparspak, MUMPS, Accelerate).
-struct NoAdjointFactorization{T} <: Bramble.SparspakFactorization{T}
+# a backend whose `fact'` is unavailable (MUMPS, Accelerate).
+struct NoAdjointFactorization{T} <: Bramble.MUMPSFactorization{T}
     A::SparseMatrixCSC{T, Int}
 end
 Base.size(f::NoAdjointFactorization) = size(f.A)
@@ -185,7 +184,7 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
             @test got_mz ≈ ref_mz rtol=1e-10
             @test factors() == before
 
-            solve_ss(A, F) = Bramble.pde_solve(A, F; solver = :suitesparse, sym = :auto)
+            solve_ss(A, F) = Bramble.pde_solve(A, F; solver = :default, sym = :auto)
             @test only(Enzyme.autodiff(fwd, Enzyme.Const(solve_ss), Enzyme.Duplicated,
                 Enzyme.Duplicated(copy(A0), copy(dA)), Enzyme.Duplicated(copy(F0), copy(dF)))) ≈
                   tangent(dA, dF) rtol=1e-10
@@ -194,8 +193,8 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
                 Enzyme.BatchDuplicated(copy(F0), (copy(dF), copy(dF2)))))
             @test collect(values(bat_ss)) ≈ [tangent(dA, dF), tangent(dA2, dF2)] rtol=1e-10
 
-            # A rectangular `A` (a `:spqr` least-squares solve) is refused, as in reverse.
-            solve_rect(A, F) = Bramble.pde_solve(A, F; solver = :spqr)
+            # A rectangular `A` (a least-squares solve) is refused, as in reverse.
+            solve_rect(A, F) = Bramble.pde_solve(A, F)
             Ar = sparse([1.0 0.0; 0.0 2.0; 1.0 1.0])
             @test_throws ArgumentError Enzyme.autodiff(fwd, Enzyme.Const(solve_rect),
                 Enzyme.Duplicated, Enzyme.Duplicated(copy(Ar), copy(Ar)),
@@ -546,7 +545,7 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
             # calls, since DI's closures would not overwrite the solve's own `A`.
             function loss_overwritten(θ)
                 A = sparse([2.0 0.0; 0.0 4.0])
-                u = Bramble.pde_solve(A, [θ, 1.0]; solver = :suitesparse)
+                u = Bramble.pde_solve(A, [θ, 1.0]; solver = :default)
                 nonzeros(A) .*= 2
                 return sum(u)
             end
@@ -555,7 +554,7 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
             # The solution the rule returns is the caller's to change: `u .*= 2` after the
             # solve must not reach the cotangent of `A`, which reads the solution at the
             # reverse pass (gpena/Bramble.jl#1185). The gradient through the in-place loss
-            # matches ForwardDiff to 1e-10, without keywords and with `solver = :suitesparse`
+            # matches ForwardDiff to 1e-10, without keywords and with `solver = :default`
             # (the rule keeps no factorisation there), on a 3 × 3 matrix and on a non-uniform
             # 1D operator. `rev_mut` is the control: the same loss with `v = 2 .* u`.
             rev_mut = DI.AutoEnzyme(; mode, function_annotation = Enzyme.Const)
@@ -575,7 +574,7 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
                 return A, (1 + p[2]) .* F
             end
             for (sys, p0) in ((sys3, [1.3, 0.2]), (sysnu, [0.5, 0.25])),
-                kw in ((;), (; solver = :suitesparse))
+                kw in ((;), (; solver = :default))
 
                 f_mut(p) = (u = Bramble.pde_solve(sys(p)...; kw...); u .*= 2.0; sum(abs2, u))
                 f_copy(p) = (u = Bramble.pde_solve(sys(p)...; kw...); sum(abs2, 2.0 .* u))
@@ -597,7 +596,7 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
             rcfg = Enzyme.EnzymeRules.RevConfig{true, true, 1, (false, false, false), false, false}()
             A_tp, F_tp = sys3([1.3, 0.2])
             u_tp = A_tp \ F_tp
-            for kw in ((;), (; solver = :suitesparse))
+            for kw in ((;), (; solver = :default))
                 aug_const = Enzyme.EnzymeRules.augmented_primal(
                     rcfg, Enzyme.Const(Bramble.pde_solve), Enzyme.Duplicated{Vector{Float64}},
                     Enzyme.Const(A_tp), Enzyme.Duplicated(F_tp, zero(F_tp)); kw...
@@ -616,9 +615,9 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
                 @test aug_act.tape[3] ≈ u_tp
             end
 
-            # A rectangular `A` (a `:spqr` least-squares solve) is refused.
+            # A rectangular `A` (a least-squares solve) is refused.
             loss_rect(θ) = sum(Bramble.pde_solve(sparse([1.0 0.0; 0.0 2.0; 1.0 1.0]),
-                [θ, 2.0, 0.0]; solver = :spqr))
+                [θ, 2.0, 0.0]))
             @test_throws ArgumentError Enzyme.gradient(mode, Enzyme.Const(loss_rect), 0.3)
         else
             @test_skip "Enzyme not in this environment"
@@ -894,7 +893,7 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
             # A `VectorElement` load against the CHOLMOD factor takes the solve too, and its
             # cotangent is `A⁻ᵀ c` as with a `Vector` load (gpena/Bramble.jl#1228).
             fspd = sparse_factorize(As; sym = :spd)
-            @test fspd.fact isa SuiteSparse.CHOLMOD.Factor
+            @test fspd.fact isa SparseArrays.CHOLMOD.Factor
             for loss in (solve_loss, ldiv_loss)
                 Fe = element(Wk)
                 parent(Fe) .= F₀
@@ -903,6 +902,44 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
                     Enzyme.Duplicated(Fe, dFe))
                 @test parent(dFe) ≈ As' \ c rtol=1e-10
                 @test parent(Fe) == F₀
+            end
+
+            # `fact \ F` on a default factorization is the solve `pde_solve(fact, F)` is, so
+            # it differentiates with the same rules (gpena/Bramble.jl#1470). A load linear in
+            # four parameters is assembled under each policy, and the four factorizations
+            # (CHOLMOD and UMFPACK, chosen by `:auto` and by `sym`) take Enzyme's reverse and
+            # forward gradients against ForwardDiff's.
+            for policy in (CpuSerial(), CpuPolyester())
+                Wp = gridspace(mesh(domain(interval(0.0, 1.0)), 9, false;
+                    backend = backend(policy = policy)))
+                np = ndofs(Wp)
+                Asp = sparse(spdiagm(-1 => fill(-1.0, np - 1), 0 => fill(2.5, np),
+                    1 => fill(-1.0, np - 1)))
+                Aup = Asp + spdiagm(1 => fill(-0.2, np - 1))
+                cp = [sin(2i) for i in 1:np]
+                Bp = [sin(i * j) for i in 1:np, j in 1:4]
+                function load(p)
+                    u = element(Wp, eltype(p))
+                    parent(u) .= Bp * p
+                    return assemble(form(Wp, v -> innerₕ(u, v)))
+                end
+                p0 = [0.5 + 0.3 * sin(k) for k in 1:4]
+                for (fact, chol) in (
+                    (sparse_factorize(Asp), true),
+                    (sparse_factorize(Asp; sym = :spd), true),
+                    (sparse_factorize(Aup), false),
+                    (sparse_factorize(Asp; sym = :unsymmetric), false))
+                    @test (fact.fact isa SparseArrays.CHOLMOD.Factor) == chol
+                    backslash(p) = sum(cp .* (fact \ load(p)))
+                    by_solve(p) = sum(cp .* Bramble.pde_solve(fact, load(p)))
+                    ref = ForwardDiff.gradient(backslash, p0)
+                    @test maximum(abs, ref) > 1e-6
+                    @test ref ≈ ForwardDiff.gradient(by_solve, p0) rtol=1e-12
+                    for mode in (rev, fwd)
+                        g = collect(Enzyme.gradient(mode, Enzyme.Const(backslash), p0)[1])
+                        @test g ≈ ref rtol=1e-10
+                    end
+                end
             end
 
             # `ldiv!` is in place: with the destination an argument, the cotangent it holds

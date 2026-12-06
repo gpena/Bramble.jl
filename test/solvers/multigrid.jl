@@ -40,6 +40,14 @@ _mg_oracle(Ωf, Ωc) = interpolation_matrix(gridspace(Ωf), gridspace(Ωc))
 
 _mg_agree(a, b) = isapprox(a, b; rtol = 1e-13, atol = 1e-13)
 
+# The one-level coarse solve against a dense `LinearAlgebra.lu` reference: bit for bit,
+# except with AppleAccelerate loaded, where two dense `lu(B) \ r` differ in the last bits
+# (relative 5e-16 at most over 200 factorizations of the 9×9 meshes), so `100 eps` there.
+function _mg_coarse_matches(x, ref)
+    Base.get_extension(Bramble, :BrambleAppleAccelerateExt) === nothing && return x == ref
+    return isapprox(x, ref; rtol = 100 * eps(real(eltype(ref))))
+end
+
 @testset "gmg: nested hierarchy" begin
     Random.seed!(MG_SEED)
     cases = (
@@ -803,8 +811,8 @@ end
         d = u - x
         @test maximum(d) - minimum(d) <= 1e-8 * norm(x)
     end
-    # On one level `P \ b` is the coarse solve alone: the dense bordered LU, bit for bit,
-    # and the plain LU for a nonsingular form.
+    # On one level `P \ b` is the coarse solve alone: the dense bordered LU, bit for bit
+    # without AppleAccelerate, and the plain LU for a nonsingular form.
     for Ω in (_mg_jitter_mesh(2, 9), mesh(domain(I2), (9, 9), (true, true)))
         for (build, bordered) in ((lap, true), (_mg_spd, false))
             P = gmg_preconditioner(build, Ω; levels = 1)
@@ -814,7 +822,7 @@ end
             ref = bordered ? (LinearAlgebra.lu([A ones(n); ones(n)' 0.0]) \ [b; 0.0])[1:n] :
                   LinearAlgebra.lu(A) \ b
             @test P.coarse.bordered == bordered
-            @test P \ b == ref
+            @test _mg_coarse_matches(P \ b, ref)
         end
     end
     # Float32 on a 3×3 mesh: a reaction `c = 1e-4` leaves row sums of `26 eps` and cond
@@ -831,9 +839,10 @@ end
         b = A * ones(Float32, 9)
         @test P.coarse.bordered == iszero(c)
         if iszero(c)
-            @test P \ b == (LinearAlgebra.lu([A ones(Float32, 9); ones(Float32, 9)' 0.0f0]) \ [b; 0.0f0])[1:9]
+            @test _mg_coarse_matches(P \ b,
+                (LinearAlgebra.lu([A ones(Float32, 9); ones(Float32, 9)' 0.0f0]) \ [b; 0.0f0])[1:9])
         else
-            @test P \ b == LinearAlgebra.lu(A) \ b
+            @test _mg_coarse_matches(P \ b, LinearAlgebra.lu(A) \ b)
             @test norm(P \ b - ones(Float32, 9)) <= 3.0f-2
         end
     end
