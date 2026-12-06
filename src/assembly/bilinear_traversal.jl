@@ -1039,22 +1039,36 @@ Base.@nospecializeinfer @inline _walk_space(sp, @nospecialize(T::Type)) = _walk_
 
 # The walk itself, which the replay calls directly, with one sink for the interior core and
 # one for the boundary shell: one method instance per (sink, term) where
-# `visit_bilinear_stencil` above, calling it, compiled two.
+# `visit_bilinear_stencil` above, calling it, compiled two. The recording walks through it
+# too (`_coord_walk!`). A cut leaf (`_RowRestricted`) walks the same regions, each cut into
+# the walk's pieces by `_visit_pieces!`, which passes its arguments and captures none
+# (#1152, #1177). A whole leaf's region goes to its visit in one call, written out at each
+# site, since a helper would add one method instance per (sink, term) to the first
+# `assemble`.
+# This one body replaced four copies (plain and cut, replay and recording; #1042). Results
+# stayed bitwise. The merge costs 23 instances at the first `assemble` of 3D elasticity
+# (2753 to 2776, bound 2800 in test/form/compile_assembly.jl); a separate region-walk
+# helper had cost 105 (2858). In a six-launch A/B at 4 threads, 31 of 36 rows fell inside
+# the old code's spread. Of the five outside, three were faster; a `CpuPolyester` replay
+# was 0.3% slower and the ghost space's first `CpuThreaded` `assemble` (compile included)
+# 1.5% slower (docs/notes/simplification-v4.4.0-part3.md, S5.7).
 @inline function _visit_stencil!(
         interior_sink::SINK1,
         boundary_sink::SINK2,
         term::TERM,
-        sp,
+        rsp,
         row_offset::Int,
         col_offset::Int
 ) where {SINK1, SINK2, TERM}
+    sp = _unwalk(rsp)
+    pts = _walk_points(rsp)
     Ωₕ = mesh(sp)
     # `_bind_walk(term, sp)`, its mesh method reached only by a term that may restrict:
     # a term type fewer to compile it for (`_may_restrict`).
     weights(sp)
     bound, mesh_markers = _may_restrict(typeof(term)) ? _bind_walk(term, mesh(sp)) :
                           (term, nothing)
-    wsp = _walk_space(sp, TERM)
+    wsp = _read_space(boundary_sink, sp, TERM)
     grid_inds = indices(Ωₕ)
     lin_indices = LinearIndices(grid_inds)
     ax = axes(grid_inds)
@@ -1069,43 +1083,38 @@ Base.@nospecializeinfer @inline _walk_space(sp, @nospecialize(T::Type)) = _walk_
     # checks come back and the replay path costs 8-17% more.
     if _peelable(ax, margins)
         interior = _interior_box(ax, margins)
+        visit = _interior_visit(interior_sink)
         # The term unmarked inside, which `margins` keeps off every marked ghost (#813).
-        _visit_interior!(
-            interior_sink,
-            _has_marks(TERM) ? _interior_term(bound) : bound,
-            wsp,
-            mesh_markers,
-            lin_indices,
-            interior,
-            row_offset,
-            col_offset
-        )
+        inner = _has_marks(TERM) ? _interior_term(bound) : bound
+        pts === nothing ?
+        visit(interior_sink, inner, wsp, mesh_markers, lin_indices, interior, row_offset,
+            col_offset) :
+        _visit_pieces!(visit, interior_sink, inner, wsp, mesh_markers, lin_indices,
+            interior, pts, row_offset, col_offset)
         @inbounds for slab in _boundary_shell_slabs(ax, margins)
-            _visit_guarded_region!(
-                boundary_sink,
-                bound,
-                wsp,
-                mesh_markers,
-                lin_indices,
-                slab,
-                row_offset,
-                col_offset
-            )
+            pts === nothing ?
+            _visit_guarded_region!(boundary_sink, bound, wsp, mesh_markers, lin_indices, slab,
+                row_offset, col_offset) :
+            _visit_pieces!(_visit_guarded_region!, boundary_sink, bound, wsp, mesh_markers,
+                lin_indices, slab, pts, row_offset, col_offset)
         end
     else
-        _visit_guarded_region!(
-            boundary_sink,
-            bound,
-            wsp,
-            mesh_markers,
-            lin_indices,
-            CartesianIndices(map(_full_range, ax)),
-            row_offset,
-            col_offset
-        )
+        whole = CartesianIndices(map(_full_range, ax))
+        pts === nothing ?
+        _visit_guarded_region!(boundary_sink, bound, wsp, mesh_markers, lin_indices, whole,
+            row_offset, col_offset) :
+        _visit_pieces!(_visit_guarded_region!, boundary_sink, bound, wsp, mesh_markers,
+            lin_indices, whole, pts, row_offset, col_offset)
     end
     return boundary_sink
 end
+
+# The interior core's walk, unguarded, and the space the walk reads (`_walk_space`), for
+# every sink but the recording's (`_CoordSink`, bilinear_pattern.jl). Not specialized on the
+# term type, as `_walk_space` is not (#855).
+@inline _interior_visit(_) = _visit_interior!
+Base.@nospecializeinfer @inline _read_space(_, sp, @nospecialize(T::Type)) = _walk_space(
+    sp, T)
 
 # --- a walk over some of the grid's points (#884) ---------------------------------- #
 #
@@ -1246,6 +1255,9 @@ end
 # order. The `CpuThreaded` sweeps' bands go through it (`_static_cut_band_colour!`).
 @inline _unwalk(sp) = sp
 @inline _unwalk(rsp::_RowRestricted) = rsp.space
+# The points a walk keeps: every one on a whole leaf, the walk's lines on a cut one.
+@inline _walk_points(_) = nothing
+@inline _walk_points(rsp::_RowRestricted) = rsp.walk.points
 @inline function _each_walked(f::F, _, region::CartesianIndices) where {F}
     for I in region
         f(I)
@@ -1310,42 +1322,6 @@ end
 @inline _visit_pieces!(visit::V, sink, term, wsp, mesh_markers, lin_indices,
     region::CartesianIndices, ::Nothing, row_offset::Int, col_offset::Int) where {V} = visit(
     sink, term, wsp, mesh_markers, lin_indices, region, row_offset, col_offset)
-
-# `_visit_stencil!` over the points of the walk alone: the same regions, cut into pieces.
-@inline function _visit_stencil!(
-        interior_sink::SINK1,
-        boundary_sink::SINK2,
-        term::TERM,
-        rsp::_RowRestricted,
-        row_offset::Int,
-        col_offset::Int
-) where {SINK1, SINK2, TERM}
-    sp = rsp.space
-    pts = rsp.walk.points
-    Ωₕ = mesh(sp)
-    weights(sp)
-    bound, mesh_markers = _may_restrict(typeof(term)) ? _bind_walk(term, mesh(sp)) :
-                          (term, nothing)
-    wsp = _walk_space(sp, TERM)
-    grid_inds = indices(Ωₕ)
-    lin_indices = LinearIndices(grid_inds)
-    ax = axes(grid_inds)
-    margins = _has_marks(TERM) ? _face_margins(term, ax) : _stencil_margin(term)
-    if _peelable(ax, margins)
-        inner = _has_marks(TERM) ? _interior_term(bound) : bound
-        _visit_pieces!(_visit_interior!, interior_sink, inner, wsp, mesh_markers,
-            lin_indices, _interior_box(ax, margins), pts, row_offset, col_offset)
-        for slab in _boundary_shell_slabs(ax, margins)
-            _visit_pieces!(_visit_guarded_region!, boundary_sink, bound, wsp, mesh_markers,
-                lin_indices, slab, pts, row_offset, col_offset)
-        end
-    else
-        _visit_pieces!(_visit_guarded_region!, boundary_sink, bound, wsp, mesh_markers,
-            lin_indices, CartesianIndices(map(_full_range, ax)), pts, row_offset,
-            col_offset)
-    end
-    return boundary_sink
-end
 
 # --- the sinks --------------------------------------------------------------------- #
 

@@ -132,3 +132,156 @@ both forwarders are gone, every shape runs `_kron_line_product!`, and `_kron_lin
 holds the only copy of the mass, tridiagonal and gather bodies, which #871 (v4.5.0) then
 extends in one place. The 2D serial mass slowdown is the price, and the comment above the
 kernels in `kronecker.jl` records it.
+
+# Part 3 of v4.4.0: the bilinear region walk written once (S5.7)
+
+The region walk of a bilinear form (bind the term's markers, read the leaf, split the grid
+into an interior box and boundary slabs, or walk it whole when nothing peels) was written
+four times (#1042): `_visit_stencil!` for the replay, plain and cut (`_RowRestricted`), and
+`_coord_walk!` for the recording, plain and cut. The issue allowed a merge only after a
+replay A/B, because the plain replay wraps its slab loop in `@inbounds` and the comment
+there puts 8 to 17% of a replay on bounds checks.
+
+## The merged walk
+
+`_visit_stencil!` is the one body. It reads `sp = _unwalk(rsp)` and `pts = _walk_points(rsp)`
+(`nothing` on a whole leaf, the walk's `_GridLines` on a cut one). At each of the three
+region sites it calls the visit directly when `pts === nothing` and `_visit_pieces!`
+otherwise; the test folds on the type. `_visit_pieces!` passes its arguments and captures
+nothing, as the Enzyme traps of #1152 and #1177 require. The `@inbounds` slab loop stays.
+
+`_coord_walk!` is a `@noinline` wrapper that calls `_visit_stencil!(sink, sink, …)`. Two
+traits on the sink keep the recording as it was: `_interior_visit(::_CoordSink)` is the
+guarded walk (every other sink gets `_visit_interior!`), and `_read_space(::_CoordSink, sp,
+T)` is `sp` itself (every other sink gets `_walk_space(sp, T)`). The cut recording no longer
+goes through `_each_piece` closures; it takes `_visit_pieces!`, the same pieces in the same
+order. No closure captures anything, so the recording merged too.
+
+**Departure from the plan.** The plan's shape was a separate `_walk_regions!` called by both
+walks, with `_regions_of(f, region, ::Nothing) = f(region)` for a whole leaf (here,
+`_visit_pieces!`'s `::Nothing` method). Built that way, the first `assemble` of 3D elasticity
+counted 2858 method instances, over the 2800 bound of `test/form/compile_assembly.jl`: 42
+more `_walk_regions!` and 63 more `_visit_pieces!` (21 units, two walks, three region
+sites). The shape above costs 23: 21 `_visit_stencil!` instances for the recording's sink,
+one `_interior_visit`, one `_read_space`.
+
+## Conditions
+
+| | |
+|---|---|
+| Date | 2026-12-05 |
+| Machine | imac, Apple M4, on AC power; OneDrive quit; `julia_slot.sh` timing run (all four slots), "load 1.93, AC power, clean"; the load average at the end read 1.91 2.05 2.04 |
+| Julia | 1.13.4, default `-O` (2), `--startup-file=no`, `--threads=4` |
+| Tip | `780f85d1`, the four copies |
+| Scratch | `780f85d1` plus the merge above |
+| Meshes | seeded non-uniform (seed 1042): unit square 401 x 401, unit cube 33 x 33 x 33, Figure 1 polygon box (200, 180), unit square 301 x 301 |
+| Script | `region_walk_ab.jl`, a scratch copy of `benchmark/kronecker_lines_ab.jl`'s structure kept outside the repository, `--launches 6 --samples 30 --records 7` |
+
+| form | space | bilinear form |
+|---|---|---|
+| `veclap` | `gridspace(Ωₕ)^Val(2)`, 401² | `inner₊(∇ₕ(u), ∇ₕ(v))` |
+| `elast` | `gridspace(Ωₕ)^Val(3)`, 33³ | `2μ inner₊(εₕ(u), εₕ(v)) + λ inner₊(divₘₕ(u), divₘₕ(v))`, μ = 1, λ = 2 |
+| `polygon` | `polygon_spaces(Ωₕ, :P, x -> 0.0)` (the cut walk) | `inner₊(∇ₕ(u), ∇ₕ(v))` |
+| `ghost` | `gridspace(Ωₕ; ghosts = :boundary)`, 301² | `innerₕ(-Δₕ(u), v) + innerₕ(u, v)` |
+
+Method. One child process per tree per launch, the first arm alternating launch by launch,
+six launches each. Per form and policy a child times three rows: `first`, the first
+`assemble` in the process (compile included, one sample); `record`, `assemble` of a fresh
+form once compiled (the recording, which `_coord_walk!` serves; median of 7); `replay`, warm
+`assemble!` (median of 30). A table entry is the median of the six launch medians, and the
+spread is the lowest and highest of the tip's six. The ratio is scratch over tip. Neutral
+means every scratch median inside the tip's spread (#949).
+
+## Bitwise results, allocations and counts
+
+In every launch both trees gave the same first matrix (CRC-32c of `colptr`, `rowval` and
+`nzval`) and the same replayed values after a NaN fill, under every policy. The warm
+`assemble!` allocated the same on both trees: 0 B under `CpuSerial` and `CpuPolyester`,
+4880 to 87584 B under `CpuThreaded` (task spawns).
+
+Method instances, each counted in a fresh process at `--threads=1`:
+
+| count | tip | scratch | bound |
+|---|---:|---:|---:|
+| first `assemble` of 3D elasticity (`compile_assembly.jl`) | 2753 | 2776 | 2800 |
+| first `form` of 3D elasticity (`compile_scaling.jl`) | 2197 | 2197 | 3300 |
+| restricted sum walks, n = 33 to 65 (`compile_scaling.jl`) | 3 | 3 | 16 |
+
+The headroom under the first-`assemble` bound falls from 47 to 24.
+
+An Enzyme smoke on the scratch tree, reverse through `assemble` of two forms on a cut
+polygon space (octagon, 19 x 19), matched ForwardDiff to `rtol = 1e-10` under `CpuSerial`
+and `CpuThreaded`.
+
+## Timings
+
+Times in milliseconds.
+
+| form | policy | row | tip median | tip spread | scratch median | ratio |
+|---|---|---|---:|---|---:|---:|
+| `veclap` | CpuSerial | first | 474.3 | 457.0..485.4 | 474.4 | 1.000 |
+| `veclap` | CpuSerial | record | 43.263 | 41.654..44.404 | 43.267 | 1.000 |
+| `veclap` | CpuSerial | replay | 1.1953 | 1.1007..1.2126 | 1.2042 | 1.007 |
+| `veclap` | CpuThreaded | first | 771.3 | 734.8..780.9 | 774.0 | 1.003 |
+| `veclap` | CpuThreaded | record | 45.942 | 42.864..50.415 | 46.717 | 1.017 |
+| `veclap` | CpuThreaded | replay | 0.7658 | 0.7492..1.2852 | 0.7572 | 0.989 |
+| `veclap` | CpuPolyester | first | 1688.4 | 1599.6..1701.0 | 1690.0 | 1.001 |
+| `veclap` | CpuPolyester | record | 52.335 | 48.654..55.811 | 55.035 | 1.052 |
+| `veclap` | CpuPolyester | replay | 0.5522 | 0.5505..0.5536 | 0.5539 | 1.003 **out** |
+| `elast` | CpuSerial | first | 4582.1 | 4332.6..4607.8 | 4566.9 | 0.997 |
+| `elast` | CpuSerial | record | 415.674 | 411.848..434.524 | 422.499 | 1.016 |
+| `elast` | CpuSerial | replay | 45.833 | 45.355..46.387 | 45.830 | 1.000 |
+| `elast` | CpuThreaded | first | 6280.8 | 5927.2..6363.6 | 6237.5 | 0.993 |
+| `elast` | CpuThreaded | record | 477.816 | 469.420..507.566 | 488.142 | 1.022 |
+| `elast` | CpuThreaded | replay | 21.935 | 21.905..28.000 | 21.897 | 0.998 **out** |
+| `elast` | CpuPolyester | first | 14306.6 | 13701.9..14385.8 | 14307.6 | 1.000 |
+| `elast` | CpuPolyester | record | 502.791 | 492.255..512.250 | 499.531 | 0.994 |
+| `elast` | CpuPolyester | replay | 18.930 | 18.843..24.488 | 18.911 | 0.999 |
+| `polygon` | CpuSerial | first | 19.4 | 18.2..20.0 | 18.5 | 0.953 |
+| `polygon` | CpuSerial | record | 33.137 | 31.153..41.150 | 36.602 | 1.105 |
+| `polygon` | CpuSerial | replay | 1.1134 | 1.0993..1.1961 | 1.1148 | 1.001 |
+| `polygon` | CpuThreaded | first | 566.1 | 552.9..574.9 | 563.7 | 0.996 |
+| `polygon` | CpuThreaded | record | 30.566 | 30.024..47.496 | 29.969 | 0.980 **out** |
+| `polygon` | CpuThreaded | replay | 0.8872 | 0.8794..1.0745 | 0.8872 | 1.000 |
+| `polygon` | CpuPolyester | first | 1981.1 | 1907.5..1991.1 | 1983.8 | 1.001 |
+| `polygon` | CpuPolyester | record | 32.263 | 29.365..41.770 | 32.936 | 1.021 |
+| `polygon` | CpuPolyester | replay | 0.7409 | 0.7386..0.9287 | 0.7406 | 1.000 |
+| `ghost` | CpuSerial | first | 178.7 | 168.9..183.5 | 179.3 | 1.003 |
+| `ghost` | CpuSerial | record | 22.239 | 21.569..23.752 | 21.543 | 0.969 **out** |
+| `ghost` | CpuSerial | replay | 0.5846 | 0.5754..0.5864 | 0.5837 | 0.998 |
+| `ghost` | CpuThreaded | first | 515.1 | 508.3..517.6 | 522.6 | 1.015 **out** |
+| `ghost` | CpuThreaded | record | 22.131 | 21.756..24.253 | 21.822 | 0.986 |
+| `ghost` | CpuThreaded | replay | 0.5743 | 0.5600..0.6103 | 0.5763 | 1.004 |
+| `ghost` | CpuPolyester | first | 1772.2 | 1729.1..1789.9 | 1773.3 | 1.001 |
+| `ghost` | CpuPolyester | record | 29.396 | 28.988..33.954 | 29.450 | 1.002 |
+| `ghost` | CpuPolyester | replay | 0.3060 | 0.3043..0.4876 | 0.3074 | 1.004 |
+
+Five of 36 rows fall outside the tip's spread, three of them on the fast side:
+
+- **`veclap` `CpuPolyester` replay**, ratio 1.003. The scratch median 0.5539 sits 0.0003
+  above the tip's highest launch (0.5536). The tip's six launches span 0.56%, the
+  narrowest spread in the table; three scratch launches lie above it, two inside and one
+  below.
+- **`ghost` `CpuThreaded` first `assemble`**, ratio 1.015, compile included. The scratch
+  median 522.6 is 1.0% above the tip's highest launch (517.6); the scratch launches run
+  513.4..532.7 and the tip's 508.3..517.6.
+- **`elast` `CpuThreaded` replay** (0.998), **`polygon` `CpuThreaded` record** (0.980) and
+  **`ghost` `CpuSerial` record** (0.969): faster, each just under the tip's lowest launch.
+
+The other 31 rows are inside, among them every replay on the cut walk (`polygon`).
+
+## Verdict
+
+By the rule (#949), NOT NEUTRAL: five rows are outside the tip's spread. The two on the
+slow side are an edge miss on the narrowest replay spread (0.3%) and a first `CpuThreaded`
+`assemble` of the ghost form about 1% past the tip's spread (1.5% over its median), a
+compile-inclusive row. The merge also adds 23 method instances at the first `assemble` of
+3D elasticity, leaving 24 under the bound.
+
+The user ruled to merge (2026-12-05). The four copies are one `_visit_stencil!`, and
+`_coord_walk!` calls it. The comment above `_visit_stencil!` gives these figures. Before the
+commit, `test/form/bilinear.jl`, `coordinate_walk.jl`, `threaded_replay.jl`,
+`zero_allocations.jl`, `test/ghost/polygon_oracle.jl`,
+`test/ext/zero_allocations_polyester.jl` and the Enzyme files `enzyme_relations.jl`,
+`enzyme_relations_threaded.jl`, `enzyme_polyester_ext.jl` and `enzyme_threaded_ext.jl`
+passed on the merged tree at 2 threads.

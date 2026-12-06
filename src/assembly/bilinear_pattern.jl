@@ -195,78 +195,17 @@ end
 # Interior box first, then the boundary slabs, all through the one guarded region walk: the
 # visit order `visit_bilinear_stencil` gives, so a unit's coordinates line up with its replay
 # entry for entry, and one compiled copy of the term's stencil instead of an unguarded one
-# beside it.
+# beside it. It is the replay's walk (`_visit_stencil!`), a cut leaf (`_RowRestricted`)
+# walked in its pieces as there; only the interior's visit and the space read differ.
 @noinline function _coord_walk!(
         sink::_CoordSink, term::TERM, sp, row_offset::Int, col_offset::Int
 ) where {TERM}
-    Ωₕ = mesh(sp)
-    # `_bind_walk(term, sp)`, its mesh method reached only by a term that may restrict:
-    # a term type fewer to compile it for (`_may_restrict`).
-    weights(sp)
-    bound, mesh_markers = _may_restrict(typeof(term)) ? _bind_walk(term, mesh(sp)) :
-                          (term, nothing)
-    grid_inds = indices(Ωₕ)
-    lin_indices = LinearIndices(grid_inds)
-    ax = axes(grid_inds)
-    # Per-face margins only for a term with a mark: an unmarked one keeps the one margin
-    # and walks itself inside, compiling none of the facet machinery (`_has_marks`, #763).
-    margins = _has_marks(TERM) ? _face_margins(term, ax) : _stencil_margin(term)
-    if _peelable(ax, margins)
-        interior = _interior_box(ax, margins)
-        # The term unmarked inside, as the replay walks it (`_interior_term`, #813).
-        _visit_guarded_region!(
-            sink, _has_marks(TERM) ? _interior_term(bound) : bound, sp, mesh_markers,
-            lin_indices, interior, row_offset, col_offset
-        )
-        for slab in _boundary_shell_slabs(ax, margins)
-            _visit_guarded_region!(
-                sink, bound, sp, mesh_markers, lin_indices, slab, row_offset, col_offset
-            )
-        end
-    else
-        whole = CartesianIndices(map(_full_range, ax))
-        _visit_guarded_region!(
-            sink, bound, sp, mesh_markers, lin_indices, whole, row_offset, col_offset
-        )
-    end
+    _visit_stencil!(sink, sink, term, sp, row_offset, col_offset)
     return nothing
 end
-
-# `_coord_walk!` over the points of the walk alone (`_RowRestricted`): the same regions,
-# cut into pieces, as the replay walks them.
-@noinline function _coord_walk!(
-        sink::_CoordSink, term::TERM, rsp::_RowRestricted, row_offset::Int, col_offset::Int
-) where {TERM}
-    sp = rsp.space
-    pts = rsp.walk.points
-    Ωₕ = mesh(sp)
-    weights(sp)
-    bound, mesh_markers = _may_restrict(typeof(term)) ? _bind_walk(term, mesh(sp)) :
-                          (term, nothing)
-    grid_inds = indices(Ωₕ)
-    lin_indices = LinearIndices(grid_inds)
-    ax = axes(grid_inds)
-    margins = _has_marks(TERM) ? _face_margins(term, ax) : _stencil_margin(term)
-    if _peelable(ax, margins)
-        inner = _has_marks(TERM) ? _interior_term(bound) : bound
-        _each_piece(_interior_box(ax, margins), pts) do piece
-            _visit_guarded_region!(
-                sink, inner, sp, mesh_markers, lin_indices, piece, row_offset, col_offset)
-        end
-        for slab in _boundary_shell_slabs(ax, margins)
-            _each_piece(slab, pts) do piece
-                _visit_guarded_region!(sink, bound, sp, mesh_markers, lin_indices, piece,
-                    row_offset, col_offset)
-            end
-        end
-    else
-        _each_piece(CartesianIndices(map(_full_range, ax)), pts) do piece
-            _visit_guarded_region!(
-                sink, bound, sp, mesh_markers, lin_indices, piece, row_offset, col_offset)
-        end
-    end
-    return nothing
-end
+@inline _interior_visit(::_CoordSink) = _visit_guarded_region!
+# The leaf as it is, not its walk state.
+Base.@nospecializeinfer @inline _read_space(::_CoordSink, sp, @nospecialize(T::Type)) = sp
 
 # Count, size, fill: every unit's coordinates in one pair of vectors, in the order
 # `_replay_bilinear_core!` consumes segments. A walk `walk` cuts a scalar form's units only,
