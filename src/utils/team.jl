@@ -32,6 +32,12 @@ end
     return nothing
 end
 
+# `CpuThreadTeams`'s `_run_bands!` (the others are in utils/linear_algebra.jl) runs
+# `CpuThreaded`'s bands on the team, one per chunk (`_team_bands!`, utils/team.jl).
+@noinline function _run_bands!(::CpuThreadTeams, f::F, args::Vararg{Any, N}) where {F, N}
+    return _team_bands!(f, Threads.nthreads(), args...)
+end
+
 # Fill `partials[k] = band(args..., k)` for `k in 1:n`: `_static_partials!` on the team.
 @inline function _team_partials!(partials, n::Int, band::F, args::Vararg{Any, N}) where {F, N}
     _late(_team_chunks!, k -> (@inbounds partials[k] = band(args..., k); nothing), n)

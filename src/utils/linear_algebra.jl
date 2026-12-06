@@ -403,7 +403,7 @@ end
 # where a `:static` loop cannot start, `_static_or_serial`), `CpuPolyester` one band per
 # `Polyester.@batch` task (`_batch_run_bands!`, filled by `BramblePolyesterExt`),
 # `CpuThreadTeams` `CpuThreaded`'s bands on the ThreadTeams team (`_team_bands!`; its method
-# is in src/operators/vector_calculus.jl), every other CPU policy the single band serially. Each engine writes `out[idx]` only at its own point and
+# is in utils/team.jl), every other CPU policy the single band serially. Each engine writes `out[idx]` only at its own point and
 # reads `out` nowhere else, so the bands' writes are disjoint whatever the differencing axis,
 # and each point receives the very same sum, in the same order of directions, as serially.
 @inline _run_bands!(::CpuPolicy, f::F, args::Vararg{Any, N}) where {F, N} = f(args..., 1, 1)
