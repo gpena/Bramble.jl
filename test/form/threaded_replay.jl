@@ -374,7 +374,7 @@ const _ALL_FORMS = WITH_SLOW_TESTS ? ((("scalar", _scalar, 1), ("pair", _pair, 1
         sp = Bramble._walked_leaf(bound, Wu, Wv)
         _fillnz!(P, 0.0)
         Bramble._replay_pair_unit!(
-            Bramble._ThreadedReplay(), P, bound, bound, sp, 0, 0, (0, 0), seg, 2.0, 0.0, 1)
+            Bramble._ThreadedReplay(), P, bound, bound, sp, 0, 0, seg, 2.0, 0.0, 1)
         @test _agrees(P, _scaled(Rt, 2.0))
     end
 

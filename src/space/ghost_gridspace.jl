@@ -46,7 +46,7 @@ function _RowsDirichlet(physical::Bool, facets::Vector{BitVector}, polygon::Bool
 end
 
 """
-    GhostGridSpace{D, T, S, ET, DT, TD, GU, PG} <: AbstractSpaceType{1}
+    GhostGridSpace{D, T, S, ET, DT, TD, GU, PG, PS} <: AbstractSpaceType{1}
 
 A scalar grid space with ghost points beyond the named facets of its mesh, built by
 [`gridspace`](@ref)`(Ωₕ; ghosts = :boundary)` or `gridspace(Ωₕ; ghosts = (:xmin, ...))`.
@@ -58,6 +58,9 @@ physical nodes, cells and facets only, and are 0 at every ghost and absent point
 equal those of `gridspace(Ωₕ)` on the physical nodes. `closure(Wₕ)` is the pair `(E, d)`
 that maps the degrees of freedom `u` to the padded values `E u + d`; on a space whose
 relations have data depending on time (see [`constrained`](@ref)), `d` depends on time too.
+
+The space also keeps the plain `ScalarGridSpace` of the physical mesh, built with the
+padded one, so the norms of a ghost element read its weights without building any.
 
 The weights follow the version of the mesh they were built from: after `change_points!` of
 `Ωₕ` the ghost coordinates follow, and the padded space's weights throw as those of any
@@ -73,7 +76,7 @@ E, d = Bramble.closure(Wₕ)    # E is 63 × 59, d = 0
 ```
 """
 struct GhostGridSpace{D, T, S <: ScalarGridSpace{D, T}, ET <: AbstractMatrix,
-    DT <: AbstractVector, TD, GU, PG} <: AbstractSpaceType{1}
+    DT <: AbstractVector, TD, GU, PG, PS <: ScalarGridSpace{D, T}} <: AbstractSpaceType{1}
     "the space on the padded mesh, with physical-only weights."
     padded::S
     "the `N_pad × ndofs` closure matrix, `E * u + d` the padded values; its entries in the type of the relation coefficients."
@@ -90,18 +93,27 @@ struct GhostGridSpace{D, T, S <: ScalarGridSpace{D, T}, ET <: AbstractMatrix,
     gu::GU
     "whether the first `npoints` degrees of freedom are the physical nodes' values (`_dofs_are_grid_function`)."
     grid_function::Bool
-    "on a polygon trial space, its interior nodes' mesh linear indices and `gridspace(Ωₕ)` (`_PolygonTrial`); `nothing` on every other space."
+    "on a polygon trial space, its interior nodes' mesh linear indices (`_PolygonTrial`); `nothing` on every other space."
     polygon::PG
+    "the plain space of the physical mesh, which the norms of a ghost element read their weights from."
+    physical::PS
 end
 
 function GhostGridSpace(P::ScalarGridSpace, E::AbstractMatrix, d::AbstractVector,
-        td = nothing)
+        td = nothing, physical = _physical_space(mesh(P)))
     G = mesh(P)
     Ωₕ = physical_mesh(G)
     rows = _RowsDirichlet(_rows_are_physical(G, E), _facet_masks(Ωₕ, Val(dim(Ωₕ))))
     Et = _closure_transpose(E)
     return GhostGridSpace(P, E, d, Et, rows, td, _ghost_update(backend(P), G, Et, d, td),
-        _dofs_are_grid_function(G, Et, d, td), nothing)
+        _dofs_are_grid_function(G, Et, d, td), nothing, physical)
+end
+
+# The plain space of the physical mesh of `G`, for a space built without the weights
+# `_ghost_spaces` computes.
+function _physical_space(G::GhostMesh)
+    Ωₕ = physical_mesh(G)
+    return _gridspace(Ωₕ, space_weights(Ωₕ))
 end
 
 # The degree of freedom whose unit row is padded point `p`: the row of the single entry of
@@ -336,11 +348,11 @@ function _gridspace_ghosts(Ωₕ::Union{Mesh1D, MeshnD},
         ghosts::Union{Symbol, Tuple{Symbol, Vararg{Symbol}}})
     _check_submesh_sizes(Ωₕ)
     G = GhostMesh(Ωₕ; ghosts = ghosts)
-    P = _gridspace(G, _ghost_space_weights(G))
+    P, physical = _ghost_spaces(G)
     T = eltype(P)
     be = backend(Ωₕ)
     d = fill!(_backend_vector(be, T, npoints(G)), zero(T))
-    return GhostGridSpace(P, _closure_matrix(be, T, _ghost_selection(G, T)), d)
+    return GhostGridSpace(P, _closure_matrix(be, T, _ghost_selection(G, T)), d, nothing, physical)
 end
 
 # The closure matrix with entries of type `T`, in the backend's matrix type when that holds
@@ -415,11 +427,22 @@ end
 # The weights of the physical mesh on the padded grid: each per-axis factor in a vector of
 # its own, the physical one at the physical points and 0 at the ghosts, so every tensor
 # product is the physical weight at a physical node and 0 at a ghost or absent point.
-function _ghost_space_weights(G::GhostMesh{D}) where {D}
-    w = space_weights(physical_mesh(G))
+function _ghost_space_weights(G::GhostMesh)
+    return _pad_space_weights(space_weights(physical_mesh(G)), G)
+end
+
+function _pad_space_weights(w::SpaceWeights, G::GhostMesh{D}) where {D}
     aligned = ntuple(d -> _pad_factor(w.aligned[d], G, d), Val(D))
     cellfactor = ntuple(d -> _pad_factor(w.cellfactor[d], G, d), Val(D))
     return _assemble_space_weights(aligned, cellfactor, npoints(G, Tuple), _mesh_version(G))
+end
+
+# The padded space of `G` and the plain space of its physical mesh, from one computation of
+# the physical weights.
+function _ghost_spaces(G::GhostMesh)
+    Ωₕ = physical_mesh(G)
+    w = space_weights(Ωₕ)
+    return _gridspace(G, _pad_space_weights(w, G)), _gridspace(Ωₕ, w)
 end
 
 # The selection closure: column `k` holds a single 1 at the padded point of DOF `k`.

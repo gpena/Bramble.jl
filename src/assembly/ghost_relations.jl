@@ -871,14 +871,14 @@ function _constrained_space(Wₕ::GhostGridSpace, rels::Tuple, drels::Tuple)
     if !_any_time(rels) && !_any_time(drels)
         E, d, _ = _relation_closure(G, R, b, ghosts, keep, fixed, g)
         return GhostGridSpace(P, _closure_matrix(be, _closure_data_eltype(T, eltype(E)), E),
-            _closure_data(be, _closure_data_eltype(S, eltype(d)), d))
+            _closure_data(be, _closure_data_eltype(S, eltype(d)), d), nothing, Wₕ.physical)
     end
     timed = map(_is_time_relation, rels)
     w = map(k -> timed[rel[k]] ? b[k] : one(eltype(b)), eachindex(b))
     E, _, L = _relation_closure(G, R, b, ghosts, keep, fixed, g, (w, order))
     td = _time_data(be, T, S, G, L, rels, drels, b, ghosts, rel, g, order, owner)
     d = _backend_vector(be, eltype(td.g), size(E, 1))
-    W = GhostGridSpace(P, _closure_matrix(be, _closure_data_eltype(T, eltype(E)), E), d, td)
+    W = GhostGridSpace(P, _closure_matrix(be, _closure_data_eltype(T, eltype(E)), E), d, td, Wₕ.physical)
     _lift_affine!(d, W, zero(real(T)))      # the stored `d` is `d(0)`
     return W
 end

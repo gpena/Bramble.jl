@@ -31,14 +31,13 @@ function _kron_unindex(op::Union{OperatorAdd{D}, BilinearProduct{D}}) where {D}
     r = _kron_unindex(op.right_op)
     return _kron_rebuild(op, l, r)
 end
-# A node with one operand is rebuilt with `_kron_rewrap`, which every node the walk projects
-# has (`kronecker_projection.jl`); `applicable` keeps any other node as it is, and runs only
-# while the operator is built.
-function _kron_unindex(op::LazyOp)
-    hasproperty(op, :inner_op) || return op
+# A one-operand node the walk projects is rebuilt with `_kron_rewrap`
+# (`kronecker_projection.jl`); any other node is kept as it is.
+_kron_unindex(op::LazyOp) = op
+function _kron_unindex(op::Union{RegionRestriction, _KronWrapped})
     x = _kron_unindex(op.inner_op)
     x === op.inner_op && return op
-    return applicable(_kron_rewrap, op, x) ? _kron_rewrap(op, x) : op
+    return _kron_rewrap(op, x)
 end
 
 _kron_rebuild(::OperatorAdd{D}, l, r) where {D} = OperatorAdd{D, typeof(l), typeof(r)}(l, r)

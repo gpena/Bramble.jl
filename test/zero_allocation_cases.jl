@@ -564,8 +564,9 @@ function build_known()
                 dirichlet = (:xmin, :left), marked = :hidden),
             "224 B: as above, and the union path builds the first label twice (#994)."),
         Known(reaction_case("reaction!", reaction!, (:left, :xmin), 2, :hidden),
-            "336 B: several markers, one a hidden face name, go through " *
-            "`_combined_marked_indices`, which builds a mask (#1010). One such marker is 0 B."),
+            "336 B: several markers, one a hidden face name, build the union from " *
+            "`index_in_marker`, which makes a fresh mask for that name (#1010). One such marker " *
+            "is 0 B."),
         Known(reaction_case("reaction_density!", reaction_density!, (:left, :xmin), 2, :hidden),
             "336 B: as `reaction!` with several markers (#1010)."),
         Known(vector_case("assemble! mixed restricted", 2,

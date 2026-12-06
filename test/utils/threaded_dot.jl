@@ -1,26 +1,23 @@
 module UtilsThreadedDotTests
 
-# S2.1 (gpena/Bramble.jl#301): `_dot`/`_dot_masked(::CpuThreaded, ...)` used to fall through
-# to the plain serial kernel -- there was no separate threaded reduction to check against.
-# Now they chunk `1:length(u)` into `Threads.nthreads()` static bands, each task landing a
-# partial sum in a fixed-size buffer summed serially at the end. This tests the new
-# `_threaded_dot`/`_threaded_dot_masked` kernels directly, plus the `_dot`/`_dot_masked`
-# `CpuThreaded()` policy dispatch that now reaches them, against the untouched serial
-# kernels as ground truth -- dense, single-mask (`BitVector`) and multi-marker
-# (`MarkedIndicesUnion`) alike.
-#
-# S2.2 (gpena/Bramble.jl#301, #288) adds the `SeparableWeights` specializations of
-# `_threaded_dot`/`_threaded_dot_masked` in `src/space/inner_product.jl`: without them a
-# `SeparableWeights` weight under `CpuThreaded` fell through to the dense kernels above,
-# reading the weight through its linear `Int` `getindex` (an `O(D)` divrem per point) instead
-# of the serial kernel's line-walk. The final testset here checks those specializations,
-# dense/`BitVector`/`MarkedIndicesUnion` alike, against the untouched serial `SeparableWeights`
-# kernels across 1D/2D/3D non-uniform grids.
+# `_dot`/`_dot_masked(::CpuThreaded, ...)` chunk the grid into `Threads.nthreads()` static
+# bands, each task landing a partial sum in a fixed-size buffer summed serially at the end
+# (gpena/Bramble.jl#301). This tests the `SeparableWeights` methods of `_threaded_dot` and
+# `_threaded_dot_masked` directly, plus the `_dot`/`_dot_masked` `CpuThreaded()` policy
+# dispatch that reaches them, against the serial `SeparableWeights` kernels as ground truth,
+# single-mask (`BitVector`) and multi-marker (`MarkedIndicesUnion`) alike. A one-factor weight
+# stands in for a vector weight; no method takes a dense one (gpena/Bramble.jl#1048). The
+# `SeparableWeights, CpuThreaded` testset checks them across 1D/2D/3D non-uniform grids
+# (gpena/Bramble.jl#288).
 using Test
 using Bramble
 using Bramble: _dot, _dot_masked, _threaded_dot, _threaded_dot_masked, MarkedIndicesUnion, CpuThreaded, weights,
                SeparableWeights
 using ..TestUtils: WITH_3D_TESTS
+
+# A one-factor `SeparableWeights` with the entries of `w`: the only weight the reductions
+# take, so the vector-weight cases below run through it.
+_sw(w) = SeparableWeights((w,), (length(w),))
 
 @testset "CpuThreaded _dot/_dot_masked" begin
     # Invariants tested:
@@ -40,39 +37,39 @@ using ..TestUtils: WITH_3D_TESTS
     _v(n) = Float64[-0.6 + 0.07 * i for i in 1:n]
     _w(n) = Float64[1.0 + 0.05 * i for i in 1:n]
 
-    @testset "Dense, length $n" for n in (0, 1, max(1, nthreads - 1), 37, 5000)
+    @testset "One-factor weights, length $n" for n in (0, 1, max(1, nthreads - 1), 37, 5000)
         u, v, w = _u(n), _v(n), _w(n)
 
-        expected = _dot(u, v, w)
-        got = _threaded_dot(u, v, w)
+        expected = _dot(u, _sw(v), w)
+        got = _threaded_dot(u, _sw(v), w)
         @test isapprox(got, expected; rtol = 1.0e-12, atol = 1.0e-12)
-        @test isapprox(_dot(CpuThreaded(), u, v, w), got; rtol = 1.0e-12, atol = 1.0e-12)
+        @test isapprox(_dot(CpuThreaded(), u, _sw(v), w), got; rtol = 1.0e-12, atol = 1.0e-12)
     end
 
-    @test_throws DimensionMismatch _threaded_dot([1.0, 2.0], [1.0, 2.0, 3.0], [1.0, 2.0])
+    @test_throws DimensionMismatch _threaded_dot([1.0, 2.0], _sw([1.0, 2.0, 3.0]), [1.0, 2.0])
 
     @testset "BitVector mask, length $n" for n in (0, 1, max(1, nthreads - 1), 37, 5000)
         u, v, w = _u(n), _v(n), _w(n)
         mask = falses(n)
         n > 0 && (mask[1:2:n] .= true) # every other index set, exercises both branches
 
-        expected = _dot_masked(u, v, w, mask)
-        got = _threaded_dot_masked(u, v, w, mask)
+        expected = _dot_masked(u, _sw(v), w, mask)
+        got = _threaded_dot_masked(u, _sw(v), w, mask)
         @test isapprox(got, expected; rtol = 1.0e-12, atol = 1.0e-12)
         @test isapprox(
-            _dot_masked(CpuThreaded(), u, v, w, mask), got; rtol = 1.0e-12, atol = 1.0e-12
+            _dot_masked(CpuThreaded(), u, _sw(v), w, mask), got; rtol = 1.0e-12, atol = 1.0e-12
         )
 
         # An all-false mask is the zero vector, an all-true mask matches the dense dot.
-        @test _threaded_dot_masked(u, v, w, falses(n)) == 0.0
+        @test _threaded_dot_masked(u, _sw(v), w, falses(n)) == 0.0
         @test isapprox(
-            _threaded_dot_masked(u, v, w, trues(n)), _threaded_dot(u, v, w);
+            _threaded_dot_masked(u, _sw(v), w, trues(n)), _threaded_dot(u, _sw(v), w);
             rtol = 1.0e-12, atol = 1.0e-12
         )
     end
 
     @test_throws DimensionMismatch _threaded_dot_masked(
-        [1.0], [1.0, 2.0], [1.0], BitVector([true, false])
+        [1.0], _sw([1.0, 2.0]), [1.0], BitVector([true, false])
     )
 
     @testset "Two-marker union, length $n" for n in (
@@ -86,17 +83,17 @@ using ..TestUtils: WITH_3D_TESTS
         union_mask = MarkedIndicesUnion((mask1, mask2))
         bit_union = mask1 .| mask2
 
-        expected = _dot_masked(u, v, w, bit_union)
-        got = _threaded_dot_masked(u, v, w, union_mask)
+        expected = _dot_masked(u, _sw(v), w, bit_union)
+        got = _threaded_dot_masked(u, _sw(v), w, union_mask)
         @test isapprox(got, expected; rtol = 1.0e-12, atol = 1.0e-12)
         @test isapprox(
-            _dot_masked(CpuThreaded(), u, v, w, union_mask), got;
+            _dot_masked(CpuThreaded(), u, _sw(v), w, union_mask), got;
             rtol = 1.0e-12, atol = 1.0e-12
         )
     end
 
     @test_throws DimensionMismatch _threaded_dot_masked(
-        [1.0], [1.0, 2.0], [1.0], MarkedIndicesUnion((BitVector([true]), BitVector([false])))
+        [1.0], _sw([1.0, 2.0]), [1.0], MarkedIndicesUnion((BitVector([true]), BitVector([false])))
     )
 
     # Real masks are typically a mesh marker such as `:boundary`: O(perimeter) set bits
@@ -114,11 +111,11 @@ using ..TestUtils: WITH_3D_TESTS
         m = length(boundary)
         u, v, w = _u(m), _v(m), _w(m)
 
-        expected = _dot_masked(u, v, w, boundary)
-        got = _threaded_dot_masked(u, v, w, boundary)
+        expected = _dot_masked(u, _sw(v), w, boundary)
+        got = _threaded_dot_masked(u, _sw(v), w, boundary)
         @test isapprox(got, expected; rtol = 1.0e-12, atol = 1.0e-12)
         @test isapprox(
-            _dot_masked(CpuThreaded(), u, v, w, boundary), got; rtol = 1.0e-12, atol = 1.0e-12
+            _dot_masked(CpuThreaded(), u, _sw(v), w, boundary), got; rtol = 1.0e-12, atol = 1.0e-12
         )
 
         bottom = Bramble.markers(Ωₕ)[:bottom]
@@ -126,11 +123,11 @@ using ..TestUtils: WITH_3D_TESTS
         union_mask = MarkedIndicesUnion((bottom, left))
         bit_union = bottom .| left
 
-        expected_u = _dot_masked(u, v, w, bit_union)
-        got_u = _threaded_dot_masked(u, v, w, union_mask)
+        expected_u = _dot_masked(u, _sw(v), w, bit_union)
+        got_u = _threaded_dot_masked(u, _sw(v), w, union_mask)
         @test isapprox(got_u, expected_u; rtol = 1.0e-12, atol = 1.0e-12)
         @test isapprox(
-            _dot_masked(CpuThreaded(), u, v, w, union_mask), got_u;
+            _dot_masked(CpuThreaded(), u, _sw(v), w, union_mask), got_u;
             rtol = 1.0e-12, atol = 1.0e-12
         )
     end
@@ -144,8 +141,9 @@ using ..TestUtils: WITH_3D_TESTS
         # move the byte count by anything like that factor.
         function _dense_allocs(n)
             u, v, w = fill(1.0, n), fill(2.0, n), fill(3.0, n)
-            _threaded_dot(u, v, w) # warm up
-            return @allocated _threaded_dot(u, v, w)
+            sv = _sw(v)
+            _threaded_dot(u, sv, w) # warm up
+            return @allocated _threaded_dot(u, sv, w)
         end
         small_bytes = _dense_allocs(64)
         large_bytes = _dense_allocs(200_000)
@@ -155,8 +153,9 @@ using ..TestUtils: WITH_3D_TESTS
         function _masked_allocs(n)
             u, v, w = fill(1.0, n), fill(2.0, n), fill(3.0, n)
             mask = trues(n)
-            _threaded_dot_masked(u, v, w, mask) # warm up
-            return @allocated _threaded_dot_masked(u, v, w, mask)
+            sv = _sw(v)
+            _threaded_dot_masked(u, sv, w, mask) # warm up
+            return @allocated _threaded_dot_masked(u, sv, w, mask)
         end
         small_masked = _masked_allocs(64)
         large_masked = _masked_allocs(200_000)
@@ -168,9 +167,9 @@ end
 @testset "SeparableWeights, CpuThreaded (#288)" begin
     # S2.2: `_dot`/`_dot_masked(CpuThreaded(), u, w, v[, mask])` must reach the
     # `SeparableWeights` specialization of `_threaded_dot` and the `SeparableWeights` term of
-    # `_threaded_dot_masked` (`src/space/inner_product.jl`), not the dense ones -- which would read `w`
-    # through its linear `Int` `getindex` (an `O(D)` divrem per point, gpena/Bramble.jl#288)
-    # instead of the line-walk the serial `SeparableWeights` kernel uses. Checked against the
+    # `_threaded_dot_masked` (`src/space/inner_product.jl`), which never read `w` through its
+    # linear `Int` `getindex` (an `O(D)` divrem per point, gpena/Bramble.jl#288) but walk
+    # lines as the serial `SeparableWeights` kernel does. Checked against the
     # untouched serial kernels at rtol=1e-12, for dense, `BitVector`-masked and two-marker
     # `MarkedIndicesUnion`-masked sums, across D=1/2/3 non-uniform grids -- including one grid
     # per dimension whose *last* axis is shorter than `Threads.nthreads()`, the axis the
@@ -215,12 +214,11 @@ end
         return slot === Base.typename(SeparableWeights) && m === m_any
     end
 
-    # The masked reduction is one driver and one band for every weight (`_threaded_dot_masked`,
-    # `_dot_masked_band`), which read `w` through `_masked_cart(w)`: `nothing` for a vector
-    # and the `CartesianIndices` of a `SeparableWeights`. So the masked calls are checked to
-    # reach the term that reads `w[cart[i]]`, whose `cart` slot is a `CartesianIndices`
-    # (through the type name, as `cart` is a `UnionAll` there), while a plain vector reaches
-    # the `Nothing` term, the linear `getindex` read.
+    # The masked reduction is one driver and one band (`_threaded_dot_masked`,
+    # `_dot_masked_band`), which read `w` through `_masked_cart(w)`, the `CartesianIndices` of
+    # a `SeparableWeights`. So the masked calls are checked to reach the term that reads
+    # `w[cart[i]]`, whose `cart` slot is a `CartesianIndices` (through the type name, as
+    # `cart` is a `UnionAll` there).
     function _masked_term_slot(u, w, v)
         cart = Bramble._masked_cart(w)
         m = which(Bramble._masked_term,
@@ -268,17 +266,6 @@ end
             rtol = 1.0e-12, atol = 1.0e-12
         )
     end
-
-    @testset "Plain weights read linearly" begin
-        # The negative control of `_masked_reaches_separable`: a plain vector weight has no
-        # `CartesianIndices` and reaches the `Nothing` term.
-        u = Float64[0.3 + 0.11 * i for i in 1:37]
-        w = Float64[0.5 + 0.01 * i for i in 1:37]
-        v = Float64[-0.6 + 0.07 * i for i in 1:37]
-        @test Bramble._masked_cart(w) === nothing
-        @test !_masked_reaches_separable(u, w, v)
-        @test _masked_term_slot(u, w, v) === Base.typename(Nothing)
-    end
 end
 
 @testset "Complex u conjugated (#644)" begin
@@ -287,10 +274,10 @@ end
     # against the serial kernel, which an unconjugated pair of kernels would also match.
     _cu(n) = ComplexF64[complex(0.3 + 0.11 * i, 0.9 - 0.13 * i) for i in 1:n]
     _cv(n) = ComplexF64[complex(-0.6 + 0.07 * i, 0.2 + 0.05 * i) for i in 1:n]
-    _oracle(u, v, w, idx) = sum(conj(u[i]) * v[i] * w[i] for i in idx; init = 0.0im)
+    _oracle(u, w, v, idx) = sum(conj(u[i]) * v[i] * w[i] for i in idx; init = 0.0im)
     _close(a, b) = isapprox(a, b; rtol = 1.0e-12, atol = 1.0e-12)
 
-    @testset "Dense, length $n" for n in (0, 1, 37, 5000)
+    @testset "One-factor weights, length $n" for n in (0, 1, 37, 5000)
         u, v, w = _cu(n), _cv(n), Float64[1.0 + 0.05 * i for i in 1:n]
         mask = falses(n)
         n > 0 && (mask[1:2:n] .= true)
@@ -298,15 +285,15 @@ end
         n > 0 && (mask2[2:3:n] .= true)
         union_mask = MarkedIndicesUnion((mask, mask2))
 
-        expected = _oracle(u, v, w, 1:n)
-        @test _close(_dot(u, v, w), expected)
-        @test _close(_threaded_dot(u, v, w), expected)
-        expected_m = _oracle(u, v, w, findall(mask))
-        @test _close(_dot_masked(u, v, w, mask), expected_m)
-        @test _close(_threaded_dot_masked(u, v, w, mask), expected_m)
-        expected_u = _oracle(u, v, w, findall(mask .| mask2))
-        @test _close(_dot_masked(u, v, w, union_mask), expected_u)
-        @test _close(_threaded_dot_masked(u, v, w, union_mask), expected_u)
+        expected = _oracle(u, w, v, 1:n)
+        @test _close(_dot(u, _sw(w), v), expected)
+        @test _close(_threaded_dot(u, _sw(w), v), expected)
+        expected_m = _oracle(u, w, v, findall(mask))
+        @test _close(_dot_masked(u, _sw(w), v, mask), expected_m)
+        @test _close(_threaded_dot_masked(u, _sw(w), v, mask), expected_m)
+        expected_u = _oracle(u, w, v, findall(mask .| mask2))
+        @test _close(_dot_masked(u, _sw(w), v, union_mask), expected_u)
+        @test _close(_threaded_dot_masked(u, _sw(w), v, union_mask), expected_u)
     end
 
     @testset "SeparableWeights, $(D)D" for (D, dims) in ((1, (37,)), (2, (23, 17)))

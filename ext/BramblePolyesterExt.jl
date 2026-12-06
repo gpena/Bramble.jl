@@ -36,9 +36,9 @@
 #
 # A threaded refill replays recorded `nzval` positions instead of searching, for every unit.
 # `_batch_bilinear_band_replay!`/`_batch_bilinear_colour_replay!` are the `@batch`
-# counterparts of the `Threads.@threads` bodies `_sweep_band_colour!` and
-# `_sweep_bilinear_colour!` run under `CpuThreaded` (bilinear_execution.jl): the colouring is
-# identical, `_replay_point!` reads the recording at each point.
+# counterparts of the `Threads.@threads` bodies `_launch_band_colour!` and `_launch_colour!`
+# run under `CpuThreaded` (bilinear_execution.jl): the colouring is identical,
+# `_replay_point!` reads the recording at each point.
 #
 # `Polyester.@batch` accepts a `CartesianIndices` directly (`closure.jl`'s own `splitloop`
 # already splits it along its last axis, the same trick `_threaded_axis_for!` hand-rolls for
@@ -99,7 +99,7 @@ using Bramble: MarkedIndicesUnion, SeparableWeights, _throw_dot_dim_error,
                ReplaySink, _PairReplaySink, _DiagonalReplayTarget, ActionSink,
                _PairActionSink, _Whole, _split_or_whole, _rejoin, _MFFusedPlan, _MFPass,
                _MF_BAND, _MF_NO_COLLECT, _mf_apply_parts!, _mf_host_ast,
-               _dot_band, _threaded_dot, _last_axis_chunks, _partials,
+               _threaded_dot, _last_axis_chunks, _partials,
                _separable_line_band, _separable_block_band
 using Polyester: Polyester, @batch
 using LinearAlgebra: mul!
@@ -109,7 +109,7 @@ using PrecompileTools: @setup_workload, @compile_workload
 #
 # The Polyester counterparts of `CpuThreaded`'s reductions, with the same result. Each cuts
 # the work into `Threads.nthreads()` fixed bands, runs the very band bodies `CpuThreaded`
-# runs (`_dot_band`, `_separable_line_band`, `_separable_block_band`), one band per `@batch`
+# runs (`_separable_line_band`, `_separable_block_band`), one band per `@batch`
 # iteration, stores each band's sum in `partials[b]`, and sums `partials` on the host as
 # `CpuThreaded` does. So the result depends on the data and `Threads.nthreads()` only, never
 # on how many workers `@batch` finds free: a reduction nested in another `CpuPolyester`
@@ -119,7 +119,7 @@ using PrecompileTools: @setup_workload, @compile_workload
 # run here on the `PtrArray`s `@batch` makes, compiled into this extension's image, and
 # under `CpuThreaded` on the arrays, from Bramble's. Their sum order is fixed in the source
 # (`_fixed_order_sum`), whatever level each image is built at. At
-# one thread the unmasked hooks call `_threaded_dot`, which runs `CpuSerial`'s `_dot`, so
+# one thread the unmasked hook calls `_threaded_dot`, which runs `CpuSerial`'s `_dot`, so
 # the three policies agree bitwise.
 #
 # `partials` is this task's own reused buffer, `Bramble._partials(T)`
@@ -145,21 +145,6 @@ end
 @inline _hand_arrays(xs::Tuple) = map(_Opaque, xs)
 @inline _take(o::_Opaque) = o.a  # the other `_take`s are with `_SlotRef` below
 
-function Bramble._batch_dot(u::AbstractVector, v::AbstractVector, w::AbstractVector)
-    (length(u) == length(v) == length(w)) ||
-        _throw_dot_dim_error(length(u), length(v), length(w))
-    T = promote_type(eltype(u), eltype(v), eltype(w))
-    nb = Threads.nthreads()
-    nb == 1 && return _threaded_dot(u, v, w)
-    partials = _partials(T)
-    ax = 1:length(u)
-    hu, hv, hw = _hand_arrays((u, v, w))
-    @batch for b in 1:nb
-        @inbounds partials[b] = _dot_band(_take(hu), _take(hv), _take(hw), ax, nb, b)
-    end
-    return sum(partials)
-end
-
 # A mask crosses `@batch` as a tuple of its 64-bit word vectors, never as the `BitVector` or
 # `MarkedIndicesUnion` itself: a struct holding a GC reference puts Polyester's argument box
 # on the heap, while each word vector becomes a `PtrArray` (`_mask_chunks`). A `BitVector`
@@ -179,30 +164,15 @@ end
     return ((word >> ((i - 1) & 63)) & 0x1) != 0
 end
 
-# The masked band bodies: `_dot_masked_band` with a vector weight and with a
-# `SeparableWeights` one (src/utils/linear_algebra.jl, src/space/inner_product.jl) over the
-# mask's words rather than the mask, the same walk and the same `muladd`s in the same order.
+# The masked band body: `_dot_masked_band` for a `SeparableWeights` weight
+# (src/utils/linear_algebra.jl, src/space/inner_product.jl) over the mask's words rather
+# than the mask, the same walk and the same `muladd`s in the same order.
 # The sums agree when both copies fuse alike, as from `-O1` up, the gate's level. On
 # aarch64 a `muladd` does not fuse at `-O0`, so an `-O0` extension image loaded beside an
 # `-O2` Bramble image sums a mask differently; that gap is known and no gate exercises it.
-# The `muladd` stays spelled out here: calling `_dot_term` (utils/linear_algebra.jl) from
-# this `@batch` body ran the boundary-mask reduction about 6% slower (2 threads, 401²).
-@noinline function _masked_words_band(u, v, w, chunks::Tuple, ax, nb::Int, b::Int)
-    T = promote_type(eltype(u), eltype(v), eltype(w))
-    s = zero(T)
-    @inbounds for widx in _band_range(ax, nb, b)
-        word = _mask_word(chunks, widx)
-        base = (widx - 1) * 64
-        while word != zero(UInt64)
-            i = base + trailing_zeros(word) + 1
-            s = muladd(conj(T(u[i])) * T(v[i]), T(w[i]), s)
-            word &= word - 1
-        end
-    end
-    return s
-end
-
-@noinline function _separable_masked_words_band(u, w::SeparableWeights, v, cart, chunks::Tuple,
+# The `muladd` stays spelled out here: calling a shared term helper from this `@batch` body
+# ran the boundary-mask reduction about 6% slower (2 threads, 401²).
+@noinline function _separable_masked_band(u, w::SeparableWeights, v, cart, chunks::Tuple,
         ax, nb::Int, b::Int)
     T = promote_type(eltype(u), eltype(w), eltype(v))
     s = zero(T)
@@ -218,29 +188,10 @@ end
     return s
 end
 
-function Bramble._batch_dot_masked(
-        u::AbstractVector, v::AbstractVector, w::AbstractVector,
-        mask::Union{BitVector, MarkedIndicesUnion}
-)
-    (length(u) == length(v) == length(w) == _mask_length(mask)) ||
-        _throw_dot_dim_error(length(u), length(v), length(w), _mask_length(mask))
-    T = promote_type(eltype(u), eltype(v), eltype(w))
-    nb = Threads.nthreads()
-    partials = _partials(T)
-    chunks = _mask_chunks(mask)
-    ax = 1:_mask_nwords(mask)
-    hu, hv, hw = _hand_arrays((u, v, w))
-    @batch for b in 1:nb
-        @inbounds partials[b] = _masked_words_band(
-            _take(hu), _take(hv), _take(hw), chunks, ax, nb, b)
-    end
-    return sum(partials)
-end
-
-# `SeparableWeights` specializations. `inner₊(uₕ, vₕ, Val(S))` passes the weight as the
+# The `SeparableWeights` hooks. `inner₊(uₕ, vₕ, Val(S))` passes the weight as the
 # *second* positional argument (space/inner_product.jl), so under `CpuPolyester` it is
-# `_batch_dot`'s own second parameter, not third -- these dispatch on that position,
-# mirroring the `CpuThreaded` specializations of `_threaded_dot`/`_threaded_dot_masked` in
+# `_batch_dot`'s own second parameter -- these dispatch on that position, mirroring the
+# `CpuThreaded` methods of `_threaded_dot`/`_threaded_dot_masked` in
 # space/inner_product.jl, whose band bodies they run. The weight crosses `@batch` as its
 # factor vectors and `dims`, not as the struct, for the reason the masks do above, and each
 # band rebuilds it from them (`_weights`).
@@ -293,7 +244,7 @@ function Bramble._batch_dot_masked(
     chunks = _mask_chunks(mask)
     ax = 1:_mask_nwords(mask)
     @batch for b in 1:nb
-        @inbounds partials[b] = _separable_masked_words_band(
+        @inbounds partials[b] = _separable_masked_band(
             _take(hu), _weights(_take(hf), dims), _take(hv), cart, chunks, ax, nb, b)
     end
     return sum(partials)

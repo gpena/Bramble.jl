@@ -2383,17 +2383,17 @@ end
     @test length(blocks(Bramble._bare_product(t2), leaves, leaves)) == 1
 
     calls = Tuple{Int, Int, Int, Int, Int}[]
-    Bramble._foreach_pair_block_unit(
-        (_, _, ro, co, dr, dc, half) -> (push!(calls, (ro, co, dr, dc, half)); nothing),
-        t1, t2, leaves, leaves)
+    rec = Bramble._RecordUnits(
+        (_, _, ro, co, dr, dc, half) -> (push!(calls, (ro, co, dr, dc, half)); nothing))
+    @test Bramble._fold_pair_blocks(rec, nothing, t1, t2, leaves, leaves) === nothing
     # (row_offset, col_offset): the two diagonal blocks, then test leaf 2 against trial leaf 1
     @test calls == [(0, 0, 0, 0, -1), (n, n, 0, 0, -1), (n, 0, 0, 0, -1)]
 
     A = assemble(a)                   # the serial fill records one segment per unit
     @test length(a.cache.segments) == 3
     fill!(nonzeros(A), 0.0)
-    next = Bramble._replay_pair_blocks!(
-        Bramble._SerialReplay(), A, t1, t2, leaves, leaves, a.cache.segments, 0, true)
+    units = Bramble._ReplayUnits(Bramble._SerialReplay(), A, a.cache.segments, true)
+    next = Bramble._fold_pair_blocks(units, 0, t1, t2, leaves, leaves)
     @test next == 3
     H = Matrix(Diagonal(collect(weights(W, Innerh()))))
     M = Matrix(A)

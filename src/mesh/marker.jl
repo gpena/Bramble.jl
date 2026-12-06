@@ -74,12 +74,12 @@ end
 Internal helper function to construct and initialize the [`MeshMarkers`](@ref) dictionary.
 
 Allocates `BitVector` storage initialized to `false` for every symbol, tuple, and condition
-label defined in `domain_markers`, a [`DomainMarkers`](@ref) or the `EvaluatedDomainMarkers`
-that `Ω(t)` of a time-dependent domain holds, and for the three labels
-of each polygon and level-set marker.
+label defined in `domain_markers`, a [`DomainMarkers`](@ref) (the one that `Ω(t)` of a
+time-dependent domain holds, once evaluated), and for the three labels of each polygon and
+level-set marker.
 """
 function _init_mesh_markers(
-        Ωₕ::AbstractMeshType, domain_markers::Union{DomainMarkers, EvaluatedDomainMarkers}
+        Ωₕ::AbstractMeshType, domain_markers::DomainMarkers
 )
     markers_mesh = MeshMarkers()
     npts = npoints(Ωₕ)
@@ -194,7 +194,7 @@ needs the geometric set beside the custom one), take the rebuild above.
 =#
 
 function _remark_markers!(
-        Ωₕ::AbstractMeshType, domain_markers::Union{DomainMarkers, EvaluatedDomainMarkers},
+        Ωₕ::AbstractMeshType, domain_markers::DomainMarkers,
         fitted::Tuple)
     _same_marker_layout(Ωₕ, domain_markers) || return false
     mm = markers(Ωₕ)
@@ -226,7 +226,7 @@ end
 # exactly the domain's plus `:boundary` and `:interior`, every `BitVector` and word column
 # is sized for the current points, and the predicate labels are the stored ones, in order.
 function _same_marker_layout(
-        Ωₕ::AbstractMeshType, domain_markers::Union{DomainMarkers, EvaluatedDomainMarkers})
+        Ωₕ::AbstractMeshType, domain_markers::DomainMarkers)
     mm, ids, words = markers(Ωₕ), _marker_ids(Ωₕ), _marker_words(Ωₕ)
     n = npoints(Ωₕ)
     (words isa Matrix{UInt64} && size(words) == (cld(n, 64), length(mm)) &&

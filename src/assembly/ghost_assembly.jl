@@ -732,13 +732,8 @@ function _assemble_padded!(a::GhostBilinearForm)
     a.walk.whole && return assemble!(a.A_pad, a.padded)
     p = a.padded
     _zero_stored!(a.A_pad)
-    if execution_policy(p.trial_space) isa CpuSerial
-        _assemble_bilinear_core_cached!(_SerialReplay(), a.A_pad, p.trial_space,
-            p.test_space, p.ast, p.cache, true, a.walk)
-    else
-        _assemble_bilinear_core_cached!(_ThreadedReplay(), a.A_pad, p.trial_space,
-            p.test_space, p.ast, p.cache, true, a.walk)
-    end
+    _assemble_bilinear_cached!(_replay_mode(execution_policy(p.trial_space)), a.A_pad,
+        p.trial_space, p.test_space, p.ast, p.cache, true, a.walk)
     return a.A_pad
 end
 
@@ -961,7 +956,7 @@ function dirichlet_bc!(A::AbstractMatrix, Wₕ::GhostGridSpace, labels::Symbol..
 end
 
 function dirichlet_bc!(v::AbstractVector, Wₕ::GhostGridSpace,
-        bcs::Union{ConstraintMarkers, EvaluatedParametricDomainMarkers}, labels::Symbol...;
+        bcs::DomainMarkers, labels::Symbol...;
         components = nothing)
     _validate_scalar_components(components)
     _check_rows(Wₕ.rows, (Wₕ,), labels)
@@ -1002,11 +997,11 @@ end
 # value at every node where inference gives no concrete type (`_datum_eltype`). The load's
 # type is promoted against it.
 @inline _ghost_dirichlet_eltype(::Nothing, l, components, T) = T
-@inline function _ghost_dirichlet_eltype(bcs::ConstraintMarkers, l::GhostLinearForm,
+@inline function _ghost_dirichlet_eltype(bcs::DomainMarkers, l::GhostLinearForm,
         components, T)
     return _conditions_probed_eltype(conditions(bcs), l.test_space, T)
 end
-@inline function _ghost_dirichlet_eltype(bcs::ConstraintMarkers,
+@inline function _ghost_dirichlet_eltype(bcs::DomainMarkers,
         l::GhostCompositeLinearForm, components, T)
     leaves = _row_leaves(test_space(l))
     return _leaves_probed_eltype(conditions(bcs), leaves, components, T, 1)

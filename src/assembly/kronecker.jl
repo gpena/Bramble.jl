@@ -81,7 +81,8 @@ end
 # Whether a projected term reads a grid function's values, which `_kron_project` copies into
 # the factors once: a later edit to that grid function is not seen. A constant (`Number`)
 # coefficient is not one.
-_kron_reads_coef(op::LazyOp) = hasproperty(op, :inner_op) && _kron_reads_coef(op.inner_op)
+_kron_reads_coef(::LazyOp) = false
+_kron_reads_coef(op::UnaryWrapper) = _kron_reads_coef(op.inner_op)
 _kron_reads_coef(op::BilinearProduct) = _kron_reads_coef(op.left_op) || _kron_reads_coef(op.right_op)
 _kron_reads_coef(op::OperatorAdd) = _kron_reads_coef(op.left_op) || _kron_reads_coef(op.right_op)
 function _kron_reads_coef(op::GridFunctionScale)
@@ -94,13 +95,12 @@ function _kron_refused_split(op::OperatorAdd)
     _kron_split(op.left_op) === nothing && return _kron_refused_split(op.left_op)
     return _kron_refused_split(op.right_op)
 end
-function _kron_refused_split(op::LazyOp)
-    if hasproperty(op, :inner_op) && _kron_split(op.inner_op) === nothing
-        return _kron_refused_split(op.inner_op)
-    end
+function _kron_refused_split(op::UnaryWrapper)
+    _kron_split(op.inner_op) === nothing && return _kron_refused_split(op.inner_op)
     op isa RegionRestriction && return "RegionRestriction($(repr(op.region)))"
     return string(nameof(typeof(op)))
 end
+_kron_refused_split(op::LazyOp) = string(nameof(typeof(op)))
 
 """
     _kron_refused_node(term, Ωₕ) -> String
@@ -737,8 +737,13 @@ _kron_entry(::Union{_KronDeviceDiagonal, _KronDeviceSparse}, ::Int, ::Int) = _th
 # the only part of `y` those passes revisit, so `y` goes through memory once and the product
 # needs no scratch. Which factors are non-diagonal is read off the factor types, so the
 # whole evaluation is resolved at compile time; the tuples are peeled recursively for the
-# same reason `_fold_taps` (`stencil_eval.jl`) peels its taps. The mass shape (every factor
-# diagonal) and the single-sparse shapes keep methods of their own. The kernels read a
+# same reason `_fold_taps` (`stencil_eval.jl`) peels its taps. Every shape runs this one
+# kernel, the mass (every factor diagonal) and one sparse factor too, since with no neighbour
+# axis the peel is empty. Those shapes had methods of their own until #1061; the A/B that merged
+# them (benchmark/kronecker_lines_ab.jl, docs/notes/simplification-v4.4.0-part3.md, 4
+# threads, 2026-12-05) kept every product bitwise and 50 of 52 rows inside the old spread,
+# but the serial 2D 3000² `Float32` mass product is 0.3% slower in all six launches (1.226
+# against 1.223 ms) and the serial 3D 200³ `D₋ᵧ` row sits 0.2% out. The kernels read a
 # term's `rows`, never its `factors`: column `i` of `rows[e]` is row `i` of the factor
 # whether or not it is symmetric (`_kron_term`).
 
@@ -765,7 +770,7 @@ const _KronCSCLike = Union{SparseMatrixCSC, _KronCSC}
 @inline _kron_line_split(F::_KronCSCLike, i::Int, stride::Int) = (one(eltype(F.nzval)), (F, i, stride))
 
 # Two or more neighbour axes of one term, each an `(F, i, stride)` tuple. One neighbour axis
-# stays a bare tuple so the single-sparse shapes keep their own methods.
+# stays a bare tuple; `_kron_nbs` reads either as the tuple of axes.
 struct _KronNeighbours{T <: Tuple}
     axes::T
 end
@@ -807,72 +812,10 @@ function _kron_line_operator(R::SparseMatrixCSC, sym::Bool)
     return _KronTridiag([R[i, i] for i in 1:m], [R[i + 1, i] for i in 1:(m - 1)])
 end
 
-# Mass term: diagonal on axis 1, no neighbour axis.
-@inline function _kron_line!(y, F1::Diagonal, ::Nothing, ::Nothing, x, s, off::Int, m::Int)
-    h = _kron_diag(F1)
-    @inbounds @simd for i in 1:m
-        y[off + i] += (s * h[i]) * x[off + i]
-    end
-    return y
-end
-
-# Directional term along an axis `e >= 2`: one pass per stored entry of row `ie`.
-@inline function _kron_line!(y, F1::Diagonal, ::Nothing, sp::Tuple, x, s, off::Int, m::Int)
-    F, ie, stride = sp
-    h = _kron_diag(F1)
-    rows = F.rowval
-    vals = F.nzval
-    @inbounds for k in F.colptr[ie]:(F.colptr[ie + 1] - 1)
-        c = s * vals[k]
-        xoff = off + (rows[k] - ie) * stride
-        @simd for i in 1:m
-            y[off + i] += (c * h[i]) * x[xoff + i]
-        end
-    end
-    return y
-end
-
-# Directional term along axis 1, tridiagonal factor: ends by hand, interior as one loop.
-# The axis-1 factor itself is never read here or below: `line` carries it.
-@inline function _kron_line!(y, ::Any, L::_KronTridiag, ::Nothing, x, s, off::Int, m::Int)
-    dg, sub = L.dg, L.sub
-    m == 0 && return y
-    @inbounds if m == 1
-        y[off + 1] += s * (dg[1] * x[off + 1])
-    else
-        y[off + 1] += s * (dg[1] * x[off + 1] + sub[1] * x[off + 2])
-        @simd for i in 2:(m - 1)
-            y[off + i] += s * (sub[i - 1] * x[off + i - 1] + dg[i] * x[off + i] + sub[i] * x[off + i + 1])
-        end
-        y[off + m] += s * (sub[m - 1] * x[off + m - 1] + dg[m] * x[off + m])
-    end
-    return y
-end
-
-# Directional term along axis 1, any other sparsity: gather row `i` of the factor.
-@inline function _kron_line!(y, ::Any, F1::_KronCSCLike, ::Nothing, x, s, off::Int, m::Int)
-    rows = F1.rowval
-    vals = F1.nzval
-    @inbounds for i in 1:m
-        acc = zero(eltype(y))
-        for k in F1.colptr[i]:(F1.colptr[i + 1] - 1)
-            acc += vals[k] * x[off + rows[k]]
-        end
-        y[off + i] += s * acc
-    end
-    return y
-end
-
-# A non-diagonal axis-1 factor with one neighbour axis, or any axis-1 factor with several:
-# the axis-1 factor applied to every neighbour line of the product of the neighbour rows.
-@inline function _kron_line!(
-        y, F1, L::Union{_KronTridiag, _KronCSCLike}, sp::Tuple, x, s, off::Int, m::Int
-)
-    return _kron_line_product!(y, F1, L, (sp,), x, s, off, off, m)
-end
-@inline function _kron_line!(y, F1, L, nb::_KronNeighbours, x, s, off::Int, m::Int)
-    return _kron_line_product!(y, F1, L, nb.axes, x, s, off, off, m)
-end
+# The neighbour axes of a line as the tuple `_kron_line_product!` peels: none, one or several.
+@inline _kron_nbs(::Nothing) = ()
+@inline _kron_nbs(t::Tuple) = (t,)
+@inline _kron_nbs(n::_KronNeighbours) = n.axes
 
 # Peel one neighbour axis per level: each stored entry of its row `ie` scales the weight and
 # moves the read offset by `(j - ie) * stride`; with none left, apply the axis-1 factor.
@@ -892,8 +835,9 @@ end
     return y
 end
 
-# `y[off + i] += c * (A_1 * x[xoff .+ (1:m)])[i]` for the axis-1 factor `A_1`, in the same
-# arithmetic as the single-line methods above.
+# `y[off + i] += c * (A_1 * x[xoff .+ (1:m)])[i]` for the axis-1 factor `A_1`: a `@simd`
+# pass (diagonal), a sweep with the ends by hand (tridiagonal) or a row gather (any other
+# sparsity). The tridiagonal and gather passes never read the axis-1 factor: `line` carries it.
 @inline function _kron_line_apply!(y, F1::Diagonal, ::Nothing, x, c, off::Int, xoff::Int, m::Int)
     h = _kron_diag(F1)
     @inbounds @simd for i in 1:m
@@ -937,7 +881,7 @@ end
     # terms' `nothing`.
     F = terms[1].rows::Tuple
     w, sp = _kron_line_fold(Base.tail(F), Js, ss)
-    _kron_line!(y, F[1], terms[1].line, sp, x, cs[1] * w, off, m)
+    _kron_line_product!(y, F[1], terms[1].line, _kron_nbs(sp), x, cs[1] * w, off, off, m)
     return _kron_line_terms!(y, Base.tail(terms), Base.tail(cs), x, Js, ss, off, m)
 end
 

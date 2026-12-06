@@ -251,7 +251,9 @@ _second_component(u) = u[2]
             @test _alloc_report(normₕ, (typeof(cₕ2),)) == ""
         end
 
-        @test _alloc_report(_dot, (Vector{Float64}, Vector{Float64}, Vector{Float64})) == ""
+        @test _alloc_report(_dot,
+            (Vector{Float64}, Bramble.SeparableWeights{1, Float64, Vector{Float64}},
+                Vector{Float64})) == ""
     end
 
     @testset "Forms and semidiscretisation" begin

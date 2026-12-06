@@ -102,28 +102,17 @@ end
 
 See also: [`assemble!`](@ref), [`assemble`](@ref).
 """
-function assemble_add!(A::AbstractMatrix, a::BilinearForm)
-    # `A::AbstractMatrix`, not `A::SparseMatrixCSC` (the matrix-type seam, gpena/Bramble.jl#12):
-    # `_assemble_bilinear_core_cached!`/`_assemble_bilinear_parallel_cached!` already dispatch
-    # on the matrix type themselves, so widening this signature is all
-    # that is needed for a dense-backend form.
-    _check_bilinear_size(A, a)
-    if execution_policy(a.trial_space) isa CpuSerial
-        _assemble_bilinear_core_cached!(A, a.trial_space, a.test_space, a.ast, a.cache)
-    else
-        _assemble_bilinear_parallel_cached!(A, a.trial_space, a.test_space, a.ast, a.cache)
-    end
-    return A
-end
+# The unscaled fill is the scaled one with `α = true` (`_coefficient_value(true) === true`).
+assemble_add!(A::AbstractMatrix, a::BilinearForm) = assemble_add!(A, a, true)
 
+# `A::AbstractMatrix`, not `A::SparseMatrixCSC` (the matrix-type seam, gpena/Bramble.jl#12):
+# `_assemble_bilinear_cached!` dispatches on the matrix type itself, so widening this
+# signature is all a dense-backend form needs.
 function assemble_add!(A::AbstractMatrix, a::BilinearForm, α)
     _check_bilinear_size(A, a)
     αv = _coefficient_value(α)
-    if execution_policy(a.trial_space) isa CpuSerial
-        _assemble_bilinear_core_cached!(A, a.trial_space, a.test_space, a.ast, a.cache, αv)
-    else
-        _assemble_bilinear_parallel_cached!(A, a.trial_space, a.test_space, a.ast, a.cache, αv)
-    end
+    _assemble_bilinear_cached!(_replay_mode(execution_policy(a.trial_space)), A,
+        a.trial_space, a.test_space, a.ast, a.cache, αv)
     return A
 end
 

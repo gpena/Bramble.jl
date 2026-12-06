@@ -199,7 +199,6 @@ reason = "device-only: the ::DeviceLocality methods and the methods on the devic
 path = "src/assembly/dirichlet_constraints.jl"
 methods = [
     "_dirichlet_bc_rows!(::DeviceLocality",
-    "_dirichlet_bc_indices!(::DeviceLocality",
     "_has_device_csr_mirror(::Type{<:AbstractMatrix}) = false",
 ]
 reason = "device-only: the ::DeviceLocality methods take a device-resident matrix (a host matrix dispatches to the HostLocality method), and _has_device_csr_mirror is asked only from them."

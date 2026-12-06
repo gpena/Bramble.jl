@@ -189,8 +189,8 @@ const _NO_SCRATCH = BitVector[]
 """
     _zero_stored!(A::AbstractMatrix) -> AbstractMatrix
 
-Zero every value a refill will touch, before `_assemble_bilinear_core_cached!`/
-`_assemble_bilinear_parallel_cached!` add each term's contribution back in.
+Zero every value a refill will touch, before `_assemble_bilinear_cached!` adds each term's
+contribution back in.
 
 Part of the matrix-type seam (gpena/Bramble.jl#12): `SparseMatrixCSC` only has to zero
 its stored `nzval` entries (the sparsity pattern itself never changes between refills), while
@@ -1344,15 +1344,8 @@ function _assemble_bilinear!(
     dirichlet_labels, _ = _normalize_dirichlet(dirichlet)
     _zero_stored!(A)
 
-    if execution_policy(form.trial_space) isa CpuSerial
-        _assemble_bilinear_core_cached!(
-            A, form.trial_space, form.test_space, ast, form.cache
-        )
-    else
-        _assemble_bilinear_parallel_cached!(
-            A, form.trial_space, form.test_space, ast, form.cache
-        )
-    end
+    _assemble_bilinear_cached!(_replay_mode(execution_policy(form.trial_space)), A,
+        form.trial_space, form.test_space, ast, form.cache)
 
     apply_dirichlet_labels!(A, form, dirichlet_labels, dirichlet_components)
     return A
@@ -1362,8 +1355,8 @@ end
 # `(ndofs(test_space), ndofs(trial_space))` is read out of bounds and a larger one keeps
 # stale rows and columns. Every bilinear entry point (`assemble!`, `assemble_add!`,
 # `assemble_parallel!`) checks it before writing anything, as `_check_linear_length` does
-# for a vector. It is not checked in `_assemble_bilinear_core_cached!`, which the ghost
-# path calls with its padded matrix.
+# for a vector. It is not checked in `_assemble_bilinear_cached!`, which the ghost path
+# calls with its padded matrix.
 @inline function _check_bilinear_size(A::AbstractMatrix, form::BilinearForm)
     expected = (ndofs(form.test_space), ndofs(form.trial_space))
     size(A) == expected || _throw_bilinear_size(size(A), expected)
@@ -1404,8 +1397,8 @@ function assemble_parallel!(A::AbstractMatrix, form::BilinearForm)
     _check_bilinear_size(A, form)
     _zero_stored!(A)
 
-    _assemble_bilinear_parallel_cached!(
-        A, form.trial_space, form.test_space, form.ast, form.cache
+    _assemble_bilinear_cached!(
+        _ThreadedReplay(), A, form.trial_space, form.test_space, form.ast, form.cache
     )
 
     return A

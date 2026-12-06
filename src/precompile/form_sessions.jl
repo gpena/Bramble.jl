@@ -323,7 +323,7 @@ end
 # `BilinearForm`/`LinearForm`/`VectorElement`, not reached by the bare AST/stencil
 # construction above or by any `assemble`/`assemble!` shape already warmed --
 # `assemble_add!` takes its own cached-record path with an explicit scale
-# (`_assemble_bilinear_core_cached!`/`_assemble_linear_core!` in src/assembly/assemble_add.jl),
+# (`_assemble_bilinear_cached!`/`_assemble_add_linear!` in src/assembly/assemble_add.jl),
 # and `reaction`/`reaction_density` walk the unconstrained residual through
 # `leaf_spaces_offsets` (gpena/Bramble.jl#283).
 #

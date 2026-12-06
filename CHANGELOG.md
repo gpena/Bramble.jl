@@ -25,6 +25,12 @@ refactors that keep behaviour do not.
 ### Changed
 
 - `sparse_factorize` and `refactor!` work without loading SuiteSparse.
+- `norminf` of a composite element whose coefficient vector has the wrong length throws a
+  `DimensionMismatch`, as `normₕ` already did (#1069).
+- `normₕ` of a ghost-space element is the plain norm on its physical space, bit for bit, and
+  threads under `CpuThreaded`, where it now allocates a small per-call buffer (#1069).
+- `dm(t)` and `dm(t, p)` on `DomainMarkers` return a `DomainMarkers` with the conditions
+  fixed at that time, so `typeof(Ω(t))` changes; no exported or public name changes (#1051).
 
 ### Fixed
 

@@ -35,6 +35,9 @@ using Bramble: CpuThreaded, MarkedIndicesUnion, _dot, _dot_masked, _in_threaded_
 using SparseArrays: nonzeros
 using ..TestUtils: WITH_SLOW_TESTS, _reset_seen!, _Spy, _threads_seen
 
+# A one-factor `SeparableWeights` with the entries of `w`: the reductions take no dense weight.
+_sw(w) = Bramble.SeparableWeights((w,), (length(w),))
+
 const _D2 = domain(interval(0.0, 1.0) × interval(0.0, 2.0))
 _mesh(n, policy) = mesh(_D2, (n, n), (false, false); backend = backend(policy = policy))
 
@@ -203,13 +206,13 @@ end
         P = CpuThreaded()
 
         _reset_seen!()
-        ref = _dot(P, _Spy(x), y, z)
+        ref = _dot(P, _Spy(x), _sw(y), z)
         if Threads.nthreads() >= 2
             @test _threads_seen() >= 2
         else
             @test_skip "top-level threading needs --threads >= 2"
         end
-        @test all(==(ref), _nested_results(() -> _dot(P, _Spy(x), y, z)))
+        @test all(==(ref), _nested_results(() -> _dot(P, _Spy(x), _sw(y), z)))
 
         # The masked seam likewise: a serial fall-through (the pre-#301 `_dot_masked(
         # ::CpuThreaded, ...)`) returns the same value, so only the spread can pin it.
@@ -218,13 +221,13 @@ end
         late_even = BitVector(iseven.(1:n)) .& (1:n .> n ÷ 2)
         for mask in (odd, MarkedIndicesUnion((odd, late_even)))
             _reset_seen!()
-            ref_m = _dot_masked(P, _Spy(x), y, z, mask)
+            ref_m = _dot_masked(P, _Spy(x), _sw(y), z, mask)
             if Threads.nthreads() >= 2
                 @test _threads_seen() >= 2
             else
                 @test_skip "top-level threading needs --threads >= 2"
             end
-            @test all(==(ref_m), _nested_results(() -> _dot_masked(P, _Spy(x), y, z, mask)))
+            @test all(==(ref_m), _nested_results(() -> _dot_masked(P, _Spy(x), _sw(y), z, mask)))
         end
 
         # `_threaded_for!` at top level spreads over the threads; nested, every index is

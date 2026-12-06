@@ -79,13 +79,13 @@ function polygon_spaces(Ωₕ::MeshnD{2}, label::Symbol, g)
 
     # With no ghosts, the padded grid is the mesh: padded and mesh linear indices agree.
     G = GhostMesh(Ωₕ; ghosts = ())
-    return _polygon_spaces(Ωₕ, _gridspace(G, _ghost_space_weights(G)), label, g, inn, Γ,
-        ext, car, lin)
+    P, physical = _ghost_spaces(G)
+    return _polygon_spaces(Ωₕ, P, physical, label, g, inn, Γ, ext, car, lin)
 end
 
-# The spaces on the padded space `P`, behind a function barrier so that its element type
-# `T` is known.
-function _polygon_spaces(Ωₕ, P::ScalarGridSpace{2, T}, label::Symbol, g, inn::BitVector,
+# The spaces on the padded space `P` and the plain space `physical` of the mesh, behind a
+# function barrier so that its element type `T` is known.
+function _polygon_spaces(Ωₕ, P::ScalarGridSpace{2, T}, physical, label::Symbol, g, inn::BitVector,
         Γ::BitVector, ext::BitVector, car, lin) where {T}
     be = backend(Ωₕ)
     N = length(lin)
@@ -126,18 +126,19 @@ function _polygon_spaces(Ωₕ, P::ScalarGridSpace{2, T}, label::Symbol, g, inn:
     extended = nread .> 0
     conflict = nread .> 1
     U0 = GhostGridSpace(P, _closure_matrix(be, T, E),
-        _closure_data(be, _closure_data_eltype(S, eltype(d)), d))
+        _closure_data(be, _closure_data_eltype(S, eltype(d)), d), nothing, physical)
     rows = _RowsDirichlet(false, U0.rows.facets, true, true, ext .& .!extended, extended,
         conflict)
     U = GhostGridSpace(U0.padded, U0.E, U0.d, U0.Et, rows, U0.td, U0.gu, U0.grid_function,
-        _PolygonTrial(keep, gridspace(Ωₕ)))
+        _PolygonTrial(keep), U0.physical)
 
     Ev = sparse(keep, 1:length(keep), fill(one(T), length(keep)), N, length(keep))
-    V0 = GhostGridSpace(P, _closure_matrix(be, T, Ev), _closure_data(be, T, zeros(T, N)))
+    V0 = GhostGridSpace(P, _closure_matrix(be, T, Ev), _closure_data(be, T, zeros(T, N)),
+        nothing, physical)
     # As a trial side, `V` gives every exterior node 0: the reach guard refuses any read.
     vrows = _RowsDirichlet(false, V0.rows.facets, true, false, ext, falses(N), falses(N))
     V = GhostGridSpace(V0.padded, V0.E, V0.d, V0.Et, vrows, V0.td, V0.gu, V0.grid_function,
-        nothing)
+        nothing, V0.physical)
     return U, V
 end
 
@@ -148,10 +149,9 @@ end
 
 # What a polygon trial space keeps for `Rₕ` and the norms, fixed by `_polygon_spaces`: the
 # mesh linear index of each degree of freedom, its interior node, in the order of the
-# closure's columns, and the plain space `gridspace(Ωₕ)` its grid function on Ω̄ₕ lives on.
-struct _PolygonTrial{S <: ScalarGridSpace}
+# closure's columns. Its grid function on Ω̄ₕ lives on the space's `physical`.
+struct _PolygonTrial
     interior::Vector{Int}
-    closed::S
 end
 
 # The mesh linear index of each degree of freedom of a polygon trial space, its interior
@@ -177,11 +177,12 @@ function _polygon_restriction_eltype(U::GhostGridSpace, f)
     return promote_type(eltype(backend(U)), _restricted_value_type(f, point(Ωₕ, p)))
 end
 
-# The grid function on Ω̄ₕ of an element of a polygon trial space, on a plain space of the
-# mesh: the element at the interior nodes and 0 at every other node, the boundary nodes
-# included. The norms read it: no grid edge joins an interior node to an exterior one (the
-# grid fits the region), so the box sums are those over Ω̄ₕ. The padded space's weights are
-# read first, so a moved mesh throws as on any ghost space.
+# The grid function on Ω̄ₕ of an element of a polygon trial space, on the space's plain
+# `physical` space: the element at the interior nodes and 0 at every other node, the boundary
+# nodes included, in a view as `_physical_element` gives for any ghost space. The norms read
+# it: no grid edge joins an interior node to an exterior one (the grid fits the region), so
+# the box sums are those over Ω̄ₕ. The padded space's weights are read first, so a moved mesh
+# throws as on any ghost space.
 function _polygon_element(uₕ::VectorElement{<:GhostGridSpace})
     U = uₕ.space
     weights(U.padded)   # throws once the mesh has moved
@@ -191,7 +192,7 @@ function _polygon_element(uₕ::VectorElement{<:GhostGridSpace})
     for (k, p) in enumerate(_polygon_interior(U))
         v[p] = u[k]
     end
-    return VectorElement(v, U.polygon.closed)
+    return VectorElement(view(v, 1:length(v)), U.physical)
 end
 
 @noinline function _throw_polygon_restriction_markers(op::Symbol)

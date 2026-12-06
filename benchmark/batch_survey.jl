@@ -318,10 +318,11 @@ end
 @inline function Bramble._mf_visit_band!(
         p::Bramble._MFPass, s::Bramble.DiagonalSink, term::TERM, sp, ro::Int, co::Int
 ) where {TERM}
-    dims = size(Bramble.indices(Bramble.mesh(sp)))
+    dims = size(Bramble.indices(Bramble.mesh(Bramble._unwalk(sp))))
     len = last(dims)
     stride = prod(Base.front(dims))
-    a, b = first(p.own), last(p.own)
+    own = Bramble._mf_own(sp, p.own)
+    a, b = first(own), last(own)
     vlo, vhi = max(1, a - p.omax), min(len, b - p.omin)
     clo, chi = max(vlo, a - p.omin), min(vhi, b - p.omax)
     owned = Bramble._mf_owned(s, (a - 1) * stride + 1, b * stride, ro, co)
