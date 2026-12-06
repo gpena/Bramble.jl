@@ -1035,7 +1035,7 @@ masked method, [`_threaded_dot_masked`](@ref) and [`_batch_dot_masked`](@ref) on
 @inline _dot_masked(::CpuThreaded, u, w, v, mask) = _threaded_dot_masked(u, w, v, mask)
 @noinline _dot_masked(::CpuPolyester, u, w, v, mask) = _late(_batch_dot_masked, u, w, v, mask)
 
-# `_threaded_dot_masked` with its bands on the team, for a vector or `SeparableWeights` weight.
+# `_threaded_dot_masked` with its bands on the team, for a `SeparableWeights` weight.
 @noinline function _dot_masked(::CpuThreadTeams, u, w, v, mask)
     (length(u) == length(w) == length(v) == _mask_length(mask)) ||
         _throw_dot_dim_error(length(u), length(w), length(v), _mask_length(mask))

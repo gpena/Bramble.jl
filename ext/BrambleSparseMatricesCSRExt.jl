@@ -267,7 +267,7 @@ end
 # throws here instead of being inserted. A row past the last column of a taller-than-wide
 # matrix has no diagonal to find: it is only zeroed, as the CSC method does.
 #
-# These three methods take either index base: `rowptr` and `colval` of a zero-based
+# These two methods take either index base: `rowptr` and `colval` of a zero-based
 # `sparsecsr(Val(0), ...)` count from 0, and `o = 1 - Bi` shifts both to one-based.
 function Bramble._dirichlet_bc_rows!(A::SparseMatrixCSR{Bi}, entries::Tuple) where {Bi}
     T = eltype(A)
