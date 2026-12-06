@@ -37,13 +37,7 @@ import Bramble:
                 _gpu_for!,
                 _gpu_scatter_for!,
                 _launch_restriction!,
-                _launch_restriction_scatter!,
-                _launch_restriction_nd!,
-                _launch_restriction_scatter_nd!,
                 _launch_cell_average!,
-                _launch_cell_average_scatter!,
-                _launch_cell_average_nd!,
-                _launch_cell_average_scatter_nd!,
                 _launch_difference_onesided!,
                 _launch_difference_centered!,
                 _launch_average_engine!,
@@ -318,7 +312,7 @@ end
 
 # --- the marker index list of a masked projection ----------------- #
 #
-# Every projection kernel below takes one more top-level argument, `sel`: `nothing` for an
+# Both projection kernels below take one more top-level argument, `sel`: `nothing` for an
 # unmasked call, or a device `Int32` vector holding the linear grid indices of the marked
 # points (gathered on the host from the mesh's own `BitVector`s by `project!`,
 # `src/operators/projection.jl`). Thread `j` then writes grid index `sel[j]` instead
@@ -332,122 +326,59 @@ end
 @inline _launch_range(::Nothing, n) = n
 @inline _launch_range(sel, n) = length(sel)
 
-# --- `Rₕ!` (src/operators/restriction.jl is the CPU original) --------------------- #
-
-@kernel function _restriction_kernel!(v, @Const(pts), f, sel)
-    i = _selected(sel, @index(Global))
-    @inbounds v[i] = f(pts[i])
-end
-
-function _launch_restriction!(v::AbstractVector, pts::AbstractVector, f, dev, sel)
-    _guarded_launch("Rₕ!", _restriction_kernel!(dev), v, pts, f, sel; ndrange = _launch_range(sel, length(v)))
-    return nothing
-end
-
-@kernel function _restriction_scatter_kernel!(mats, @Const(pts), f, sel)
-    i = _selected(sel, @index(Global))
-    vals = f(@inbounds pts[i])
-    Bramble._write_components!(mats, vals, i)
-end
-
-function _launch_restriction_scatter!(mats::Tuple, pts::AbstractVector, f, dev, sel)
-    _guarded_launch(
-        "Rₕ!", _restriction_scatter_kernel!(dev), mats, pts, f, sel; ndrange = _launch_range(sel, length(pts)))
-    return nothing
-end
-
-# `D >= 2` counterparts: `pts` is a `Tuple` of `D`
-# per-axis coordinate vectors (`points(Ωₕ::MeshnD)`), passed whole as one top-level kernel
-# argument -- `Adapt.jl` converts a `Tuple` of arrays element-wise, unlike a struct nesting the same arrays. `idxs`
-# (`indices(Ωₕ)`) is a bits `CartesianIndices`, so `idxs[i]` and `pts[d][I[d]]` are both
-# ordinary arithmetic, not scalar array indexing. `f` still receives an `NTuple{D}`, per
-# `Rₕ!`'s own docstring.
-@kernel function _restriction_nd_kernel!(v, @Const(pts::NTuple{D}), @Const(idxs), f, sel) where {D}
-    i = _selected(sel, @index(Global))
-    I = @inbounds idxs[i]
-    pt = ntuple(d -> (@inbounds pts[d][I[d]]), Val(D))
-    @inbounds v[i] = f(pt)
-end
-
-function _launch_restriction_nd!(v::AbstractVector, pts::Tuple, idxs, f, dev, sel)
-    _guarded_launch("Rₕ!", _restriction_nd_kernel!(dev), v, pts, idxs, f, sel; ndrange = _launch_range(sel, length(v)))
-    return nothing
-end
-
-@kernel function _restriction_scatter_nd_kernel!(mats, @Const(pts::NTuple{D}), @Const(idxs), f, sel) where {D}
-    i = _selected(sel, @index(Global))
-    I = @inbounds idxs[i]
-    pt = ntuple(d -> (@inbounds pts[d][I[d]]), Val(D))
-    vals = f(pt)
-    Bramble._write_components!(mats, vals, i)
-end
-
-function _launch_restriction_scatter_nd!(mats::Tuple, pts::Tuple, idxs, f, dev, sel)
-    _guarded_launch(
-        "Rₕ!", _restriction_scatter_nd_kernel!(dev), mats, pts, idxs, f, sel;
-        ndrange = _launch_range(sel, length(idxs)))
-    return nothing
-end
-
-# --- `avgₕ!` (src/operators/cell_average.jl is the CPU original) ------------------ #
+# --- `Rₕ!` and `avgₕ!` (src/operators/restriction.jl and cell_average.jl are the CPU
+# originals) --------------------------------------------------------------------- #
 #
-# `Bramble._cell_average` is the exact quadrature the CPU sweep runs -- called here rather
-# than duplicated, so the device and host answers stay identical by construction, not by
-# two implementations agreeing.
+# One kernel per rule serves every shape. The points argument picks the dimension: a 1D
+# mesh hands its coordinate vector, read at linear index `i`; a `D >= 2` mesh hands a
+# `Tuple` of `D` per-axis vectors (`Adapt.jl` converts a `Tuple` of arrays element-wise,
+# unlike a struct nesting them), read at the Cartesian index `idxs[i]`. `idxs` is
+# `indices(Ωₕ)`, a bits `CartesianIndices`, so `idxs[i]` is arithmetic, not scalar array
+# indexing; the 1D kernel never reads it. The destination picks the store: one vector, or
+# a `Tuple` of leaf vectors filled from `f`'s tuple by `_write_components!`. `f` receives a
+# scalar in 1D and an `NTuple{D}` otherwise, per `Rₕ!`'s own docstring.
+@inline _cell_index(::AbstractVector, idxs, i) = i
+@inline _cell_index(::Tuple, idxs, i) = @inbounds idxs[i]
 
-@kernel function _cell_average_kernel!(v, @Const(x), nodes, wts, f, sel)
+@inline _point(pts::AbstractVector, idxs, i) = @inbounds pts[i]
+@inline function _point(pts::NTuple{D}, idxs, i) where {D}
+    I = _cell_index(pts, idxs, i)
+    return ntuple(d -> (@inbounds pts[d][I[d]]), Val(D))
+end
+
+@inline _store!(v::AbstractVector, x, i) = (@inbounds v[i] = x; nothing)
+@inline _store!(mats::Tuple, vals, i) = Bramble._write_components!(mats, vals, i)
+
+@inline _first_dest(v::AbstractVector) = v
+@inline _first_dest(mats::Tuple) = first(mats)
+
+@kernel function _restriction_kernel!(dest, @Const(pts), @Const(idxs), f, sel)
     i = _selected(sel, @index(Global))
-    @inbounds v[i] = Bramble._cell_average(f, x, i, nodes, wts)
+    _store!(dest, f(_point(pts, idxs, i)), i)
 end
 
-function _launch_cell_average!(v::AbstractVector, x::AbstractVector, nodes, wts, f, dev, sel)
+function _launch_restriction!(dest::Union{AbstractVector, Tuple}, pts, idxs, f, sel)
+    v = _first_dest(dest)
     _guarded_launch(
-        "avgₕ!", _cell_average_kernel!(dev), v, x, nodes, wts, f, sel; ndrange = _launch_range(sel, length(v)))
-    return nothing
-end
-
-@kernel function _cell_average_scatter_kernel!(mats, @Const(x), nodes, wts, f, sel)
-    i = _selected(sel, @index(Global))
-    vals = Bramble._cell_average(f, x, i, nodes, wts)
-    Bramble._write_components!(mats, vals, i)
-end
-
-function _launch_cell_average_scatter!(mats::Tuple, x::AbstractVector, nodes, wts, f, dev, sel)
-    n = length(x) - 1
-    _guarded_launch(
-        "avgₕ!", _cell_average_scatter_kernel!(dev), mats, x, nodes, wts, f, sel; ndrange = _launch_range(sel, n))
-    return nothing
-end
-
-# `D >= 2` counterparts: `half_points(Ωₕ::MeshnD) -> NTuple{D,AbstractVector}` is exactly
-# the `x` shape `Bramble._cell_average`'s 2D/3D methods already take, so the kernel calls
-# it unchanged with `x` (a `Tuple` of top-level device arrays) and `I` (a `CartesianIndex{D}`
-# read from the bits `idxs` argument) -- same non-nesting rule as `_restriction_nd_kernel!`.
-@kernel function _cell_average_nd_kernel!(v, @Const(x::NTuple{D}), @Const(idxs), nodes, wts, f, sel) where {D}
-    i = _selected(sel, @index(Global))
-    I = @inbounds idxs[i]
-    @inbounds v[i] = Bramble._cell_average(f, x, I, nodes, wts)
-end
-
-function _launch_cell_average_nd!(v::AbstractVector, x::Tuple, idxs, nodes, wts, f, dev, sel)
-    _guarded_launch(
-        "avgₕ!", _cell_average_nd_kernel!(dev), v, x, idxs, nodes, wts, f, sel;
+        "Rₕ!", _restriction_kernel!(get_backend(v)), dest, pts, idxs, f, sel;
         ndrange = _launch_range(sel, length(v)))
     return nothing
 end
 
-@kernel function _cell_average_scatter_nd_kernel!(
-        mats, @Const(x::NTuple{D}), @Const(idxs), nodes, wts, f, sel) where {D}
+# `Bramble._cell_average` is the exact quadrature the CPU sweep runs -- called here rather
+# than duplicated, so the device and host answers stay identical by construction, not by
+# two implementations agreeing. Its 1D method takes the `Int` index, its `D >= 2` methods
+# the `CartesianIndex{D}`, exactly what `_cell_index` hands each.
+@kernel function _cell_average_kernel!(dest, @Const(x), @Const(idxs), nodes, wts, f, sel)
     i = _selected(sel, @index(Global))
-    I = @inbounds idxs[i]
-    vals = Bramble._cell_average(f, x, I, nodes, wts)
-    Bramble._write_components!(mats, vals, i)
+    _store!(dest, Bramble._cell_average(f, x, _cell_index(x, idxs, i), nodes, wts), i)
 end
 
-function _launch_cell_average_scatter_nd!(mats::Tuple, x::Tuple, idxs, nodes, wts, f, dev, sel)
+function _launch_cell_average!(dest::Union{AbstractVector, Tuple}, x, idxs, nodes, wts, f, sel)
+    v = _first_dest(dest)
     _guarded_launch(
-        "avgₕ!", _cell_average_scatter_nd_kernel!(dev), mats, x, idxs, nodes, wts, f, sel;
-        ndrange = _launch_range(sel, length(idxs)))
+        "avgₕ!", _cell_average_kernel!(get_backend(v)), dest, x, idxs, nodes, wts, f, sel;
+        ndrange = _launch_range(sel, length(v)))
     return nothing
 end
 

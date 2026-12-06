@@ -80,12 +80,13 @@ function _rule_component end
 # wrapper struct is not adapted to the device, and passing one into a
 # `KernelAbstractions.@kernel` fails to compile with "passing non-bitstype argument" the
 # moment the kernel is launched, well before `f` itself is ever reached (confirmed against
-# a real Metal device while designing this). `_device_project!`/
-# `_device_scatter_project!` are the alternative a rule can offer instead: a kernel built
-# only from the mesh's own coordinate *arrays*, passed to the device launcher as their own
-# top-level arguments rather than nested inside a wrapper struct.
+# a real Metal device while designing this). `_device_project!` is the alternative a rule
+# can offer instead: a kernel built only from the mesh's own coordinate *arrays*, passed to
+# the device launcher as their own top-level arguments rather than nested inside a wrapper
+# struct. Its destination is one leaf vector, or a tuple of them for a composite space whose
+# leaves share one mesh, filled in the same launch.
 #
-# Both default to `false` -- "no device kernel for this rule/space combination" -- so
+# It defaults to `false` -- "no device kernel for this rule/space combination" -- so
 # `project!` falls back to the generic sweep below unchanged: on `HostLocality` that is
 # every call (the CPU path never even asks); on `DeviceLocality` every `PointValue`/
 # `CellAverage`, masked or not, on a mesh of any dimension answers `true`. A future rule
@@ -93,15 +94,16 @@ function _rule_component end
 # own `DeviceLocality` handling, which either runs (if `f`'s fields happen to be GPU-safe)
 # or fails with a real device compiler diagnostic -- never silently the wrong answer.
 #
-# Both take an optional last argument `sel`: `nothing` for an unmasked call, or a device
+# It takes an optional last argument `sel`: `nothing` for an unmasked call, or a device
 # index vector naming the only linear indices to fill (see `_device_masked_project!` below).
 
 """
     _device_project!(loc, rule, raw, sp, sel = nothing) -> Bool
 
-Attempt a dedicated device kernel filling `raw` (a leaf's coefficient vector) according to
-`rule` on space `sp`. Returns `true` when it did; `false` when no such kernel exists for
-this `rule`/`sp` combination on this locality, so the caller runs the generic
+Attempt a dedicated device kernel filling `raw` (a leaf's coefficient vector, or a tuple of
+them all sharing `sp`'s mesh, filled in one launch) according to `rule` on space `sp`.
+Returns `true` when it did; `false` when no such kernel exists for this `rule`/`sp`
+combination on this locality, so the caller runs the generic
 [`_sweep_for!`](@ref) sweep instead. Always `false` on [`HostLocality`](@ref): the
 CPU sweep already indexes `raw` directly and never needs this path. Legality here is a
 locality question, not a policy question (gpena/Bramble.jl#298): a device kernel either
@@ -111,14 +113,13 @@ linear indices and leaves every other entry of `raw` untouched.
 """
 @inline _device_project!(loc, rule, raw, sp, sel = nothing) = false
 
-"""
-    _device_scatter_project!(loc, rule, raws::Tuple, sp, ::Val{NC}, sel = nothing) -> Bool
+# The leaf a destination's device and buffers are read from, and its zero fill: the vector
+# itself, or the first of a tuple of leaves.
+@inline _first_leaf(raw::Tuple) = first(raw)
+@inline _first_leaf(raw) = raw
 
-The scatter counterpart of [`_device_project!`](@ref): a dedicated device kernel filling
-every leaf array in `raws` (`NC` of them, all sharing `sp`'s mesh) in one launch. Same
-`true`/`false` contract, keyed on locality for the same reason.
-"""
-@inline _device_scatter_project!(loc, rule, raws, sp, ::Val, sel = nothing) = false
+@inline _zero_fill!(raw::Tuple) = foreach(_zero_fill!, raw)
+@inline _zero_fill!(raw) = fill!(raw, zero(eltype(raw)))
 
 # --- the masked device path (gpena/Bramble.jl#297) --------------------------------- #
 #
@@ -160,9 +161,8 @@ end
 
 """
     _device_masked_project!(loc, rule, raw, sp, markers) -> Bool
-    _device_masked_project!(loc, rule, raws::Tuple, sp, markers, ::Val{NC}) -> Bool
 
-The masked counterparts of [`_device_project!`](@ref)/[`_device_scatter_project!`](@ref):
+The masked counterpart of [`_device_project!`](@ref), for a leaf vector or a tuple of them:
 on [`DeviceLocality`](@ref), zero the destination(s) on the device and fill only the points
 in the union of the `markers` regions, through the rule's own device kernel launched over
 [`_marker_index_list`](@ref). Always `false` on [`HostLocality`](@ref), where the generic
@@ -170,18 +170,10 @@ sweep folds the mask into its kernel instead.
 """
 @inline _device_masked_project!(loc, rule, raw, sp, markers) = false
 function _device_masked_project!(loc::DeviceLocality, rule, raw, sp, markers)
-    fill!(raw, zero(eltype(raw)))
-    sel = _marker_index_list(raw, mesh(sp), markers)
+    _zero_fill!(raw)
+    sel = _marker_index_list(_first_leaf(raw), mesh(sp), markers)
     isempty(sel) && return true
     return _device_project!(loc, rule, raw, sp, sel)
-end
-
-@inline _device_masked_project!(loc, rule, raws, sp, markers, ::Val) = false
-function _device_masked_project!(loc::DeviceLocality, rule, raws, sp, markers, nc::Val)
-    foreach(r -> fill!(r, zero(eltype(r))), raws)
-    sel = _marker_index_list(raws[1], mesh(sp), markers)
-    isempty(sel) && return true
-    return _device_scatter_project!(loc, rule, raws, sp, nc, sel)
 end
 
 # --- the offloaded path (gpena/Bramble.jl#324) ------------------------------------- #
@@ -192,7 +184,7 @@ end
 # with the `_device_project!`/`_device_masked_project!` machinery a device-resident space
 # uses, then copies the result back into the host destination and drops the buffer.
 # The rules' device methods upload the mesh axes they need with `_on_device` (a no-op for a
-# device-resident mesh) and launch on `_device_backend`'s device. Nothing is cached. A
+# device-resident mesh) and launch on the device buffer's own device. Nothing is cached. A
 # persistent device copy would go stale under a mesh or marker change.
 
 """
@@ -204,14 +196,6 @@ so [`project!`](@ref) knows whether to fill through the device.
 @inline _offload_backend(::Backend{VT, MT, EP}) where {VT, MT, EP} = _offload_backend(EP)
 @inline _offload_backend(::Type{<:ExecutionPolicy}) = nothing
 @inline _offload_backend(::Type{GpuOffload{I, DB}}) where {I, DB} = DB()
-
-"""
-    _device_backend(backend::Backend) -> Backend
-
-The backend whose device a projection kernel launches on: the wrapped device backend for a
-[`GpuOffload`](@ref) policy, otherwise `backend` itself.
-"""
-@inline _device_backend(be::Backend) = something(_offload_backend(be), be)
 
 """
     _on_device(like, x) -> AbstractVector or Tuple
@@ -226,7 +210,6 @@ returned as is when already device-resident, otherwise copied into a new device 
 
 """
     _offload_project!(db, rule, raw, sp, markers) -> Bool
-    _offload_project!(db, rule, raws::Tuple, sp, markers, ::Val{NC}) -> Bool
 
 Fill the host destination(s) through device backend `db`: allocate a device buffer per
 destination, run the rule's device kernel on it (masked when `markers` is non-empty) and
@@ -234,23 +217,16 @@ copy it back. `false`, with the destination untouched, when the rule has no devi
 or the destination's element type is not the device's (`_offload_representable`).
 """
 function _offload_project!(db::Backend, rule, raw, sp, markers::NTuple{N, Symbol}) where {N}
-    _offload_representable(db, raw) || return false
-    draw = vector(db, length(raw))
-    loc = locality(typeof(draw))
+    _offload_representable(db, _first_leaf(raw)) || return false
+    draw = _device_buffer(db, raw)
+    loc = locality(typeof(_first_leaf(draw)))
     done = N == 0 ? _device_project!(loc, rule, draw, sp) : _device_masked_project!(loc, rule, draw, sp, markers)
     done && _copy_back!(raw, draw)
     return done
 end
 
-function _offload_project!(db::Backend, rule, raws::Tuple, sp, markers::NTuple{N, Symbol}, nc::Val) where {N}
-    _offload_representable(db, raws[1]) || return false
-    draws = map(r -> vector(db, length(r)), raws)
-    loc = locality(typeof(draws[1]))
-    done = N == 0 ? _device_scatter_project!(loc, rule, draws, sp, nc) :
-           _device_masked_project!(loc, rule, draws, sp, markers, nc)
-    done && foreach(_copy_back!, raws, draws)
-    return done
-end
+@inline _device_buffer(db::Backend, raw::Tuple) = map(r -> vector(db, length(r)), raw)
+@inline _device_buffer(db::Backend, raw) = vector(db, length(raw))
 
 # A destination of another element type than the device buffer (`Rₕ` of a `Float64`-valued
 # function on a `Float32` space) stays on the host: the device buffer would round every value
@@ -259,6 +235,7 @@ end
 
 # A composite's leaves are views into one shared host vector, which a device array cannot
 # `copyto!` into without scalar indexing, so those go through a host copy first.
+@inline _copy_back!(dst::Tuple, src::Tuple) = foreach(_copy_back!, dst, src)
 @inline _copy_back!(dst::Array, src) = copyto!(dst, src)
 @inline _copy_back!(dst, src) = copyto!(dst, Array(src))
 
@@ -334,12 +311,11 @@ end
         NC = length(comps)
         policy = execution_policy(sp)
         db = _offload_backend(backend(sp))
-        if db !== nothing && _offload_project!(db, rule, raws, sp, markers, Val(NC))
+        if db !== nothing && _offload_project!(db, rule, raws, sp, markers)
             return uₕ
         end
         loc = locality(typeof(raws[1]))
-        if N == 0 ? _device_scatter_project!(loc, rule, raws, sp, Val(NC)) :
-           _device_masked_project!(loc, rule, raws, sp, markers, Val(NC))
+        if N == 0 ? _device_project!(loc, rule, raws, sp) : _device_masked_project!(loc, rule, raws, sp, markers)
             return uₕ
         end
         n = length(indices(Ωₕ))

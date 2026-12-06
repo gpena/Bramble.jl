@@ -139,7 +139,11 @@ agnosticism rule -- there is no executable reference to Metal anywhere in it. It
 - The generic `_gpu_for!`/`_gpu_scatter_for!` seam that `_sweep_for!`/`_sweep_scatter_for!`
   (`src/utils/linear_algebra.jl`) dispatch into for any `DeviceLocality` destination under
   a `GpuPolicy`.
-- [`Rₕ!`](@ref)'s and `avgₕ!`'s device kernels, in 1D and `D >= 2` forms.
+- [`Rₕ!`](@ref)'s and `avgₕ!`'s device kernels, one per rule covering every dimension,
+  scalar or scattered into a composite's leaves, masked or not. The points argument (a
+  vector in 1D, an `NTuple{D}` of axis vectors otherwise) picks how a point is built, and
+  the destination (a vector or a tuple of leaf vectors) picks how it is stored. Each
+  launches on `get_backend` of its destination.
 - The difference, jump and average operator kernels, one body each covering every
   dimension via a bits `NTuple{D,Int}` and `@index(Global, Cartesian)`.
 - The row-parallel sparse SpMV/SpMM kernels (below).
@@ -167,8 +171,8 @@ GPUCompiler.KernelError: passing non-bitstype argument
 ```
 
 however small the wrapper. A `Tuple` of genuine arrays is fine -- `Adapt.jl` converts it
-element-wise -- which is why the `D >= 2` restriction and cell-average kernels take
-`pts::NTuple{D}`/`x::NTuple{D}` rather than the mesh itself, and why the difference
+element-wise -- which is why the restriction and cell-average kernels take a `D >= 2`
+mesh's axes as `pts::NTuple{D}`/`x::NTuple{D}` rather than the mesh itself, and why the difference
 kernels take `h` already resolved to a plain array or `nothing`
 (`Bramble._resolve_device_spacing`) rather than the `StarSpacings` wrapper that holds it
 on the host.
