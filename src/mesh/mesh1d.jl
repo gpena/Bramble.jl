@@ -598,19 +598,7 @@ end
                 half_spacings = vector(be, n), spacings = vector(be, n)))
     end
 
-    # A device mesh with two or more points fills the three derived arrays in one fused
-    # kernel (#305), valid for any points. Otherwise three passes run, spacings first
-    # because `half_spacing!` reads them.
-    if n >= 2 && !(points(Ωₕ) isa Array)
-        _nonuniform_mesh1d_metrics!(Ωₕ)
-    else
-        spacing!(spacings(Ωₕ), Ωₕ)
-
-        half_points!(half_points(Ωₕ), Ωₕ)
-
-        # Re-compute the cell widths (half_spacings) using the new grid points.
-        half_spacing!(half_spacings(Ωₕ), Ωₕ)
-    end
+    _fill_metrics!(Ωₕ)
 
     # The new state: one version on, with the uniformity of the new spacings.
     s = _st(Ωₕ)
@@ -866,14 +854,12 @@ end
 #------------------------------------------------------------------------------------------#
 # Device kernel launch stubs (gpena/Bramble.jl#94, #174)
 #
-# Every filler below (`_points!`, `half_points!`, `spacing!`, `half_spacing!`,
-# `_refine_indices_fill!`) keeps its `x isa Array` method -- a CPU loop -- and gains a
-# sibling method for a non-`Array` destination (a device-backed vector, e.g. `MtlVector`).
-# That sibling computes only the host-side scalars the kernel needs, then goes
-# through `ka_device` (`src/utils/device_kernels.jl`) and one of the launchers below, which
-# `ext/BrambleKernelAbstractionsExt.jl` implements as a `KernelAbstractions.@kernel`. Without
-# that extension loaded, the launcher throws a named diagnostic instead of failing several
-# frames later on a scalar index.
+# A device-backed mesh (e.g. `MtlVector` storage) reaches a kernel only through the
+# launchers below: the two fused metric kernels, from `_mesh` and `_fill_metrics!`, and
+# `_refine_indices_fill!`'s non-`Array` method. Each goes through `ka_device`
+# (`src/utils/device_kernels.jl`) to a launcher that `ext/BrambleKernelAbstractionsExt.jl`
+# implements as a `KernelAbstractions.@kernel`. Without that extension loaded, the launcher
+# throws a named diagnostic instead of failing several frames later on a scalar index.
 #------------------------------------------------------------------------------------------#
 
 @noinline function _throw_no_ka_mesh_kernel(fname::String)
@@ -898,10 +884,8 @@ Fills all four of a uniform mesh's arrays -- `pts`, `half_pts`, `spacings` and
 `half_spacings[i] = h / 2` at `i = 1` or `i = n` and `h` elsewhere, and `half_pts[i] = a`
 at `i = 1`, `b` at `i = n + 1`, and the midpoint formula in between. The last point is `b`
 itself, since `a + (n - 1) * h` can miss it by an ulp (gpena/Bramble.jl#695). Every entry
-comes from `a`, `b`, `h` and `n` alone, with no read of `pts` itself -- the fusion of the uniform
-point fill, `_launch_spacing!`, `_launch_half_points!`
-and `_launch_half_spacing!` into one kernel for a uniform device mesh
-(gpena/Bramble.jl#303).
+comes from `a`, `b`, `h` and `n` alone, with no read of `pts` itself: the point fill and
+all three metric passes in one kernel for a uniform device mesh (gpena/Bramble.jl#303).
 
 # Throws
 - `ErrorException`: no `KernelAbstractions` extension is loaded, so there is no device
@@ -910,45 +894,6 @@ and `_launch_half_spacing!` into one kernel for a uniform device mesh
 function _launch_uniform_mesh1d_init!(pts, half_pts, spacings, half_spacings, a, b, h, n, dev)
     _throw_no_ka_mesh_kernel("_launch_uniform_mesh1d_init!")
 end
-
-"""
-    _launch_half_points!(x::AbstractVector, pts, n::Int, dev) -> Nothing
-
-Fills `x` (length `n + 1`) with the mesh's half points: the boundary entries `x[1] = pts[1]`
-and `x[n + 1] = pts[n]`, and the interior midpoints `x[i] = (pts[i] + pts[i - 1]) / 2`, via a
-`KernelAbstractions.@kernel` launch on `dev`. The device counterpart of `half_points!`'s CPU
-loop.
-
-# Throws
-- `ErrorException`: no `KernelAbstractions` extension is loaded (`_throw_no_ka_mesh_kernel`).
-"""
-_launch_half_points!(x, pts, n, dev) = _throw_no_ka_mesh_kernel("_launch_half_points!")
-
-"""
-    _launch_spacing!(x::AbstractVector, pts, n::Int, dev) -> Nothing
-
-Fills `x` (length `n`) with the backward spacings of `pts`: the boundary entry
-`x[1] = pts[2] - pts[1]`, and `x[i] = pts[i] - pts[i - 1]` elsewhere, via a
-`KernelAbstractions.@kernel` launch on `dev`. The device counterpart of `spacing!`'s CPU
-loop.
-
-# Throws
-- `ErrorException`: no `KernelAbstractions` extension is loaded (`_throw_no_ka_mesh_kernel`).
-"""
-_launch_spacing!(x, pts, n, dev) = _throw_no_ka_mesh_kernel("_launch_spacing!")
-
-"""
-    _launch_half_spacing!(x::AbstractVector, h, n::Int, dev) -> Nothing
-
-Fills `x` (length `n`) with the mesh's half spacings: the boundary entries
-`x[1] = h[1] / 2` and `x[n] = h[n] / 2`, and the interior `x[i] = (h[i] + h[i + 1]) / 2`, via
-a `KernelAbstractions.@kernel` launch on `dev`. The device counterpart of `half_spacing!`'s
-CPU loop.
-
-# Throws
-- `ErrorException`: no `KernelAbstractions` extension is loaded (`_throw_no_ka_mesh_kernel`).
-"""
-_launch_half_spacing!(x, h, n, dev) = _throw_no_ka_mesh_kernel("_launch_half_spacing!")
 
 """
     _launch_nonuniform_mesh1d_metrics!(half_pts, spacings, half_spacings, pts, n::Int, dev) -> Nothing
@@ -962,9 +907,8 @@ spacing(i) / 2` at `i = 1` or `i = n`, and, with `back = pts[i] - pts[i - 1]` an
 `fwd = pts[i + 1] - pts[i]`, `half_spacings[i] = (back + fwd) / 2` elsewhere -- the same
 association `half_spacing!` uses on its own already-rounded spacings, not the cheaper
 two-point difference `(pts[i + 1] - pts[i - 1]) / 2`, so a device mesh matches the CPU one
-bit for bit -- the fusion of `_launch_spacing!`,
-`_launch_half_points!` and `_launch_half_spacing!` into one kernel for a
-non-uniform device mesh (gpena/Bramble.jl#305). Each thread reads only its own 3-point
+bit for bit. It serves every device mesh with at least two points, uniform or not, once its
+points are filled (gpena/Bramble.jl#305). Each thread reads only its own 3-point
 local stencil of `pts`, so `spacings` never has to be written to device memory before
 `half_spacings` can be computed from it.
 
@@ -1041,21 +985,6 @@ _launch_refine_indices!(new_points, old_points, N_old, dev) = _throw_no_ka_mesh_
     return nothing
 end
 
-# Device counterpart of the method above, reached only for the two cases `_mesh` does not
-# route through the fused `_launch_uniform_mesh1d_init!` kernel: a single-point mesh and a
-# non-uniform one. `unif` and `backend` are carried to keep this method's signature distinct
-# from the `Array` one above, since with `unif` dropped a three-argument device method would
-# be ambiguous with it. Past the single-point guard `unif` is always `false`. The fill runs
-# the `Array` method above into a scratch `Vector{eltype(x)}`, so its tie redraw sees
-# exactly the values that reach `x`. Device `rand!`/`sort!` exist, but host generation
-# keeps a seeded mesh identical across backends, at a one-time O(n) construction cost.
-function _points!(x::AbstractVector, I::CartesianProduct{1}, unif::Bool, backend)
-    cpu_pts = Vector{eltype(x)}(undef, length(x))
-    _points!(cpu_pts, I, false)
-    copyto!(x, cpu_pts)
-    return nothing
-end
-
 @inline function half_points!(x::Array, Ωₕ)
     n = npoints(Ωₕ)
     pts = points(Ωₕ)
@@ -1069,17 +998,6 @@ end
         x[i] = (pts[i] + pts[i - 1]) * 0.5
     end
 
-    return nothing
-end
-
-# Device counterpart: the whole computation (boundary entries and interior midpoints) runs
-# in a single kernel over 1:(n+1), since scalar-reading `pts[1]`/`pts[n]` from the host is
-# exactly the "Scalar indexing is disallowed" failure this exists to avoid.
-function half_points!(x::AbstractVector, Ωₕ)
-    n = npoints(Ωₕ)
-    pts = points(Ωₕ)
-    dev = ka_device(backend(Ωₕ))
-    _launch_half_points!(x, pts, n, dev)
     return nothing
 end
 
@@ -1108,23 +1026,6 @@ end
     return nothing
 end
 
-# Device counterpart: the collapsed/short-mesh case is still a plain `fill!`, which is not
-# scalar indexing and needs no kernel; only the general case goes through one.
-function spacing!(x::AbstractVector, Ωₕ::_Mesh1DLike)
-    pts = points(Ωₕ)
-    n = length(pts)
-    T = eltype(Ωₕ)
-
-    if is_collapsed(Ωₕ) || n < 2
-        fill!(x, zero(T))
-        return nothing
-    end
-
-    dev = ka_device(backend(Ωₕ))
-    _launch_spacing!(x, pts, n, dev)
-    return nothing
-end
-
 @inline function half_spacing!(x::Array, Ωₕ)
     n = npoints(Ωₕ)
 
@@ -1141,28 +1042,38 @@ end
     return nothing
 end
 
-# Device counterpart: reads the backing `spacings(Ωₕ)` vector directly (rather than calling
-# the bounds-checked `spacing(Ωₕ, i)` accessor per element), so the kernel closes only over
-# plain arrays and integers.
-function half_spacing!(x::AbstractVector, Ωₕ)
-    n = npoints(Ωₕ)
-    h = spacings(Ωₕ)
-    dev = ka_device(backend(Ωₕ))
-    _launch_half_spacing!(x, h, n, dev)
-    return nothing
-end
-
 # Fused device counterpart of `spacing!` + `half_points!` + `half_spacing!` together
 # (gpena/Bramble.jl#305): one kernel launch fills `spacings`, `half_pts` and
 # `half_spacings` from `pts` alone, over `1:(n + 1)` work items, reading only each thread's
-# own 3-point local stencil of `pts`. Dispatched from both `_mesh` (construction) and
-# `set_points!`, for any device-backed mesh with at least two points -- the formula is
-# correct whether or not the points happen to be evenly spaced.
+# own 3-point local stencil of `pts`. Reached through `_fill_metrics!` for any device-backed
+# mesh with at least two points -- the formula is correct whether or not the points happen
+# to be evenly spaced.
 @inline function _nonuniform_mesh1d_metrics!(Ωₕ::_Mesh1DLike)
     n = npoints(Ωₕ)
     pts = points(Ωₕ)
     dev = ka_device(backend(Ωₕ))
     _launch_nonuniform_mesh1d_metrics!(half_points(Ωₕ), spacings(Ωₕ), half_spacings(Ωₕ), pts, n, dev)
+    return nothing
+end
+
+# Fills the three derived arrays of `Ωₕ` from its points; the one place the host, fused and
+# constant cases are chosen, for `_mesh` and `_set_points_geometry!`. Host storage runs the
+# CPU loops, spacings first since `half_spacing!` reads them. A device mesh with one point
+# needs no kernel: its spacings and cell widths are 0 and both half points are the point.
+# Any other device mesh takes the fused kernel.
+@inline function _fill_metrics!(Ωₕ::_Mesh1DLike)
+    pts = points(Ωₕ)
+    if pts isa Array
+        spacing!(spacings(Ωₕ), Ωₕ)
+        half_points!(half_points(Ωₕ), Ωₕ)
+        half_spacing!(half_spacings(Ωₕ), Ωₕ)
+    elseif length(pts) <= 1
+        fill!(spacings(Ωₕ), 0)
+        fill!(half_spacings(Ωₕ), 0)
+        half_points(Ωₕ) .= pts
+    else
+        _nonuniform_mesh1d_metrics!(Ωₕ)
+    end
     return nothing
 end
 
@@ -1220,13 +1131,9 @@ function _mesh(
     _spacings = vector(backend, n_points)
 
     # A uniform, non-collapsed, device-backed mesh fills all four arrays above in the one
-    # fused kernel (gpena/Bramble.jl#303); a non-uniform, non-collapsed, device-backed mesh
-    # fills its three derived arrays in a different fused kernel instead
-    # (gpena/Bramble.jl#305), once `pts` itself is generated below; every other case
-    # (host-backed, or a single-point mesh) keeps going through the three separate
-    # derived-quantity kernels/loops.
+    # fused kernel (gpena/Bramble.jl#303); every other mesh fills `pts` below, then its
+    # three derived arrays through `_fill_metrics!`.
     fused_uniform_device = is_uniform && n_points >= 2 && !(pts isa Array)
-    fused_nonuniform_device = !is_uniform && n_points >= 2 && !(pts isa Array)
 
     if fused_uniform_device
         # in the storage eltype, unlike the host fill's wider type: a device kernel cannot
@@ -1248,9 +1155,13 @@ function _mesh(
     elseif pts isa Array
         _points!(pts, set, is_uniform)
     else
-        # The device method needs `backend` itself (to reach `ka_device`), which `pts`
-        # alone does not carry.
-        _points!(pts, set, is_uniform, backend)
+        # A device mesh here has one point or is non-uniform: fill a host scratch vector of
+        # the storage eltype and copy it over, so the tie redraw sees exactly the values that
+        # reach `pts`. Device `rand!`/`sort!` exist, but host generation keeps a seeded mesh
+        # identical across backends, at a one-time O(n) construction cost.
+        cpu_pts = Vector{eltype(pts)}(undef, n_points)
+        _points!(cpu_pts, set, is_uniform)
+        copyto!(pts, cpu_pts)
     end
     is_uniform && n_points >= 2 && _check_uniform_distinct(pts, set)
 
@@ -1262,19 +1173,8 @@ function _mesh(
         is_collapsed, 0, false, _no_marker_words(n_points), _next_mesh_uid())
     mesh = Mesh1D(MeshMarkers(), Dict{Symbol, Int}(), state)
 
-    # The fused uniform path above already filled spacings/half_pts/half_spacings. A fused
-    # non-uniform device mesh has `pts` filled (by `_points!` above) but still needs its
-    # three derived arrays, from the one kernel `_nonuniform_mesh1d_metrics!` dispatches to
-    # (gpena/Bramble.jl#305). Everything else still needs the three separate
-    # derived-quantity passes; spacings come first there, since half_spacing! reads them
-    # back through `spacing`.
-    if fused_nonuniform_device
-        _nonuniform_mesh1d_metrics!(mesh)
-    elseif !fused_uniform_device
-        spacing!(spacings(mesh), mesh)
-        half_points!(half_points(mesh), mesh)
-        half_spacing!(half_spacings(mesh), mesh)
-    end
+    # The fused uniform path above already filled spacings/half_pts/half_spacings.
+    fused_uniform_device || _fill_metrics!(mesh)
     _set_state!(mesh, _restate(_st(mesh); uniform = _computed_uniform(_st(mesh))))
 
     # A half-point `(a + b) * 0.5` overflows when `a + b` does, even with both points finite

@@ -29,9 +29,6 @@ using KernelAbstractions: KernelAbstractions, @kernel, @index, @Const, synchroni
 
 import Bramble:
                 _launch_uniform_mesh1d_init!,
-                _launch_half_points!,
-                _launch_spacing!,
-                _launch_half_spacing!,
                 _launch_nonuniform_mesh1d_metrics!,
                 _launch_refine_indices!,
                 _gpu_for!,
@@ -54,13 +51,11 @@ import Bramble:
 
 # ---------------------------------------------------------------------------
 # Fused uniform mesh init: one kernel over `1:(n + 1)` fills
-# points, spacings, half points and half spacings together, replacing a uniform point fill
-# plus the three sequential launches below (`_launch_spacing!`, `_launch_half_points!`,
-# `_launch_half_spacing!`) for a uniform device mesh. Every entry is closed-form arithmetic
-# on `a`, `b`, `h` and `n` alone -- unlike `_half_points_kernel!`/`_half_spacing_kernel!` below,
-# which read `pts`/`h` back from global memory, this kernel reads nothing. `src/mesh/mesh1d.jl`
-# dispatches only the uniform, non-collapsed, device-backed, `n >= 2` case here; a
-# non-uniform or host-backed mesh keeps going through the three kernels below.
+# points, spacings, half points and half spacings together for a uniform device mesh.
+# Every entry is closed-form arithmetic on `a`, `b`, `h` and `n` alone, so this kernel
+# reads nothing back from global memory. `src/mesh/mesh1d.jl` dispatches only the uniform,
+# non-collapsed, device-backed, `n >= 2` case here; any other device mesh with `n >= 2`
+# takes the fused non-uniform kernel below.
 # ---------------------------------------------------------------------------
 
 @kernel function _uniform_mesh1d_init_kernel!(pts, half_pts, spacings, half_spacings, a, b, h, n)
@@ -91,74 +86,13 @@ function _launch_uniform_mesh1d_init!(
 end
 
 # ---------------------------------------------------------------------------
-# `half_points!` (the CPU original is `half_points!(x::Array, Ωₕ)` in src/mesh/mesh1d.jl)
-# ---------------------------------------------------------------------------
-
-@kernel function _half_points_kernel!(x, @Const(pts), n)
-    i = @index(Global)
-    @inbounds if i == 1
-        x[i] = pts[1]
-    elseif i == n + 1
-        x[i] = pts[n]
-    else
-        x[i] = (pts[i] + pts[i - 1]) / 2
-    end
-end
-
-function _launch_half_points!(x::AbstractVector, pts, n::Int, dev)
-    _half_points_kernel!(dev)(x, pts, n; ndrange = n + 1)
-    return nothing
-end
-
-# ---------------------------------------------------------------------------
-# `spacing!` (the CPU original is `spacing!(x::Array, Ωₕ)` in src/mesh/mesh1d.jl)
-# ---------------------------------------------------------------------------
-
-@kernel function _spacing_kernel!(x, @Const(pts), n)
-    i = @index(Global)
-    @inbounds if i == 1
-        x[i] = pts[2] - pts[1]
-    else
-        x[i] = pts[i] - pts[i - 1]
-    end
-end
-
-function _launch_spacing!(x::AbstractVector, pts, n::Int, dev)
-    _spacing_kernel!(dev)(x, pts, n; ndrange = n)
-    return nothing
-end
-
-# ---------------------------------------------------------------------------
-# `half_spacing!` (CPU original: `half_spacing!(x::Array, Ωₕ)`, src/mesh/mesh1d.jl)
-# ---------------------------------------------------------------------------
-
-@kernel function _half_spacing_kernel!(x, @Const(h), n)
-    i = @index(Global)
-    @inbounds if i == 1
-        x[i] = h[1] / 2
-    elseif i == n
-        x[i] = h[n] / 2
-    else
-        x[i] = (h[i] + h[i + 1]) / 2
-    end
-end
-
-function _launch_half_spacing!(x::AbstractVector, h, n::Int, dev)
-    _half_spacing_kernel!(dev)(x, h, n; ndrange = n)
-    return nothing
-end
-
-# ---------------------------------------------------------------------------
 # Fused non-uniform mesh metrics: one kernel over `1:(n + 1)` work
-# items fills `spacings`, `half_pts` and `half_spacings` together from `pts` alone,
-# replacing the three sequential launches above (`_launch_spacing!`, `_launch_half_points!`,
-# `_launch_half_spacing!`) for a non-uniform device mesh. Each thread reads only its own
-# 3-point local stencil of `pts` -- unlike `_half_spacing_kernel!` above, which reads
-# `spacings` back from global memory, the interior half spacing here recomputes both
-# adjacent spacings from `pts` directly, so `spacings` never has to be written to memory
-# before this kernel can read it back. `src/mesh/mesh1d.jl` dispatches a non-uniform,
-# non-collapsed, device-backed, `n >= 2` mesh here, at both construction and
-# `set_points!`; the formula is correct for any coordinates, not only genuinely
+# items fills `spacings`, `half_pts` and `half_spacings` together from `pts` alone.
+# Each thread reads only its own 3-point local stencil of `pts`: the interior half spacing
+# recomputes both adjacent spacings from `pts` directly, so `spacings` never has to be
+# written to memory before this kernel can read it back. `src/mesh/mesh1d.jl`
+# (`_fill_metrics!`) dispatches a device-backed `n >= 2` mesh here, at both construction
+# and `set_points!`; the formula is correct for any coordinates, not only genuinely
 # non-uniform ones, which is what lets `set_points!` (with no uniformity flag to branch
 # on) use it unconditionally for a device destination.
 # ---------------------------------------------------------------------------

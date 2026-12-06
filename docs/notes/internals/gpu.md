@@ -133,9 +133,9 @@ own header states the rule it holds itself to: written against
 device array type. The file mentions `Mtl`/`Metal` only inside comments stating this
 agnosticism rule -- there is no executable reference to Metal anywhere in it. It carries:
 
-- Mesh coordinate kernels (`_half_points_kernel!`,
-  `_spacing_kernel!`, `_half_spacing_kernel!`, `_refine_indices_kernel!`), one per
-  `src/mesh/mesh1d.jl` CPU loop they mirror.
+- Mesh coordinate kernels: the fused `_uniform_mesh1d_init_kernel!` and
+  `_nonuniform_mesh1d_metrics_kernel!`, which fill a device mesh's points and metrics, and
+  `_refine_indices_kernel!`, which mirrors its `src/mesh/mesh1d.jl` CPU loop.
 - The generic `_gpu_for!`/`_gpu_scatter_for!` seam that `_sweep_for!`/`_sweep_scatter_for!`
   (`src/utils/linear_algebra.jl`) dispatch into for any `DeviceLocality` destination under
   a `GpuPolicy`.

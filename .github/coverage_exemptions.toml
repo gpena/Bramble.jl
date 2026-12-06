@@ -51,7 +51,7 @@ reason = "device-only: runs only on device-resident (Metal) data; no Metal backe
 
 [[exempt_function]]
 path = "src/mesh/mesh1d.jl"
-functions = ["_throw_no_ka_mesh_kernel", "_launch_uniform_mesh1d_init!", "_launch_half_points!", "_launch_spacing!", "_launch_half_spacing!", "_launch_nonuniform_mesh1d_metrics!", "_launch_refine_indices!"]
+functions = ["_throw_no_ka_mesh_kernel", "_launch_uniform_mesh1d_init!", "_launch_nonuniform_mesh1d_metrics!", "_launch_refine_indices!"]
 reason = "device-only: launches a KernelAbstractions kernel or its no-KernelAbstractions fallback, reached only with a device backend; no KernelAbstractions or Metal backend is in the test environment."
 
 [[exempt_function]]
@@ -111,10 +111,6 @@ reason = "device-only: runs only when the Metal extension is loaded but reports 
 [[exempt_function]]
 path = "src/mesh/mesh1d.jl"
 methods = [
-    "_points!(x::AbstractVector, I::CartesianProduct{1}, unif::Bool, backend)",
-    "half_points!(x::AbstractVector",
-    "spacing!(x::AbstractVector",
-    "half_spacing!(x::AbstractVector",
     "_nonuniform_mesh1d_metrics!(Ωₕ::_Mesh1DLike",
     "_refine_indices_fill!(new_points::AbstractVector",
 ]
