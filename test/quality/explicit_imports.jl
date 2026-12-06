@@ -359,6 +359,9 @@ using ThreadTeams: ThreadTeams
                 :_each_marked,
                 :_kron_coeff,
                 :_kron_scalar,
+                # `_kron_host_factor` (BrambleKroneckerExt): the FDM classification reads a
+                # device factor back to the host through it. Not a user call.
+                :_kron_host_factor,
                 # `DefaultFactorization` (BrambleEnzymeExt): the type `:default` factors into,
                 # which the Enzyme rules mark inactive and take the adjoint factor from. Not
                 # public: users never name it.

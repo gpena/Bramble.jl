@@ -492,7 +492,7 @@ no work buffers.
 
 **`fdm_solve`.** The 1D factors' generalised eigendecomposition (`_fdm_eigendecompose`)
 stays on the host, being a small per-axis LAPACK call regardless of `K`'s own storage. So
-a device-backed `K`'s factors are copied back to the host first (`_fdm_host_factor`) before
+a device-backed `K`'s factors are copied back to the host first (`_kron_host_factor`) before
 the eigensolve runs. Everything downstream of that eigensolve follows the storage of the
 right-hand side `F` instead: `_fdm_apply` copies the eigenvector matrices `Q_d`, their
 transposes and the combined eigenvalue grid `Λ` to `F`'s storage once per call
