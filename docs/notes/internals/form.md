@@ -158,7 +158,7 @@ change.
 `_replay_unit!`/`_replay_pair_unit!` (`bilinear_execution.jl`) take a `_ReplayMode` argument,
 `_SerialReplay` or `_ThreadedReplay`, so the walk that matches a recording's units to its
 `Segment`s is the same code for both; only the leaf-level replay differs. That walk is
-`_fold_units`, the one fold the recording and the matrix-free product also walk. A pair term
+`_fold_units`, the one fold that the recording and the matrix-free product walk as well. A pair term
 `⟨Au, Bv⟩ + ⟨Bu, Av⟩` writes each entry twice, at `(row, col)` and at its transpose, so its
 colouring takes the union of both terms' row reach rather than one term's alone. In 1D, a difference
 term's interior has a constant per-tap stride, so its diagonal segment replays through its own

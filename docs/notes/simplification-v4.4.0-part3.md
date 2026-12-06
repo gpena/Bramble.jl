@@ -111,10 +111,10 @@ Times in milliseconds.
 
 Two of 52 rows fall outside the tip's spread, both under `CpuSerial`, both on the slow side:
 
-- **2D `mass`** (diag/0), ratio 1.003. Every scratch launch was slower than every tip launch
+- 2D `mass` (diag/0), ratio 1.003. Every scratch launch was slower than every tip launch
   (scratch 1.2248..1.2490, tip 1.1641..1.2247), so the 0.3% looks like a real code-generation
   difference in the `@simd` mass loop, not noise.
-- **3D `stiff_y`** (diag/1), ratio 1.002. The scratch median 2.1161 sits 0.0001 above the
+- 3D `stiff_y` (diag/1), ratio 1.002. The scratch median 2.1161 sits 0.0001 above the
   tip's highest launch (2.1160); the scratch launches (2.1074..2.1293) overlap the tip's
   (2.1063..2.1160), so this is an edge miss.
 
@@ -258,15 +258,15 @@ Times in milliseconds.
 
 Five of 36 rows fall outside the tip's spread, three of them on the fast side:
 
-- **`veclap` `CpuPolyester` replay**, ratio 1.003. The scratch median 0.5539 sits 0.0003
+- `veclap` `CpuPolyester` replay, ratio 1.003. The scratch median 0.5539 sits 0.0003
   above the tip's highest launch (0.5536). The tip's six launches span 0.56%, the
   narrowest spread in the table; three scratch launches lie above it, two inside and one
   below.
-- **`ghost` `CpuThreaded` first `assemble`**, ratio 1.015, compile included. The scratch
+- `ghost` `CpuThreaded` first `assemble`, ratio 1.015, compile included. The scratch
   median 522.6 is 1.0% above the tip's highest launch (517.6); the scratch launches run
   513.4..532.7 and the tip's 508.3..517.6.
-- **`elast` `CpuThreaded` replay** (0.998), **`polygon` `CpuThreaded` record** (0.980) and
-  **`ghost` `CpuSerial` record** (0.969): faster, each just under the tip's lowest launch.
+- `elast` `CpuThreaded` replay (0.998), `polygon` `CpuThreaded` record (0.980) and
+  `ghost` `CpuSerial` record (0.969): faster, each just under the tip's lowest launch.
 
 The other 31 rows are inside, among them every replay on the cut walk (`polygon`).
 
@@ -763,24 +763,24 @@ allocate 11747392 B per call at that size, on both trees.
 
 ## What was left as it is
 
-- **The 1D diagonal segment (#1058).** S5.2 is abandoned on the user's ruling to keep it.
+- The 1D diagonal segment (#1058). S5.2 is abandoned on the user's ruling to keep it.
   `docs/notes/diagonal-segment-v4.4.0.md` has the figures: it cuts the recorded positions by 70
   to 80% and the whole cache by 44 to 50%, and `CpuSerial` is as fast as the flat segment.
-- **`MarkedIndices{N}` (#1072 step 4).** Dismissed: the two mask types are named on 87 lines
+- `MarkedIndices{N}` (#1072 step 4). Dismissed: the two mask types are named on 87 lines
   and sit in the Dirichlet, reaction and rank-one loops.
-- **The linear and matrix-free forks (#1059).** Each is the one fork of its path. `α` stays in
+- The linear and matrix-free forks (#1059). Each is the one fork of its path. `α` stays in
   the linear sweeps, which read it, and `_coerce_serial_to_threaded` stays where it is until
   #1071 decides its layer.
-- **The ghost Dirichlet loops (#1041).** They stay one sweep per label: they read stored masks and
+- The ghost Dirichlet loops (#1041). They stay one sweep per label: they read stored masks and
   build none. Their warm two-label `assemble!` allocates 96 B on both trees and sits 6 to 10%
   above the base for the reason given above.
-- **The serial `_kron_fused!` (#1061).** Not folded into `_kron_line_band!(…, 1, 1)`; the
+- The serial `_kron_fused!` (#1061). Not folded into `_kron_line_band!(…, 1, 1)`; the
   issue does not ask for it.
-- **The polygon norm element (#1069).** S2.1 made `_physical_element` one concrete type, and
+- The polygon norm element (#1069). S2.1 made `_physical_element` one concrete type, and
   the allocation per call did not change (11747392 B at 400 x 360 on both trees).
-- **Construction of the ghost and polygon spaces (#1069).** Time and bytes as in the Bytes
+- Construction of the ghost and polygon spaces (#1069). Time and bytes as in the Bytes
   paragraph; the plan changed neither.
-- **Method instances.** 24 under the first-`assemble` bound, after S5.7's 23 and the fold's.
+- Method instances. 24 under the first-`assemble` bound, after S5.7's 23 and the fold's.
 
 ## Verdict
 
@@ -788,7 +788,7 @@ allocate 11747392 B per call at that size, on both trees.
 planned, and the three other items, the 2D composite ghost `norm₁ₕ` under each policy, moved
 by one unit in the last place (S2.2). The count of the first `assemble` went from 2706 to
 2776 and nothing else changed. Every Enzyme cell matches its recorded status. In the timings,
-28 of 184 rows are slower by the rule. 11 are Dirichlet rows, 4 to 13% slower, caused by S3.2 (`f846b4c2`) and reopening
-it. The CpuPolyester elasticity product is 1.1% slower from the first S6.2 commit, a masked
+28 of 184 rows are slower by the rule. 11 are Dirichlet rows, 4 to 13% slower. S3.2 (`f846b4c2`)
+caused them, and they reopen it. The CpuPolyester elasticity product is 1.1% slower from the first S6.2 commit, a masked
 serial dot over the whole grid 1.2% slower from S1.2 and S1.3, and the rest are small
 or unattributed as listed. The ghost norms are faster and now thread.
