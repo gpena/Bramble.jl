@@ -694,9 +694,10 @@ end
 # component array exactly once per grid point and accumulates every direction's contribution
 # in registers before the one write to `out`, using the same direct-stride, branch-free-select
 # idiom the difference/average kernels above do: `_onesided_term` is that idiom's shared
-# building block (one truncatable one-sided term, scaled by a reciprocal spacing), and every
-# kernel here is a small, explicit composition of it -- never a generic `NTuple{D}` loop
-# hidden behind an extra abstraction, since `D` is always 1, 2 or 3.
+# building block (one truncatable one-sided term, scaled by a reciprocal spacing). The
+# divergence and Laplacian take one entry per axis in tuples and fold over them, so one
+# kernel each covers every dimension; curl keeps a 2D and a 3D kernel, as their bodies
+# differ in structure.
 #
 # `h`/`hs`/`hbs`/`hss` arrive already resolved to plain top-level arrays by
 # `Bramble._resolve_device_spacing`, exactly as the difference kernels' `h` does; the
@@ -724,27 +725,22 @@ end
 
 # --- Divergence: divₕ (Backward) / div₊ₕ (Forward) --------------------------------------- #
 
-@kernel function _fused_divergence1d_kernel!(out, @Const(u1), invh1, n1::Int32, s1::Int32, dir)
-    idx = @index(Global)
-    @inbounds out[idx] = _onesided_term(dir, u1, invh1, n1, s1, idx)
+# Every axis's term is summed by a left fold seeded with the first one, so a 3D point
+# computes `(t1 + t2) + t3`, never `zero(T) + t1 + ...`; the recursion over the tuples
+# unrolls at compile time, one term per axis. `us`, `invhs`, `ns`, `ss` hold one entry per
+# axis, `us` and `invhs` as tuples of top-level arrays.
+@inline _divergence_fold(acc, ::Tuple{}, ::Tuple{}, ::Tuple{}, ::Tuple{}, dir, idx) = acc
+@inline function _divergence_fold(acc, us::Tuple, invhs::Tuple, ns::Tuple, ss::Tuple, dir, idx)
+    acc += _onesided_term(dir, us[1], invhs[1], ns[1], ss[1], idx)
+    return _divergence_fold(acc, Base.tail(us), Base.tail(invhs), Base.tail(ns), Base.tail(ss), dir, idx)
 end
 
-@kernel function _fused_divergence2d_kernel!(
-        out, @Const(u1), @Const(u2), invh1, invh2, n1::Int32, n2::Int32, s1::Int32, s2::Int32, dir
-)
+@kernel function _fused_divergence_kernel!(out, us, invhs, ns, ss, dir)
     idx = @index(Global)
-    @inbounds out[idx] = _onesided_term(dir, u1, invh1, n1, s1, idx) +
-                         _onesided_term(dir, u2, invh2, n2, s2, idx)
-end
-
-@kernel function _fused_divergence3d_kernel!(
-        out, @Const(u1), @Const(u2), @Const(u3), invh1, invh2, invh3, n1::Int32, n2::Int32, n3::Int32,
-        s1::Int32, s2::Int32, s3::Int32, dir
-)
-    idx = @index(Global)
-    @inbounds out[idx] = _onesided_term(dir, u1, invh1, n1, s1, idx) +
-                         _onesided_term(dir, u2, invh2, n2, s2, idx) +
-                         _onesided_term(dir, u3, invh3, n3, s3, idx)
+    @inbounds out[idx] = _divergence_fold(
+        _onesided_term(dir, us[1], invhs[1], ns[1], ss[1], idx),
+        Base.tail(us), Base.tail(invhs), Base.tail(ns), Base.tail(ss), dir, idx
+    )
 end
 
 function _launch_fused_divergence!(out::AbstractVector, comps::Tuple, hs::Tuple, dims::Tuple, dir)
@@ -754,20 +750,7 @@ function _launch_fused_divergence!(out::AbstractVector, comps::Tuple, hs::Tuple,
     strides = ntuple(d -> _axis_stride(dims, Val(d)), Val(D))
     ns32 = ntuple(d -> Int32(dims[d]), Val(D))
     invhs = map(h -> inv.(h), hs)
-    if D == 1
-        _fused_divergence1d_kernel!(dev)(out, comps[1], invhs[1], ns32[1], strides[1], dir; ndrange = length(out))
-    elseif D == 2
-        _fused_divergence2d_kernel!(dev)(
-            out, comps[1], comps[2], invhs[1], invhs[2], ns32[1], ns32[2], strides[1], strides[2], dir;
-            ndrange = length(out)
-        )
-    else
-        _fused_divergence3d_kernel!(
-            dev)(
-            out, comps[1], comps[2], comps[3], invhs[1], invhs[2], invhs[3], ns32[1], ns32[2], ns32[3],
-            strides[1], strides[2], strides[3], dir; ndrange = length(out)
-        )
-    end
+    _fused_divergence_kernel!(dev)(out, comps, invhs, ns32, strides, dir; ndrange = length(out))
     return nothing
 end
 
@@ -863,35 +846,21 @@ end
     end
 end
 
-@kernel function _fused_laplacian1d_kernel!(out, @Const(u), hb1, hs1, n1::Int32, s1::Int32)
-    idx = @index(Global)
-    @inbounds begin
-        cur = u[idx]
-        out[idx] = _laplacian_term(u, cur, hb1, hs1, n1, s1, idx)
-    end
+# The same left fold as the divergence's, seeded with the first axis's term.
+@inline _laplacian_fold(acc, u, cur, ::Tuple{}, ::Tuple{}, ::Tuple{}, ::Tuple{}, idx) = acc
+@inline function _laplacian_fold(acc, u, cur, hbs::Tuple, hss::Tuple, ns::Tuple, ss::Tuple, idx)
+    acc += _laplacian_term(u, cur, hbs[1], hss[1], ns[1], ss[1], idx)
+    return _laplacian_fold(acc, u, cur, Base.tail(hbs), Base.tail(hss), Base.tail(ns), Base.tail(ss), idx)
 end
 
-@kernel function _fused_laplacian2d_kernel!(
-        out, @Const(u), hb1, hs1, hb2, hs2, n1::Int32, n2::Int32, s1::Int32, s2::Int32
-)
+@kernel function _fused_laplacian_kernel!(out, @Const(u), hbs, hss, ns, ss)
     idx = @index(Global)
     @inbounds begin
         cur = u[idx]
-        out[idx] = _laplacian_term(u, cur, hb1, hs1, n1, s1, idx) +
-                   _laplacian_term(u, cur, hb2, hs2, n2, s2, idx)
-    end
-end
-
-@kernel function _fused_laplacian3d_kernel!(
-        out, @Const(u), hb1, hs1, hb2, hs2, hb3, hs3,
-        n1::Int32, n2::Int32, n3::Int32, s1::Int32, s2::Int32, s3::Int32
-)
-    idx = @index(Global)
-    @inbounds begin
-        cur = u[idx]
-        out[idx] = _laplacian_term(u, cur, hb1, hs1, n1, s1, idx) +
-                   _laplacian_term(u, cur, hb2, hs2, n2, s2, idx) +
-                   _laplacian_term(u, cur, hb3, hs3, n3, s3, idx)
+        out[idx] = _laplacian_fold(
+            _laplacian_term(u, cur, hbs[1], hss[1], ns[1], ss[1], idx),
+            u, cur, Base.tail(hbs), Base.tail(hss), Base.tail(ns), Base.tail(ss), idx
+        )
     end
 end
 
@@ -901,23 +870,7 @@ function _launch_fused_laplacian!(out::AbstractVector, u, hbs::Tuple, hss::Tuple
     D = length(dims)
     strides = ntuple(d -> _axis_stride(dims, Val(d)), Val(D))
     ns32 = ntuple(d -> Int32(dims[d]), Val(D))
-    if D == 1
-        _fused_laplacian1d_kernel!(dev)(
-            out, u, hbs[1], hss[1], ns32[1], strides[1]; ndrange = length(out)
-        )
-    elseif D == 2
-        _fused_laplacian2d_kernel!(
-            dev)(
-            out, u, hbs[1], hss[1], hbs[2], hss[2], ns32[1], ns32[2], strides[1], strides[2];
-            ndrange = length(out)
-        )
-    else
-        _fused_laplacian3d_kernel!(
-            dev)(
-            out, u, hbs[1], hss[1], hbs[2], hss[2], hbs[3], hss[3],
-            ns32[1], ns32[2], ns32[3], strides[1], strides[2], strides[3]; ndrange = length(out)
-        )
-    end
+    _fused_laplacian_kernel!(dev)(out, u, hbs, hss, ns32, strides; ndrange = length(out))
     return nothing
 end
 

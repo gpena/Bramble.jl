@@ -148,6 +148,9 @@ agnosticism rule -- there is no executable reference to Metal anywhere in it. It
   launches on `get_backend` of its destination.
 - The difference, jump and average operator kernels, one body each covering every
   dimension via a bits `NTuple{D,Int}` and `@index(Global, Cartesian)`.
+- The fused vector-calculus kernels. Divergence and Laplacian have one kernel each for
+  every dimension: the per-axis arrays arrive as tuples and the per-axis terms are summed
+  by a recursive left fold that unrolls at compile time. Curl keeps a 2D and a 3D kernel.
 - The row-parallel sparse SpMV/SpMM kernels (below).
 - [`ka_synchronize`](@ref)'s real method, `synchronize(get_backend(x))`.
 
