@@ -31,6 +31,10 @@ refactors that keep behaviour do not.
   threads under `CpuThreaded`, where it now allocates a small per-call buffer (#1069).
 - `dm(t)` and `dm(t, p)` on `DomainMarkers` return a `DomainMarkers` with the conditions
   fixed at that time, so `typeof(Ω(t))` changes; no exported or public name changes (#1051).
+- Difference, average and vector-calculus operators choose the device path by where the
+  destination array lives, not by the space's policy. A host array on a device space gets an
+  `ArgumentError` naming the operator, and a device array handed to a host-mesh space now
+  errors (#1070).
 
 ### Fixed
 
