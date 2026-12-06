@@ -21,8 +21,12 @@ scripts sit beside it in `s11/`. Line numbers below are the base's.
   `_sweep_scatter_for!` do not come from Polyester's box. They come from a dynamic call
   inside the task, because Julia does not specialise `_whole_part!` on a `Function`
   argument it only passes on.
-- A new closure over an array infers 269 extension and 370 Polyester instances on the base
+- Four new closures over an array, one each through `Rₕ!`, composite `Rₕ!`, masked `Rₕ!`
+  and `avgₕ!`, infer 269 extension and 370 Polyester instances between them on the base,
   and 111 and 0 on the prototype.
+- The Enzyme rules under `CpuPolyester` hand their task kernels through `_handed` at eight
+  call sites, so deleting the slots alone breaks AD. Rerouted to a primal call that passes
+  the kernel whole, they pass the S1 AD guard and both Enzyme test files.
 - Warm timings do not move, prototype over base 0.95 to 1.007, bar one row: masked `Rₕ!`
   at 1025² runs 5% slower (112.5 against 107.2 µs). The benchmark's cold first call of a
   new closure costs 1.7 to 5.4 ms more (9.5 to 13.3 against 7.8 to 8.6 ms). Once one
@@ -41,9 +45,11 @@ scripts sit beside it in `s11/`. Line numbers below are the base's.
 ## 1. The capture table
 
 A kernel capturing each kind, swept by `Rₕ!`, `avgₕ!` and composite `Rₕ!` on a seeded
-non-uniform 65×33 mesh at 2 threads. "Same" compares all three results with `CpuSerial`'s,
-bit for bit. Bytes are the minimum over five warm calls. The prototype is the final patch;
-the two-line merge is the planning prototype (the routing lines `:556` and `:860` deleted,
+non-uniform 65×33 mesh (`(false, false)`, seed 436) at 2 threads. A first run passed `(true,
+true)`, a uniform mesh; on the non-uniform mesh all three trees gave the same bytes and the
+same "same" column, row for row. "Same" compares all three results with `CpuSerial`'s, bit
+for bit. Bytes are the minimum over five warm calls. The prototype is the final patch; the
+two-line merge is the planning prototype (the routing lines `:556` and `:860` deleted,
 nothing else), run again with this table's kinds.
 
 | captured | same | base: `Rₕ!` / `avgₕ!` / composite, B | two-line merge, B | prototype, B |
@@ -171,7 +177,8 @@ everywhere, and per-index sweeps over a `Vector{Int}`, a stepped and a descendin
 Tests on the prototype, 2 threads, `-O1`: `polyester_parity.jl`,
 `zero_allocations_polyester.jl` and `ghost_polyester.jl` pass. `polyester_ext.jl` passes
 1665 and errors in one testset, "slot exhaustion falls back" (`:1606`), which calls
-`_slots_id`, now gone. The plan's S1.3 deletes that testset.
+`_slots_id`, now gone. The plan's S1.3 deletes that testset. The Enzyme rules need a
+change of their own to run without the slots, and pass with it (§5).
 
 No kind is left that needs a slot or Polyester's box. One case is untested: a field
 declared as a union with a non-isbits member, holding an isbits value
@@ -382,14 +389,42 @@ Polyester code. Outside the file, a merge deletes the "slot exhaustion falls bac
 extension's header (`:70-83`) and the helper names at
 `docs/notes/internals/enzyme_policies.md:70`.
 
+The slot table has one more user, the Enzyme rules in `ext/BrambleEnzymePolyesterExt/`. Each
+rule builds its task kernel on the host (the thunk, the arrays and shadows it reads, an
+error vector) and hands it through `pe._handed` to a runner that holds the `@batch`; each
+task reads it back with `pe._take`. Eight call sites do this (`sweeps.jl:239` and `:541`,
+`engines.jl:244` and `:677`, `assembly.jl:146` and `:282`, `operators.jl:516` and `:537`).
+Deleting `_handed` with the slots breaks every one of those rules under `CpuPolyester`, and
+forward mode through `_sweep_for!` throws `UndefVarError: _handed not defined in
+BramblePolyesterExt`. The sites need only a primal call with the kernel crossing `@batch`
+whole, which is what `_handed` already did when no slot was free. So the prototype defines
+`_handed(run!, k, args...) = run!(args..., k)` in `sweeps.jl`, beside `_polyester_ext`, and
+the eight sites call it in place of `pe._handed`. `pe._take` stays the identity on a kernel.
+The kernel crosses as one struct in Polyester's heap-allocated box, so the arrays the
+thunk's signature names stay `Vector`s, as `sweeps.jl` requires. Three comments that named
+the typed slot change with them (`sweeps.jl:11-16`, `engines.jl:20-21`, `assembly.jl:14`).
+The four files gain 20 lines and lose 14 (`sweeps.jl` 12 and 6, `assembly.jl` and
+`engines.jl` 3 and 3 each, `operators.jl` 2 and 2). The whole patch adds 106 lines and
+deletes 338.
+
+On the prototype with this change, at 2 threads, the S1 AD guard
+(`.claude/plans/v4-4-0-part4-probes/s1_ad.jl`) ends `AD-DONE fails=0`. It checks Enzyme
+against ForwardDiff on `_batch_for!`, `_batch_axis_for!` and `_batch_scatter_for!` in all
+five modes, and on the three whole-kernel captures (`_batch_for_const_capture`,
+`_batch_for_mixed_capture`, `_batch_for_reads_v`) in reverse and forward.
+`test/ext/enzyme_polyester_ext.jl` passes 150, with the 3 `@test_broken` the file marks
+(`:925`, `:937`, `:971`), and `test/ext/enzyme_polyester_hooks.jl` passes 70 of 70, every
+capture in every mode it runs. So AD under `CpuPolyester` needs no slot.
+
 What stays: `_erased_batch`, `_erased_run`, `_slab_entry` and its `@cfunction`,
 `_kernel_parts`, `_splits_kernel`, `_for_host_raw`, `_Raw`, `_offset`, `_ascending` (the
 range sweeps still use it), `@_task`, `_rerun_on_host` and the split kernels'
 `_for_slab!` and `_scatter_slab!`, unchanged. Whole kernels now take those two tasks with
 `skel = _Whole()`.
 
-Instances a new closure over a `Vector` infers, warmed with one closure per call shape and
-then called with four new ones (`Rₕ!`, composite `Rₕ!`, masked `Rₕ!`, `avgₕ!`):
+Instances inferred, warmed with one closure over a `Vector` per call shape and then called
+with four new ones (`Rₕ!`, composite `Rₕ!`, masked `Rₕ!`, `avgₕ!`). Each count is the sum
+over the four closures:
 
 | | `BramblePolyesterExt` | Polyester family | all |
 |---|---|---|---|
@@ -400,15 +435,18 @@ then called with four new ones (`Rₕ!`, composite `Rₕ!`, masked `Rₕ!`, `avg
 
 **Merge, and keep no slots.** Send whole kernels through the erased payload with the
 prototype's encoder (declared types, addresses for references, `_U` for isbits unions) and
-its per-index sweeps. Delete the slot table and every whole-kernel runner. Every kind in the
-table runs at 0 B with `CpuSerial`'s result, so no kind needs a slot or Polyester's box. A
-new closure over an array infers 111 extension and Polyester instances instead of 639 and
-compiles no Polyester code, and the file loses 238 lines and six kernel-typed `@batch`
-loops. Type `@_task`'s arguments in the same change. That alone removes the 128 B and 160 B
-of a bare closure, with or without the merge. The merge has two costs. Masked `Rₕ!` at
-1025² runs 5% slower, for a reason this note did not find, and S1.3 should look at it
-before landing. And the first `CpuPolyester` call of a session with a closure over an
-array takes 1.7 to 5.4 ms longer.
+its per-index sweeps. Delete the slot table and every whole-kernel runner. In the same
+change, point the Enzyme rules' eight `pe._handed` calls at a local `_handed` that passes
+the kernel whole (§5): without it every Enzyme rule under `CpuPolyester` throws, and with it
+AD passes. Every kind in the table runs at 0 B with `CpuSerial`'s result, so no kind needs a
+slot or Polyester's box. Four new closures over an array (`Rₕ!`, composite `Rₕ!`, masked
+`Rₕ!`, `avgₕ!`) infer 111 extension and Polyester instances between them instead of 639 and
+compile no Polyester code, and the file loses 238 lines and six kernel-typed `@batch` loops.
+Type `@_task`'s arguments in the same change. That alone removes the 128 B and 160 B of a
+bare closure, with or without the merge. The merge has two costs. Masked `Rₕ!` at 1025² runs
+5% slower, for a reason this note did not find, and S1.3 should look at it before landing.
+And the first `CpuPolyester` call of a session with a closure over an array takes 1.7 to
+5.4 ms longer.
 
 **Interrupts: (a), defer the signal across the join, on every `@batch` loop in the file.**
 Use the bare `sigatomic_begin`/`sigatomic_end` pair around the guarded loops and
