@@ -787,10 +787,12 @@ end
 @inline MarkedIndicesUnion(chunks::NTuple{N, Vector{UInt64}}, len::Int) where {N} = MarkedIndicesUnion{N}(
     chunks, len, 0)
 
-@inline function MarkedIndicesUnion(masks::NTuple{N, BitVector}, offset::Int = 0) where {N}
+# The mask tuple is non-empty by type, so `(::Tuple{}, ::Int)` cannot match both this and the
+# chunk constructor above.
+@inline function MarkedIndicesUnion(masks::Tuple{BitVector, Vararg{BitVector, M}}, offset::Int = 0) where {M}
     len = length(masks[1])
     all(m -> length(m) == len, masks) || _throw_union_length_error(map(length, masks))
-    return MarkedIndicesUnion{N}(map(m -> m.chunks, masks), len, offset)
+    return MarkedIndicesUnion{M + 1}(map(m -> m.chunks, masks), len, offset)
 end
 
 @noinline function _throw_union_length_error(lens::Tuple)
