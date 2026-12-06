@@ -28,6 +28,7 @@ include("utils/linear_algebra.jl")
 include("utils/team.jl")
 include("utils/backend_profile.jl")
 include("utils/pretty_print.jl")
+include("utils/batch_split.jl")
 
 include("geometry/set.jl")
 include("geometry/polygon.jl")
@@ -46,8 +47,6 @@ include("mesh/meshnd.jl")
 include("mesh/levelset_class.jl")
 include("mesh/levelset_grid.jl")
 include("mesh/ghost_mesh.jl")
-# The split of a walk argument names the mesh types and their walk states.
-include("utils/batch_split.jl")
 
 include("space/gridspace.jl")
 include("space/scalar_gridspace.jl")
@@ -56,6 +55,8 @@ include("space/vectorelement.jl")
 include("space/ghost_gridspace.jl")
 include("space/ghost_vector.jl")
 include("space/polygon_space.jl")
+# After the last `_batch_state_type` and `_batch_split_twin` method (`utils/batch_split.jl`).
+const _BATCH_HOOKS_LOADED = true
 
 include("operators/projection.jl")
 include("operators/restriction.jl")

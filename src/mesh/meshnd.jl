@@ -138,6 +138,13 @@ end
 end
 @inline _walk_mesh(s::MeshnDState) = s
 
+# The walk state type of a `MeshnD` for the split of a walk argument (`_batch_split`).
+function _batch_state_type(::Type{MeshnD{D, BT, CI, SM, T}}) where {D, BT, CI, SM, T}
+    SM′ = Tuple{map(_batch_state_type, fieldtypes(SM))...}
+    return MeshnDState{D, BT, CI, SM′, T, fieldtype(MeshnD, :words)}
+end
+_batch_state_type(::Type{T}) where {T <: MeshnDState} = T
+
 # Both a `MeshnD` and its state answer the geometric accessors below, through `Ωₕ(i)`.
 const _MeshnDLike{D} = Union{MeshnD{D}, MeshnDState{D}}
 

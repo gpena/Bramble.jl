@@ -243,6 +243,13 @@ end
 end
 @inline _walk_mesh(s::GhostMeshState) = s
 
+# A `GhostMesh`'s state holds its physical and padded meshes' states, so the rebuilt space
+# still takes the ghost methods (the absent-point checks, the physical facets).
+function _batch_state_type(::Type{GhostMesh{D, M, P}}) where {D, M, P}
+    return GhostMeshState{D, _batch_state_type(M), _batch_state_type(P)}
+end
+_batch_state_type(::Type{T}) where {T <: GhostMeshState} = T
+
 @noinline function _refresh!(G::GhostMesh{D}) where {D}
     p = G.physical
     npoints(p, Tuple) == G.n || _throw_ghost_mesh_stale(G, npoints(p, Tuple))
