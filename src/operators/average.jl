@@ -26,7 +26,7 @@
 #------------------------------------------------------------------------------------------#
 # Device kernel launch stub (gpena/Bramble.jl#94, #174)
 #
-# `_apply_averaged!` reaches this once `execution_policy` names a `GpuPolicy`, instead of
+# `_apply_averaged!` reaches this for a device-backed destination (`_average_on!`), instead of
 # `_average_band!`'s scalar-indexing CPU sweep below. `ext/BrambleKernelAbstractionsExt.jl`
 # fills it in with a `KernelAbstractions.@kernel` that calls the very `_compute_average`
 # methods above, once per grid point -- see `operators/difference.jl`'s matching stub for
@@ -36,11 +36,11 @@
 #------------------------------------------------------------------------------------------#
 
 """
-    _launch_average_engine!(out::AbstractVector, in_ref, dims::Tuple, dir::GridDirection, dim_val::Val, dev) -> Nothing
+    _launch_average_engine!(out::AbstractVector, in_ref, dims::Tuple, dir::GridDirection, dim_val::Val) -> Nothing
 
 Fills `out` with the two-point average (`_compute_average`) of `in_ref` along the axis
 `dim_val`, in direction `dir` (`Forward`/`Backward`), truncating the one boundary slice with
-no neighbour to zero, via a `KernelAbstractions.@kernel` launch on `dev`, filled by
+no neighbour to zero, via a `KernelAbstractions.@kernel` launch on `out`'s own device, filled by
 `ext/BrambleKernelAbstractionsExt.jl`. The device counterpart of `_average_band!`'s CPU
 sweep below.
 
@@ -48,7 +48,7 @@ sweep below.
 - `ErrorException`: no `KernelAbstractions` extension is loaded, so there is no device
   kernel to reach (`_throw_no_device_kernel`).
 """
-function _launch_average_engine!(out, in_ref, dims, dir, dim_val, dev)
+function _launch_average_engine!(out, in_ref, dims, dir, dim_val)
     _throw_no_device_kernel(:average, "_launch_average_engine!")
 end
 
@@ -79,15 +79,17 @@ end
 end
 
 @inline function _averaged_unchecked!(vₕ, uₕ, dir::GridDirection, dim_val::Val)
-    sp = space(uₕ)
-    if execution_policy(sp) isa GpuPolicy
-        dev = ka_device(backend(sp))
-        _launch_average_engine!(vₕ.data, uₕ.data, _grid_dims(uₕ), dir, dim_val, dev)
-    else
-        _average_engine!(execution_policy(sp), vₕ.data, uₕ.data, _grid_dims(uₕ), dir, dim_val)
-    end
+    out = vₕ.data
+    _average_on!(locality(typeof(out)), execution_policy(space(uₕ)), out, uₕ.data, _grid_dims(uₕ), dir, dim_val)
     return vₕ
 end
+
+# The device fork asks where the destination's storage lives (#1070), as the difference
+# operators' `_stencil_on!` does.
+@inline _average_on!(::DeviceLocality, pol, out, in_ref, dims, dir, dim_val) = _launch_average_engine!(
+    out, in_ref, dims, dir, dim_val)
+@inline _average_on!(::HostLocality, pol, out, in_ref, dims, dir, dim_val) = _average_engine!(
+    pol, out, in_ref, dims, dir, dim_val)
 
 # A composite grid function is averaged one component at a time. The scalar method's checks
 # and write re-check aliasing and re-derive `_grid_dims` per leaf, every leaf checked before
@@ -324,7 +326,7 @@ end
 
 @inline function _check_averaged(vₕ, uₕ, ::Centered, dim_val::Val)
     _check_averaged(vₕ, uₕ, dim_val)
-    (execution_policy(space(uₕ)) isa GpuPolicy || locality(typeof(vₕ.data)) isa DeviceLocality ||
+    (locality(backend(space(uₕ))) isa DeviceLocality || locality(typeof(vₕ.data)) isa DeviceLocality ||
      locality(typeof(uₕ.data)) isa DeviceLocality) && _throw_no_device_kernel(:centered_average)
     return nothing
 end

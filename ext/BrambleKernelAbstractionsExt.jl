@@ -2,10 +2,12 @@
 #
 # Every `@kernel` lives here, and every one of them is
 # written against `KernelAbstractions.Backend` alone -- never against `Metal.MtlVector` or
-# any other concrete device array type. That is what makes them GPU-agnostic: a new GPU
-# backend (CUDA, ROCm, oneAPI, ...) inherits every kernel in this file for free, simply by
-# supplying one `ka_device` method (`src/utils/device_kernels.jl`) that names its own
-# `KernelAbstractions.Backend`. `BrambleMetalExt` does exactly that for `Metal.MtlVector`.
+# any other concrete device array type. That is what makes them GPU-agnostic: every
+# launcher takes its device from the array it fills (`get_backend(out)`), which the GPU
+# package defines for its own array type, so a new GPU backend (CUDA, ROCm, oneAPI, ...)
+# inherits every kernel in this file for free. Its one `ka_device` method
+# (`src/utils/device_kernels.jl`) names the same `KernelAbstractions.Backend` for a
+# `Backend`; `BrambleMetalExt` supplies it for `Metal.MtlVector`.
 #
 # KernelAbstractions' own CPU backend is out of scope on purpose: the CPU sweeps in
 # `src/utils/linear_algebra.jl` stay `@simd`/`Threads.@threads`/`Polyester.@batch`, untouched
@@ -79,9 +81,9 @@ end
 
 function _launch_uniform_mesh1d_init!(
         pts::AbstractVector, half_pts::AbstractVector, spacings::AbstractVector,
-        half_spacings::AbstractVector, a, b, h, n::Int, dev
+        half_spacings::AbstractVector, a, b, h, n::Int
 )
-    _uniform_mesh1d_init_kernel!(dev)(pts, half_pts, spacings, half_spacings, a, b, h, n; ndrange = n + 1)
+    _uniform_mesh1d_init_kernel!(get_backend(pts))(pts, half_pts, spacings, half_spacings, a, b, h, n; ndrange = n + 1)
     return nothing
 end
 
@@ -134,9 +136,10 @@ end
 
 function _launch_nonuniform_mesh1d_metrics!(
         half_pts::AbstractVector, spacings::AbstractVector, half_spacings::AbstractVector,
-        pts::AbstractVector, n::Int, dev
+        pts::AbstractVector, n::Int
 )
-    _nonuniform_mesh1d_metrics_kernel!(dev)(half_pts, spacings, half_spacings, pts, n; ndrange = n + 1)
+    _nonuniform_mesh1d_metrics_kernel!(get_backend(half_pts))(
+        half_pts, spacings, half_spacings, pts, n; ndrange = n + 1)
     return nothing
 end
 
@@ -154,8 +157,8 @@ end
     end
 end
 
-function _launch_refine_indices!(new_points::AbstractVector, old_points, N_old::Int, dev)
-    _refine_indices_kernel!(dev)(new_points, old_points, N_old; ndrange = N_old)
+function _launch_refine_indices!(new_points::AbstractVector, old_points, N_old::Int)
+    _refine_indices_kernel!(get_backend(new_points))(new_points, old_points, N_old; ndrange = N_old)
     return nothing
 end
 
@@ -459,8 +462,9 @@ end
                                                                                          (@inbounds invh[i])
 
 function _launch_difference_onesided!(
-        out::AbstractVector, in_ref, h, dims::Tuple, dir, dim_val::Val{DIM}, dev) where {DIM}
+        out::AbstractVector, in_ref, h, dims::Tuple, dir, dim_val::Val{DIM}) where {DIM}
     Bramble._check_int32_extent(length(out), "difference")
+    dev = get_backend(out)
     n = dims[DIM]
     s = _axis_stride(dims, dim_val)
     invh = _reciprocal_spacing(h)
@@ -511,8 +515,9 @@ end
     dir, Val(false), back, cur, fwd, h, i)
 
 function _launch_difference_centered!(
-        out::AbstractVector, in_ref, h, dims::Tuple, dir, dim_val::Val{DIM}, dev) where {DIM}
+        out::AbstractVector, in_ref, h, dims::Tuple, dir, dim_val::Val{DIM}) where {DIM}
     Bramble._check_int32_extent(length(out), "difference")
+    dev = get_backend(out)
     n = dims[DIM]
     s = _axis_stride(dims, dim_val)
     invh = _reciprocal_spacing(h)
@@ -535,8 +540,9 @@ end
     end
 end
 
-function _launch_average_engine!(out::AbstractVector, in_ref, dims::Tuple, dir, dim_val::Val{DIM}, dev) where {DIM}
+function _launch_average_engine!(out::AbstractVector, in_ref, dims::Tuple, dir, dim_val::Val{DIM}) where {DIM}
     Bramble._check_int32_extent(length(out), "average")
+    dev = get_backend(out)
     n = dims[DIM]
     s = _axis_stride(dims, dim_val)
     boundary_idx = Int32(Bramble._stencil_boundary_dim(dir, n))
@@ -741,8 +747,9 @@ end
                          _onesided_term(dir, u3, invh3, n3, s3, idx)
 end
 
-function _launch_fused_divergence!(out::AbstractVector, comps::Tuple, hs::Tuple, dims::Tuple, dir, dev)
+function _launch_fused_divergence!(out::AbstractVector, comps::Tuple, hs::Tuple, dims::Tuple, dir)
     Bramble._check_int32_extent(length(out), "divergence")
+    dev = get_backend(out)
     D = length(dims)
     strides = ntuple(d -> _axis_stride(dims, Val(d)), Val(D))
     ns32 = ntuple(d -> Int32(dims[d]), Val(D))
@@ -774,8 +781,9 @@ end
                          _onesided_term(dir, u1, invh2, n2, s2, idx)
 end
 
-function _launch_fused_curl2d!(out::AbstractVector, u1, u2, h1, h2, dims::Tuple, dir, dev)
+function _launch_fused_curl2d!(out::AbstractVector, u1, u2, h1, h2, dims::Tuple, dir)
     Bramble._check_int32_extent(length(out), "curl")
+    dev = get_backend(out)
     s1 = _axis_stride(dims, Val(1))
     s2 = _axis_stride(dims, Val(2))
     invh1 = inv.(h1)
@@ -798,8 +806,9 @@ end
     end
 end
 
-function _launch_fused_curl3d!(out1, out2, out3, u1, u2, u3, h1, h2, h3, dims::Tuple, dir, dev)
+function _launch_fused_curl3d!(out1, out2, out3, u1, u2, u3, h1, h2, h3, dims::Tuple, dir)
     Bramble._check_int32_extent(length(out1), "curl")
+    dev = get_backend(out1)
     s1 = _axis_stride(dims, Val(1))
     s2 = _axis_stride(dims, Val(2))
     s3 = _axis_stride(dims, Val(3))
@@ -886,8 +895,9 @@ end
     end
 end
 
-function _launch_fused_laplacian!(out::AbstractVector, u, hbs::Tuple, hss::Tuple, dims::Tuple, dev)
+function _launch_fused_laplacian!(out::AbstractVector, u, hbs::Tuple, hss::Tuple, dims::Tuple)
     Bramble._check_int32_extent(length(out), "Laplacian")
+    dev = get_backend(out)
     D = length(dims)
     strides = ntuple(d -> _axis_stride(dims, Val(d)), Val(D))
     ns32 = ntuple(d -> Int32(dims[d]), Val(D))
@@ -961,9 +971,10 @@ end
 end
 
 function _launch_fused_strain_offdiag!(
-        out::AbstractVector, ui, uj, hi, hj, dims::Tuple, dim_i::Val{I}, dim_j::Val{J}, dev
+        out::AbstractVector, ui, uj, hi, hj, dims::Tuple, dim_i::Val{I}, dim_j::Val{J}
 ) where {I, J}
     Bramble._check_int32_extent(length(out), "strain")
+    dev = get_backend(out)
     si = _axis_stride(dims, dim_i)
     sj = _axis_stride(dims, dim_j)
     invh_i = inv.(hi)
@@ -983,8 +994,8 @@ end
 # (the entire point of chaining operators) needs no synchronisation between them. Only code
 # that leaves the queue and touches the array some other way needs a barrier first.
 #
-# `GpuKernel` is the only `GpuPolicy` that exists, and no `_launch_*!` here is ever reached
-# under anything else, so no policy argument is threaded through to branch on.
+# No `_launch_*!` here is reached for anything but a device-backed destination, whose device
+# it reads itself, so no policy argument is threaded through to branch on.
 # `ka_synchronize` below is that barrier, for the two kinds of caller that need one:
 #
 #   - a genuine host boundary, such as converting a device array to a host one

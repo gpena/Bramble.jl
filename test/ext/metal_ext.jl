@@ -417,6 +417,7 @@ else
     @testset "one-point device mesh matches host" begin
         metrics(Ω) = map(f -> Array(f(Ω)), (points, half_points, spacings, half_spacings))
         for (lo, hi, n) in ((0.5f0, 0.5f0, 1), (0.5f0, 0.5f0, 7), (0.0f0, 1.0f0, 1)), unif in (true, false)
+
             Ω_host = mesh(domain(interval(lo, hi)), n, unif; backend = backend(Float32))
             Ω_dev = mesh(domain(interval(lo, hi)), n, unif; backend = metal_backend())
             @test npoints(Ω_host) == 1
@@ -836,7 +837,8 @@ else
 
     # Only a launcher that takes a user function rewords its error as "could not compile
     # the supplied function": a boxed capture in `Rₕ!` still does, while a host `Vector`
-    # handed to the average launcher (no user function) surfaces as its own error.
+    # input to the average launcher (no user function) surfaces as its own error. The
+    # launcher reads its device off the device destination.
     @testset "launch error wording (#712)" begin
         Ω = mesh(domain(interval(0.0f0, 1.0f0)), 9, true; backend = metal_backend())
         W = gridspace(Ω)
@@ -848,8 +850,7 @@ else
 
         err = try
             Bramble._launch_average_engine!(
-                zeros(Float32, 9), MtlVector(ones(Float32, 9)), (9,), Bramble.Forward(), Val(1),
-                Bramble.ka_device(metal_backend()))
+                MtlVector(zeros(Float32, 9)), ones(Float32, 9), (9,), Bramble.Forward(), Val(1))
             nothing
         catch e
             e

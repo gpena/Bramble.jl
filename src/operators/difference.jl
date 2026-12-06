@@ -206,8 +206,8 @@ end
 # forward difference (gpena/Bramble.jl#1004), while the host engines take the raw spacings
 # with `Star()` or `Centered()` and average them per point.
 @inline _device_stencil(h, dir::GridDirection) = (_resolve_device_spacing(h), dir)
-@inline _device_stencil(h, ::Star) = (_resolve_device_spacing(StarSpacings(h)), Forward())
-@inline _device_stencil(h, dir::Centered) = (_resolve_device_spacing(StarSpacings(h)), dir)
+@inline _device_stencil(h::AbstractVector, ::Star) = (_resolve_device_spacing(StarSpacings(h)), Forward())
+@inline _device_stencil(h::AbstractVector, dir::Centered) = (_resolve_device_spacing(StarSpacings(h)), dir)
 
 # A centered stencil reads both neighbours, so it needs a point on each side and is
 # undefined on a mesh with fewer than three points along the direction it differences.
@@ -231,18 +231,20 @@ end
         dir::GridDirection,
         dim_val::Val
 )
-    sp = space(uₕ)
-    if execution_policy(sp) isa GpuPolicy
-        dev = ka_device(backend(sp))
-        hd, dird = _device_stencil(h, dir)
-        _launch_stencil_engine!(vₕ.data, uₕ.data, hd, _grid_dims(uₕ), dird, dim_val, dev)
-    else
-        _difference_engine!(
-            execution_policy(sp), vₕ.data, uₕ.data, h, _grid_dims(uₕ), dir, dim_val
-        )
-    end
+    out = vₕ.data
+    _stencil_on!(locality(typeof(out)), execution_policy(space(uₕ)), out, uₕ.data, h, _grid_dims(uₕ), dir, dim_val)
     return nothing
 end
+
+# The device fork asks where the destination's storage lives (#1070): a device array takes
+# the kernel launcher, which reads its device off that array, and anything else the host
+# engine under the space's policy.
+@inline function _stencil_on!(::DeviceLocality, pol, out, in_ref, h, dims, dir, dim_val)
+    hd, dird = _device_stencil(h, dir)
+    return _launch_stencil_engine!(out, in_ref, hd, dims, dird, dim_val)
+end
+@inline _stencil_on!(::HostLocality, pol, out, in_ref, h, dims, dir, dim_val) = _difference_engine!(
+    pol, out, in_ref, h, dims, dir, dim_val)
 
 # --- Deriving h and checking preconditions from a leaf's own submesh -------------- #
 #
@@ -798,7 +800,7 @@ end
 #------------------------------------------------------------------------------------------#
 # Device kernel launch stubs (gpena/Bramble.jl#94, #174)
 #
-# `_apply_stencil!` reaches these once `execution_policy` names a `GpuPolicy`, instead of
+# `_apply_stencil!` reaches these for a device-backed destination (`_stencil_on!`), instead of
 # `_difference_engine!`'s scalar-indexing CPU sweep above, which a device array refuses.
 # `ext/BrambleKernelAbstractionsExt.jl` fills in the two launchers with a
 # `KernelAbstractions.@kernel` that calls the `_compute_difference` methods above at the
@@ -815,47 +817,47 @@ end
 # methods are typed on `AbstractVector`/`Tuple`, and a fallback with the same signature
 # would overwrite them instead of adding a genuinely more specific dispatch.
 """
-    _launch_difference_onesided!(out::AbstractVector, in_ref, h, dims::Tuple, dir::GridDirection, dim_val::Val, dev) -> Nothing
+    _launch_difference_onesided!(out::AbstractVector, in_ref, h, dims::Tuple, dir::GridDirection, dim_val::Val) -> Nothing
 
 Fills `out` with the one-sided (`Forward`/`Backward`) difference of `in_ref` along the axis
 `dim_val`, scaled by `h` when given (`nothing` for the unscaled difference), truncating the
 one boundary slice with no neighbour to zero, matching `_compute_difference`'s
-`GridDirection` methods. Runs via a `KernelAbstractions.@kernel` launch on `dev`, filled by
-`ext/BrambleKernelAbstractionsExt.jl`. The device counterpart of the one-sided branch of
+`GridDirection` methods. Runs via a `KernelAbstractions.@kernel` launch on `out`'s own device
+(`get_backend(out)`), filled by `ext/BrambleKernelAbstractionsExt.jl`. The device counterpart of the one-sided branch of
 `_difference_engine!`'s CPU sweep above.
 
 # Throws
 - `ErrorException`: no `KernelAbstractions` extension is loaded, so there is no device
   kernel to reach (`_throw_no_device_kernel`).
 """
-function _launch_difference_onesided!(out, in_ref, h, dims, dir, dim_val, dev)
+function _launch_difference_onesided!(out, in_ref, h, dims, dir, dim_val)
     _throw_no_device_kernel(:difference, "_launch_difference_onesided!")
 end
 
 """
-    _launch_difference_centered!(out::AbstractVector, in_ref, h, dims::Tuple, dir::CenteredStencil, dim_val::Val, dev) -> Nothing
+    _launch_difference_centered!(out::AbstractVector, in_ref, h, dims::Tuple, dir::CenteredStencil, dim_val::Val) -> Nothing
 
 Fills `out` with the centered (`Centered`/`CrossWeighted`) difference of `in_ref` along the
 axis `dim_val`, scaled by `h`. At the two boundary slices it defers to `dir`'s own
 `CenteredStencil` boundary rule in `_compute_difference` -- zero for `Centered`, the
 one-sided difference the near side still defines for `CrossWeighted`. Runs via a
-`KernelAbstractions.@kernel` launch on `dev`. The device counterpart of the centered branch
+`KernelAbstractions.@kernel` launch on `out`'s own device. The device counterpart of the centered branch
 of `_difference_engine!`'s CPU sweep above.
 
 # Throws
 - `ErrorException`: no `KernelAbstractions` extension is loaded (`_throw_no_device_kernel`).
 """
-function _launch_difference_centered!(out, in_ref, h, dims, dir, dim_val, dev)
+function _launch_difference_centered!(out, in_ref, h, dims, dir, dim_val)
     _throw_no_device_kernel(:difference, "_launch_difference_centered!")
 end
 
 # One-sided (`Forward`/`Backward`) and centered (`Centered`/`CrossWeighted`) stencils reach
 # different launchers, the same split `_difference_engine!` itself makes above.
-@inline function _launch_stencil_engine!(out, in_ref, h, dims, dir::GridDirection, dim_val, dev)
-    return _launch_difference_onesided!(out, in_ref, h, dims, dir, dim_val, dev)
+@inline function _launch_stencil_engine!(out, in_ref, h, dims, dir::GridDirection, dim_val)
+    return _launch_difference_onesided!(out, in_ref, h, dims, dir, dim_val)
 end
-@inline function _launch_stencil_engine!(out, in_ref, h, dims, dir::CenteredStencil, dim_val, dev)
-    return _launch_difference_centered!(out, in_ref, h, dims, dir, dim_val, dev)
+@inline function _launch_stencil_engine!(out, in_ref, h, dims, dir::CenteredStencil, dim_val)
+    return _launch_difference_centered!(out, in_ref, h, dims, dir, dim_val)
 end
 
 const _DIFFERENCE_OP_CONFIGS = (

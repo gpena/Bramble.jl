@@ -84,20 +84,22 @@ Pages = ["utils/device_kernels.jl", ]
 This is the entire return on building this milestone on `KernelAbstractions.jl` rather
 than directly on `Metal.jl`, and it is what v3.5.0's CUDA/ROCm/oneAPI extensions
 (gpena/Bramble.jl#11) depend on: **a new backend inherits every kernel in
-`ext/BrambleKernelAbstractionsExt.jl` by supplying one [`ka_device`](@ref) method**,
-naming its own `KernelAbstractions.Backend`. `ext/BrambleMetalExt.jl`'s entire
-contribution to the kernel substrate is one line:
+`ext/BrambleKernelAbstractionsExt.jl` through its own array type**. Each `@kernel` there
+is written against `KernelAbstractions.Backend` alone and launched as
+`some_kernel!(get_backend(out))(args...; ndrange = ...)`, so the launcher reads the device
+off the array it fills (gpena/Bramble.jl#1070). The GPU package defines `get_backend` for its
+own arrays. So a `CuVector` destination picks up the mesh, grid-space, difference, average,
+vector-calculus and sparse SpMV/SpMM kernels with no further wiring. The operators pick
+their path from the same array, forking on `locality(typeof(dest))`. Device storage goes to
+the launcher, anything else to the host loop.
+
+A backend still supplies one [`ka_device`](@ref) method, the public answer to "which
+`KernelAbstractions.Backend` is this `Backend`'s device". `ext/BrambleMetalExt.jl`'s is one
+line:
 
 ```julia
 ka_device(::Backend{<:MtlVector, MT, EP}) where {MT, EP} = MetalBackend()
 ```
-
-Nothing else about a `@kernel` in the KernelAbstractions extension changes: every one of
-them is written against `KernelAbstractions.Backend` alone, launched as
-`some_kernel!(dev)(args...; ndrange = ...)` where `dev = ka_device(backend)` (or
-`get_backend(array)` for a kernel reached from an existing device array), so a future
-`ka_device(::Backend{<:CuVector, MT, EP}) where {MT, EP} = CUDABackend()` picks up the
-mesh, grid-space, difference, average and sparse SpMV/SpMM kernels with no further wiring.
 
 A backend also needs a `_gpu_functional(::Val{name})` method for its device probe
 (`BrambleMetalExt` supplies it, alongside `ka_device`; it returns the backend's own answer
@@ -105,7 +107,7 @@ only, `gpu_backend` handles the test override), a `locality` method for any stor
 that is not an `AbstractGPUArray`, and typically its own
 `vector`/`matrix`/`_backend_eye`/`_backend_zeros` allocation methods and a
 `metal_backend`-style constructor -- but none of that touches the kernels themselves.
-Once `ka_device` answers for a storage type, every `@kernel` in the extension is already
+Once `get_backend` answers for a storage type, every `@kernel` in the extension is already
 available on it.
 
 **What a device sparse type must provide.** A device-resident CSR matrix that wants to

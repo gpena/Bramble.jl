@@ -856,9 +856,9 @@ end
 #
 # A device-backed mesh (e.g. `MtlVector` storage) reaches a kernel only through the
 # launchers below: the two fused metric kernels, from `_mesh` and `_fill_metrics!`, and
-# `_refine_indices_fill!`'s non-`Array` method. Each goes through `ka_device`
-# (`src/utils/device_kernels.jl`) to a launcher that `ext/BrambleKernelAbstractionsExt.jl`
-# implements as a `KernelAbstractions.@kernel`. Without that extension loaded, the launcher
+# `_refine_indices_fill!`'s non-`Array` method. Each launcher, implemented by
+# `ext/BrambleKernelAbstractionsExt.jl` as a `KernelAbstractions.@kernel`, takes its device
+# from the array it fills (`get_backend`). Without that extension loaded, the launcher
 # throws a named diagnostic instead of failing several frames later on a scalar index.
 #------------------------------------------------------------------------------------------#
 
@@ -876,11 +876,11 @@ end
 # instead of adding a genuinely more specific dispatch (method overwriting is an error during
 # precompilation).
 """
-    _launch_uniform_mesh1d_init!(pts, half_pts, spacings, half_spacings, a, b, h, n::Int, dev) -> Nothing
+    _launch_uniform_mesh1d_init!(pts, half_pts, spacings, half_spacings, a, b, h, n::Int) -> Nothing
 
 Fills all four of a uniform mesh's arrays -- `pts`, `half_pts`, `spacings` and
-`half_spacings` -- in a single `KernelAbstractions.@kernel` launch on `dev`, over
-`1:(n + 1)` work items: `pts[i] = a + (i - 1) * h` except `pts[n] = b`, `spacings[i] = h`,
+`half_spacings` -- in a single `KernelAbstractions.@kernel` launch on `pts`'s own device,
+over `1:(n + 1)` work items: `pts[i] = a + (i - 1) * h` except `pts[n] = b`, `spacings[i] = h`,
 `half_spacings[i] = h / 2` at `i = 1` or `i = n` and `h` elsewhere, and `half_pts[i] = a`
 at `i = 1`, `b` at `i = n + 1`, and the midpoint formula in between. The last point is `b`
 itself, since `a + (n - 1) * h` can miss it by an ulp (gpena/Bramble.jl#695). Every entry
@@ -891,16 +891,16 @@ all three metric passes in one kernel for a uniform device mesh (gpena/Bramble.j
 - `ErrorException`: no `KernelAbstractions` extension is loaded, so there is no device
   kernel to reach (`_throw_no_ka_mesh_kernel`).
 """
-function _launch_uniform_mesh1d_init!(pts, half_pts, spacings, half_spacings, a, b, h, n, dev)
+function _launch_uniform_mesh1d_init!(pts, half_pts, spacings, half_spacings, a, b, h, n)
     _throw_no_ka_mesh_kernel("_launch_uniform_mesh1d_init!")
 end
 
 """
-    _launch_nonuniform_mesh1d_metrics!(half_pts, spacings, half_spacings, pts, n::Int, dev) -> Nothing
+    _launch_nonuniform_mesh1d_metrics!(half_pts, spacings, half_spacings, pts, n::Int) -> Nothing
 
 Fills a non-uniform mesh's three derived arrays -- `spacings`, `half_pts` and
-`half_spacings` -- in a single `KernelAbstractions.@kernel` launch on `dev`, over
-`1:(n + 1)` work items, from `pts` alone: `spacings[i] = pts[i] - pts[i - 1]` (`pts[2] -
+`half_spacings` -- in a single `KernelAbstractions.@kernel` launch on `half_pts`'s own
+device, over `1:(n + 1)` work items, from `pts` alone: `spacings[i] = pts[i] - pts[i - 1]` (`pts[2] -
 pts[1]` at `i = 1`); `half_pts[i] = (pts[i] + pts[i - 1]) / 2` for `2 <= i <= n`, with
 boundary entries `pts[1]` at `i = 1` and `pts[n]` at `i = n + 1`; and `half_spacings[i] =
 spacing(i) / 2` at `i = 1` or `i = n`, and, with `back = pts[i] - pts[i - 1]` and
@@ -916,23 +916,23 @@ local stencil of `pts`, so `spacings` never has to be written to device memory b
 - `ErrorException`: no `KernelAbstractions` extension is loaded, so there is no device
   kernel to reach (`_throw_no_ka_mesh_kernel`).
 """
-function _launch_nonuniform_mesh1d_metrics!(half_pts, spacings, half_spacings, pts, n, dev)
+function _launch_nonuniform_mesh1d_metrics!(half_pts, spacings, half_spacings, pts, n)
     _throw_no_ka_mesh_kernel("_launch_nonuniform_mesh1d_metrics!")
 end
 
 """
-    _launch_refine_indices!(new_points::AbstractVector, old_points, N_old::Int, dev) -> Nothing
+    _launch_refine_indices!(new_points::AbstractVector, old_points, N_old::Int) -> Nothing
 
 Fills `new_points` (length `2 * N_old - 1`) with the refined mesh: `new_points[2i - 1] =
 old_points[i]` copies each old point to its odd slot, and `new_points[2i] = (old_points[i] +
 old_points[i + 1]) / 2` inserts the midpoint at the even slot for `i < N_old`, via a
-`KernelAbstractions.@kernel` launch on `dev`. The device counterpart of
+`KernelAbstractions.@kernel` launch on `new_points`'s own device. The device counterpart of
 `_refine_indices_fill!`'s CPU loop.
 
 # Throws
 - `ErrorException`: no `KernelAbstractions` extension is loaded (`_throw_no_ka_mesh_kernel`).
 """
-_launch_refine_indices!(new_points, old_points, N_old, dev) = _throw_no_ka_mesh_kernel("_launch_refine_indices!")
+_launch_refine_indices!(new_points, old_points, N_old) = _throw_no_ka_mesh_kernel("_launch_refine_indices!")
 
 # Internal function to populate a vector `x` with grid point coordinates over a 1D interval `I`.
 @inline function _points!(x, I::CartesianProduct{1}, unif::Bool)
@@ -1051,8 +1051,7 @@ end
 @inline function _nonuniform_mesh1d_metrics!(Ωₕ::_Mesh1DLike)
     n = npoints(Ωₕ)
     pts = points(Ωₕ)
-    dev = ka_device(backend(Ωₕ))
-    _launch_nonuniform_mesh1d_metrics!(half_points(Ωₕ), spacings(Ωₕ), half_spacings(Ωₕ), pts, n, dev)
+    _launch_nonuniform_mesh1d_metrics!(half_points(Ωₕ), spacings(Ωₕ), half_spacings(Ωₕ), pts, n)
     return nothing
 end
 
@@ -1149,8 +1148,7 @@ function _mesh(
             a,
             b,
             h,
-            n_points,
-            ka_device(backend)
+            n_points
         )
     elseif pts isa Array
         _points!(pts, set, is_uniform)
@@ -1207,7 +1205,7 @@ end
 
 # The refinement fill itself, split out so it can dispatch on the destination: a CPU loop
 # for an `Array`, a kernel otherwise.
-@inline function _refine_indices_fill!(new_points::Array, old_points, N_old, backend)
+@inline function _refine_indices_fill!(new_points::Array, old_points, N_old)
     @inbounds @simd for i in 1:N_old
         new_points[2i - 1] = old_points[i]
         if i < N_old
@@ -1217,9 +1215,8 @@ end
     return nothing
 end
 
-function _refine_indices_fill!(new_points::AbstractVector, old_points, N_old, backend)
-    dev = ka_device(backend)
-    _launch_refine_indices!(new_points, old_points, N_old, dev)
+function _refine_indices_fill!(new_points::AbstractVector, old_points, N_old)
+    _launch_refine_indices!(new_points, old_points, N_old)
     return nothing
 end
 
@@ -1238,7 +1235,7 @@ function _refined_points(Ωₕ::Mesh1D)
     new_points = vector(backend(Ωₕ), N_new)
     old_points = points(Ωₕ)
 
-    _refine_indices_fill!(new_points, old_points, N_old, backend(Ωₕ))
+    _refine_indices_fill!(new_points, old_points, N_old)
 
     host_points = _host_array(new_points)
     # the half-points and spacings the commit fills, `(x[i] + x[i-1]) * 0.5` and
