@@ -47,7 +47,7 @@ function _dependency_nodes(deps::Tuple, U)
 end
 
 # The split between the two kinds of dependency, decided by each node's type alone
-# (`_has_trial_interp`, operators/interpolation.jl). A *relative* node's reach is a set of
+# (`_has_trial_interp`, operators/interpolation_node.jl). A *relative* node's reach is a set of
 # offsets from the walked point, read on the walked mesh. A *point-dependent* node carries
 # a `πₕ`: which columns it reads depends on where the walked point falls on the source mesh,
 # so it is evaluated at each point instead (`_push_point_dependencies!`, below).
@@ -530,7 +530,7 @@ function _pattern_term_jacobian!(
     return nothing
 end
 
-# Recursion shape shared via `_visit_operator_add3` (assembly/stencil_eval.jl), the same one
+# Recursion shape shared via `_visit_operator_add3` (ast/traits.jl), the same one
 # `_foreach_unit` (assembly/bilinear_execution.jl) uses for the base (non-Jacobian) pattern.
 function _pattern_blocks_jacobian!(
         I_vec::Vector{Int},

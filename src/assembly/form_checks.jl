@@ -55,7 +55,7 @@ end
 # and `local_stencil(::GridFunctionScale)` its `grid_function[lin_idx]`, so a source or a
 # coefficient from another mesh is read at the wrong points: a finer one silently, a coarser
 # one past its end. Only an array that kept its `VectorElement` (`_as_source`,
-# operators/inner.jl, or `Rₕ` as a coefficient) knows its mesh; a plain vector, from a
+# operators/inner_builders.jl, or `Rₕ` as a coefficient) knows its mesh; a plain vector, from a
 # lowered closure or built by hand, carries none and is skipped. Routed as
 # `_check_centered_meshes` routes, on the leaf the sweep walks; a linear form's test
 # components outside the space never reach here, as `_lower_sources_for_space` runs first

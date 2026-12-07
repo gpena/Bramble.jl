@@ -5,9 +5,9 @@
 
 # --- The gathered interior ---------------------------------------------------------- #
 #
-# The scatter above adds each entry into its row as its point is walked. A row collects its
-# entries from several points (`⟨D₋u, D₋v⟩` writes rows `I` and `I - e`), and two consecutive
-# points write one row, so the loop carries a dependence through `y`. An action sink's unit
+# The scatter in matrix_free.jl adds each entry into its row as its point is walked. A row
+# collects its entries from several points (`⟨D₋u, D₋v⟩` writes rows `I` and `I - e`), and
+# two consecutive points write one row, so the loop carries a dependence through `y`. An action sink's unit
 # walks its interior the other way round. Each row `R` sums its own entries, from the points
 # `P = R - o_v` of their test offsets `o_v` (trial offsets, for a pair's transposed half),
 # and adds the sum into `y[R]` once, with one Dirichlet test, in a loop along axis 1.
@@ -26,8 +26,8 @@
 # place in it, read off the first interior point: so a unit gathers only when its stencil has
 # the same short list of entries everywhere (`_mf_gathers`). Other units, and grids too
 # small to peel, keep the scatter. A unit whose weights the operator's cached geometry
-# answers gathers its shell too (see "The cached geometry" below). Each row's sum is the same
-# whichever loop computed it, and the serial walk and every band of the fused sweep gather it, so the
+# answers gathers its shell too (see "The cached geometry" in matrix_free_geometry.jl).
+# Each row's sum is the same whichever loop computed it, and the serial walk and every band of the fused sweep gather it, so the
 # threaded product stays bitwise the serial one.
 
 # Whether a unit's interior can be gathered (see above): a sum asks each of its terms, and a

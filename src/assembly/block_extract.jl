@@ -7,7 +7,7 @@
 # leaf index supports arbitrary composite function spaces.
 
 # Each classifier family is one method set over the side, the `TestSide`/`TrialSide`
-# singletons of operators/interpolation.jl. `_component_class` (ast/simplifier.jl) reads them too.
+# singletons of operators/interpolation_node.jl. `_component_class` (ast/simplifier.jl) reads them too.
 
 # One method set for the throwing query, over the side. Every node wrapping one operand
 # answers what that operand answers: one method instead of thirteen registrations

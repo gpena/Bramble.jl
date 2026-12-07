@@ -1,6 +1,6 @@
-# ghost_assembly_bilinear.jl: `assemble` and `assemble!` of a bilinear ghost form, and
-# `dirichlet_bc!` and `symmetrize!` by row replacement on the reduced system. The form
-# types are in `ghost_assembly.jl`, the construction and reduction maps in
+# ghost_assembly_bilinear.jl: `assemble`, `assemble!`, `dirichlet_bc!` and `symmetrize!`
+# of a bilinear ghost form; the last two replace rows of the reduced system.
+# The form types are in `ghost_assembly.jl`, the construction and reduction maps in
 # `ghost_form_construction.jl`.
 
 # --- Bilinear assembly --------------------------------------------------------------- #

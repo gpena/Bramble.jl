@@ -12,7 +12,8 @@
 # nothing is then rewritten or regrouped. With `L = E` it is the type the weights join to
 # once each is multiplied by an `E` volume, the target the widening converts scales to
 # (`π * 1f0` is a `Float32`); `_type_weight` is the type they have. Defined here, before
-# the generators that read it, bilinear.jl's `_needs_rewrite` and `_values_differ` below.
+# the generators that read it, `_needs_rewrite` below in restricted_split.jl and
+# `_values_differ` in assembly/linear.jl.
 function _type_value(T, E, L = E)
     T isa DataType || return Any
     if T <: OperatorAdd
@@ -53,7 +54,7 @@ end
 _type_weight(T, E) = Base.promote_op(*, _type_value(T, E, Int), E)
 
 # A product's test side holding three or more restricted summands is split as a bilinear
-# product's is (`_split_restricted_products`, bilinear.jl, gpena/Bramble.jl#727): grouped
+# product's is (`_split_restricted_products`, gpena/Bramble.jl#727): grouped
 # by type, at most two a piece, every piece one `LinearProduct` with the same source. Its
 # source is left as it is, since a restricted source keeps one stencil type once
 # `_typed_restrictions` (above) has typed it. The test side's summands, when their weights
@@ -62,7 +63,7 @@ _type_weight(T, E) = Base.promote_op(*, _type_value(T, E, Int), E)
 # happens only when the type is bits (`_widened_product`, 14112 B before for `0.1 * v +
 # 3 * D₋ₓ(v)` on a Float32 mesh), and a form whose test sides' weights agree folds to
 # itself at compile time (`_needs_rewrite`, which reads the test side through the method
-# below, defined before bilinear.jl's generator that calls it).
+# below, defined before the generator that calls it).
 _type_mixed_scales(T::Type{<:LinearProduct}, E) = T isa DataType &&
                                                   _type_scales_differ(T.parameters[4], E)
 
@@ -261,7 +262,7 @@ function _type_mixed_scales(T, E)
 end
 
 # Whether a sum in `T`, at its top or under any wrapper, has a summand whose weights'
-# type (`_type_weight`, linear.jl) is not the type they all join to: an unscaled summand
+# type (`_type_weight`) is not the type they all join to: an unscaled summand
 # beside a scaled one, a grid function or `Ref` scale beside a constant one, a scale nested
 # in another, a sum under a restriction or a difference (`Rₕ(:c, 0.1 * v + 3 * D₋ₓ(v))`,
 # `D₋ₓ(0.1 * v + 3 * D₊ᵧ(v))`).
@@ -351,7 +352,7 @@ precompile(_type_tap_scalar, (Any, Any))
 # 3 * Rₕ(:r, v)`, `g * v + 0.5 * D₋ₓ(v)` with `g` a Float32 grid function) has a stencil
 # whose weights differ in type from summand to summand, and the walk boxes it at every
 # point even with two restricted summands. Each summand is brought to the type the
-# summands' weights join to (`_type_value`, linear.jl), never narrowed below a weight of
+# summands' weights join to (`_type_value`), never narrowed below a weight of
 # the spaces' element type `E`: `Int` with `Rational` on a `Float64` mesh go to `Float64`
 # as `Int * Float64` does, `π` beside an `Int` on a Float32 mesh go to `Float32` as
 # `π * 1f0` does, and a `Float64` literal beside an `Int` on a Float32 mesh takes the `Int`
@@ -636,7 +637,7 @@ function _type_restricted_stencil(T)
     return false
 end
 # The same count at run time, read off the type, so a linear form walks two such summands
-# apart (`_unit_bits`, linear.jl): walked as one, `D₋ₓ(D₊ᵧ(Rₕ(:l, v) + Rₕ(:r, v)))` boxed.
+# apart (`_unit_bits`): walked as one, `D₋ₓ(D₊ᵧ(Rₕ(:l, v) + Rₕ(:r, v)))` boxed.
 @generated _shape_bits(::T) where {T <: StencilNode} = _type_shape_bits(T)
 
 # `T` with every scale and restriction around it peeled off: what a summand's full stencil
@@ -762,7 +763,7 @@ precompile(_product_sum_expr, (Int, Any, Vector{Any}, Vector{Any}))
 # `ts`'s summands regrouped into the sums `_type_groups` gives, as a tuple of operands.
 @generated _operand_groups(ts::Tuple, ::Val{cap}, ::Val{separate}) where {cap, separate} = _groups_expr(
     collect(ts.parameters), cap, separate)
-# A linear form's one side (linear.jl) has a cap of 2, where `separate` changes nothing.
+# A linear form's one side has a cap of 2, where `separate` changes nothing.
 @inline _operand_groups(ts::Tuple, cap::Val) = _operand_groups(ts, cap, Val(false))
 
 # The sum of one product per pair of a left and a right group.

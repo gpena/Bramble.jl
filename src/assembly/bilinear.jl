@@ -386,7 +386,7 @@ Base.@constprop :aggressive function _bilinear_form(Wₕ, Vₕ, raw_ast)
         _normalise_scalars(simplify_ast(resolved), N), E)
     _check_space_components(ast, Wₕ, trial_component_or_nothing, "trial")
     _check_space_components(ast, Vₕ, test_component_or_nothing, "test")
-    _check_form_meshes(ast, Wₕ, Vₕ)  # linear.jl (gpena/Bramble.jl#629, #685)
+    _check_form_meshes(ast, Wₕ, Vₕ)  # form_checks.jl (gpena/Bramble.jl#629, #685)
     return BilinearForm{D, typeof(Wₕ), typeof(Vₕ), typeof(ast)}(
         Wₕ, Vₕ, ast, _AssemblyCache{D}(ast)
     )
@@ -460,7 +460,7 @@ function apply_dirichlet_labels!(
 end
 
 # Two or more labels: what `dirichlet_bc!` does, but with each leaf's union of the labels'
-# masks written into the form's reused `scratch` (`_combined_mask!`, space/inner_product.jl)
+# masks written into the form's reused `scratch` (`_combined_mask!`, mesh/marker_masks.jl)
 # instead of a fresh `BitVector`, then the same single-mask sweep (gpena/Bramble.jl#994).
 # Testing every label's mask per stored entry instead builds nothing either, but reads a
 # second mask for each of them and measured about 30% slower on a warm graded-mesh

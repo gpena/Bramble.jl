@@ -36,7 +36,7 @@ end
 # label marks on the leaf (the set `dirichlet_bc!` writes), never elsewhere: the first one,
 # or all of them where its type does not infer (`_datum_eltype`). The mesh and the mask are
 # the leaf's own (`_probe_mesh`, `_probe_mask`): the ghost spaces give theirs in
-# ghost_assembly.jl.
+# ghost_assembly_linear.jl.
 @inline function _conditions_probed_eltype(markers::Tuple, leaf, T)
     marker = first(markers)
     T = _datum_eltype(
@@ -50,7 +50,7 @@ end
 
 # `T` promoted with the type of the datum `g` on the points of `Ωₕ` that `mask` marks: its
 # value at the first of them and the type inferred for it, `Union` members promoted
-# (`_union_promoted`, ghost_relations.jl). A datum that is `0.0` there and a `Dual` or
+# (`_union_promoted`, ghost_closure_solve.jl). A datum that is `0.0` there and a `Dual` or
 # complex further along widens `T` all the same. Where inference gives no concrete type (a
 # datum reading an untyped global, say), `g` is evaluated at every marked point instead.
 # An empty mask widens nothing.
@@ -171,7 +171,7 @@ end
 # types count; anything else is left to the value read at the probe point. The generator
 # only lists the types: `promote_type` runs in the caller's world, where the promotion
 # rules of packages loaded after Bramble (`ForwardDiff.Dual`) are seen.
-# The stencil type comes as a `Val`, so 1.14 runs the generator in inference (bilinear.jl,
+# The stencil type comes as a `Val`, so 1.14 runs the generator in inference (ast/restricted_split.jl,
 # before `_needs_rewrite`).
 @inline _stencil_type_eltype(T, ::Type{S}) where {S} = _stencil_type_eltype(T, Val(S))
 @generated function _stencil_type_eltype(::Type{T}, ::Val{S}) where {T, S}

@@ -17,7 +17,7 @@
 # instead gathered from its 3^D fine neighbours with the same per-axis weights, the same
 # products `prolongate!` forms, so `coarsen!` is `Pᵀ` to rounding with no storage at all.
 #
-# Both sweep through `_run_bands!` (utils/linear_algebra.jl), which bands the last axis of
+# Both sweep through `_run_bands!` (utils/threading.jl), which bands the last axis of
 # each sweep's index range: serial on `CpuSerial`, one band per thread under
 # `Threads.@threads` on `CpuThreaded`, `Polyester.@batch` on `CpuPolyester`. Within one
 # sweep the points written and the points read are disjoint, so the bands never race.

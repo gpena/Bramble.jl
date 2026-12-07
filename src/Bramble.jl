@@ -94,7 +94,7 @@ include("space/inner_gamma.jl")
 include("space/norms.jl")
 include("space/dot_kernels.jl")
 
-# The families whose AST half reads the symbolic inner products follow inner.jl:
+# The families whose AST half reads the symbolic inner products follow inner_weights.jl:
 # interpolation's nodes extend `BilinearProduct`'s methods.
 include("operators/region_restriction.jl")
 include("operators/inner_weights.jl")

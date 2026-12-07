@@ -5,8 +5,8 @@
 #
 # A form on ghost spaces whose test closure reads only some padded rows (`polygon_spaces`
 # reads the interior nodes) walks only the points writing those rows. The points are held
-# line by line along axis 1, as ranges, so each region of the walk above (the interior box,
-# each boundary slab) is cut into pieces of whole ranges and each piece walked as the region
+# line by line along axis 1, as ranges, so each region of the walk in
+# bilinear_traversal.jl (the interior box, each boundary slab) is cut into pieces of whole ranges and each piece walked as the region
 # was: a test per range, none per point or entry. The recording and every replay cut the
 # same regions alike, so their entries still agree point by point.
 
@@ -49,7 +49,7 @@ end
 
 The part of the padded grid a form on ghost spaces walks: the points `points` whose stencil
 writes a row of `rows`, the padded rows its test closure reads, and the columns `cols` those
-points read (`_ghost_walk`, ghost_assembly.jl). `whole` when the closure reads every row, a
+points read (`_ghost_walk`, ghost_form_construction.jl). `whole` when the closure reads every row, a
 ghost box: the walk is then the plain one. `salt` tells a recording of this walk from one
 of the whole grid on one matrix (`_walk_stamp`). `starts` moves the fused matrix-free
 product's bands so that each holds as many walked points (`_walk_own`), and `bands[span]`

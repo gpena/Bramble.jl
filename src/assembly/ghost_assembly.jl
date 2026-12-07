@@ -49,8 +49,9 @@
 # `GhostCompositeLinearForm`, whose sides are `_CompositeClosure`s: the padded composite
 # `padded(C₁) × padded(C₂)` with the closure `(blockdiag(E₁, E₂), vcat(d₁, d₂))`, or, on a
 # `ConstrainedCompositeSpace`, the closure `constrained` stored. The reduction and the load
-# below run on it unchanged (`_AnyGhostBilinearForm`); `ghost_composite.jl` builds it and
-# holds its `dirichlet` rows and refusals. A type of its own keeps it out of the methods
+# (ghost_assembly_bilinear.jl, ghost_assembly_linear.jl) run on it unchanged
+# (`_AnyGhostBilinearForm`); `ghost_composite.jl` builds it and holds its `dirichlet` rows
+# and refusals. A type of its own keeps it out of the methods
 # other files define on `GhostBilinearForm`.
 #
 # Still refused with an `ArgumentError`: device backends, matrix types other than
@@ -248,7 +249,8 @@ struct GhostCompositeLinearForm{D, F <: LinearForm{D}, VT <: _CompositeClosure,
     F_pad::BT
 end
 
-# The forms the assembly below takes: on scalar ghost spaces or on composites of them.
+# The forms the assembly of ghost_assembly_bilinear.jl and ghost_assembly_linear.jl takes:
+# on scalar ghost spaces or on composites of them.
 const _AnyGhostBilinearForm = Union{GhostBilinearForm, GhostCompositeBilinearForm}
 const _AnyGhostLinearForm = Union{GhostLinearForm, GhostCompositeLinearForm}
 

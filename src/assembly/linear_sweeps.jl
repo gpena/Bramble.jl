@@ -33,7 +33,7 @@ Shared by the banded and the point-coloured sweep, so the two cannot drift apart
     return nothing
 end
 
-# One point of a right-hand-side sweep (`_sweep_coloured!`, bilinear_execution.jl):
+# One point of a right-hand-side sweep (`_sweep_coloured!`, bilinear_sweep.jl):
 # `_scatter_linear_point!` into `b` at `I`.
 struct _LinearPoint{B, S, M, L, K, A}
     b::B
@@ -100,7 +100,7 @@ end
 
 # Both sweep hooks take the parts `(sp, term, mesh_markers, α)` behind a `Ref` from their
 # `CpuPolyester` callers, for Enzyme's calling convention, as the replay hooks take theirs
-# (`_batch_bilinear_colour_replay!`, bilinear_execution.jl). These methods unwrap them; they
+# (`_batch_bilinear_colour_replay!`, bilinear_sweep.jl). These methods unwrap them; they
 # inline, so a plain call builds no `Ref` and allocates nothing.
 @inline function _batch_linear_band_sweep!(
         b, parts::Base.RefValue{<:Tuple}, ax, bidx, nbands, rest, lin_indices, offset
@@ -141,7 +141,7 @@ end
         offset, α)
 end
 
-# Every colour in turn (`_sweep_coloured!`, bilinear_execution.jl). `policy` is the
+# Every colour in turn (`_sweep_coloured!`, bilinear_sweep.jl). `policy` is the
 # *effective* policy (`_effective_parallel_policy(sp)`, computed once here): `CpuSerial` is
 # coerced to `CpuThreaded` since every call into this function is already on the
 # forced-threaded path (`_assemble_linear_parallel_core!`, entered from a non-`CpuSerial`

@@ -1,6 +1,6 @@
-# ghost_stencil_rules.jl: the stencil rules of a ghost mesh. The corner rule of a mixed
-# difference, the facet rule of a composite constrained as a whole, the walk over the terms
-# of an operand, the refusal of absent reads and `_GhostSpace`. They extend the evaluator of
+# ghost_stencil_rules.jl: the stencil rules of a ghost mesh: `_GhostSpace`, the corner rule
+# of a mixed difference, the facet rule of a composite constrained as a whole, the walk over
+# the terms of an operand and the refusal of absent reads. They extend the evaluator of
 # `stencil_eval.jl`, which keeps the fixed-length restricted taps.
 
 # --- The corner rule of a ghost mesh ------------------------------------------------- #
@@ -194,7 +194,7 @@ end
 # product's left argument, the side of the matrix columns (`_FacetExtrapolated`,
 # `_mark_mixed`): read at a ghost beyond a node of a marked facet, it is the quadratic
 # through its values at the three nodes inward along the normal, evaluated at the ghost
-# (`_one_sided_weights`, ghost_relations.jl), and elsewhere its own value. The centred
+# (`_one_sided_weights`, ghost_relation_rows.jl), and elsewhere its own value. The centred
 # difference across the facet then reads the derivative of that quadratic at the node,
 # second order on the non-uniform spacing, and no ghost of the facet, whichever of `A` and
 # `B` crosses it. The second differences and the relations read the closure's ghosts, and
@@ -453,9 +453,9 @@ end
     return iszero(compute_weight(op.inner, space, I, lin_idx))
 end
 
-# The absent-read check of a product at `I`, which the stencil walk above and the factored
-# walk (`_factored_product!`, `bilinear_traversal.jl`) both make before reading a factor.
-# Off a ghost space there is nothing to check, and the no-op infers once, not once per
+# The absent-read check of a product at one point, which the stencil walk of stencil_eval.jl
+# and the factored walk (`_factored_product!`, `bilinear_traversal.jl`) both make before
+# reading a factor. Off a ghost space there is nothing to check, and the no-op infers once, not once per
 # product type (21 instances of the 3D elasticity's first `assemble`, #855).
 Base.@nospecializeinfer @inline _check_product_reads(
     @nospecialize(op), @nospecialize(space), I, lin_idx::Int) = nothing

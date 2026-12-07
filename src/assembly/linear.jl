@@ -223,7 +223,7 @@ function form(Wₕ, f)
     _validate_form_expression(raw_ast, Val(D), Val(:linear))
     E = eltype(Wₕ)
     # Signs lowered and real coefficients made `Float64` where that keeps the bits, in one
-    # walk (bilinear.jl, #912).
+    # walk (ast/restricted_split.jl, #912).
     ast = _split_linear_sum(
         _normalise_scalars(
             simplify_ast(_resolve_surfaces_for_space(resolve_ast(raw_ast), Wₕ)),
@@ -345,7 +345,7 @@ end
 end
 
 # Whether the terms `ts` have weights of more than one type, each known. `E` comes as a
-# `Val` here and below (bilinear.jl, before `_needs_rewrite`).
+# `Val` here and below (ast/restricted_split.jl, before `_needs_rewrite`).
 @generated function _values_differ(ts::Tuple, ::Val{E}) where {E}
     values = Any[_type_weight(T, E) for T in fieldtypes(ts)]
     return all(isconcretetype, values) && !allequal(values)
@@ -411,7 +411,7 @@ end
 end
 @inline _walk_summands(op) = (op,)
 
-# The restricted summands of a linear form, as `_shape_bits` (bilinear.jl) counts an
+# The restricted summands of a linear form, as `_shape_bits` (ast/restricted_split.jl) counts an
 # operand's, over both sides of each product and every restriction wrapping a product.
 @inline _unit_bits(op::OperatorAdd) = _unit_bits(op.left_op) + _unit_bits(op.right_op)
 @inline _unit_bits(op::LinearProduct) = _shape_bits(op.left_op) + _shape_bits(op.right_op)
@@ -457,7 +457,7 @@ contract into an accumulator, sweep threaded. It is now written once
 here, and the three consumers differ only in what they do per leaf.
 
 Recursing the tree rather than flattening it into a vector of terms first avoids allocation
-(see `_summands` and `_visit_operator_add2` in assembly/stencil_eval.jl, and
+(see `_summands` and `_visit_operator_add2` in ast/traits.jl, and
 `_foldl_summands` there).
 =#
 

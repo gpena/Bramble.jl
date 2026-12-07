@@ -1,5 +1,5 @@
 # ghost_assembly_linear.jl: `assemble` of a linear ghost form alone and of the pair
-# `assemble(a, l)`, with the load `E_vᵀ (F_pad − A_pad d_u)`, and the paths it refuses. The
+# `(a, l)`, with the load `E_vᵀ (F_pad − A_pad d_u)`, and the paths it refuses. The
 # form types are in `ghost_assembly.jl`, the construction and lift maps in
 # `ghost_form_construction.jl`.
 
@@ -23,7 +23,7 @@ end
     eltype(l.test_space.E))
 
 # A `dirichlet` value can be richer than the load: a `ForwardDiff.Dual` or a complex number
-# against a `Float64` form. As `_dirichlet_probed_eltype` (linear.jl) does, each condition
+# against a `Float64` form. As `_dirichlet_probed_eltype` (form_eltype.jl) does, each condition
 # is probed on its label on the physical mesh of each leaf it binds (the mask
 # `_rows_conditions!` writes): its value at the first node and its inferred type, or its
 # value at every node where inference gives no concrete type (`_datum_eltype`). The load's
@@ -39,7 +39,7 @@ end
     return _leaves_probed_eltype(conditions(bcs), leaves, components, T, 1)
 end
 
-# The probe of `_conditions_probed_eltype` (linear.jl) on a ghost leaf: the physical mesh and
+# The probe of `_conditions_probed_eltype` (form_eltype.jl) on a ghost leaf: the physical mesh and
 # the nodes `_rows_conditions!` writes.
 @inline _probe_mesh(leaf::GhostGridSpace) = physical_mesh(mesh(leaf))
 @inline function _probe_mask(leaf::GhostGridSpace, label)

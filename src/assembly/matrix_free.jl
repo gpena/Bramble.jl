@@ -514,7 +514,7 @@ end
 # for an action sink, the gathered interior and the scattered shell (`_mf_walk!`). Under
 # a threaded policy whose form the fused sweep below cannot take (`_mf_plan` answered
 # `nothing`), it is the colour-banded sweep the threaded assembly runs
-# (`_sweep_bilinear!`, bilinear_execution.jl), with the action sink in place of a replay
+# (`_sweep_bilinear!`, bilinear_sweep.jl), with the action sink in place of a replay
 # target: two points swept at once never add into the same `y[row]`, because each colour
 # keeps them farther apart than their rows reach. `_sweep_bilinear!` takes its mechanism from
 # the walked leaf, as assembly does: `Threads.@threads` for a `CpuSerial` or `CpuThreaded`
@@ -525,7 +525,7 @@ end
 # threaded assembly's does (`_sweep_bilinear_serial!`).
 #
 # The colours are assembly's own, `_term_colour_strides(term)` (`_colour_strides` over the
-# term's row reach, computed without a heap vector, linear.jl), and a pair's take both terms'
+# term's row reach, computed without a heap vector, colouring.jl), and a pair's take both terms'
 # row reach, since its transposed entries land on the first term's columns.
 
 const _ActionTarget = Union{ActionSink, _PairActionSink}

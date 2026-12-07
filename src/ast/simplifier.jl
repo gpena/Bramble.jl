@@ -26,7 +26,7 @@ sweep, however large the subtree underneath it. The rules kept for speed:
     from is the identity, on a plain mesh only (a ghost mesh's layer is read through the
     clamped physical nodes, `_same_mesh_rule`). Which two meshes meet is known only once
     a block binds its leaves, so this pass keeps `πₕ(u)` in the stored tree and the
-    stencil decides (`_same_mesh_stencil`, operators/interpolation.jl): the point's own
+    stencil decides (`_same_mesh_stencil`, operators/interpolation_node.jl): the point's own
     column, weight one, no `locate_cell`, and a pattern without the other corners'
     explicit zeros. It is for `πₕ` written where two meshes may coincide (a form over the
     leaves of a composite space, some on one mesh, or two spaces sharing one); interpolating
@@ -190,7 +190,7 @@ const _ClassValue = Union{Nothing, _MixedComponents, _ComponentClass}
 @inline _class_index(::_ComponentClass{C}) where {C} = C
 @inline _class_index(k) = k
 
-# One method set over the side (`TestSide`/`TrialSide`, operators/interpolation.jl), mirroring
+# One method set over the side (`TestSide`/`TrialSide`, operators/interpolation_node.jl), mirroring
 # `_component_or_nothing`'s recursion; the two names below forward to it.
 @inline function _component_class(::TestSide, ::IndexedTestFunction{D, C}) where {D, C}
     return _ComponentClass{C}()
@@ -442,7 +442,7 @@ end
 
 # `local_stencil(::LinearProduct)` weights a source by the cell measure unless `_is_dirac`
 # holds for the whole source (`operators/inner.jl`, beside the other `_is_dirac` methods;
-# the wrapper method is in `assembly/stencil_eval.jl`). A sum of Dirac sources is a Dirac
+# the wrapper method is in `ast/structure.jl`). A sum of Dirac sources is a Dirac
 # source too; a sum mixing one with a smooth source is neither, and `simplify_ast` below
 # splits it at the top or rejects it under a wrapper. Both read the type alone.
 @inline _is_dirac(op::OperatorAdd) = _is_dirac(op.left_op) && _is_dirac(op.right_op)
@@ -460,7 +460,7 @@ end
 end
 
 # A point load has no surface measure to be integrated against, so `inner_Γ` refuses one
-# (gpena/Bramble.jl#1199). `_product` (operators/inner.jl) calls this for every surface
+# (gpena/Bramble.jl#1199). `_product` (operators/inner_builders.jl) calls this for every surface
 # weight. Every `inner_Γ` method that can take a dirac on the left also calls it first,
 # before it reads its markers, so a missing marker does not hide the dirac. It reads types
 # only.
@@ -721,7 +721,7 @@ end
 
 # `op` with every constant scale's scalar lowered in one walk: each sign `_MinusOne`
 # (ast.jl) left after `simplify_ast` stored as the `Int` `-1` it stands for, and, when `N`,
-# each loose scalar made a `Float64` (`_LooseScalar`, bilinear.jl, which decides `N`); every
+# each loose scalar made a `Float64` (`_LooseScalar`, scalar_normalise.jl, which decides `N`); every
 # other node as it was. `form` calls it on the simplified tree (`_normalise_scalars`), so
 # what assembles, checks symmetry, splits into Kronecker factors or prints holds the `Int`
 # `-1` and the sign never meets Base's arithmetic. A node whose scalars do not change comes

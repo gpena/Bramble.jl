@@ -1,9 +1,9 @@
 # ghost_relation_rows.jl
 
 # The rows of the boundary relations on the padded grid, one per eliminated ghost
-# (`_relation_rows`), the one-sided corner rows and `_assemble_relation`. The parsing of
-# the relations stays in ghost_relations.jl; the closure that solves these rows is in
-# ghost_closure_solve.jl.
+# (`_relation_rows`), the one-sided corner rows and `_assemble_relation`. The closure that
+# solves these rows is in ghost_closure_solve.jl. The parsing of the relations stays in
+# ghost_relations.jl.
 
 # --- The relation rows --------------------------------------------------------------- #
 
@@ -130,7 +130,7 @@ end
 
 # The weights at the nodes `x₀`, `x₁`, `x₂` of the quadratic through them, evaluated at `x`:
 # the one-sided second-order difference of a corner, as `_one_sided_corner!` applies them,
-# and the facet rule's extrapolation to a ghost (`_extrapolated`, stencil_eval.jl).
+# and the facet rule's extrapolation to a ghost (`_extrapolated`, ghost_stencil_rules.jl).
 @inline function _one_sided_weights(x, x₀, x₁, x₂)
     return ((x - x₁) * (x - x₂) / ((x₀ - x₁) * (x₀ - x₂)),
         (x - x₀) * (x - x₂) / ((x₁ - x₀) * (x₁ - x₂)),

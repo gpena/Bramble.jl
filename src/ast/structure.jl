@@ -2,7 +2,7 @@
 
 # What the AST passes share about the nodes that wrap one operand: the union that names them,
 # the queries that answer through the operand, and the rebuild around a new one. It follows
-# `operators/interpolation.jl`, whose `InterpolationNode` the union names, and precedes the
+# `operators/interpolation_node.jl`, whose `InterpolationNode` the union names, and precedes the
 # passes (component.jl, stencil_pattern.jl, simplifier.jl) and the assembly files that read it.
 
 # The trial function of a mixed difference on a composite constrained as a whole, read at a
@@ -36,7 +36,7 @@ component reads `right_op` alone, and `OperatorAdd` has to reconcile both sides.
 written out, as the nodes whose answers genuinely differ.
 
 The stencil nodes are a member as `StencilNode{D}`, not one by one: a method on
-`StencilNode` (`_widened`, bilinear.jl) must stay more specific than one on this union,
+`StencilNode` (`_widened`, restricted_split.jl) must stay more specific than one on this union,
 and a list of the eleven nodes outranks the abstract type (gpena/Bramble.jl#930).
 """
 const UnaryWrapper{D} = Union{
@@ -53,7 +53,7 @@ const UnaryWrapper{D} = Union{
 # types by hand (gpena/Bramble.jl#52).
 #
 # They live here and not beside their own ladders because `UnaryWrapper` names
-# `InterpolationNode`, which `operators/interpolation.jl` defines, so the union, and
+# `InterpolationNode`, which `operators/interpolation_node.jl` defines, so the union, and
 # anything dispatching on it, has to come after every operator file. The node-specific
 # overrides stay in their own files; `InterpolationNode` deviates from three of these and
 # says so there.

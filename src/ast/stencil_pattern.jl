@@ -76,7 +76,7 @@ end
 
 # The test side's reach. A linear product contracts the left factor away
 # (`multiply_stencils_linear` keeps only the right offsets). A bilinear product answers its
-# row reach only: its one caller, `_colour_strides` (`assembly/linear.jl`), needs rows
+# row reach only: its one caller, `_colour_strides` (`assembly/colouring.jl`), needs rows
 # alone, because two writes collide only if row and column both coincide. The full pattern
 # is `_coord_walk!`'s (`assembly/bilinear_pattern.jl`).
 stencil_offsets(op::Union{LinearProduct, BilinearProduct}) = stencil_offsets(op.right_op)
@@ -116,7 +116,7 @@ _stencil_margin(op::_LeafNode) = 0
 
 # A tapped node's own step is always exactly 1: every `_stencil_taps` entry across every
 # difference, average and jump is drawn from `{-1, 0, 1}` (the `_stencil_taps` methods in
-# `operators/difference.jl`, `average.jl` and `jump.jl`), so composing margin here is `+1`
+# `operators/difference_nodes.jl`, `average.jl` and `jump.jl`), so composing margin here is `+1`
 # regardless of which node it is -- the same fact `_reach` relies on to shift the offset
 # set by one tap.
 _stencil_margin(op::TappedNode) = _stencil_margin(op.inner_op) + 1
@@ -133,7 +133,7 @@ function _stencil_margin(op::Union{OperatorScale, GridFunctionScale, RegionRestr
 end
 
 # Names an absolute column on another mesh via `locate_cell`, never a grid-relative offset on
-# the mesh being walked -- see `stencil_offsets(::InterpolationNode)` in `operators/interpolation.jl`.
+# the mesh being walked -- see `stencil_offsets(::InterpolationNode)` in `operators/interpolation_node.jl`.
 _stencil_margin(op::InterpolationNode) = 0
 
 # The one place trial and test reach actually differ: `left_op` is what `off_u` (trial/column)

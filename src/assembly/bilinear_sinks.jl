@@ -222,9 +222,9 @@ end
 # `DiagonalReplaySink`/`Segment` built from it would allocate.
 #
 # `_sink_point!` does not derive a point's rank from `I` (that is an O(D) recompute of
-# `interior`'s per-axis strides on every call, gpena/Bramble.jl#290): `_visit_interior!`
-# (above) always walks this same `interior` in the same column-major order
-# (`for I in interior`), and a fresh sink is built once per `_replay_segment!` call with no
+# the walked box's per-axis strides on every call, gpena/Bramble.jl#290): `_visit_interior!`
+# (bilinear_traversal.jl) always walks this same box in the same column-major order, and a
+# fresh sink is built once per `_replay_segment!` call with no
 # concurrent access, so the rank a point gets is simply its 0-based position in that walk:
 # an incrementing counter on the sink, starting at `-1` so the first call lands on `0`.
 @inline _sink_needs_coordinates(::DiagonalReplaySink) = false

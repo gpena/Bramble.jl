@@ -1,21 +1,21 @@
 # bilinear_sweep.jl
 
 # The band-then-colour sweep (`_sweep_bilinear!` and its threaded and serial runners), the
-# `CpuPolyester` replay hooks, and the refill entry `_assemble_bilinear_cached!`. The
-# record/replay cache is in bilinear_execution.jl; the replay targets the sweep writes
-# through are in bilinear_replay_targets.jl.
+# `CpuPolyester` replay hooks, and the refill entry `_assemble_bilinear_cached!`.
+# The replay targets the sweep writes through are in bilinear_replay_targets.jl; the
+# record/replay cache is in bilinear_execution.jl.
 
 # --- One band-then-colour sweep, bilinear and linear -------------------------------- #
 #
 # A threaded sweep runs its assembly's per-point step over a band-then-colour walk of the
-# grid. The step is a functor, `_BilinearPoint` below and `_LinearPoint` (linear.jl) for a
+# grid. The step is a functor, `_BilinearPoint` below and `_LinearPoint` (linear_sweeps.jl) for a
 # right-hand side, so the walk (`_sweep_coloured!`) and its `Threads.@threads` loops
 # (`_static_band_colour!`, `_static_colour!` and their serial pairs) are written once. The
 # driver reaches them through `_sweep_bands!`/`_sweep_points!`, dispatched on the policy:
 # `CpuThreaded` and `CpuThreadTeams` hand the functor whole to their runners, and
 # `CpuPolyester` spreads it into its own `_batch_*` hooks, which keep their arguments
 # (`_sweep_band_colour!`/`_sweep_bilinear_colour!` here, `_sweep_linear_band_colour!` and
-# `_sweep_colour!` in linear.jl). The matrix-free product's batched target unwraps in
+# `_sweep_colour!` in linear_sweeps.jl). The matrix-free product's batched target unwraps in
 # matrix_free.jl.
 
 # One point of a bilinear sweep: `_sweep_point!` through `target` at `I`. `sp` is the walked

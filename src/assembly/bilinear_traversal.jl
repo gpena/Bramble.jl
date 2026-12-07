@@ -285,7 +285,7 @@ end
 # of each other. Off for a term that may restrict (a restriction's stencil length varies by
 # point) and an interpolating term (absolute rows or columns): each keeps the stencil walk.
 # On a ghost space each product makes the absent-read check its stencil method makes
-# (`_check_product_reads`, `stencil_eval.jl`), at the same points and before the same
+# (`_check_product_reads`, `ghost_stencil_rules.jl`), at the same points and before the same
 # reads, so a refused read throws on either walk (#876).
 
 # Whether `T` is products of factor stencils under constant or pointwise scales and sums,

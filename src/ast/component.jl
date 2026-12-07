@@ -160,7 +160,7 @@ end
 # with keywords dispatches only among the methods that declare keywords, so a method without
 # one is invisible to `innerₕ(uₕ, v; markers = m)`, which then fell back to the scalar
 # overload and the wrong answer above. `inner_Γ` gets its own method after the loop, with
-# the keyword untyped as in operators/inner.jl, since a bare `Symbol` is a valid label there.
+# the keyword untyped as in operators/inner_builders.jl, since a bare `Symbol` is a valid label there.
 #
 # `r` must not already name a component. `component(r, c)` re-indexes, so `innerₕ(fₕ, v(2))`
 # used to read as `Σ_c innerₕ(fₕ(c), v(c))`, every component, whatever `v(2)` asked for

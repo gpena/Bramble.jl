@@ -459,8 +459,8 @@ end
 # The rows of the ghost relation `op`, named `name`, on the facet `(a, b)` of the padded
 # composite `P`, tested against component `c`: the sum of one block per term of `op`, its
 # terms reading one component each (`_relation_terms`), as `_strain_pieces` keeps the terms
-# of `εₕ` apart (difference.jl). The facet is `(Val(d), Val(s))`, the axis and the side. A
-# term reading component `j` gives the block `(c, j)`, which is the term's matrix on one
+# of `εₕ` apart (operators/vector_calculus_forms.jl). The facet is `(Val(d), Val(s))`, the axis and the
+# side. A term reading component `j` gives the block `(c, j)`, which is the term's matrix on one
 # component's padded space, as every component of a padded composite has the same ghosts
 # and mesh (`_throw_composite_ghost_sets`).
 # The blocks' entries gather in `acc` and sum in one `sparse`, which drops the zeros; their

@@ -477,8 +477,9 @@ function _pc_form_nested(::Val{1})
 
     # A ghost space on a partial facet set, as the tutorials build it (Robin data on the
     # ghosted facet, the Dirichlet side left to `assemble`): the `dirichlet` keyword on a
-    # constrained space takes the row path of src/assembly/ghost_assembly.jl, which the
-    # `:boundary` sessions above do not (gpena/Bramble.jl#906). In 1D, where it reaches the
+    # constrained space takes the row path of src/assembly/ghost_assembly_bilinear.jl and
+    # ghost_assembly_linear.jl, which the `:boundary` sessions above do not
+    # (gpena/Bramble.jl#906). In 1D, where it reaches the
     # same methods as on the tutorials' `ghosts = (:xmax, :ymax)`.
     C = constrained(gridspace(Ωₕ; ghosts = (:xmax,)), u -> (:xmax => u + ∂ₙ(u) => 0.5,))
     a = form(C, C, (u, v) -> innerₕ(-1.0 * Δₕ(u), v))

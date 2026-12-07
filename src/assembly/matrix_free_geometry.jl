@@ -1,7 +1,8 @@
 # matrix_free_geometry.jl
 
-# The cached per-axis geometry (`_MFGeometry`), the separable terms and the line weights,
-# split out of `matrix_free.jl`. The gather in matrix_free_gather.jl reads them.
+# The cached per-axis geometry (`_MFGeometry`), the separable terms and the line weights.
+# The gather in matrix_free_gather.jl reads them.
+# Split out of `matrix_free.jl`.
 
 # --- The cached geometry ----------------------------------------------------------- #
 #

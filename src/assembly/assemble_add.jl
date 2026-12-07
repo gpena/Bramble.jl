@@ -63,7 +63,7 @@ parameter) without rebuilding anything.
 accumulate into the same `A` (a mass and a stiffness form, say, with different stencils),
 [`allocate_system_matrix`](@ref) against a form whose AST is their *sum* -- built once,
 for the pattern alone, never assembled itself -- gives a matrix wide enough for every
-piece: its coordinate walk (`_CoordSink`, `bilinear_traversal.jl`) takes the union of
+piece: its coordinate walk (`_CoordSink`, `bilinear_sinks.jl`) takes the union of
 every summand's entries, exactly what this needs. A missing entry raises an `ArgumentError`
 naming the term, exactly as [`assemble!`](@ref)'s own first call does; nothing is silently
 dropped or reallocated. An `A` whose size is not `(ndofs(test_space(a)),

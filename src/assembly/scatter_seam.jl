@@ -307,12 +307,12 @@ end
     return A
 end
 
-# `_effective_parallel_policy` (`linear_algebra.jl`) coerces `CpuSerial` to `CpuThreaded` so
+# `_effective_parallel_policy` (`utils/threading.jl`) coerces `CpuSerial` to `CpuThreaded` so
 # a forced-threaded sweep always threads; it has no answer for a `GpuPolicy` backend, which
 # reaches it because `_assemble_bilinear!` (`bilinear.jl`) sends anything that is not
 # `CpuSerial` down the same forced-parallel path. The band-coloured sweep itself is already
 # matrix-type generic: it reaches storage only through `_scatter_position`/`_scatter_add!`
-# above, and launches through `_sweep_bands!`/`_sweep_points!` (`bilinear_execution.jl`),
+# above, and launches through `_sweep_bands!`/`_sweep_points!` (`bilinear_sweep.jl`),
 # whose `CpuThreaded` methods hand the point functor to the `Threads.@threads` runners
 # (`CpuPolyester` alone spreads it into `_sweep_band_colour!`/`_sweep_bilinear_colour!`).
 # So a `GpuPolicy` backend, coerced to `CpuThreaded`, runs the exact same sweep as any CPU

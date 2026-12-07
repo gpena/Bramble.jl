@@ -364,7 +364,7 @@ end
 # --- The banded walk (#886) ------------------------------------------------------------- #
 #
 # Under a threaded policy the diagonal walk takes the fused product's band cut (`_mf_plan`,
-# matrix_free.jl): band `b` owns the rows of the last-axis slices `_band_range(1:len,
+# matrix_free_threaded.jl): band `b` owns the rows of the last-axis slices `_band_range(1:len,
 # nbands, b)` and walks every point that writes one of them, the core through the sink and
 # the rim through `_OwnedDiagonal`, which drops the rows other bands own (`_mf_visit_slab!`).
 # The slab walk visits the points in the whole-grid walk's order, so every row receives its
@@ -405,7 +405,7 @@ struct _DiagonalBand
     omax::Int
 end
 
-# One unit over one band, cut as `_mf_visit_band!` cuts it (matrix_free.jl), but always by
+# One unit over one band, cut as `_mf_visit_band!` cuts it (matrix_free_threaded.jl), but always by
 # the slab walk: a diagonal sink has no gathered interior.
 @inline function _mf_visit!(p::_DiagonalBand, s, term::TERM, sp, ro::Int, co::Int) where {TERM}
     dims = size(indices(mesh(sp)))

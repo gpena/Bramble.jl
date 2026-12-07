@@ -1,8 +1,8 @@
 # kronecker_apply.jl
 
-# Apply, `mul!`, `getindex`, `show` and sparse conversion for the Kronecker operator. The
-# type and its build are in `kronecker.jl`; the device factors and fused kernels these call
-# are in `kronecker_kernels.jl`.
+# Apply, `mul!`, `getindex`, `show` and sparse conversion for the Kronecker operator.
+# The device factors and fused kernels these call are in `kronecker_kernels.jl`; the type
+# and its build are in `kronecker.jl`.
 
 # A term's coefficient `α * c_t` in the operator's own float type when both are plain
 # floats: `_kron_coeff` is a `Float64`, which would put `Float32` host loops in `Float64`
@@ -22,8 +22,9 @@ end
 
 # The three-argument method below is the primitive; callers may pass any `AbstractVector`.
 #
-# `scratch` is accepted and ignored: the fused pass above needs no work vectors, so a serial
-# host `mul!` allocates nothing with or without it, and callers that pass one keep working.
+# `scratch` is accepted and ignored: the fused pass in kronecker_kernels.jl needs no work
+# vectors, so a serial host `mul!` allocates nothing with or without it, and callers that
+# pass one keep working.
 # Under `CpuPolyester` a warm product allocates nothing either: only plain arrays and isbits
 # values cross `@batch` (`_kron_host_raw`), so Polyester keeps its argument box on the stack.
 #

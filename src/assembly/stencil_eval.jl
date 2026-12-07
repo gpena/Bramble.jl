@@ -64,7 +64,8 @@ node's reach and its stencil cannot disagree -- they used to be spelled out twic
 @inline function local_stencil(
         op::TappedNode{D, Dim}, space, I::CartesianIndex{D}, markers, lin_idx::Int
 ) where {D, Dim}
-    # The corner rule of a ghost mesh (`_needs_onesided` below); `false` off a ghost mesh.
+    # The corner rule of a ghost mesh (`_needs_onesided`, ghost_stencil_rules.jl); `false`
+    # off a ghost mesh.
     _needs_onesided(op, mesh(space), I) &&
         return @noinline _onesided_mixed(op, space, I, markers, lin_idx)
     return _tapped_stencil(op, space, I, markers, lin_idx)
@@ -391,7 +392,7 @@ end
 # has one shape per combination of restricted summands' markers, and past two restricted
 # summands in one sum the compiler stops splitting. `form`, bilinear and linear alike,
 # therefore splits a product with more than two into products of at most two
-# (`_split_restricted_products`, bilinear.jl and linear.jl), each walked apart, and both
+# (`_split_restricted_products`, ast/restricted_split.jl), each walked apart, and both
 # paths assemble with 0 B. A product left whole, as it would split into more than 16 or
 # its constant scales keep several types, still boxes per point (gpena/Bramble.jl#727).
 #
@@ -488,7 +489,7 @@ resolve_ast(ops::NTuple{N, Any}) where {N} = map(resolve_ast, ops)
                         "the grid first, `Rₕ(W, f) * op`."))
 end
 
-# The two scaling wrappers' half of `_bind_interp_spaces` (operators/interpolation.jl),
+# The two scaling wrappers' half of `_bind_interp_spaces` (operators/interpolation_node.jl),
 # beside their `resolve_ast` because they are the same walk. `GridFunctionScale`'s thunk
 # form has already been evaluated by `resolve_ast` when binding runs, so one method covers
 # both. An `OperatorScale`'s scalar is carried across untouched.

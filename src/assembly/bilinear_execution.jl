@@ -236,7 +236,7 @@ _all_test_interp(op) = _has_test_interp(op)
 # coordinate walk), the replay (`_replay_bilinear_core!`, every fill) and the matrix-free
 # product (`_mf_apply_parts!`, matrix_free.jl), so segment `k` of the recording is unit `k`
 # of the replay by construction. A sum's terms are walked as `_summands(op)`
-# (`stencil_eval.jl`), not by recursing left/right, for the reason given there. Every walk
+# (`ast/traits.jl`), not by recursing left/right, for the reason given there. Every walk
 # method is `@noinline`, so each term's block loop stays its own method instance instead of
 # inlining into the walk (3D `innerₕ(εcₕ(u), εcₕ(v))`, first assemble: 13.0–13.5 s with the
 # barrier, 14.2–14.4 s without). One call per term per assembly is what it costs at run time.
