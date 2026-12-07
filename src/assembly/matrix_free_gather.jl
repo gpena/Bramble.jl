@@ -361,4 +361,3 @@ end
     @inbounds y[row] = ifelse(_mf_live(mask, row), yr + α * acc, yr)
     return nothing
 end
-

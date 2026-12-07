@@ -170,4 +170,3 @@ end
     b = @inbounds ev.a1[R[1] - o[1]] * ev.lc[_mf_first_at(offs, o, tr)]
     return _mf_signed(b, offs, Val(Dim))
 end
-

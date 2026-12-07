@@ -207,4 +207,3 @@ end
 @inline _visit_pieces!(visit::V, sink, term, wsp, mesh_markers, lin_indices,
     region::CartesianIndices, ::Nothing, row_offset::Int, col_offset::Int) where {V} = visit(
     sink, term, wsp, mesh_markers, lin_indices, region, row_offset, col_offset)
-

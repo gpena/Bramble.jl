@@ -267,4 +267,3 @@ function Base.show(io::IO, l::GhostLinearForm{D}) where {D}
     print(io, "GhostLinearForm{$(D)D}(", l.test_space, ")")
     return nothing
 end
-

@@ -332,4 +332,3 @@ function Bramble.fdm_factorize(K::KroneckerLinearOperator; dirichlet = nothing)
 end
 
 Bramble.fdm_factorize(::Bramble.KroneckerBlockOperator; dirichlet = nothing) = _throw_fdm_composite()
-

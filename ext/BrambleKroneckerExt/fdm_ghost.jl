@@ -84,4 +84,3 @@ function LinearAlgebra.ldiv!(y::AbstractVector, P::Bramble.FDMPreconditioner,
 end
 
 LinearAlgebra.ldiv!(P::Bramble.FDMPreconditioner, x::AbstractVector) = ldiv!(x, P, x)
-

@@ -529,4 +529,3 @@ end
     cache.has_pattern = false
     return nothing
 end
-

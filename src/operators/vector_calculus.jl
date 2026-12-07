@@ -850,4 +850,3 @@ function _strain_entry!(dest::NTuple{D, NTuple{D, VectorElement}}, uₕ, dir, op
     _strain_rows!(execution_policy(Wₕ), dest, comps, Ωₕ, npoints(Ωₕ, Tuple), dir, Val(D), Val(D))
     return dest
 end
-

@@ -623,4 +623,3 @@ function interpolation_matrix(
 
     return sparse(rows, cols, vals, ndest, nsrc)
 end
-

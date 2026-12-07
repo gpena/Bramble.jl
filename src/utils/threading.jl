@@ -704,5 +704,3 @@ end
     _batch_scatter_for!, mats, idxs, r[])
 @inline _batch_scatter_for!(mats::Tuple, idxs::AbstractArray, r::Base.RefValue) = _late(
     _batch_scatter_for!, mats, idxs, r[])
-
-

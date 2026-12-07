@@ -399,7 +399,6 @@ _check_space_components(ast, space, side_component, side) = _check_scalar_compon
     ast, side_component, side)
 _check_space_components(ast, ::CompositeGridSpace, side_component, side) = nothing
 
-
 # --- Mesh compatibility checks ------------------------------------------------------ #
 #
 # Shared by pattern discovery (`bilinear_pattern.jl`) and both execution strategies

@@ -865,4 +865,3 @@ end
 @inline function _launch_stencil_engine!(out, in_ref, h, dims, dir::CenteredStencil, dim_val)
     return _launch_difference_centered!(out, in_ref, h, dims, dir, dim_val)
 end
-

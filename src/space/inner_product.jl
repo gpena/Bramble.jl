@@ -56,7 +56,6 @@ vanishes under refinement, where the true boundary integral `∫_Γ u v ds` give
 mesh-independent. See `inner_Γ` below (gpena/Bramble.jl#157).
 =#
 
-
 """
     innerₕ(uₕ::VectorElement, vₕ::VectorElement; markers = ()) -> Number
 
@@ -145,12 +144,9 @@ end
     )
 end
 
-
-
 ################################################################################
 #                    Discrete Modified L² Inner Product                        #
 ################################################################################
-
 
 """
     inner₊(uₕ::VectorElement, vₕ::VectorElement, ::Val{S}; markers = ()) -> Number
@@ -568,4 +564,3 @@ itself a scalar grid function and is accepted.
 """
 @generated inner₊(uₕ, vₕ) = :($(_generate_inner_plus_body(uₕ, vₕ, :sum)))
 @generated inner₊(uₕ, vₕ, ::Type{Tuple}) = :($(_generate_inner_plus_body(uₕ, vₕ, :tuple)))
-

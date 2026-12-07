@@ -391,4 +391,3 @@ function Bramble.fdm_preconditioner(a::Union{BilinearForm, Bramble.GhostBilinear
     f = _fdm_factorize(K, dirichlet; precond = true)
     return Bramble.FDMPreconditioner{eltype(K), typeof(f)}(f)
 end
-

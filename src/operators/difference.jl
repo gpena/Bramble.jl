@@ -328,4 +328,3 @@ end
 @inline forward_star_difference(Wₕ::AbstractSpaceType, dim_val::Val) = forward_star_difference(mesh(Wₕ), dim_val)
 @inline centered_difference(Wₕ::AbstractSpaceType, dim_val::Val) = centered_difference(mesh(Wₕ), dim_val)
 @inline cross_weighted_difference(Wₕ::AbstractSpaceType, dim_val::Val) = cross_weighted_difference(mesh(Wₕ), dim_val)
-

@@ -411,4 +411,3 @@ function _fdm_recorded(res, fs::Vector{NTuple{D, SparseMatrixCSC{T, Int}}},
     return M, A, c_m, symmetric,
     _FDMRecipe{T, D}(on_all, proportional, mass, neg, zeros(T, nterms))
 end
-

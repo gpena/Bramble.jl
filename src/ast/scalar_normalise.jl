@@ -105,4 +105,3 @@ precompile(_type_float64_values, (Any,))
 @inline _normalise_scalars(ast, ::Type{E}) where {E} = _lower_scalars(
     ast, Val(_normalisable(ast, Val(E))::Bool))
 @inline _lowered_scalar(c::_LooseScalar, ::Val{true}) = Float64(c)
-

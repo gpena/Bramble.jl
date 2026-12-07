@@ -482,4 +482,3 @@ function _schur_solve!(y::Vector, f::_SchurFactorization, k::Int, off::Int, α, 
     end
     return y
 end
-

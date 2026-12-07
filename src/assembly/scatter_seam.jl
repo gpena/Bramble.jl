@@ -319,4 +319,3 @@ end
 # one: coloring already keeps two concurrently-swept points from writing the same row,
 # which is the only safety property either side of this seam needs.
 @inline _coerce_serial_to_threaded(::GpuPolicy) = CpuThreaded()
-

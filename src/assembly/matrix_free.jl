@@ -626,4 +626,3 @@ end
         Ref(s), Ref((sp, term, mesh_markers)), idxs, lin_indices, row_offset, col_offset
     )
 end
-

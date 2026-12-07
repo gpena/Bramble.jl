@@ -318,4 +318,3 @@ function symmetrize!(A::AbstractMatrix, F::AbstractVector, Wₕ::GhostGridSpace,
     _check_rows(Wₕ.rows, (Wₕ,), labels)
     return _rows_symmetrize!(A, F, physical_mesh(mesh(Wₕ)), Wₕ.rows, labels)
 end
-

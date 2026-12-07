@@ -742,6 +742,3 @@ end
     _check_point_bounds(Ωₕ, idx)
     return _apply_hs_logic(half_spacing(Ωₕ, idx))
 end
-
-
-

@@ -91,7 +91,6 @@ end
     )
 end
 
-
 # A tap reaching a tapped node over a restriction (`D̽ₓ(D̽ᵧ(restrict_to(:l, v)))`) re-evaluated
 # it at the neighbour, where the restriction's own tap 0 answers `()` or a full tuple by the
 # neighbour's marker; three such taps concatenate to more stencil shapes than inference
@@ -518,4 +517,3 @@ end
 # decorative -- this catch-all made every one of them redundant, since a node not listed
 # was never an error, only silently unresolved. Left as one line rather than nine.
 resolve_ast(op::Any) = op
-

@@ -231,4 +231,3 @@ function inner_Γ(left::LazyOp{D}, right::LazyOp{D}; markers = ()) where {D}
     _refuse_surface_dirac(left)
     return _product(InnerGamma{_label_set(markers)}(), left, right)
 end
-

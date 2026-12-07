@@ -405,4 +405,3 @@ function _kron_fused!(::DeviceLocality, y, K::KroneckerLinearOperator, x, cs::Tu
     _launch_kron_fused!(y, x, dims, strides, cs, facs, convert(eltype(y), β), iszero(β))
     return y
 end
-

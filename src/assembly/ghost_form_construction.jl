@@ -396,4 +396,3 @@ function _ghost_lift_map(be, A_pad::SparseMatrixCSC, support::AbstractVector{Boo
     return map(v -> copyto!(_backend_vector(be, eltype(v), length(v)), v),
         (_group_pointer(rows, size(A_pad, 1)), src[p], cols[p]))
 end
-

@@ -160,8 +160,6 @@ Return the resolved AST stored inside the linear form.
 """
 @inline resolve_form_ast(form::LinearForm) = form.ast
 
-
-
 """
     form(Wₕ, f) -> LinearForm
 
@@ -235,8 +233,6 @@ function form(Wₕ, f)
     return LinearForm{D, typeof(Wₕ), typeof(ast)}(Wₕ, ast)
 end
 
-
-
 # --- Assembly implementations ----------------------------------------------------- #
 
 # Nothing to do unless labels are provided. `dirichlet_conditions` defaults to `nothing`
@@ -303,7 +299,6 @@ function assemble(
     b = parent(element(space, T))
     return _assemble_linear!(b, form, form.ast, dirichlet, dirichlet_components)
 end
-
 
 # --- Helper cores for function barrier optimization ------------------------------- #
 
@@ -419,8 +414,6 @@ end
                                             _unit_bits(op.inner_op)
 @inline _unit_bits(op::UnaryWrapper) = _unit_bits(op.inner_op)
 @inline _unit_bits(op) = _shape_bits(op)
-
-
 
 # A term naming a component the space does not have used to contribute nothing, in silence:
 # the loops below match `target` against each leaf in turn, so a target past the end simply

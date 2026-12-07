@@ -653,4 +653,3 @@ function _kron_build(cache, be, dims::NTuple{D, Int}, leaves, block::String) whe
         terms, dims, prod(dims), policy, cache.Ω, cache.version)
     return K, reads_coef
 end
-

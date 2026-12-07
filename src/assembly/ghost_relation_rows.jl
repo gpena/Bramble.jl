@@ -191,4 +191,3 @@ function _assemble_relation(P::CompositeGridSpace{N},
         end
     end
 end
-

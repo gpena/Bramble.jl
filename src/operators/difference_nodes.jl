@@ -253,4 +253,3 @@ end
     b = I[Dim] == 1 ? zero(a) : c / h
     return (a, -(a + b), b)
 end
-
