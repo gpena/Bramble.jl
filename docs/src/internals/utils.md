@@ -23,7 +23,7 @@ Filter = x -> x ∉ (
     Bramble._batch_dot, Bramble._batch_dot_masked, Bramble._batch_run_bands!,
     Bramble._gpu_for!, Bramble._gpu_scatter_for!
 )
-Pages = ["utils/linear_algebra.jl", ]
+Pages = ["utils/threading.jl", "utils/marked_indices.jl", "space/dot_kernels.jl", ]
 ```
 
 ## The `CpuPolyester` sweep hooks
@@ -35,7 +35,7 @@ Filter = x -> x in (
     Bramble._batch_for!, Bramble._batch_axis_for!, Bramble._batch_scatter_for!,
     Bramble._batch_dot, Bramble._batch_dot_masked, Bramble._batch_run_bands!
 )
-Pages = ["utils/linear_algebra.jl", ]
+Pages = ["utils/threading.jl", "space/dot_kernels.jl", ]
 ```
 
 ## The `GpuPolicy` sweep hooks
@@ -44,7 +44,7 @@ Pages = ["utils/linear_algebra.jl", ]
 Modules = [Bramble]
 Public = false
 Filter = x -> x in (Bramble._gpu_for!, Bramble._gpu_scatter_for!)
-Pages = ["utils/linear_algebra.jl", ]
+Pages = ["utils/threading.jl", ]
 ```
 
 ## The `@batch` split

@@ -24,7 +24,7 @@ include("api.jl")
 # --- Submodule Includes ---
 include("utils/backend.jl")
 include("utils/device_kernels.jl")
-include("utils/linear_algebra.jl")
+include("utils/threading.jl")
 include("utils/marked_indices.jl")
 include("utils/team.jl")
 include("utils/backend_profile.jl")
