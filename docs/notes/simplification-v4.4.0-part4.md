@@ -447,14 +447,14 @@ package, six alternating launches per tree.
 |---|---|---|
 | `using Bramble`, ms | 549.2 (542.9-556.0) | 553.0 (541.6-559.0) |
 | `using Polyester` after Bramble, ms | 122.7 (121.7-126.7) | 123.2 (121.7-128.4) |
-| `using ThreadTeams` after Bramble, ms | 54.6 (53.6-55.1) | **88.2 (86.2-91.6)** |
+| `using ThreadTeams` after Bramble, ms | 54.6 (53.6-55.1) | 88.2 (86.2-91.6) |
 | `using Kronecker` after Bramble, ms | 104.2 (101.7-107.0) | 104.4 (101.6-108.7) |
 | `Bramble` precompile, s | 43.3, 42.4 | 42.4, 42.6 |
-| `BrambleThreadTeamsExt` precompile, s | 18.3, 18.2 | **28.8, 28.7** |
+| `BrambleThreadTeamsExt` precompile, s | 18.3, 18.2 | 28.8, 28.7 |
 | `BramblePolyesterExt` precompile, s | 42.8, 42.9 | 43.6, 43.6 |
 | `BrambleKroneckerExt` precompile, s | 7.9, 7.8 | 7.8, 7.8 |
 | `Bramble` image, MB | 144.1 | 144.1 |
-| `BrambleThreadTeamsExt` image, MB | 42.8 | **70.5** |
+| `BrambleThreadTeamsExt` image, MB | 42.8 | 70.5 |
 | `BramblePolyesterExt` image, MB | 90.0 | 90.2 |
 | `BrambleKroneckerExt` image, MB | 15.4 to 15.5 | 15.3 to 15.4 |
 

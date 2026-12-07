@@ -433,7 +433,7 @@ over the four closures:
 
 ## Recommendation
 
-**Merge, and keep no slots.** Send whole kernels through the erased payload with the
+Merge, and keep no slots. Send whole kernels through the erased payload with the
 prototype's encoder (declared types, addresses for references, `_U` for isbits unions) and
 its per-index sweeps. Delete the slot table and every whole-kernel runner. In the same
 change, point the Enzyme rules' eight `pe._handed` calls at a local `_handed` that passes
@@ -448,7 +448,7 @@ bare closure, with or without the merge. The merge has two costs. Masked `Rₕ!`
 And the first `CpuPolyester` call of a session with a closure over an array takes 1.7 to
 5.4 ms longer.
 
-**Interrupts: (a), defer the signal across the join, on every `@batch` loop in the file.**
+Interrupts: (a), defer the signal across the join, on every `@batch` loop in the file.
 Use the bare `sigatomic_begin`/`sigatomic_end` pair around the guarded loops and
 `Base.disable_sigint` around the unguarded ones. `_handed`'s retirement goes with the slots.
 Today the outcome depends on where the signal lands. In the join, Polyester's worker stays

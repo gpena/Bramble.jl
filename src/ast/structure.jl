@@ -19,21 +19,21 @@ end
 
 The AST nodes that wrap exactly one operand in an `inner_op` field.
 
-Fourteen node types, and the reason they are worth naming together: a query about a term
-usually has the same answer for a wrapper as for the operand inside it, so each such query
-used to be registered against all fourteen by hand -- one line apiece, per query
-(gpena/Bramble.jl#52). A query that forgot one inherited a fallback instead, and every
-fallback in this family is a plausible wrong answer rather than an error:
-`test_component_or_nothing` answering `nothing` sends a term to every block.
+Fourteen node types share this shape. A query about a term usually has the same answer
+for a wrapper as for the operand inside it, so each such query used to be registered
+against all fourteen by hand, one line apiece per query (gpena/Bramble.jl#52). A query that
+forgot one inherited a fallback instead, and every fallback in this family is a plausible
+wrong answer, not an error: `test_component_or_nothing` answering `nothing` sends a term
+to every block.
 
-Written as a union of concrete types rather than reached through a generic child accessor,
-deliberately. Dispatch resolves it at compile time and each method still reads `op.inner_op`
-directly, so nothing on the assembly path pays for the generality.
+The union lists concrete types, and no generic child accessor reaches them. Dispatch
+resolves it at compile time and each method still reads `op.inner_op` directly, so nothing
+on the assembly path pays for the generality.
 
 Products and sums are not members. `BilinearProduct` and `LinearProduct` hold two operands
-with different roles -- trial on the left, test on the right -- so a query about the test
+with different roles (trial on the left, test on the right), so a query about the test
 component reads `right_op` alone, and `OperatorAdd` has to reconcile both sides. Those stay
-written out, which is the point: what is left explicit is what genuinely differs.
+written out, as the nodes whose answers genuinely differ.
 
 The stencil nodes are a member as `StencilNode{D}`, not one by one: a method on
 `StencilNode` (`_widened`, bilinear.jl) must stay more specific than one on this union,
@@ -52,17 +52,17 @@ const UnaryWrapper{D} = Union{
 # each, where every one of these was previously registered against all fourteen wrapper
 # types by hand (gpena/Bramble.jl#52).
 #
-# They live here rather than beside their own ladders because `UnaryWrapper` names
-# `InterpolationNode`, which `operators/interpolation.jl` defines -- so the union, and
+# They live here and not beside their own ladders because `UnaryWrapper` names
+# `InterpolationNode`, which `operators/interpolation.jl` defines, so the union, and
 # anything dispatching on it, has to come after every operator file. The node-specific
 # overrides stay in their own files; `InterpolationNode` deviates from three of these and
 # says so there.
 #
-# Two of these override a fallback declared on the *abstract* type rather than filling a
+# Two of these override a fallback declared on the abstract type instead of filling a
 # gap: `stencil_shift_trait(::LazyOp)` answers translation-invariant and
 # `_all_interpolated(side, ::LazyOp)` answers false, so a wrapper reaching either default
-# is a wrong answer, not a missing one. That is the shape of mistake this collapse is meant
-# to make impossible: there is now one method to get right per query, not fourteen.
+# gets a wrong answer, not a missing one. Each query now has one method to get right
+# instead of fourteen.
 stencil_shift_trait(op::UnaryWrapper) = stencil_shift_trait(op.inner_op)
 _all_interpolated(side::_InterpSide, op::UnaryWrapper) = _all_interpolated(side, op.inner_op)
 _has_interp(side::_InterpSide, op::UnaryWrapper) = _has_interp(side, op.inner_op)
