@@ -59,7 +59,7 @@ abstract type TappedNode{D, Dim, OpType <: LazyOp{D}} <: StencilNode{D, Dim, OpT
 abstract type _DifferenceNode{D, Dim, OpType <: LazyOp{D}} <: TappedNode{D, Dim, OpType} end
 
 # The three averages and the jump, which a restricted product keeps whole when both sides
-# are restricted (`_summands_of`, bilinear.jl). The jump is no average, but it is kept whole
+# are restricted (`_summands_of`, ast/restricted_split.jl). The jump is no average, but it is kept whole
 # the same way, so it sits with them.
 abstract type _AverageJumpNode{D, Dim, OpType <: LazyOp{D}} <: TappedNode{D, Dim, OpType} end
 
@@ -160,7 +160,7 @@ end
 
 Returns the expression defining `_bind_interp_spaces` for one node family.
 
-The interpolation binding pass (`operators/interpolation.jl`) walks a term the way
+The interpolation binding pass (`operators/interpolation_node.jl`) walks a term the way
 `resolve_ast` does, and a directional node's share of that walk is the same line per family
 as its `resolve_ast`: rebuild with the bound operand inside.
 """

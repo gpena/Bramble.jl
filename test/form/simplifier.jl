@@ -1177,7 +1177,7 @@ end
 end
 
 # The `same_mesh` rule of gpena/Bramble.jl#771 (`_same_mesh_stencil`,
-# operators/interpolation.jl) acts in the stencil, after this pass: `πₕ(u)` stays in the
+# operators/interpolation_node.jl) acts in the stencil, after this pass: `πₕ(u)` stays in the
 # stored tree, which is the same tree, of the same type, whether or not the two spaces
 # share a mesh. Its matrices are tested in test/form/interpolation_operator.jl.
 _rt_interp(W1, W2) = form(W1, W2, (u, v) -> innerₕ(πₕ(u), v) + inner₊ₓ(D₋ₓ(πₕ(u)), D₋ₓ(v)))

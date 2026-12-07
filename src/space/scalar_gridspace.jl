@@ -15,9 +15,9 @@ for the same larger set twice in a hot loop.
 
 A linear `getindex` converts to a `CartesianIndex` first (one division per axis); a caller
 that already holds the `CartesianIndex` -- an assembly loop over `local_stencil`, for
-instance -- should use it directly and skip that cost. `src/space/inner_product.jl`'s
+instance -- should use it directly and skip that cost. `src/space/dot_kernels.jl`'s
 `_dot`/`_dot_masked` do this for every weight family alike, and so does
-`src/operators/inner.jl`'s `compute_weight` for `InnerH`, `InnerPlus{Dim}` and
+`src/operators/inner_weights.jl`'s `compute_weight` for `InnerH`, `InnerPlus{Dim}` and
 `InnerPlusSet` (`|S| ≥ 2`): a symbolic `innerₕ`/`inner₊ₓ`/etc. term inside a form reads its
 weight by the `CartesianIndex` the assembly loop already holds, with no division per point
 (gpena/Bramble.jl#428).
@@ -52,7 +52,7 @@ end
 #
 # The `locality(VT)` check (gpena/Bramble.jl#310) guards against scalar-indexing a
 # device-backed factor: every legitimate device path around `SeparableWeights`
-# (`_dot`/`_dot_masked`'s `DeviceLocality`/`GpuPolicy` methods, `src/space/inner_product.jl`)
+# (`_dot`/`_dot_masked`'s `DeviceLocality`/`GpuPolicy` methods, `src/space/dot_kernels.jl`)
 # already reaches the factors through `_separable_weights_full`'s broadcast instead of this
 # `getindex`, so nothing correct is lost by refusing it here -- only the bare
 # `GPUArraysCore.ScalarIndexingDisallowed` this would otherwise hit, one call deeper and with
@@ -452,7 +452,7 @@ end
     return _weights_val(weights(Wₕ), Wₕ, Val(S), Val(length(S)))
 end
 
-# The per-point reads of an assembly walk (`compute_weight`, `operators/inner.jl`): the same
+# The per-point reads of an assembly walk (`compute_weight`, `operators/inner_weights.jl`): the same
 # families as `weights` above, read from `Wₕ`'s stored `SpaceWeights` with no staleness
 # check. The walk checks once, where it starts (`_bind_walk`, `assembly/block_extract.jl`),
 # so the check is not repeated at every point of every product term (gpena/Bramble.jl#437).
@@ -512,7 +512,7 @@ end
 # `inner₊*` node, and through `spacing`/`forward_spacing`
 # (`mesh(space)`, `mesh/mesh1d.jl`) for a difference/average/jump node
 # (`operators/difference.jl` and siblings). Both scalar-index a device array. Every host
-# caller reads those accessors (`operators/inner.jl`, `operators/difference.jl`,
+# caller reads those accessors (`operators/inner_weights.jl`, `operators/difference_engine.jl`,
 # `mesh/mesh1d.jl`) one point at a time, so the fix happens once, at the pattern walk's own
 # call site, instead of inside either accessor.
 #

@@ -35,7 +35,7 @@ path = "src/precompile/*_sessions.jl"
 reason = "The session functions are called only by the precompile workload, while precompiling."
 
 [[exempt_function]]
-path = "src/assembly/bilinear_traversal.jl"
+path = "src/assembly/scatter_seam.jl"
 functions = ["_scatter_position_mirror", "_scatter_add_mirror!"]
 reason = "device-only: runs only on device-resident (Metal) data; no Metal backend is in the test environment."
 
@@ -45,12 +45,12 @@ functions = ["_dirichlet_bc_device!", "_launch_dirichlet_rows_csr!"]
 reason = "device-only: launches a KernelAbstractions kernel or its no-KernelAbstractions fallback, reached only with a device backend; no KernelAbstractions or Metal backend is in the test environment."
 
 [[exempt_function]]
-path = "src/assembly/kronecker.jl"
+path = "src/assembly/kronecker_kernels.jl"
 functions = ["_kron_device_vector", "_kron_device_index", "_throw_kron_device_entry", "_launch_kron_fused!"]
 reason = "device-only: runs only on device-resident (Metal) data; no Metal backend is in the test environment."
 
 [[exempt_function]]
-path = "src/mesh/mesh1d.jl"
+path = "src/mesh/mesh1d_metrics.jl"
 functions = ["_throw_no_ka_mesh_kernel", "_launch_uniform_mesh1d_init!", "_launch_nonuniform_mesh1d_metrics!", "_launch_refine_indices!"]
 reason = "device-only: launches a KernelAbstractions kernel or its no-KernelAbstractions fallback, reached only with a device backend; no KernelAbstractions or Metal backend is in the test environment."
 
@@ -65,7 +65,7 @@ functions = ["_launch_cell_average!", "_device_project!"]
 reason = "device-only: launches a KernelAbstractions kernel or its no-KernelAbstractions fallback, reached only with a device backend; no KernelAbstractions or Metal backend is in the test environment."
 
 [[exempt_function]]
-path = "src/operators/difference.jl"
+path = "src/operators/difference_engine.jl"
 functions = ["_resolve_device_spacing", "_launch_difference_onesided!", "_launch_difference_centered!", "_launch_stencil_engine!"]
 reason = "device-only: launches a KernelAbstractions kernel or its no-KernelAbstractions fallback, reached only with a device backend; no KernelAbstractions or Metal backend is in the test environment."
 
@@ -90,8 +90,13 @@ functions = ["_alias_bang_expr", "_alias_expr", "_vectorial_expr", "_vectorial_i
 reason = "macro-expansion: the _*_expr helpers build code while the stencil macros expand, during load or precompilation, before coverage starts."
 
 [[exempt_function]]
-path = "src/space/inner_product.jl"
-functions = ["_transverse_weight_device", "_seminorm_sq_along_device", "_sum_dirs_device"]
+path = "src/space/norms.jl"
+functions = ["_seminorm_sq_along_device", "_sum_dirs_device"]
+reason = "device-only: runs only on device-resident (Metal) data; no Metal backend is in the test environment."
+
+[[exempt_function]]
+path = "src/space/inner_gamma.jl"
+functions = ["_transverse_weight_device"]
 reason = "device-only: runs only on device-resident (Metal) data; no Metal backend is in the test environment."
 
 [[exempt_function]]
@@ -109,11 +114,13 @@ reason = "device-only: runs only when the Metal extension is loaded but reports 
 # with (see the header of .github/scripts/coverage_floor.jl).
 
 [[exempt_function]]
-path = "src/mesh/mesh1d.jl"
-methods = [
-    "_nonuniform_mesh1d_metrics!(Ωₕ::_Mesh1DLike",
-    "_refine_indices_fill!(new_points::AbstractVector",
-]
+path = "src/mesh/mesh1d_metrics.jl"
+methods = ["_nonuniform_mesh1d_metrics!(Ωₕ::_Mesh1DLike"]
+reason = "device-only: each is the non-Array method a host Array never dispatches to, and each calls a _launch_* function; no KernelAbstractions or Metal backend is in the test environment."
+
+[[exempt_function]]
+path = "src/mesh/mesh1d_build.jl"
+methods = ["_refine_indices_fill!(new_points::AbstractVector"]
 reason = "device-only: each is the non-Array method a host Array never dispatches to, and each calls a _launch_* function; no KernelAbstractions or Metal backend is in the test environment."
 
 [[exempt_function]]
@@ -184,16 +191,20 @@ methods = ["_assemble_add_linear!(::DeviceLocality"]
 reason = "device-only: the ::DeviceLocality method accumulates into a device-resident vector through a host mirror; every host call dispatches to the HostLocality method."
 
 [[exempt_function]]
-path = "src/assembly/kronecker.jl"
+path = "src/assembly/kronecker_kernels.jl"
 methods = [
     "_kron_to_storage(::DeviceLocality, be, F::Diagonal",
     "_kron_to_storage(::DeviceLocality, be, F::SparseMatrixCSC",
     "_kron_entry(::Union{_KronDeviceDiagonal, _KronDeviceSparse}",
-    "_kron_as_sparse(::Union{_KronDeviceDiagonal, _KronDeviceSparse}",
     "_kron_raw(F::_KronDeviceDiagonal",
     "_kron_raw(F::_KronDeviceSparse",
     "_kron_fused!(::DeviceLocality",
 ]
+reason = "device-only: the ::DeviceLocality methods and the methods on the device-resident factor types _KronDeviceDiagonal and _KronDeviceSparse (built only by _kron_to_storage(::DeviceLocality, ...)) are reached only with a device backend; _kron_fused! also calls _launch_kron_fused!."
+
+[[exempt_function]]
+path = "src/assembly/kronecker_apply.jl"
+methods = ["_kron_as_sparse(::Union{_KronDeviceDiagonal, _KronDeviceSparse}"]
 reason = "device-only: the ::DeviceLocality methods and the methods on the device-resident factor types _KronDeviceDiagonal and _KronDeviceSparse (built only by _kron_to_storage(::DeviceLocality, ...)) are reached only with a device backend; _kron_fused! also calls _launch_kron_fused!."
 
 [[exempt_function]]
@@ -205,7 +216,7 @@ methods = [
 reason = "device-only: the ::DeviceLocality methods take a device-resident matrix (a host matrix dispatches to the HostLocality method), and _has_device_csr_mirror is asked only from them."
 
 [[exempt_function]]
-path = "src/assembly/bilinear_traversal.jl"
+path = "src/assembly/scatter_seam.jl"
 methods = [
     "_scatter_position(::DeviceLocality",
     "_scatter_add!(::DeviceLocality",
@@ -227,17 +238,21 @@ methods = [
 reason = "device-only: the ::DeviceLocality methods copy device-resident weights to the host (_host_space_weights is called only by them), the AbstractVector weight fills are the non-Array counterparts a host Array never dispatches to, and _throw_device_scalar_weights fires only for a device-backed factor."
 
 [[exempt_function]]
-path = "src/space/inner_product.jl"
+path = "src/space/inner_gamma.jl"
 methods = [
     "_surface_sum_dirs(Ωₕ, mask, ur, vr, u, dims, ::Val{0}",
     "_surface_sum_dirs(Ωₕ, mask, ur, vr, u, dims, ::Val{d}",
     "_boundary_face_sum(Ωₕ, ur, vr, u, ::Val{d}",
-    "_separable_weights_full(w::SeparableWeights",
 ]
 reason = "device-only: called only from the (DeviceLocality, GpuPolicy) _surface_sum, _dot and _dot_masked methods, which reduce device arrays by broadcast."
 
 [[exempt_function]]
-path = "src/utils/linear_algebra.jl"
+path = "src/space/dot_kernels.jl"
+methods = ["_separable_weights_full(w::SeparableWeights"]
+reason = "device-only: called only from the (DeviceLocality, GpuPolicy) _surface_sum, _dot and _dot_masked methods, which reduce device arrays by broadcast."
+
+[[exempt_function]]
+path = "src/utils/threading.jl"
 methods = [
     "_sweep_for!(::DeviceLocality, policy::GpuPolicy",
     "_sweep_scatter_for!(::DeviceLocality, policy::GpuPolicy",
@@ -257,7 +272,7 @@ reason = "device-only: the locality of a GPUArrays array type, reached only for 
 # `methods` entries below are one-line constant methods a test calls but Julia never counts.
 
 [[exempt_function]]
-path = "src/assembly/stencil_eval.jl"
+path = "src/ast/traits.jl"
 methods = [
     "is_symbolic(::_SymbolicNode) = true",
     "_is_source_only(::SourceFunction) = true",

@@ -7,7 +7,7 @@
 #         [--launches 6] [--samples 30] [--policies CpuSerial,CpuThreaded,...] \
 #         [--dims 2,3] [--out FILE]
 #
-# The host product (`_kron_fused!`, src/assembly/kronecker.jl) runs one grid line at a time
+# The host product (`_kron_fused!`, src/assembly/kronecker_kernels.jl) runs one grid line at a time
 # and applies each term's axis-1 factor with a line kernel. Which kernel a term reaches is
 # read off its factor types: the axis-1 factor (diagonal, tridiagonal sweep or CSC row
 # gather) and how many axes `e >= 2` have a sparse factor (none, one, several). The forms

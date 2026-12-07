@@ -167,7 +167,7 @@ end
 @testset "SeparableWeights, CpuThreaded (#288)" begin
     # S2.2: `_dot`/`_dot_masked(CpuThreaded(), u, w, v[, mask])` must reach the
     # `SeparableWeights` specialization of `_threaded_dot` and the `SeparableWeights` term of
-    # `_threaded_dot_masked` (`src/space/inner_product.jl`), which never read `w` through its
+    # `_threaded_dot_masked` (`src/space/dot_kernels.jl`), which never read `w` through its
     # linear `Int` `getindex` (an `O(D)` divrem per point, gpena/Bramble.jl#288) but walk
     # lines as the serial `SeparableWeights` kernel does. Checked against the
     # untouched serial kernels at rtol=1e-12, for dense, `BitVector`-masked and two-marker

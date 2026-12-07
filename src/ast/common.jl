@@ -367,7 +367,7 @@ end
 # value at the point: for neither does adding one to an offset produce what the neighbour
 # holds. Such a node has to be re-evaluated at the shifted point instead, which is what this
 # trait selects between. `stencil_shift_trait`'s ladder lives in
-# `operators/interpolation.jl`, after every node type it has to answer for exists:
+# `operators/interpolation_node.jl`, after every node type it has to answer for exists:
 # marking a source point-dependent there is also what a source-only subtree's own
 # contraction (`_contracted_left_stencil`, `operators/inner.jl`) reads its values through.
 #
@@ -607,7 +607,7 @@ end
 # Whether `op`'s stencil entries are offsets from the point it is evaluated at: neither a
 # source (a value) nor anything holding an interpolation (absolute columns or rows). Decided
 # by type alone, so the branch above folds away. The predicates live in
-# `operators/interpolation.jl` and `assembly/stencil_eval.jl`, which see every node type.
+# `operators/interpolation_node.jl` and `ast/traits.jl`, which see every node type.
 @inline _has_relative_offsets(op) = !(_is_source_only(op) || _has_trial_interp(op) || _has_test_interp(op))
 
 """
@@ -716,13 +716,13 @@ source_function(f, ::Val{D}) where {D} = SourceFunction{D, typeof(f)}(f)
 # a `SourceFunction` and stay live.
 #
 # One exception: the interpolant `πₕ(uₕ)`, whose function is a `GridInterpolant`
-# (operators/interpolation.jl, which holds its method), is left unsampled and read at every
+# (operators/interpolation_node.jl, which holds its method), is left unsampled and read at every
 # fill. Its values are `uₕ`'s, which a caller changes in place, and
 # only `interpolate_at` at fill time can see `uₕ`'s mesh move and refuse it; its type
 # depends on `uₕ`'s element type only, so it costs no recompilation either.
 #
 # The pass descends `OperatorAdd` here, and `LinearProduct` and every `UnaryWrapper`
-# (scales, differences, averages, jumps, shifts) in `assembly/linear.jl` (whose
+# (scales, differences, averages, jumps, shifts) in `assembly/form_lowering.jl` (whose
 # `_lower_sources_for_space` routes `LinearProduct`/`OperatorAdd` across a
 # `CompositeGridSpace`'s leaves), so `innerₕ(D₋ₓ(sf), v)` samples `sf` under the
 # difference. Two wrappers are left unchanged. A `RegionRestriction` keeps its
@@ -797,7 +797,7 @@ function _lower_sources(op::OperatorAdd, space)
     end
 end
 
-# `ShiftNode` (operators/shift.jl) and `LinearProduct` (operators/inner.jl) are
+# `ShiftNode` (operators/shift.jl) and `LinearProduct` (operators/inner_weights.jl) are
 # both included after this file, so their `_lower_sources` methods -- naming the type in the
-# signature, unlike everything above -- live in assembly/linear.jl instead (bramble-performance
+# signature, unlike everything above -- live in assembly/form_lowering.jl instead (bramble-performance
 # skill, "include-order rule").

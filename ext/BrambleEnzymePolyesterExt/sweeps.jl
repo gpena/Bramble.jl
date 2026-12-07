@@ -1,4 +1,4 @@
-# sweeps.jl: Enzyme rules for `_batch_for!` (src/utils/linear_algebra.jl), which writes
+# sweeps.jl: Enzyme rules for `_batch_for!` (src/utils/threading.jl), which writes
 # `v[i] = f(i)` for `i` in `idxs`, `f` a closure the caller passes, and for the hooks that
 # share its slab shape: `_batch_axis_for!` (a `CartesianIndices`), `_batch_scatter_for!`
 # (`mats[k][i] = g(i)[k]`, a tuple of destinations) and `_batch_broadcast!` (`v[i] = bc[i]`,

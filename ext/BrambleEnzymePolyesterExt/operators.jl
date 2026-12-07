@@ -1,7 +1,7 @@
 # operators.jl: Enzyme rules for the `CpuPolyester` operator products: the fused
-# matrix-free sweep (`_batch_mf_bands!`, src/assembly/matrix_free.jl) and the per-unit
+# matrix-free sweep (`_batch_mf_bands!`, src/assembly/matrix_free_threaded.jl) and the per-unit
 # bilinear replays it reaches with an action target, the Kronecker lines
-# (`_batch_kron_lines!`, src/assembly/kronecker.jl) and the compressed-row product
+# (`_batch_kron_lines!`, src/assembly/kronecker_kernels.jl) and the compressed-row product
 # (`_batch_csr_spmv!`, src/problems/semidiscrete_rhs.jl). Each computes a product linear in
 # its input `x` and in the operator's values.
 #

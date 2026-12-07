@@ -9,11 +9,10 @@
 #
 # One file per hook group:
 #
-# - `difference.jl`: the difference engine, `_run_bands!` over `_difference_band!`, a fixed
-#   kernel: a method of the `_batch_run_bands!` rule, counted under the key
-#   `_batch_difference_engine!` of the hook it replaced. Forward runs the engine on the
-#   tangents; reverse runs the gather-form `_difference_band_adjoint!`
-#   (src/operators/difference.jl).
+# - `difference.jl`: the difference engine (src/operators/difference_engine.jl), `_run_bands!`
+#   over `_difference_band!`, a fixed kernel: a method of the `_batch_run_bands!` rule,
+#   counted under the key `_batch_difference_engine!` of the hook it replaced. Forward runs
+#   the engine on the tangents; reverse runs the gather-form `_difference_band_adjoint!`.
 # - `sweeps.jl`: `_batch_for!`, a closure kernel. Each `@batch` task runs an Enzyme
 #   derivative of its slab, through a thunk built on the host.
 # - `engines.jl`: the average engines (`_run_bands!` over `_average_band!` and

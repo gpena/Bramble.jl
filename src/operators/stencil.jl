@@ -9,7 +9,7 @@
 
 The direction traits, argument checks, one-sided traversal and alias/docstring generators
 shared by the difference, average, jump and shift families and the inner products. The
-centered traversal and its three-point precondition stay in `difference.jl`.
+centered traversal and its three-point precondition stay in `difference_engine.jl`.
 =#
 
 # --- Direction traits -------------------------------------------------------------- #
@@ -18,7 +18,7 @@ struct Forward <: GridDirection end
 struct Backward <: GridDirection end
 # `D̃`: the forward traversal over the averaged spacing ``(h_i + h_{i+1})/2``. Its stencil
 # is `Forward()`'s; only `_compute_difference` reads the spacing differently, averaging the
-# two raw spacings itself, so the engines take the mesh's own spacings array (difference.jl).
+# two raw spacings itself, so the engines take the mesh's own spacings array (difference_engine.jl).
 struct Star <: GridDirection end
 
 # --- Argument validation shared by every operator ----------------------------------- #
@@ -208,7 +208,7 @@ end
 # The difference and the average walk the grid identically: one pass over the interior,
 # where every point has a neighbour along the stencil direction, and one over the single
 # boundary slice, where it does not. Only the per-point kernel differs, so the traversal
-# is written once here and both engines using it (difference.jl, average.jl) share it.
+# is written once here and both engines using it (difference_engine.jl, average.jl) share it.
 
 @inline _stencil_step(::Val{DIM}, ::Val{D}) where {DIM, D} = CartesianIndex(ntuple(i -> i == DIM ? 1 : 0, Val(D)))
 

@@ -2045,7 +2045,7 @@ end
         sol(x) = 1 + sin(pi * x[1]) * cos(pi * x[2])
         rhs(x) = 2 * pi^2 * sin(pi * x[1]) * cos(pi * x[2])
 
-        # Non-uniform (`false, false`): mesh1d.jl's `_generate_random_points!` draws from
+        # Non-uniform (`false, false`): mesh1d_points.jl's `_generate_random_points!` draws from
         # the global RNG, so an unseeded run's point placement differs run to run -- and
         # the norm bound below is a fixed threshold that an unlucky draw could miss.
         # Seeded so the test is reproducible, not just usually passing (see the identical
@@ -2090,7 +2090,7 @@ end
 # The matrix-type seam: `allocate_system_matrix`, `assemble`,
 # `assemble!` and `assemble_parallel!` read the matrix type from
 # `matrix_type(backend(test_space(form)))` rather than hardcoding `SparseMatrixCSC`,
-# reaching storage through `_scatter_position`/`_scatter_add!` (bilinear_traversal.jl),
+# reaching storage through `_scatter_position`/`_scatter_add!` (scatter_seam.jl),
 # `_allocate_from_pattern` (bilinear_pattern.jl) and `_zero_stored!` (bilinear.jl), each
 # with a `SparseMatrixCSC` method and a generic `AbstractMatrix` fallback. A dense
 # `Matrix{Float64}` backend exercises that fallback -- the positive control proving the

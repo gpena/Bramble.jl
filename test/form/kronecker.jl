@@ -740,7 +740,7 @@ end
             @test _kron_stale(() -> mul!(v, A, u, 0.5, 1.0))
             @test all(isnan, v)
             # `LinearAlgebra`'s `*` checks sizes before our `mul!` runs: it throws, but
-            # names the size mismatch (no `*` method of ours, see `kronecker.jl`).
+            # names the size mismatch (no `*` method of ours, see `kronecker_apply.jl`).
             @test_throws DimensionMismatch A * u
             @test _kron_stale(() -> A[m, m])
             @test !_kron_stale(() -> txt(A))

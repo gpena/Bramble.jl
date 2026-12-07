@@ -4,7 +4,7 @@
 #
 # The two average engines take `difference.jl`'s fixed-kernel route: methods of
 # `_batch_run_bands!`'s rule more specific in the kernel, which arrives behind a `Ref`
-# (src/utils/linear_algebra.jl), and its arguments. They count their entries under the key
+# (src/utils/threading.jl), and its arguments. They count their entries under the key
 # of the engine each replaced. Each writes `out = A in_ref` with `A` constant, one
 # `_average_band!`/`_centered_average_band!` per `@batch` band. Forward runs the same band
 # kernel on the tangents, every lane in each band.
@@ -53,7 +53,7 @@
 # spacing arrays passed as an argument reaches its arrays by reference.
 #
 # `_run_bands!` hands the kernel behind a `Ref`, and every argument that may mix arrays with
-# plain numbers behind a `Ref` of a `_BandArg` (src/utils/linear_algebra.jl), for the
+# plain numbers behind a `Ref` of a `_BandArg` (src/utils/threading.jl), for the
 # calling-convention reason `_sweep_for!` does; the task unwraps them (`_kernel`,
 # `_band_unbox`). Reverse hands the band thunks, by value as a `MixedDuplicated` whose
 # shadow is that `Ref`, the kernel and each `_BandArg` whose value mixes arrays with active

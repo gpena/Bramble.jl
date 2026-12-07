@@ -17,7 +17,7 @@
 # `Backend`s/meshes that nonetheless carry identical interior points: the
 # non-uniform 1D/nD mesh constructor draws random points, so `Random.seed!` is
 # called with the same seed immediately before each policy's `mesh(...)` call
-# (`src/mesh/mesh1d.jl`'s own `_generate_random_points!`, unarmed, reads
+# (`src/mesh/mesh1d_points.jl`'s own `_generate_random_points!`, unarmed, reads
 # straight off `Random.default_rng()` -- exactly what an ordinary
 # `Random.seed!(N)` call ahead of a non-uniform mesh build already controls
 # elsewhere in this repo's tests).

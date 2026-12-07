@@ -8,8 +8,8 @@
 #
 # `fdm_solve` solves a non-symmetric separable form (an advection term) through the
 # complex generalised Schur form `schur(complex(A_d), complex(M_d))` of each axis pair
-# (`_SchurFactorization`, `ext/BrambleKroneckerExt.jl`): unitary transforms and triangular
-# factors with no 2x2 blocks, then a Bartels-Stewart back substitution.
+# (`_SchurFactorization`, `ext/BrambleKroneckerExt/fdm_factorizations.jl`): unitary
+# transforms and triangular factors with no 2x2 blocks, then a Bartels-Stewart back substitution.
 # #443's premise is that fast diagonalisation through the non-symmetric eigendecomposition
 # `M_d \ A_d = V_d Λ_d V_d⁻¹` would formally apply but loses accuracy as advection
 # dominates, because the eigenvectors `V_d` grow ill-conditioned. The library never ships

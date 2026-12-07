@@ -13,7 +13,7 @@
 # four separate places, each with the same symptom (`MethodError: no method matching
 # Float64(::Dual)`), each time only on the AD path (bramble-verification §4).
 #
-# Folded over every leaf of every term (`_folded_eltype`, `linear.jl`, gpena/Bramble.jl#370),
+# Folded over every leaf of every term (`_folded_eltype`, `form_eltype.jl`, gpena/Bramble.jl#370),
 # never read from a stencil: no term's stencil is compiled for it, and a term that writes
 # nothing at one point still decides the type. An interpolation node carries no coefficient,
 # so its leaves need no binding first.
@@ -321,7 +321,7 @@ allocate_system_matrix(form::BilinearForm, ast = form.ast) = _allocate_walked(
 # The matrix of `form` over the points of `walk` (`_WalkRows`, a form on ghost spaces), or
 # of the whole grid (`nothing`). A cut walk's form keeps its recording on any policy: it is
 # refilled by the replay of the walk's points alone, serial or banded
-# (`_assemble_padded!`, ghost_assembly.jl).
+# (`_assemble_padded!`, ghost_assembly_bilinear.jl).
 function _allocate_walked(form::BilinearForm{D}, ast, walk) where {D}
     p = _form_coordinates(form.trial_space, form.test_space, ast, walk)
     MT = matrix_type(backend(form.test_space))

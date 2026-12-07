@@ -22,7 +22,7 @@
 # corner closes facet by facet (a joint block is singular for isotropic tractions). A form
 # on it reads the ghosts of a facet with a relation reading several components through its
 # mixed differences by extrapolation from the nodes inward (the facet rule of
-# stencil_eval.jl, `_with_facet_rule` below): through the relation's tangential difference,
+# ghost_stencil_rules.jl, `_with_facet_rule` below): through the relation's tangential difference,
 # they gave eigenvalues of negative real part on cells stretched across the facet. Beyond
 # the refusals below, it refuses data depending on time, the `dirichlet` rows and
 # `GhostVector`.
@@ -34,7 +34,7 @@
 #
 # Components from `polygon_spaces` (gpena/Bramble.jl#1162) pair with polygon spaces of the
 # same mesh, which ghost no facet, and each trial component is read in the reduction through
-# its own reach guard and conflict moves (`_exterior_moves`, ghost_assembly.jl), against the
+# its own reach guard and conflict moves (`_exterior_moves`, ghost_form_construction.jl), against the
 # rows of every test component, as on a scalar polygon form. Their test spaces are the test
 # side, their trial spaces the trial side (`form` refuses a trial space as a test side).
 # `a(u, v)` refuses a form reading a conflict node of a V-notch, as on the scalar form. Their

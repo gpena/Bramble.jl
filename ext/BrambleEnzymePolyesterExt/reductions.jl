@@ -1,7 +1,7 @@
 # reductions.jl: Enzyme rules for the `CpuPolyester` reductions `_batch_dot` and
-# `_batch_dot_masked` (ext/BramblePolyesterExt.jl), whose weight is a `SeparableWeights`. Each
-# rule takes `Duplicated` or `BatchDuplicated` arguments, the width from
-# `EnzymeRules.width(config)`.
+# `_batch_dot_masked` (ext/BramblePolyesterExt/batch_reductions.jl), whose weight is a
+# `SeparableWeights`. Each rule takes `Duplicated` or `BatchDuplicated` arguments, the width
+# from `EnzymeRules.width(config)`.
 #
 # The value is z = Σᵢ conj(uᵢ) wᵢ vᵢ over the indices the mask keeps (all of them without a
 # mask). Every derivative loop runs in `@batch` bands over the linear indices, and each band

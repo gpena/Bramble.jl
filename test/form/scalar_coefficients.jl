@@ -1,7 +1,7 @@
 module FormScalarCoefficientsTests
 
 # On a Float64 space a non-`Integer` real coefficient is converted once at `form` to a
-# `Float64` (`_normalise_scalars`, bilinear.jl, gpena/Bramble.jl#912), so `2.0f0`, `π`,
+# `Float64` (`_normalise_scalars`, scalar_normalise.jl, gpena/Bramble.jl#912), so `2.0f0`, `π`,
 # `1 // 2` and `2.0` give one AST type and compile `assemble` once. The matrices are pinned
 # bit for bit against the `Float64` spelling, which they matched before the conversion too.
 # Where converting would move a bit (a Float32 space, two scales meeting in one product)

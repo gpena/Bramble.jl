@@ -14,7 +14,7 @@ AST node representing a spatial restriction of an operator to a specific mesh re
 - `inner_op::OpType`: Underlying operator being restricted.
 - `zero_stencil::Z`: what the node answers outside its region: `nothing` for the empty
   stencil `()`, or, for a restricted source a `form` has probed (`_typed_restrictions`,
-  assembly/linear.jl), a zero stencil of the type the source has inside its region.
+  assembly/form_lowering.jl), a zero stencil of the type the source has inside its region.
 """
 struct RegionRestriction{D, RegionType, OpType <: LazyOp{D}, Z} <: LazyOp{D}
     region::RegionType

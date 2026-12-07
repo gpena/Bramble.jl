@@ -121,7 +121,7 @@ end
 # variants' own `_each_reaction_point`). A single marker is a `_MarkerWalk`: the mesh's own
 # stored mask, or the face a face name means, walked without the fresh `BitVector`
 # `index_in_marker` builds for it (gpena/Bramble.jl#1010); several
-# build the lazy `MarkedIndicesUnion` (utils/linear_algebra.jl) with the leaf offset
+# build the lazy `MarkedIndicesUnion` (utils/marked_indices.jl) with the leaf offset
 # instead of `_combined_mask`'s eager one (a fresh `copy` + `.|=` per call,
 # gpena/Bramble.jl#149) -- `reaction!`/`reaction_density!` must allocate zero bytes even with
 # several marker labels, which that eager union can't give. Both walks visit a point shared

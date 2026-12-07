@@ -55,7 +55,7 @@ neighbour gets 0. `nbands == 1` is the whole grid, which is the serial engine.
     return nothing
 end
 
-# Every CPU policy goes through `_run_bands!` (`utils/linear_algebra.jl`): the single band
+# Every CPU policy goes through `_run_bands!` (`utils/threading.jl`): the single band
 # serially, one band per thread under `CpuThreaded`, one per `@batch` task under
 # `CpuPolyester` through the generic `_batch_run_bands!` hook `BramblePolyesterExt` already
 # fills, so the shifts need no extension hook of their own.
@@ -408,7 +408,7 @@ function resolve_ast(op::ShiftNode{D, Dim}) where {D, Dim}
 end
 
 # `ShiftNode` carries a second field, so it writes its own binder rather than taking the one
-# `@node_family` generates (operators/interpolation.jl explains the pass).
+# `@node_family` generates (operators/interpolation_node.jl explains the pass).
 function _bind_interp_spaces(
         op::ShiftNode{D, Dim}, trial_leaf, test_leaf
 ) where {D, Dim}

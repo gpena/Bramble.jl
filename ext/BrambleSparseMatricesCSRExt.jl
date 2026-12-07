@@ -2,13 +2,13 @@
 #
 # Plugs `SparseMatricesCSR.jl`'s `SparseMatrixCSR{1,T,Int}` (the one-based variant, matching
 # Bramble's own indexing) into the matrix-type seam in `src/assembly/`:
-# `_scatter_position`, `_scatter_add!`, `_scatter_storage` (bilinear_traversal.jl),
+# `_scatter_position`, `_scatter_add!`, `_scatter_storage` (scatter_seam.jl),
 # `_allocate_from_pattern` (bilinear_pattern.jl) and `_zero_stored!` (bilinear.jl); and into
 # the Dirichlet/symmetrize fast paths `dirichlet_constraints.jl` already carries a
 # `SparseMatrixCSC` specialisation of beside its `AbstractMatrix` fallback.
 #
 # `assemble_parallel!` needs no method here. The band-coloured threaded sweep in
-# `bilinear_execution.jl` is typed `A::AbstractMatrix` and reaches storage only through
+# `bilinear_sweep.jl` is typed `A::AbstractMatrix` and reaches storage only through
 # `_scatter_position`, `_scatter_add!` and `_scatter_storage`, so a `SparseMatrixCSR`
 # threads through the three methods below like any other host matrix. A `CpuThreaded` or
 # `CpuPolyester` refill replays the form's recorded `nzval` positions into
@@ -108,7 +108,7 @@ function Bramble._allocate_from_pattern(
 end
 
 # The row-major mirror of `_scatter_position(A::SparseMatrixCSC, row, col)`
-# (bilinear_traversal.jl): the same scan with row and column swapped, so it hands the
+# (scatter_seam.jl): the same scan with row and column swapped, so it hands the
 # `rowptr`/`colval` pair to `Bramble._csc_position` instead of repeating it. That search
 # relies on `SparseMatrixCSR`'s own invariant that `colval` is sorted within each row
 # (guaranteed by how `_allocate_from_pattern` above builds it, through the same `sparse`

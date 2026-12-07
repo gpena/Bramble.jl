@@ -208,6 +208,9 @@ EnzymeRules.inactive(::typeof(Bramble._copy_markers), args...) = nothing
 
 # The `CpuThreaded` engine entries' rules, which `CpuThreadTeams`'s runners share.
 include("BrambleEnzymeExt/threaded.jl")
+include("BrambleEnzymeExt/threaded_tasks.jl")
+include("BrambleEnzymeExt/threaded_driver.jl")
+include("BrambleEnzymeExt/threaded_rules.jl")
 
 # The rules for `constrained`'s relations: their forms, the ghost blocks' dense solves and
 # the corner entries.

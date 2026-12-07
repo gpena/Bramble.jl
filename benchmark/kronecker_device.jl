@@ -7,13 +7,13 @@
 #         julia --threads=4 --project=benchmark benchmark/kronecker_device.jl
 #
 # S4.1/S4.2 gave `KroneckerLinearOperator`'s `mul!` and `fdm_solve` a device path
-# (`src/assembly/kronecker.jl`, `ext/BrambleKroneckerExt.jl`): a device-backed `K` moves its
-# factors to device storage once and runs sum factorisation with no host round-trip between
-# axes. This file measures whether that device path actually beats the host Kronecker path
-# for the two sizes #323's own hand-rolled matrix-free CG loop measured -- 2D 3000x3000 and
-# 3D 200x200x200 (no 1D case: a 1D form has nothing to factor, `is_separable` requires
-# `D >= 2`) -- and reports it back-to-back as a Host/Metal ratio, not a bare absolute, per
-# `bramble-benchmarks` §1 and the issue's own acceptance criterion.
+# (`src/assembly/kronecker_apply.jl`, `ext/BrambleKroneckerExt/fdm_solve.jl`): a
+# device-backed `K` moves its factors to device storage once and runs sum factorisation with
+# no host round-trip between axes. This file measures whether that device path actually
+# beats the host Kronecker path for the two sizes #323's own hand-rolled matrix-free CG loop
+# measured -- 2D 3000x3000 and 3D 200x200x200 (no 1D case: a 1D form has nothing to factor,
+# `is_separable` requires `D >= 2`) -- and reports it back-to-back as a Host/Metal ratio,
+# not a bare absolute, per `bramble-benchmarks` §1 and the issue's own acceptance criterion.
 #
 # #323's hand-rolled figures (quoted from the issue, not reproduced here -- that loop calls
 # `Δₕ!` directly, bypassing the forms API and this operator entirely):
@@ -35,14 +35,14 @@
 #       reductions, three in-place broadcasts per iteration, matching #323's own shape;
 #   (c) `fdm_solve(a, F)` total, plus the host eigendecomposition's own share isolated
 #       separately (see `_eig_ms` below) -- `_fdm_eigendecompose`
-#       (`ext/BrambleKroneckerExt.jl`) is a host LAPACK call every `fdm_solve` invocation,
-#       device-backed or not, and at 2D's 3000x3000 that O(n_d^3) dense generalised
-#       eigenproblem (n_d = 3000 per axis) is not necessarily negligible next to the device
-#       mode-contraction it feeds.
+#       (`ext/BrambleKroneckerExt/fdm_factorizations.jl`) is a host LAPACK call every
+#       `fdm_solve` invocation, device-backed or not, and at 2D's 3000x3000 that O(n_d^3)
+#       dense generalised eigenproblem (n_d = 3000 per axis) is not necessarily negligible
+#       next to the device mode-contraction it feeds.
 #
 # `_eig_ms` is not literally instrumented inside `fdm_solve` (its eigendecomposition is
-# `ext/BrambleKroneckerExt.jl`'s own internal `_fdm_eigendecompose`, not an exported name);
-# it instead redoes the identical computation through the public API
+# `ext/BrambleKroneckerExt/fdm_factorizations.jl`'s own internal `_fdm_eigendecompose`, not
+# an exported name); it instead redoes the identical computation through the public API
 # (`weights(Wd, Bramble.Innerh())`, `assemble(form(Wd, Wd, (u, v) -> inner₊(D₋ₓ(u),
 # D₋ₓ(v))))`, `eigen(Symmetric(...), Symmetric(...))`) the same way `kronecker_operator`
 # itself builds the per-axis factors -- an equivalent measurement, not a bare estimate.

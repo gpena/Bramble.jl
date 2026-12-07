@@ -6,7 +6,7 @@
 # The test closure selects the interior nodes with `d = 0` (the paper's W₀,H): the trial
 # closure on the test side would add the rows of the extended nodes to the interior ones.
 # Every other exterior node is 0 and must not be read (`_exterior_moves`,
-# ghost_assembly.jl).
+# ghost_form_construction.jl).
 #
 # See also: `GhostGridSpace`, `GhostMesh`, `_relation_closure`
 

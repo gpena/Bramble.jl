@@ -23,10 +23,10 @@ xᵢ₊₁ is a single quantity, and a backward jump would name the same interfa
 side, with the same numbers shifted by one index.
 
 Arithmetically it is the unscaled forward difference, so every name below forwards to its
-counterpart in operators/difference.jl and shares its stencil engine and boundary
-convention. In particular the last point along the jump direction has no forward neighbour
-and is treated as though it were zero, giving -uₙ rather than 0, which makes the operator
-agree with its matrix.
+counterpart in operators/difference.jl and shares its stencil engine
+(operators/difference_engine.jl) and boundary convention. In particular the last point along
+the jump direction has no forward neighbour and is treated as though it were zero, giving
+-uₙ rather than 0, which makes the operator agree with its matrix.
 
 The names carry intent rather than arithmetic: a penalty term in an interior penalty method
 reads as a jump, not as a difference, and `jumpₓ` says which is meant. The distinction lives
@@ -131,5 +131,5 @@ end
 # Expression rendering (gpena/Bramble.jl#274)
 # ==============================================================================
 
-# The shared `expression` method is in `operators/difference.jl`.
+# The shared `expression` method is in `operators/vector_calculus_forms.jl`.
 _expression_stem(::JumpNode) = "jump"

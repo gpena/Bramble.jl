@@ -82,7 +82,7 @@ using Bramble:
         @test test_component_or_nothing(Bramble.restrict_to(:left, iv)) == 2
 
         # _is_source_only: a wrapped source stays a source, through a double wrap and a
-        # scale (the single wrap is interpolation.jl's "_is_source_only")
+        # scale (the single wrap is interpolation_node.jl's "_is_source_only")
         @test Bramble._is_source_only(M₊ᵧ(D₋ₓ(sf)))
         @test Bramble._is_source_only(2.0 * jumpₓ(sf))
 

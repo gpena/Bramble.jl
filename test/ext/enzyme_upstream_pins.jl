@@ -77,7 +77,7 @@ end
 
 # --- Revert pins ------------------------------------------------------------------------ #
 
-# gpena/Bramble.jl#1168: `_mf_run_bands!(::CpuThreaded, ...)` in src/assembly/matrix_free.jl
+# gpena/Bramble.jl#1168: `_mf_run_bands!(::CpuThreaded, ...)` in src/assembly/matrix_free_threaded.jl
 # stays `@noinline`. Inlined into its caller, Enzyme's reverse mode drops the derivative the
 # rule writes into the parts' `Ref` for a scalar the AST holds by value: zero for `c` in
 # `c * inner₊(∇ₕ(u), ∇ₕ(v))`. The cause is Bramble's, not Enzyme's. `_mf_plan` is marked
@@ -106,7 +106,7 @@ const _MF_INLINE = raw"""
     """
 
 # gpena/Bramble.jl#1159: `form(Vₕ::GhostGridSpace, f::F) where {F}` in
-# src/assembly/ghost_assembly.jl specialises on `f`. Unspecialised, Enzyme's forward mode
+# src/assembly/ghost_form_construction.jl specialises on `f`. Unspecialised, Enzyme's forward mode
 # reaches it through `runtime_generic_fwd`, whose shadow of the captured space has NULL
 # fields, and the process dies (signal 11, in `Rₕ` lowering the source). The captured space
 # sits past Enzyme's 512-byte type-analysis offset in the closure; the bare pin

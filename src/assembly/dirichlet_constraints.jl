@@ -9,7 +9,7 @@
 #     symmetrize!(A, F, mesh(Wₕ), :left, :right)
 #
 # Constrained indices are walked rather than scanned for. `_each_marked` calls
-# `MarkedIndices` (utils/linear_algebra.jl), which skips empty `BitVector` chunks and steps
+# `MarkedIndices` (utils/marked_indices.jl), which skips empty `BitVector` chunks and steps
 # set bits with `trailing_zeros`, so every routine here costs the boundary cardinality rather
 # than `ndofs`. Sparse matrices are modified through their CSC arrays in one sweep that writes
 # the diagonal where it meets it, since `A[i, i] = one(T)` afterwards would binary-search the
@@ -299,7 +299,7 @@ end
 # --- Walking a boundary mask -------------------------------------------------------- #
 
 # The one way this file iterates constrained indices. A thin caller over `MarkedIndices`
-# (utils/linear_algebra.jl): the chunk-skipping bit-walk itself is a linear-algebra utility,
+# (utils/marked_indices.jl): the chunk-skipping bit-walk itself is a linear-algebra utility,
 # not something specific to Dirichlet boundary conditions, so it lives there and this file
 # just calls it (gpena/Bramble.jl#71). `_dot_masked` walks the same set of indices for the
 # same reason.
@@ -330,7 +330,7 @@ function dirichlet_bc!(A::AbstractMatrix, Ωₕ::AbstractMeshType, labels::Symbo
     # setting its diagonal is idempotent, so unioning the labels' masks first changes
     # nothing a per-label loop would have done, unlike the value-writing vector overload
     # below, whose `_apply_conditions!` walk is order-sensitive on an overlap and must stay
-    # a loop. `_combined_mask` (space/inner_product.jl) already returns the mesh's own
+    # a loop. `_combined_mask` (mesh/marker_masks.jl) already returns the mesh's own
     # stored mask with no copy when there is only one label, so the common case still costs
     # nothing here.
     _dirichlet_bc_indices!(A, _combined_mask(Ωₕ, labels))
@@ -387,7 +387,7 @@ end
 # each one's `active` flag, so this stays the same fully-unrolled shape whether or not a
 # caller restricts `components` (see `_each_selected_leaf` for why filtering the tuple
 # itself is avoided). Each leaf's mask is already the union of every label in `labels`
-# (via `_combined_mask`, space/inner_product.jl), not just one. This
+# (via `_combined_mask`, mesh/marker_masks.jl), not just one. This
 # is what lets the composite `dirichlet_bc!` below hand `_dirichlet_bc_rows!` a single tuple
 # of entries for however many labels were given, so the sparse sweep over `A` runs once
 # total instead of once per label. `_combined_mask` already returns the mesh's own stored
@@ -552,7 +552,7 @@ end
 end
 
 # Unrolled by recursion on the conditions tuple, same idiom as `_write_components!`
-# (utils/linear_algebra.jl): explicit recursion avoids heap allocations from small heterogeneous tuple iterations.
+# (utils/threading.jl): explicit recursion avoids heap allocations from small heterogeneous tuple iterations.
 @inline _apply_conditions!(::Tuple{}, v, Ωₕ, labels, offset) = nothing
 @inline function _apply_conditions!(markers::Tuple, v, Ωₕ, labels, offset)
     marker = first(markers)
@@ -594,7 +594,7 @@ composite trial space), which `_row_marked` bounds-checks.
 # change made on the device since (gpena/Bramble.jl#313's staleness hazard).
 #
 # `A` is duck-typed on `rowPtr`/`colVal`/`nzVal`/`mirror`, the same contract
-# `_flush_device_scatter!` (bilinear_traversal.jl) reads, so no file under `src/` names the
+# `_flush_device_scatter!` (scatter_seam.jl) reads, so no file under `src/` names the
 # concrete device type. A CSR matrix cannot grow a missing diagonal the way
 # `SparseMatrixCSC`'s `A[j, j] = one(T)` fallback does, so a constrained row without a stored
 # diagonal throws, before anything is written. A constrained row with no diagonal column at
@@ -741,7 +741,7 @@ Takes the same `components` keyword as composite `dirichlet_bc!`, restricting wh
 components `labels` binds to (1-based positions in `leaf_spaces_offsets(Wₕ)`). `components = nothing`
 (the default) applies to every leaf.
 
-Combines every label into one mask per leaf (`_combined_mask`, space/inner_product.jl)
+Combines every label into one mask per leaf (`_combined_mask`, mesh/marker_masks.jl)
 rather than visiting each leaf once per label: by the time `symmetrize!` runs, `dirichlet_bc!`
 has already zeroed every marked row of `A` off its diagonal (the documented order of use),
 so for any two marked indices `i`, `k` in the combined set, `A[k, i] == 0`. That makes each

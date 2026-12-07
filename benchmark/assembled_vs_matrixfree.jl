@@ -174,7 +174,7 @@ _poisson_mass(u, v) = innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v))
 # Kronecker: the sum of every term's per-axis factor arrays, as `kronecker_operator`
 # actually built them for the space passed in -- a `Diagonal`'s `diag` vector on a
 # host-backed operator, or a `_KronDeviceDiagonal`/`_KronDeviceSparse`'s device arrays on a
-# Metal-backed one (kronecker.jl's own device storage, moved via `_kron_to_storage`).
+# Metal-backed one (kronecker_kernels.jl's own device storage, moved via `_kron_to_storage`).
 # `Base.summarysize` cannot be used here: it undercounts a device array's buffer (it only
 # sees the small Julia-side wrapper), so every array below is sized as
 # `length(x) * sizeof(eltype(x))` instead.

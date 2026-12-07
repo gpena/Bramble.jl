@@ -154,7 +154,7 @@ errors the way [`metal_backend`](@ref) does without `using Metal`.
 Where "small" ends differs widely between workloads (restriction, cell averaging, the
 `innerₕ`/`normₕ` reductions, `D₋ₓ!`, broadcasts), so a size from one does not transfer to
 another, and it depends on the machine. `benchmark/policy_crossover.jl` measures it per
-workload. `innerₕ`/`normₕ` (`_dot`/`_dot_masked`, `src/utils/linear_algebra.jl`), `D₋ₓ!` and
+workload. `innerₕ`/`normₕ` (`_dot`/`_dot_masked`, `src/space/dot_kernels.jl`), `D₋ₓ!` and
 the warmed broadcast axpy `vₕ .= a .* uₕ .+ wₕ` into a `VectorElement` thread under this
 policy.
 
@@ -308,7 +308,7 @@ const Parallel = CpuThreaded
 # against, so neither combination can execute anything. Lives in the inner constructor below
 # rather than in `backend`'s keyword functions, so a direct `Backend{VT, MT, EP}()` spelling
 # is caught too, not only the keyword paths. Kept distinct from `_throw_no_device_sweep`
-# (`src/utils/linear_algebra.jl`), which is thrown when no device sweep is loaded, not for a
+# (`src/utils/threading.jl`), which is thrown when no device sweep is loaded, not for a
 # backend that should never have been constructed.
 @noinline function _throw_backend_locality_mismatch(VT, EP)
     throw(

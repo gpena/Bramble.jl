@@ -45,7 +45,7 @@ function _replace_grid_function(a::BilinearForm{D}, p::Pair) where {D}
 end
 
 # As for a bilinear form, and the sources are lowered again, so a restricted one is probed
-# at its new type (`_typed_restrictions`, assembly/linear.jl); lowered already, the rest
+# at its new type (`_typed_restrictions`, assembly/form_lowering.jl); lowered already, the rest
 # stay as they are.
 function _replace_grid_function(l::LinearForm{D}, p::Pair) where {D}
     rebound = _rebind(l.ast, p.first, p.second)
