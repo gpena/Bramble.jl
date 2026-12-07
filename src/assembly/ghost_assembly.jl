@@ -555,8 +555,7 @@ end
 
 function _check_ghost_host(Wₕ::GhostGridSpace)
     P = padded_space(Wₕ)
-    (locality(backend(P)) isa DeviceLocality || execution_policy(P) isa GpuPolicy) &&
-        _throw_ghost_unsupported("a device backend")
+    locality(backend(P)) isa DeviceLocality && _throw_ghost_unsupported("a device backend")
     matrix_type(backend(P)) <: SparseMatrixCSC ||
         _throw_ghost_unsupported("the matrix type $(matrix_type(backend(P)))")
     return nothing

@@ -2,10 +2,12 @@
 #
 # Every `@kernel` lives here, and every one of them is
 # written against `KernelAbstractions.Backend` alone -- never against `Metal.MtlVector` or
-# any other concrete device array type. That is what makes them GPU-agnostic: a new GPU
-# backend (CUDA, ROCm, oneAPI, ...) inherits every kernel in this file for free, simply by
-# supplying one `ka_device` method (`src/utils/device_kernels.jl`) that names its own
-# `KernelAbstractions.Backend`. `BrambleMetalExt` does exactly that for `Metal.MtlVector`.
+# any other concrete device array type. That is what makes them GPU-agnostic: every
+# launcher takes its device from the array it fills (`get_backend(out)`), which the GPU
+# package defines for its own array type, so a new GPU backend (CUDA, ROCm, oneAPI, ...)
+# inherits every kernel in this file for free. Its one `ka_device` method
+# (`src/utils/device_kernels.jl`) names the same `KernelAbstractions.Backend` for a
+# `Backend`; `BrambleMetalExt` supplies it for `Metal.MtlVector`.
 #
 # KernelAbstractions' own CPU backend is out of scope on purpose: the CPU sweeps in
 # `src/utils/linear_algebra.jl` stay `@simd`/`Threads.@threads`/`Polyester.@batch`, untouched
@@ -29,21 +31,12 @@ using KernelAbstractions: KernelAbstractions, @kernel, @index, @Const, synchroni
 
 import Bramble:
                 _launch_uniform_mesh1d_init!,
-                _launch_half_points!,
-                _launch_spacing!,
-                _launch_half_spacing!,
                 _launch_nonuniform_mesh1d_metrics!,
                 _launch_refine_indices!,
                 _gpu_for!,
                 _gpu_scatter_for!,
                 _launch_restriction!,
-                _launch_restriction_scatter!,
-                _launch_restriction_nd!,
-                _launch_restriction_scatter_nd!,
                 _launch_cell_average!,
-                _launch_cell_average_scatter!,
-                _launch_cell_average_nd!,
-                _launch_cell_average_scatter_nd!,
                 _launch_difference_onesided!,
                 _launch_difference_centered!,
                 _launch_average_engine!,
@@ -60,13 +53,11 @@ import Bramble:
 
 # ---------------------------------------------------------------------------
 # Fused uniform mesh init: one kernel over `1:(n + 1)` fills
-# points, spacings, half points and half spacings together, replacing a uniform point fill
-# plus the three sequential launches below (`_launch_spacing!`, `_launch_half_points!`,
-# `_launch_half_spacing!`) for a uniform device mesh. Every entry is closed-form arithmetic
-# on `a`, `b`, `h` and `n` alone -- unlike `_half_points_kernel!`/`_half_spacing_kernel!` below,
-# which read `pts`/`h` back from global memory, this kernel reads nothing. `src/mesh/mesh1d.jl`
-# dispatches only the uniform, non-collapsed, device-backed, `n >= 2` case here; a
-# non-uniform or host-backed mesh keeps going through the three kernels below.
+# points, spacings, half points and half spacings together for a uniform device mesh.
+# Every entry is closed-form arithmetic on `a`, `b`, `h` and `n` alone, so this kernel
+# reads nothing back from global memory. `src/mesh/mesh1d.jl` dispatches only the uniform,
+# non-collapsed, device-backed, `n >= 2` case here; any other device mesh with `n >= 2`
+# takes the fused non-uniform kernel below.
 # ---------------------------------------------------------------------------
 
 @kernel function _uniform_mesh1d_init_kernel!(pts, half_pts, spacings, half_spacings, a, b, h, n)
@@ -90,81 +81,20 @@ end
 
 function _launch_uniform_mesh1d_init!(
         pts::AbstractVector, half_pts::AbstractVector, spacings::AbstractVector,
-        half_spacings::AbstractVector, a, b, h, n::Int, dev
+        half_spacings::AbstractVector, a, b, h, n::Int
 )
-    _uniform_mesh1d_init_kernel!(dev)(pts, half_pts, spacings, half_spacings, a, b, h, n; ndrange = n + 1)
-    return nothing
-end
-
-# ---------------------------------------------------------------------------
-# `half_points!` (the CPU original is `half_points!(x::Array, Ωₕ)` in src/mesh/mesh1d.jl)
-# ---------------------------------------------------------------------------
-
-@kernel function _half_points_kernel!(x, @Const(pts), n)
-    i = @index(Global)
-    @inbounds if i == 1
-        x[i] = pts[1]
-    elseif i == n + 1
-        x[i] = pts[n]
-    else
-        x[i] = (pts[i] + pts[i - 1]) / 2
-    end
-end
-
-function _launch_half_points!(x::AbstractVector, pts, n::Int, dev)
-    _half_points_kernel!(dev)(x, pts, n; ndrange = n + 1)
-    return nothing
-end
-
-# ---------------------------------------------------------------------------
-# `spacing!` (the CPU original is `spacing!(x::Array, Ωₕ)` in src/mesh/mesh1d.jl)
-# ---------------------------------------------------------------------------
-
-@kernel function _spacing_kernel!(x, @Const(pts), n)
-    i = @index(Global)
-    @inbounds if i == 1
-        x[i] = pts[2] - pts[1]
-    else
-        x[i] = pts[i] - pts[i - 1]
-    end
-end
-
-function _launch_spacing!(x::AbstractVector, pts, n::Int, dev)
-    _spacing_kernel!(dev)(x, pts, n; ndrange = n)
-    return nothing
-end
-
-# ---------------------------------------------------------------------------
-# `half_spacing!` (CPU original: `half_spacing!(x::Array, Ωₕ)`, src/mesh/mesh1d.jl)
-# ---------------------------------------------------------------------------
-
-@kernel function _half_spacing_kernel!(x, @Const(h), n)
-    i = @index(Global)
-    @inbounds if i == 1
-        x[i] = h[1] / 2
-    elseif i == n
-        x[i] = h[n] / 2
-    else
-        x[i] = (h[i] + h[i + 1]) / 2
-    end
-end
-
-function _launch_half_spacing!(x::AbstractVector, h, n::Int, dev)
-    _half_spacing_kernel!(dev)(x, h, n; ndrange = n)
+    _uniform_mesh1d_init_kernel!(get_backend(pts))(pts, half_pts, spacings, half_spacings, a, b, h, n; ndrange = n + 1)
     return nothing
 end
 
 # ---------------------------------------------------------------------------
 # Fused non-uniform mesh metrics: one kernel over `1:(n + 1)` work
-# items fills `spacings`, `half_pts` and `half_spacings` together from `pts` alone,
-# replacing the three sequential launches above (`_launch_spacing!`, `_launch_half_points!`,
-# `_launch_half_spacing!`) for a non-uniform device mesh. Each thread reads only its own
-# 3-point local stencil of `pts` -- unlike `_half_spacing_kernel!` above, which reads
-# `spacings` back from global memory, the interior half spacing here recomputes both
-# adjacent spacings from `pts` directly, so `spacings` never has to be written to memory
-# before this kernel can read it back. `src/mesh/mesh1d.jl` dispatches a non-uniform,
-# non-collapsed, device-backed, `n >= 2` mesh here, at both construction and
-# `set_points!`; the formula is correct for any coordinates, not only genuinely
+# items fills `spacings`, `half_pts` and `half_spacings` together from `pts` alone.
+# Each thread reads only its own 3-point local stencil of `pts`: the interior half spacing
+# recomputes both adjacent spacings from `pts` directly, so `spacings` never has to be
+# written to memory before this kernel can read it back. `src/mesh/mesh1d.jl`
+# (`_fill_metrics!`) dispatches a device-backed `n >= 2` mesh here, at both construction
+# and `set_points!`; the formula is correct for any coordinates, not only genuinely
 # non-uniform ones, which is what lets `set_points!` (with no uniformity flag to branch
 # on) use it unconditionally for a device destination.
 # ---------------------------------------------------------------------------
@@ -206,9 +136,10 @@ end
 
 function _launch_nonuniform_mesh1d_metrics!(
         half_pts::AbstractVector, spacings::AbstractVector, half_spacings::AbstractVector,
-        pts::AbstractVector, n::Int, dev
+        pts::AbstractVector, n::Int
 )
-    _nonuniform_mesh1d_metrics_kernel!(dev)(half_pts, spacings, half_spacings, pts, n; ndrange = n + 1)
+    _nonuniform_mesh1d_metrics_kernel!(get_backend(half_pts))(
+        half_pts, spacings, half_spacings, pts, n; ndrange = n + 1)
     return nothing
 end
 
@@ -226,8 +157,8 @@ end
     end
 end
 
-function _launch_refine_indices!(new_points::AbstractVector, old_points, N_old::Int, dev)
-    _refine_indices_kernel!(dev)(new_points, old_points, N_old; ndrange = N_old)
+function _launch_refine_indices!(new_points::AbstractVector, old_points, N_old::Int)
+    _refine_indices_kernel!(get_backend(new_points))(new_points, old_points, N_old; ndrange = N_old)
     return nothing
 end
 
@@ -318,7 +249,7 @@ end
 
 # --- the marker index list of a masked projection ----------------- #
 #
-# Every projection kernel below takes one more top-level argument, `sel`: `nothing` for an
+# Both projection kernels below take one more top-level argument, `sel`: `nothing` for an
 # unmasked call, or a device `Int32` vector holding the linear grid indices of the marked
 # points (gathered on the host from the mesh's own `BitVector`s by `project!`,
 # `src/operators/projection.jl`). Thread `j` then writes grid index `sel[j]` instead
@@ -332,122 +263,59 @@ end
 @inline _launch_range(::Nothing, n) = n
 @inline _launch_range(sel, n) = length(sel)
 
-# --- `Rₕ!` (src/operators/restriction.jl is the CPU original) --------------------- #
-
-@kernel function _restriction_kernel!(v, @Const(pts), f, sel)
-    i = _selected(sel, @index(Global))
-    @inbounds v[i] = f(pts[i])
-end
-
-function _launch_restriction!(v::AbstractVector, pts::AbstractVector, f, dev, sel)
-    _guarded_launch("Rₕ!", _restriction_kernel!(dev), v, pts, f, sel; ndrange = _launch_range(sel, length(v)))
-    return nothing
-end
-
-@kernel function _restriction_scatter_kernel!(mats, @Const(pts), f, sel)
-    i = _selected(sel, @index(Global))
-    vals = f(@inbounds pts[i])
-    Bramble._write_components!(mats, vals, i)
-end
-
-function _launch_restriction_scatter!(mats::Tuple, pts::AbstractVector, f, dev, sel)
-    _guarded_launch(
-        "Rₕ!", _restriction_scatter_kernel!(dev), mats, pts, f, sel; ndrange = _launch_range(sel, length(pts)))
-    return nothing
-end
-
-# `D >= 2` counterparts: `pts` is a `Tuple` of `D`
-# per-axis coordinate vectors (`points(Ωₕ::MeshnD)`), passed whole as one top-level kernel
-# argument -- `Adapt.jl` converts a `Tuple` of arrays element-wise, unlike a struct nesting the same arrays. `idxs`
-# (`indices(Ωₕ)`) is a bits `CartesianIndices`, so `idxs[i]` and `pts[d][I[d]]` are both
-# ordinary arithmetic, not scalar array indexing. `f` still receives an `NTuple{D}`, per
-# `Rₕ!`'s own docstring.
-@kernel function _restriction_nd_kernel!(v, @Const(pts::NTuple{D}), @Const(idxs), f, sel) where {D}
-    i = _selected(sel, @index(Global))
-    I = @inbounds idxs[i]
-    pt = ntuple(d -> (@inbounds pts[d][I[d]]), Val(D))
-    @inbounds v[i] = f(pt)
-end
-
-function _launch_restriction_nd!(v::AbstractVector, pts::Tuple, idxs, f, dev, sel)
-    _guarded_launch("Rₕ!", _restriction_nd_kernel!(dev), v, pts, idxs, f, sel; ndrange = _launch_range(sel, length(v)))
-    return nothing
-end
-
-@kernel function _restriction_scatter_nd_kernel!(mats, @Const(pts::NTuple{D}), @Const(idxs), f, sel) where {D}
-    i = _selected(sel, @index(Global))
-    I = @inbounds idxs[i]
-    pt = ntuple(d -> (@inbounds pts[d][I[d]]), Val(D))
-    vals = f(pt)
-    Bramble._write_components!(mats, vals, i)
-end
-
-function _launch_restriction_scatter_nd!(mats::Tuple, pts::Tuple, idxs, f, dev, sel)
-    _guarded_launch(
-        "Rₕ!", _restriction_scatter_nd_kernel!(dev), mats, pts, idxs, f, sel;
-        ndrange = _launch_range(sel, length(idxs)))
-    return nothing
-end
-
-# --- `avgₕ!` (src/operators/cell_average.jl is the CPU original) ------------------ #
+# --- `Rₕ!` and `avgₕ!` (src/operators/restriction.jl and cell_average.jl are the CPU
+# originals) --------------------------------------------------------------------- #
 #
-# `Bramble._cell_average` is the exact quadrature the CPU sweep runs -- called here rather
-# than duplicated, so the device and host answers stay identical by construction, not by
-# two implementations agreeing.
+# One kernel per rule serves every shape. The points argument picks the dimension: a 1D
+# mesh hands its coordinate vector, read at linear index `i`; a `D >= 2` mesh hands a
+# `Tuple` of `D` per-axis vectors (`Adapt.jl` converts a `Tuple` of arrays element-wise,
+# unlike a struct nesting them), read at the Cartesian index `idxs[i]`. `idxs` is
+# `indices(Ωₕ)`, a bits `CartesianIndices`, so `idxs[i]` is arithmetic, not scalar array
+# indexing; the 1D kernel never reads it. The destination picks the store: one vector, or
+# a `Tuple` of leaf vectors filled from `f`'s tuple by `_write_components!`. `f` receives a
+# scalar in 1D and an `NTuple{D}` otherwise, per `Rₕ!`'s own docstring.
+@inline _cell_index(::AbstractVector, idxs, i) = i
+@inline _cell_index(::Tuple, idxs, i) = @inbounds idxs[i]
 
-@kernel function _cell_average_kernel!(v, @Const(x), nodes, wts, f, sel)
+@inline _point(pts::AbstractVector, idxs, i) = @inbounds pts[i]
+@inline function _point(pts::NTuple{D}, idxs, i) where {D}
+    I = _cell_index(pts, idxs, i)
+    return ntuple(d -> (@inbounds pts[d][I[d]]), Val(D))
+end
+
+@inline _store!(v::AbstractVector, x, i) = (@inbounds v[i] = x; nothing)
+@inline _store!(mats::Tuple, vals, i) = Bramble._write_components!(mats, vals, i)
+
+@inline _first_dest(v::AbstractVector) = v
+@inline _first_dest(mats::Tuple) = first(mats)
+
+@kernel function _restriction_kernel!(dest, @Const(pts), @Const(idxs), f, sel)
     i = _selected(sel, @index(Global))
-    @inbounds v[i] = Bramble._cell_average(f, x, i, nodes, wts)
+    _store!(dest, f(_point(pts, idxs, i)), i)
 end
 
-function _launch_cell_average!(v::AbstractVector, x::AbstractVector, nodes, wts, f, dev, sel)
+function _launch_restriction!(dest::Union{AbstractVector, Tuple}, pts, idxs, f, sel)
+    v = _first_dest(dest)
     _guarded_launch(
-        "avgₕ!", _cell_average_kernel!(dev), v, x, nodes, wts, f, sel; ndrange = _launch_range(sel, length(v)))
-    return nothing
-end
-
-@kernel function _cell_average_scatter_kernel!(mats, @Const(x), nodes, wts, f, sel)
-    i = _selected(sel, @index(Global))
-    vals = Bramble._cell_average(f, x, i, nodes, wts)
-    Bramble._write_components!(mats, vals, i)
-end
-
-function _launch_cell_average_scatter!(mats::Tuple, x::AbstractVector, nodes, wts, f, dev, sel)
-    n = length(x) - 1
-    _guarded_launch(
-        "avgₕ!", _cell_average_scatter_kernel!(dev), mats, x, nodes, wts, f, sel; ndrange = _launch_range(sel, n))
-    return nothing
-end
-
-# `D >= 2` counterparts: `half_points(Ωₕ::MeshnD) -> NTuple{D,AbstractVector}` is exactly
-# the `x` shape `Bramble._cell_average`'s 2D/3D methods already take, so the kernel calls
-# it unchanged with `x` (a `Tuple` of top-level device arrays) and `I` (a `CartesianIndex{D}`
-# read from the bits `idxs` argument) -- same non-nesting rule as `_restriction_nd_kernel!`.
-@kernel function _cell_average_nd_kernel!(v, @Const(x::NTuple{D}), @Const(idxs), nodes, wts, f, sel) where {D}
-    i = _selected(sel, @index(Global))
-    I = @inbounds idxs[i]
-    @inbounds v[i] = Bramble._cell_average(f, x, I, nodes, wts)
-end
-
-function _launch_cell_average_nd!(v::AbstractVector, x::Tuple, idxs, nodes, wts, f, dev, sel)
-    _guarded_launch(
-        "avgₕ!", _cell_average_nd_kernel!(dev), v, x, idxs, nodes, wts, f, sel;
+        "Rₕ!", _restriction_kernel!(get_backend(v)), dest, pts, idxs, f, sel;
         ndrange = _launch_range(sel, length(v)))
     return nothing
 end
 
-@kernel function _cell_average_scatter_nd_kernel!(
-        mats, @Const(x::NTuple{D}), @Const(idxs), nodes, wts, f, sel) where {D}
+# `Bramble._cell_average` is the exact quadrature the CPU sweep runs -- called here rather
+# than duplicated, so the device and host answers stay identical by construction, not by
+# two implementations agreeing. Its 1D method takes the `Int` index, its `D >= 2` methods
+# the `CartesianIndex{D}`, exactly what `_cell_index` hands each.
+@kernel function _cell_average_kernel!(dest, @Const(x), @Const(idxs), nodes, wts, f, sel)
     i = _selected(sel, @index(Global))
-    I = @inbounds idxs[i]
-    vals = Bramble._cell_average(f, x, I, nodes, wts)
-    Bramble._write_components!(mats, vals, i)
+    _store!(dest, Bramble._cell_average(f, x, _cell_index(x, idxs, i), nodes, wts), i)
 end
 
-function _launch_cell_average_scatter_nd!(mats::Tuple, x::Tuple, idxs, nodes, wts, f, dev, sel)
+function _launch_cell_average!(dest::Union{AbstractVector, Tuple}, x, idxs, nodes, wts, f, sel)
+    v = _first_dest(dest)
     _guarded_launch(
-        "avgₕ!", _cell_average_scatter_nd_kernel!(dev), mats, x, idxs, nodes, wts, f, sel;
-        ndrange = _launch_range(sel, length(idxs)))
+        "avgₕ!", _cell_average_kernel!(get_backend(v)), dest, x, idxs, nodes, wts, f, sel;
+        ndrange = _launch_range(sel, length(v)))
     return nothing
 end
 
@@ -594,8 +462,9 @@ end
                                                                                          (@inbounds invh[i])
 
 function _launch_difference_onesided!(
-        out::AbstractVector, in_ref, h, dims::Tuple, dir, dim_val::Val{DIM}, dev) where {DIM}
+        out::AbstractVector, in_ref, h, dims::Tuple, dir, dim_val::Val{DIM}) where {DIM}
     Bramble._check_int32_extent(length(out), "difference")
+    dev = get_backend(out)
     n = dims[DIM]
     s = _axis_stride(dims, dim_val)
     invh = _reciprocal_spacing(h)
@@ -646,8 +515,9 @@ end
     dir, Val(false), back, cur, fwd, h, i)
 
 function _launch_difference_centered!(
-        out::AbstractVector, in_ref, h, dims::Tuple, dir, dim_val::Val{DIM}, dev) where {DIM}
+        out::AbstractVector, in_ref, h, dims::Tuple, dir, dim_val::Val{DIM}) where {DIM}
     Bramble._check_int32_extent(length(out), "difference")
+    dev = get_backend(out)
     n = dims[DIM]
     s = _axis_stride(dims, dim_val)
     invh = _reciprocal_spacing(h)
@@ -670,8 +540,9 @@ end
     end
 end
 
-function _launch_average_engine!(out::AbstractVector, in_ref, dims::Tuple, dir, dim_val::Val{DIM}, dev) where {DIM}
+function _launch_average_engine!(out::AbstractVector, in_ref, dims::Tuple, dir, dim_val::Val{DIM}) where {DIM}
     Bramble._check_int32_extent(length(out), "average")
+    dev = get_backend(out)
     n = dims[DIM]
     s = _axis_stride(dims, dim_val)
     boundary_idx = Int32(Bramble._stencil_boundary_dim(dir, n))
@@ -823,9 +694,10 @@ end
 # component array exactly once per grid point and accumulates every direction's contribution
 # in registers before the one write to `out`, using the same direct-stride, branch-free-select
 # idiom the difference/average kernels above do: `_onesided_term` is that idiom's shared
-# building block (one truncatable one-sided term, scaled by a reciprocal spacing), and every
-# kernel here is a small, explicit composition of it -- never a generic `NTuple{D}` loop
-# hidden behind an extra abstraction, since `D` is always 1, 2 or 3.
+# building block (one truncatable one-sided term, scaled by a reciprocal spacing). The
+# divergence and Laplacian take one entry per axis in tuples and fold over them, so one
+# kernel each covers every dimension; curl keeps a 2D and a 3D kernel, as their bodies
+# differ in structure.
 #
 # `h`/`hs`/`hbs`/`hss` arrive already resolved to plain top-level arrays by
 # `Bramble._resolve_device_spacing`, exactly as the difference kernels' `h` does; the
@@ -853,49 +725,32 @@ end
 
 # --- Divergence: divₕ (Backward) / div₊ₕ (Forward) --------------------------------------- #
 
-@kernel function _fused_divergence1d_kernel!(out, @Const(u1), invh1, n1::Int32, s1::Int32, dir)
-    idx = @index(Global)
-    @inbounds out[idx] = _onesided_term(dir, u1, invh1, n1, s1, idx)
+# Every axis's term is summed by a left fold seeded with the first one, so a 3D point
+# computes `(t1 + t2) + t3`, never `zero(T) + t1 + ...`; the recursion over the tuples
+# unrolls at compile time, one term per axis. `us`, `invhs`, `ns`, `ss` hold one entry per
+# axis, `us` and `invhs` as tuples of top-level arrays.
+@inline _divergence_fold(acc, ::Tuple{}, ::Tuple{}, ::Tuple{}, ::Tuple{}, dir, idx) = acc
+@inline function _divergence_fold(acc, us::Tuple, invhs::Tuple, ns::Tuple, ss::Tuple, dir, idx)
+    acc += _onesided_term(dir, us[1], invhs[1], ns[1], ss[1], idx)
+    return _divergence_fold(acc, Base.tail(us), Base.tail(invhs), Base.tail(ns), Base.tail(ss), dir, idx)
 end
 
-@kernel function _fused_divergence2d_kernel!(
-        out, @Const(u1), @Const(u2), invh1, invh2, n1::Int32, n2::Int32, s1::Int32, s2::Int32, dir
-)
+@kernel function _fused_divergence_kernel!(out, us, invhs, ns, ss, dir)
     idx = @index(Global)
-    @inbounds out[idx] = _onesided_term(dir, u1, invh1, n1, s1, idx) +
-                         _onesided_term(dir, u2, invh2, n2, s2, idx)
+    @inbounds out[idx] = _divergence_fold(
+        _onesided_term(dir, us[1], invhs[1], ns[1], ss[1], idx),
+        Base.tail(us), Base.tail(invhs), Base.tail(ns), Base.tail(ss), dir, idx
+    )
 end
 
-@kernel function _fused_divergence3d_kernel!(
-        out, @Const(u1), @Const(u2), @Const(u3), invh1, invh2, invh3, n1::Int32, n2::Int32, n3::Int32,
-        s1::Int32, s2::Int32, s3::Int32, dir
-)
-    idx = @index(Global)
-    @inbounds out[idx] = _onesided_term(dir, u1, invh1, n1, s1, idx) +
-                         _onesided_term(dir, u2, invh2, n2, s2, idx) +
-                         _onesided_term(dir, u3, invh3, n3, s3, idx)
-end
-
-function _launch_fused_divergence!(out::AbstractVector, comps::Tuple, hs::Tuple, dims::Tuple, dir, dev)
+function _launch_fused_divergence!(out::AbstractVector, comps::Tuple, hs::Tuple, dims::Tuple, dir)
     Bramble._check_int32_extent(length(out), "divergence")
+    dev = get_backend(out)
     D = length(dims)
     strides = ntuple(d -> _axis_stride(dims, Val(d)), Val(D))
     ns32 = ntuple(d -> Int32(dims[d]), Val(D))
     invhs = map(h -> inv.(h), hs)
-    if D == 1
-        _fused_divergence1d_kernel!(dev)(out, comps[1], invhs[1], ns32[1], strides[1], dir; ndrange = length(out))
-    elseif D == 2
-        _fused_divergence2d_kernel!(dev)(
-            out, comps[1], comps[2], invhs[1], invhs[2], ns32[1], ns32[2], strides[1], strides[2], dir;
-            ndrange = length(out)
-        )
-    else
-        _fused_divergence3d_kernel!(
-            dev)(
-            out, comps[1], comps[2], comps[3], invhs[1], invhs[2], invhs[3], ns32[1], ns32[2], ns32[3],
-            strides[1], strides[2], strides[3], dir; ndrange = length(out)
-        )
-    end
+    _fused_divergence_kernel!(dev)(out, comps, invhs, ns32, strides, dir; ndrange = length(out))
     return nothing
 end
 
@@ -909,8 +764,9 @@ end
                          _onesided_term(dir, u1, invh2, n2, s2, idx)
 end
 
-function _launch_fused_curl2d!(out::AbstractVector, u1, u2, h1, h2, dims::Tuple, dir, dev)
+function _launch_fused_curl2d!(out::AbstractVector, u1, u2, h1, h2, dims::Tuple, dir)
     Bramble._check_int32_extent(length(out), "curl")
+    dev = get_backend(out)
     s1 = _axis_stride(dims, Val(1))
     s2 = _axis_stride(dims, Val(2))
     invh1 = inv.(h1)
@@ -933,8 +789,9 @@ end
     end
 end
 
-function _launch_fused_curl3d!(out1, out2, out3, u1, u2, u3, h1, h2, h3, dims::Tuple, dir, dev)
+function _launch_fused_curl3d!(out1, out2, out3, u1, u2, u3, h1, h2, h3, dims::Tuple, dir)
     Bramble._check_int32_extent(length(out1), "curl")
+    dev = get_backend(out1)
     s1 = _axis_stride(dims, Val(1))
     s2 = _axis_stride(dims, Val(2))
     s3 = _axis_stride(dims, Val(3))
@@ -989,60 +846,31 @@ end
     end
 end
 
-@kernel function _fused_laplacian1d_kernel!(out, @Const(u), hb1, hs1, n1::Int32, s1::Int32)
+# The same left fold as the divergence's, seeded with the first axis's term.
+@inline _laplacian_fold(acc, u, cur, ::Tuple{}, ::Tuple{}, ::Tuple{}, ::Tuple{}, idx) = acc
+@inline function _laplacian_fold(acc, u, cur, hbs::Tuple, hss::Tuple, ns::Tuple, ss::Tuple, idx)
+    acc += _laplacian_term(u, cur, hbs[1], hss[1], ns[1], ss[1], idx)
+    return _laplacian_fold(acc, u, cur, Base.tail(hbs), Base.tail(hss), Base.tail(ns), Base.tail(ss), idx)
+end
+
+@kernel function _fused_laplacian_kernel!(out, @Const(u), hbs, hss, ns, ss)
     idx = @index(Global)
     @inbounds begin
         cur = u[idx]
-        out[idx] = _laplacian_term(u, cur, hb1, hs1, n1, s1, idx)
+        out[idx] = _laplacian_fold(
+            _laplacian_term(u, cur, hbs[1], hss[1], ns[1], ss[1], idx),
+            u, cur, Base.tail(hbs), Base.tail(hss), Base.tail(ns), Base.tail(ss), idx
+        )
     end
 end
 
-@kernel function _fused_laplacian2d_kernel!(
-        out, @Const(u), hb1, hs1, hb2, hs2, n1::Int32, n2::Int32, s1::Int32, s2::Int32
-)
-    idx = @index(Global)
-    @inbounds begin
-        cur = u[idx]
-        out[idx] = _laplacian_term(u, cur, hb1, hs1, n1, s1, idx) +
-                   _laplacian_term(u, cur, hb2, hs2, n2, s2, idx)
-    end
-end
-
-@kernel function _fused_laplacian3d_kernel!(
-        out, @Const(u), hb1, hs1, hb2, hs2, hb3, hs3,
-        n1::Int32, n2::Int32, n3::Int32, s1::Int32, s2::Int32, s3::Int32
-)
-    idx = @index(Global)
-    @inbounds begin
-        cur = u[idx]
-        out[idx] = _laplacian_term(u, cur, hb1, hs1, n1, s1, idx) +
-                   _laplacian_term(u, cur, hb2, hs2, n2, s2, idx) +
-                   _laplacian_term(u, cur, hb3, hs3, n3, s3, idx)
-    end
-end
-
-function _launch_fused_laplacian!(out::AbstractVector, u, hbs::Tuple, hss::Tuple, dims::Tuple, dev)
+function _launch_fused_laplacian!(out::AbstractVector, u, hbs::Tuple, hss::Tuple, dims::Tuple)
     Bramble._check_int32_extent(length(out), "Laplacian")
+    dev = get_backend(out)
     D = length(dims)
     strides = ntuple(d -> _axis_stride(dims, Val(d)), Val(D))
     ns32 = ntuple(d -> Int32(dims[d]), Val(D))
-    if D == 1
-        _fused_laplacian1d_kernel!(dev)(
-            out, u, hbs[1], hss[1], ns32[1], strides[1]; ndrange = length(out)
-        )
-    elseif D == 2
-        _fused_laplacian2d_kernel!(
-            dev)(
-            out, u, hbs[1], hss[1], hbs[2], hss[2], ns32[1], ns32[2], strides[1], strides[2];
-            ndrange = length(out)
-        )
-    else
-        _fused_laplacian3d_kernel!(
-            dev)(
-            out, u, hbs[1], hss[1], hbs[2], hss[2], hbs[3], hss[3],
-            ns32[1], ns32[2], ns32[3], strides[1], strides[2], strides[3]; ndrange = length(out)
-        )
-    end
+    _fused_laplacian_kernel!(dev)(out, u, hbs, hss, ns32, strides; ndrange = length(out))
     return nothing
 end
 
@@ -1096,9 +924,10 @@ end
 end
 
 function _launch_fused_strain_offdiag!(
-        out::AbstractVector, ui, uj, hi, hj, dims::Tuple, dim_i::Val{I}, dim_j::Val{J}, dev
+        out::AbstractVector, ui, uj, hi, hj, dims::Tuple, dim_i::Val{I}, dim_j::Val{J}
 ) where {I, J}
     Bramble._check_int32_extent(length(out), "strain")
+    dev = get_backend(out)
     si = _axis_stride(dims, dim_i)
     sj = _axis_stride(dims, dim_j)
     invh_i = inv.(hi)
@@ -1118,8 +947,8 @@ end
 # (the entire point of chaining operators) needs no synchronisation between them. Only code
 # that leaves the queue and touches the array some other way needs a barrier first.
 #
-# `GpuKernel` is the only `GpuPolicy` that exists, and no `_launch_*!` here is ever reached
-# under anything else, so no policy argument is threaded through to branch on.
+# No `_launch_*!` here is reached for anything but a device-backed destination, whose device
+# it reads itself, so no policy argument is threaded through to branch on.
 # `ka_synchronize` below is that barrier, for the two kinds of caller that need one:
 #
 #   - a genuine host boundary, such as converting a device array to a host one

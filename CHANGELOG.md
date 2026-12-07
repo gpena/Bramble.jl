@@ -41,6 +41,10 @@ refactors that keep behaviour do not.
 - Ctrl-C during a `CpuPolyester` sweep now waits for the sweep to finish and then raises an
   `InterruptException`, where it could leave Polyester's worker reserved for the rest of the
   session or end in an `ErrorException` after a serial rerun (#1066).
+- Difference, average and vector-calculus operators choose the device path by where the
+  destination array lives, not by the space's policy. A host array on a device space gets an
+  `ArgumentError` naming the operator, and a device array handed to a host-mesh space now
+  errors (#1070).
 
 ### Fixed
 

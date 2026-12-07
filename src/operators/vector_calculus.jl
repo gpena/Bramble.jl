@@ -24,56 +24,54 @@
 # `KernelAbstractions` kernel instead (`ext/BrambleKernelAbstractionsExt.jl`); without the
 # extension the launcher throws a named error.
 """
-    _launch_fused_divergence!(out, comps::Tuple, hs::Tuple, dims::Tuple, dir::GridDirection, dev) -> Nothing
+    _launch_fused_divergence!(out, comps::Tuple, hs::Tuple, dims::Tuple, dir::GridDirection) -> Nothing
 
 Fills `out` with the discrete divergence of the `D`-component vector field `comps`
 (`divₕ`/`div₊ₕ`'s `Backward`/`Forward` forms), one fused device kernel reading every
 component once per grid point, filled by `ext/BrambleKernelAbstractionsExt.jl`.
 """
-_launch_fused_divergence!(out, comps, hs, dims, dir, dev) = _throw_no_device_kernel(:vector_calculus, "divₕ!/div₊ₕ!")
+_launch_fused_divergence!(out, comps, hs, dims, dir) = _throw_no_device_kernel(:vector_calculus, "divₕ!/div₊ₕ!")
 
 """
-    _launch_fused_curl2d!(out, u1, u2, h1, h2, dims::Tuple, dir::GridDirection, dev) -> Nothing
+    _launch_fused_curl2d!(out, u1, u2, h1, h2, dims::Tuple, dir::GridDirection) -> Nothing
 
 Fills `out` with the 2D scalar curl `D_{dir,x}(u2) - D_{dir,y}(u1)`, one fused device
 kernel, filled by `ext/BrambleKernelAbstractionsExt.jl`.
 """
-_launch_fused_curl2d!(out, u1, u2, h1, h2, dims, dir, dev) = _throw_no_device_kernel(:vector_calculus, "curlₕ!/curl₊ₕ!")
+_launch_fused_curl2d!(out, u1, u2, h1, h2, dims, dir) = _throw_no_device_kernel(:vector_calculus, "curlₕ!/curl₊ₕ!")
 
 """
-    _launch_fused_curl3d!(out1, out2, out3, u1, u2, u3, h1, h2, h3, dims::Tuple, dir::GridDirection, dev) -> Nothing
+    _launch_fused_curl3d!(out1, out2, out3, u1, u2, u3, h1, h2, h3, dims::Tuple, dir::GridDirection) -> Nothing
 
 Fills the three components of the 3D curl, one fused device kernel reading `u1`, `u2` and
 `u3` once per grid point, filled by `ext/BrambleKernelAbstractionsExt.jl`.
 """
-function _launch_fused_curl3d!(out1, out2, out3, u1, u2, u3, h1, h2, h3, dims, dir, dev)
+function _launch_fused_curl3d!(out1, out2, out3, u1, u2, u3, h1, h2, h3, dims, dir)
     _throw_no_device_kernel(:vector_calculus, "curlₕ!/curl₊ₕ!")
 end
 
 """
-    _launch_fused_laplacian!(out, u, hbs::Tuple, hss::Tuple, dims::Tuple, dev) -> Nothing
+    _launch_fused_laplacian!(out, u, hbs::Tuple, hss::Tuple, dims::Tuple) -> Nothing
 
 Fills `out` with the conservative discrete Laplacian of `u`, one fused device kernel
 summing every direction's flux difference per grid point, filled by
 `ext/BrambleKernelAbstractionsExt.jl`.
 """
-_launch_fused_laplacian!(out, u, hbs, hss, dims, dev) = _throw_no_device_kernel(:vector_calculus, "Δₕ!")
+_launch_fused_laplacian!(out, u, hbs, hss, dims) = _throw_no_device_kernel(:vector_calculus, "Δₕ!")
 
 """
-    _launch_fused_strain_offdiag!(out, ui, uj, hi, hj, dims::Tuple, dim_i::Val, dim_j::Val, dev) -> Nothing
+    _launch_fused_strain_offdiag!(out, ui, uj, hi, hj, dims::Tuple, dim_i::Val, dim_j::Val) -> Nothing
 
 Fills `out` with the off-diagonal strain tensor entry
 `(M₋ᵢ(D₋ⱼ(uᵢ)) + M₋ⱼ(D₋ᵢ(uⱼ))) / 2`, one fused device kernel composing the difference and
 the average in a single pass rather than two, filled by
 `ext/BrambleKernelAbstractionsExt.jl`.
 """
-function _launch_fused_strain_offdiag!(out, ui, uj, hi, hj, dims, dim_i, dim_j, dev)
+function _launch_fused_strain_offdiag!(out, ui, uj, hi, hj, dims, dim_i, dim_j)
     _throw_no_device_kernel(
         :vector_calculus, "εₕ!"
     )
 end
-
-@inline _is_device(v::AbstractVector) = locality(typeof(v)) isa DeviceLocality
 
 # --- The accumulating engines ------------------------------------------------------- #
 #
@@ -319,18 +317,21 @@ function _divergence_entry!(vₕ, uₕ, dir, op::String)
     return vₕ
 end
 
-function _divergence!(vₕ, comps, Wₕ, dir, ::Val{D}) where {D}
+@inline _divergence!(vₕ, comps, Wₕ, dir, vD::Val) = _divergence!(locality(typeof(parent(vₕ))), vₕ, comps, Wₕ, dir, vD)
+
+function _divergence!(::DeviceLocality, vₕ, comps, Wₕ, dir, ::Val{D}) where {D}
+    Ωₕ = mesh(Wₕ)
+    hs = ntuple(d -> _derivative_spacings(dir, Ωₕ(d)), Val(D))
+    _launch_fused_divergence!(parent(vₕ), map(parent, comps), hs, npoints(Ωₕ, Tuple), dir)
+    return nothing
+end
+
+function _divergence!(::HostLocality, vₕ, comps, Wₕ, dir, ::Val{D}) where {D}
     Ωₕ = mesh(Wₕ)
     dims = npoints(Ωₕ, Tuple)
     out = parent(vₕ)
-    if _is_device(out)
-        hs = ntuple(d -> _derivative_spacings(dir, Ωₕ(d)), Val(D))
-        dev = ka_device(backend(Ωₕ))
-        _launch_fused_divergence!(out, map(parent, comps), hs, dims, dir, dev)
-    else
-        fill!(out, zero(eltype(out)))
-        _accumulate_direction!(execution_policy(Wₕ), vₕ, comps, Ωₕ, dims, dir, Val(D), Val(D))
-    end
+    fill!(out, zero(eltype(out)))
+    _accumulate_direction!(execution_policy(Wₕ), vₕ, comps, Ωₕ, dims, dir, Val(D), Val(D))
     return nothing
 end
 
@@ -451,18 +452,23 @@ function _curl!(vₕ::VectorElement, uₕ, dir, op::String)
     _precheck_all(dir, Ωₕ, Val(2))
 
     out = parent(vₕ)
-    if _is_device(out)
-        h1 = _resolve_device_spacing(_derivative_spacings(dir, Ωₕ(1)))
-        h2 = _resolve_device_spacing(_derivative_spacings(dir, Ωₕ(2)))
-        dev = ka_device(backend(Ωₕ))
-        _launch_fused_curl2d!(out, parent(comps[1]), parent(comps[2]), h1, h2, dims, dir, dev)
-    else
-        fill!(out, zero(eltype(out)))
-        pol = execution_policy(Wₕ)
-        _accumulate_one!(pol, out, parent(comps[2]), Ωₕ, dims, dir, Val(1), 1)
-        _accumulate_one!(pol, out, parent(comps[1]), Ωₕ, dims, dir, Val(2), -1)
-    end
+    _curl_into!(locality(typeof(out)), out, comps, Wₕ, Ωₕ, dims, dir)
     return vₕ
+end
+
+function _curl_into!(::DeviceLocality, out::AbstractVector, comps, Wₕ, Ωₕ, dims, dir)
+    h1 = _resolve_device_spacing(_derivative_spacings(dir, Ωₕ(1)))
+    h2 = _resolve_device_spacing(_derivative_spacings(dir, Ωₕ(2)))
+    _launch_fused_curl2d!(out, parent(comps[1]), parent(comps[2]), h1, h2, dims, dir)
+    return nothing
+end
+
+function _curl_into!(::HostLocality, out::AbstractVector, comps, Wₕ, Ωₕ, dims, dir)
+    fill!(out, zero(eltype(out)))
+    pol = execution_policy(Wₕ)
+    _accumulate_one!(pol, out, parent(comps[2]), Ωₕ, dims, dir, Val(1), 1)
+    _accumulate_one!(pol, out, parent(comps[1]), Ωₕ, dims, dir, Val(2), -1)
+    return nothing
 end
 
 function _curl!(vₕ::NTuple{3, VectorElement}, uₕ, dir, op::String)
@@ -476,28 +482,33 @@ function _curl!(vₕ::NTuple{3, VectorElement}, uₕ, dir, op::String)
     _precheck_all(dir, Ωₕ, Val(3))
 
     outs = map(parent, vₕ)
-    if _is_device(outs[1])
-        hs = ntuple(d -> _resolve_device_spacing(_derivative_spacings(dir, Ωₕ(d))), Val(3))
-        dev = ka_device(backend(Ωₕ))
-        _launch_fused_curl3d!(
-            outs[1], outs[2], outs[3], parent(comps[1]), parent(comps[2]), parent(comps[3]),
-            hs[1], hs[2], hs[3], dims, dir, dev
-        )
-    else
-        # (∂₂u₃ - ∂₃u₂, ∂₃u₁ - ∂₁u₃, ∂₁u₂ - ∂₂u₁), written out rather than looped over
-        # cyclic index triples: the directions have to stay compile-time literals.
-        for k in 1:3
-            fill!(outs[k], zero(eltype(outs[k])))
-        end
-        pol = execution_policy(Wₕ)
-        _accumulate_one!(pol, outs[1], parent(comps[3]), Ωₕ, dims, dir, Val(2), 1)
-        _accumulate_one!(pol, outs[1], parent(comps[2]), Ωₕ, dims, dir, Val(3), -1)
-        _accumulate_one!(pol, outs[2], parent(comps[1]), Ωₕ, dims, dir, Val(3), 1)
-        _accumulate_one!(pol, outs[2], parent(comps[3]), Ωₕ, dims, dir, Val(1), -1)
-        _accumulate_one!(pol, outs[3], parent(comps[2]), Ωₕ, dims, dir, Val(1), 1)
-        _accumulate_one!(pol, outs[3], parent(comps[1]), Ωₕ, dims, dir, Val(2), -1)
-    end
+    _curl_into!(locality(typeof(outs[1])), outs, comps, Wₕ, Ωₕ, dims, dir)
     return vₕ
+end
+
+function _curl_into!(::DeviceLocality, outs::NTuple{3, AbstractVector}, comps, Wₕ, Ωₕ, dims, dir)
+    hs = ntuple(d -> _resolve_device_spacing(_derivative_spacings(dir, Ωₕ(d))), Val(3))
+    _launch_fused_curl3d!(
+        outs[1], outs[2], outs[3], parent(comps[1]), parent(comps[2]), parent(comps[3]),
+        hs[1], hs[2], hs[3], dims, dir
+    )
+    return nothing
+end
+
+function _curl_into!(::HostLocality, outs::NTuple{3, AbstractVector}, comps, Wₕ, Ωₕ, dims, dir)
+    # (∂₂u₃ - ∂₃u₂, ∂₃u₁ - ∂₁u₃, ∂₁u₂ - ∂₂u₁), written out rather than looped over
+    # cyclic index triples: the directions have to stay compile-time literals.
+    for k in 1:3
+        fill!(outs[k], zero(eltype(outs[k])))
+    end
+    pol = execution_policy(Wₕ)
+    _accumulate_one!(pol, outs[1], parent(comps[3]), Ωₕ, dims, dir, Val(2), 1)
+    _accumulate_one!(pol, outs[1], parent(comps[2]), Ωₕ, dims, dir, Val(3), -1)
+    _accumulate_one!(pol, outs[2], parent(comps[1]), Ωₕ, dims, dir, Val(3), 1)
+    _accumulate_one!(pol, outs[2], parent(comps[3]), Ωₕ, dims, dir, Val(1), -1)
+    _accumulate_one!(pol, outs[3], parent(comps[2]), Ωₕ, dims, dir, Val(1), 1)
+    _accumulate_one!(pol, outs[3], parent(comps[1]), Ωₕ, dims, dir, Val(2), -1)
+    return nothing
 end
 
 # --- Laplacian -------------------------------------------------------------------------- #
@@ -570,17 +581,22 @@ function Δₕ!(vₕ::VectorElement, uₕ::VectorElement)
     Ωₕ = mesh(space(uₕ))
     dims = npoints(Ωₕ, Tuple)
     out = parent(vₕ)
-    if _is_device(out)
-        D = dim(Ωₕ)
-        hbs = ntuple(d -> _resolve_device_spacing(backward_spacings_for_derivative(Ωₕ(d))), Val(D))
-        hss = ntuple(d -> _resolve_device_spacing(star_spacings(Ωₕ(d))), Val(D))
-        dev = ka_device(backend(Ωₕ))
-        _launch_fused_laplacian!(out, parent(uₕ), hbs, hss, dims, dev)
-    else
-        fill!(out, zero(eltype(out)))
-        _laplacian_direction!(out, parent(uₕ), Ωₕ, dims, Val(dim(Ωₕ)), Val(dim(Ωₕ)))
-    end
+    _laplacian_into!(locality(typeof(out)), out, parent(uₕ), Ωₕ, dims)
     return vₕ
+end
+
+function _laplacian_into!(::DeviceLocality, out, u, Ωₕ, dims)
+    D = dim(Ωₕ)
+    hbs = ntuple(d -> _resolve_device_spacing(backward_spacings_for_derivative(Ωₕ(d))), Val(D))
+    hss = ntuple(d -> _resolve_device_spacing(star_spacings(Ωₕ(d))), Val(D))
+    _launch_fused_laplacian!(out, u, hbs, hss, dims)
+    return nothing
+end
+
+function _laplacian_into!(::HostLocality, out, u, Ωₕ, dims)
+    fill!(out, zero(eltype(out)))
+    _laplacian_direction!(out, u, Ωₕ, dims, Val(dim(Ωₕ)), Val(dim(Ωₕ)))
+    return nothing
 end
 
 # Component-wise vector Laplacian: each leaf pair goes through the scalar method, so each leaf
@@ -680,12 +696,7 @@ end
 @inline function _strain_diag!(pol, dest, comps, Ωₕ, dims, ::Backward, ::Val{i}) where {i}
     out = parent(dest[i][i])
     h = backward_spacings_for_derivative(Ωₕ(i))
-    if _is_device(out)
-        dev = ka_device(backend(Ωₕ))
-        _launch_difference_onesided!(out, parent(comps[i]), _resolve_device_spacing(h), dims, Backward(), Val(i), dev)
-    else
-        _difference_engine!(pol, out, parent(comps[i]), h, dims, Backward(), Val(i))
-    end
+    _stencil_on!(locality(typeof(out)), pol, out, parent(comps[i]), h, dims, Backward(), Val(i))
     return nothing
 end
 
@@ -705,28 +716,35 @@ end
 # averaged into itself in place, so the pair needs no scratch array beyond the two
 # destinations the caller already owns.
 @inline function _strain_pair!(pol, dest, comps, Ωₕ, dims, ::Backward, ::Val{i}, ::Val{j}) where {i, j}
-    dij, dji = dest[i][j], dest[j][i]
+    dij = dest[i][j]
+    _strain_pair_into!(locality(typeof(parent(dij))), pol, dij, dest[j][i], comps, Ωₕ, dims, Val(i), Val(j))
+    return nothing
+end
+
+@inline function _strain_pair_into!(::DeviceLocality, pol, dij, dji, comps, Ωₕ, dims, ::Val{i}, ::Val{j}) where {i, j}
     out_ij = parent(dij)
     hj = backward_spacings_for_derivative(Ωₕ(j))
     hi = backward_spacings_for_derivative(Ωₕ(i))
+    _launch_fused_strain_offdiag!(
+        out_ij, parent(comps[i]), parent(comps[j]), _resolve_device_spacing(hi),
+        _resolve_device_spacing(hj), dims, Val(i), Val(j)
+    )
+    copyto!(parent(dji), out_ij)
+    return nothing
+end
 
-    if _is_device(out_ij)
-        dev = ka_device(backend(Ωₕ))
-        _launch_fused_strain_offdiag!(
-            out_ij, parent(comps[i]), parent(comps[j]), _resolve_device_spacing(hi),
-            _resolve_device_spacing(hj), dims, Val(i), Val(j), dev
-        )
-        copyto!(parent(dji), out_ij)
-    else
-        _difference_engine!(pol, out_ij, parent(comps[i]), hj, dims, Backward(), Val(j))
-        _run_bands!(pol, _avg_backward_inplace!, out_ij, dims, Val(i))
+@inline function _strain_pair_into!(::HostLocality, pol, dij, dji, comps, Ωₕ, dims, ::Val{i}, ::Val{j}) where {i, j}
+    out_ij = parent(dij)
+    hj = backward_spacings_for_derivative(Ωₕ(j))
+    hi = backward_spacings_for_derivative(Ωₕ(i))
+    _difference_engine!(pol, out_ij, parent(comps[i]), hj, dims, Backward(), Val(j))
+    _run_bands!(pol, _avg_backward_inplace!, out_ij, dims, Val(i))
 
-        _difference_engine!(pol, parent(dji), parent(comps[j]), hi, dims, Backward(), Val(i))
-        _run_bands!(pol, _avg_backward_inplace!, parent(dji), dims, Val(j))
+    _difference_engine!(pol, parent(dji), parent(comps[j]), hi, dims, Backward(), Val(i))
+    _run_bands!(pol, _avg_backward_inplace!, parent(dji), dims, Val(j))
 
-        dij .= (dij .+ dji) ./ 2
-        dji .= dij
-    end
+    dij .= (dij .+ dji) ./ 2
+    dji .= dij
     return nothing
 end
 
@@ -842,9 +860,10 @@ end
 
 # `family` is the tag `_throw_no_device_kernel` names: `:centered` for the centered and
 # cross-weighted operators, `:star` for the tilde ones and the forward strain.
-@inline _check_host_only(v::VectorElement, family::Symbol, fname) = _is_device(parent(v)) ?
-                                                                    _throw_no_device_kernel(family, fname) :
-                                                                    nothing
+@inline _check_host_only(v::VectorElement, family::Symbol, fname) = _check_host_only(
+    locality(typeof(parent(v))), family, fname)
+@inline _check_host_only(::HostLocality, family::Symbol, fname) = nothing
+@inline _check_host_only(::DeviceLocality, family::Symbol, fname) = _throw_no_device_kernel(family, fname)
 @inline _check_host_only(v::Tuple, family::Symbol, fname) = _check_host_only(first(v), family, fname)
 
 """

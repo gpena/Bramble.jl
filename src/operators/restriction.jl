@@ -72,7 +72,7 @@ See also: [`Rₕ`](@ref), [`avgₕ!`](@ref), [`element`](@ref)
 # A named kernel rather than a closure over `f`, `x`, `idxs` (gpena/Bramble.jl#64). It holds
 # `points(Ωₕ)` rather than the mesh so `CpuPolyester` can split it (gpena/Bramble.jl#503);
 # `_condition_point` builds the point.
-# Device paths never build it (`_launch_restriction!` and the `_nd` launchers below).
+# Device paths never build it (`_launch_restriction!` below).
 struct _RₕKernel{F, X, IX}
     f::F
     x::X
@@ -95,11 +95,10 @@ end
 #------------------------------------------------------------------------------------------#
 # Device kernel launch stubs (gpena/Bramble.jl#94, #174)
 #
-# `PointValue`'s side of the `_device_project!`/`_device_scatter_project!` contract
-# (`operators/projection.jl`), keyed on `DeviceLocality` so `project!`'s locality-based
-# dispatch reaches them: a 1D leaf space evaluates `rule.f` directly against the
-# mesh's own coordinate vector `points(Ωₕ)`, through `ka_device` and one of the launchers
-# below, which `ext/BrambleKernelAbstractionsExt.jl` implements as a
+# `PointValue`'s side of the `_device_project!` contract (`operators/projection.jl`),
+# keyed on `DeviceLocality` so `project!`'s locality-based dispatch reaches it: `rule.f` is
+# evaluated directly against the mesh's own coordinate arrays `points(Ωₕ)`, through the
+# launcher below, which `ext/BrambleKernelAbstractionsExt.jl` implements as a
 # `KernelAbstractions.@kernel`. Without that extension loaded, the launcher throws a named
 # diagnostic instead of failing several frames later on a scalar index.
 #------------------------------------------------------------------------------------------#
@@ -159,130 +158,43 @@ function _no_device_kernel_error(::Val{:shift}, fname)
 end
 
 # Deliberately untyped on the array/kernel arguments (matching the `ka_device`/
-# `_launch_half_points!` fallback idiom): the extension's methods are typed on
-# `AbstractVector`/`Tuple`, and a fallback with the same signature would overwrite them
-# instead of adding a genuinely more specific dispatch.
+# `_gpu_for!` fallback idiom): the extension's method is typed on the destination, and a
+# fallback with the same signature would overwrite it instead of adding a genuinely more
+# specific dispatch.
 """
-    _launch_restriction!(v::AbstractVector, pts::AbstractVector, f, dev, sel) -> Nothing
+    _launch_restriction!(dest, pts, idxs, f, sel) -> Nothing
 
-Fills `v` with `f` evaluated at every point of a 1D mesh's coordinate vector `pts`
-(`v[i] = f(pts[i])`), or only at the linear indices in `sel` when `sel` is a device index
-vector rather than `nothing` (a masked call, see [`project!`](@ref)), via a `KernelAbstractions.@kernel` launch on `dev`, filled by
-`ext/BrambleKernelAbstractionsExt.jl`. `f` runs on the device, so it must be GPU-compilable
-in the sense [`Rₕ!`](@ref)'s docstring describes.
+Fills the destination with `f` evaluated at every point of a mesh, via one
+`KernelAbstractions.@kernel` launch on `dest`'s device, filled by
+`ext/BrambleKernelAbstractionsExt.jl`. `dest` is a device vector, or a tuple of them that
+`f`'s value at each point is scattered into one component per leaf. `pts` is `points(Ωₕ)`:
+a coordinate vector in 1D, read at linear index `i`, or a tuple of `D` per-axis vectors,
+from which the point at Cartesian index `idxs[i]` is built (`idxs = indices(Ωₕ)`). `sel` is
+`nothing` to fill every point, or a device index vector naming the only linear indices to
+fill (a masked call, see [`project!`](@ref)). `f` runs on the device. It must be
+GPU-compilable as [`Rₕ!`](@ref) describes.
 
 # Throws
 - `ErrorException`: no `KernelAbstractions` extension is loaded, so there is no device
   kernel to reach (`_throw_no_device_kernel`).
 """
-_launch_restriction!(v, pts, f, dev, sel) = _throw_no_device_kernel(:projection, "_launch_restriction!")
+_launch_restriction!(dest, pts, idxs, f, sel) = _throw_no_device_kernel(:projection, "_launch_restriction!")
 
 """
-    _launch_restriction_scatter!(mats::Tuple, pts::AbstractVector, f, dev, sel) -> Nothing
-
-The scatter counterpart of [`_launch_restriction!`](@ref): evaluates `f(pts[i])` once per
-point of a 1D mesh and scatters its components into the destination tuple `mats`, via a
-`KernelAbstractions.@kernel` launch on `dev`. `sel` restricts it to a marker index list as
-in [`_launch_restriction!`](@ref). Same GPU-compilability requirement on `f`.
-
-# Throws
-- `ErrorException`: no `KernelAbstractions` extension is loaded (`_throw_no_device_kernel`).
-"""
-function _launch_restriction_scatter!(mats, pts, f, dev, sel)
-    _throw_no_device_kernel(:projection, "_launch_restriction_scatter!")
-end
-
-# The `D >= 2` counterparts: a tensor-product mesh stores one coordinate vector per axis
-# (`points(Ωₕ::MeshnD) -> NTuple{D,AbstractVector}`), so the point at Cartesian index `I`
-# is `ntuple(d -> pts[d][I[d]], Val(D))` -- built *inside* the kernel from `pts` (a `Tuple`
-# of top-level device arrays, which `Adapt.jl` does convert element-wise) and `idxs`
-# (`indices(Ωₕ)`, a bits `CartesianIndices`), never from the mesh object itself. See the
-# module comment at the top of `ext/BrambleKernelAbstractionsExt.jl` for why that
-# distinction is load-bearing on a device.
-"""
-    _launch_restriction_nd!(v::AbstractVector, pts::Tuple, idxs, f, dev, sel) -> Nothing
-
-The `D >= 2` counterpart of [`_launch_restriction!`](@ref): builds each grid point from the
-per-axis coordinate vectors `pts` at Cartesian index `idxs[i]` and fills `v[i] = f(point)`,
-via a `KernelAbstractions.@kernel` launch on `dev`. `sel` restricts it to a marker index
-list as in [`_launch_restriction!`](@ref). Same GPU-compilability requirement on `f`.
-
-# Throws
-- `ErrorException`: no `KernelAbstractions` extension is loaded (`_throw_no_device_kernel`).
-"""
-_launch_restriction_nd!(v, pts, idxs, f, dev, sel) = _throw_no_device_kernel(:projection, "_launch_restriction_nd!")
-
-"""
-    _launch_restriction_scatter_nd!(mats::Tuple, pts::Tuple, idxs, f, dev, sel) -> Nothing
-
-The `D >= 2`, scatter counterpart of [`_launch_restriction!`](@ref): builds each grid point
-from the per-axis coordinate vectors `pts` at Cartesian index `idxs[i]`, evaluates `f` at it
-once, and scatters its components into the destination tuple `mats`, via a
-`KernelAbstractions.@kernel` launch on `dev`. `sel` restricts it to a marker index list as
-in [`_launch_restriction!`](@ref). Same GPU-compilability requirement on `f`.
-
-# Throws
-- `ErrorException`: no `KernelAbstractions` extension is loaded (`_throw_no_device_kernel`).
-"""
-function _launch_restriction_scatter_nd!(mats, pts, idxs, f, dev, sel)
-    _throw_no_device_kernel(
-        :projection,
-        "_launch_restriction_scatter_nd!"
-    )
-end
-
-"""
-    _device_project!(::DeviceLocality, rule::PointValue, raw::AbstractVector, sp::ScalarGridSpace{1}, sel = nothing) -> Bool
-    _device_project!(::DeviceLocality, rule::PointValue, raw::AbstractVector, sp::ScalarGridSpace{D}, sel = nothing) where {D} -> Bool
+    _device_project!(::DeviceLocality, rule::PointValue, raw, sp, sel = nothing) -> Bool
 
 Fills `raw` with `rule.f` evaluated at every point of the mesh `mesh(sp)`, via a device
-kernel (gpena/Bramble.jl#94, #174). The 1D method reads the mesh's own coordinate
-vector directly; the `D`-dimensional method (`D` here is never `1`, since the method above
-is strictly more specific and wins dispatch for it) builds each point from the `D` per-axis
-coordinate vectors instead. `rule.f` runs on the device either way: see [`_gpu_for!`](@ref)
-for what that requires of it. A device index vector `sel` (a masked call, see
-[`project!`](@ref)) restricts the fill to those linear indices, leaving the rest untouched.
+kernel (gpena/Bramble.jl#94, #174). `raw` is a scalar space's coefficient vector, or the
+tuple of leaf vectors of a composite space whose leaves share one mesh, in which case
+`rule.f` is evaluated once per point and its components scattered into the leaves in the
+same kernel. The mesh's own coordinate arrays reach the kernel as top-level arguments,
+whatever its dimension. `rule.f` runs on the device: see [`_gpu_for!`](@ref) for what that
+requires of it. A device index vector `sel` (a masked call, see [`project!`](@ref))
+restricts the fill to those linear indices, leaving the rest untouched.
 """
-@inline function _device_project!(
-        ::DeviceLocality, rule::PointValue, raw::AbstractVector, sp::ScalarGridSpace{1}, sel = nothing
-)
+@inline function _device_project!(::DeviceLocality, rule::PointValue, raw, sp, sel = nothing)
     Ωₕ = mesh(sp)
-    dev = ka_device(_device_backend(backend(sp)))
-    _launch_restriction!(raw, _on_device(raw, points(Ωₕ)), rule.f, dev, sel)
-    return true
-end
-
-@inline function _device_project!(
-        ::DeviceLocality, rule::PointValue, raw::AbstractVector, sp::ScalarGridSpace{D}, sel = nothing
-) where {D}
-    Ωₕ = mesh(sp)
-    dev = ka_device(_device_backend(backend(sp)))
-    _launch_restriction_nd!(raw, _on_device(raw, points(Ωₕ)), indices(Ωₕ), rule.f, dev, sel)
-    return true
-end
-
-"""
-    _device_scatter_project!(::DeviceLocality, rule::PointValue, raws::Tuple, sp, ::Val{NC}, sel = nothing) -> Bool
-
-The scatter counterpart of [`_device_project!`](@ref) above, for an `NC`-component
-composite space `sp` whose leaves share one mesh: `rule.f` is evaluated once per point and
-its `NC` components scattered into `raws` in the same device kernel. `sp` is typed
-generically (not `ScalarGridSpace`) because the caller is always the composite branch of
-[`project!`](@ref); the dimension the mesh has determines which launcher runs (1D or the
-`D`-dimensional counterpart), checked on `mesh(sp)` at runtime since it cannot be expressed
-as a type constraint on the composite space itself. `sel` restricts the fill to a marker
-index list as in [`_device_project!`](@ref).
-"""
-@inline function _device_scatter_project!(
-        ::DeviceLocality, rule::PointValue, raws::Tuple, sp, ::Val{NC}, sel = nothing
-) where {NC}
-    Ωₕ = mesh(sp)
-    dev = ka_device(_device_backend(backend(sp)))
-    if Ωₕ isa AbstractMeshType{1}
-        _launch_restriction_scatter!(raws, _on_device(raws[1], points(Ωₕ)), rule.f, dev, sel)
-    else
-        _launch_restriction_scatter_nd!(raws, _on_device(raws[1], points(Ωₕ)), indices(Ωₕ), rule.f, dev, sel)
-    end
+    _launch_restriction!(raw, _on_device(_first_leaf(raw), points(Ωₕ)), indices(Ωₕ), rule.f, sel)
     return true
 end
 
