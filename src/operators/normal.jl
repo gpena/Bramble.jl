@@ -4,6 +4,9 @@
 # functions, and then the AST nodes that the same names build when handed a `LazyOp`. It is
 # included after the AST core (`ast/ast.jl`, `common.jl`, `expression.jl`,
 # `operators/node_family.jl`), which the node half needs.
+#
+# The `InnerGammaNormal` and `InnerGammaFacet` weights, with `_on_facet` and `_facet_measure`,
+# moved to `inner_weights.jl`, which `inner_Γ` and `form` read.
 
 # The outward unit normal as a discrete grid function (gpena/Bramble.jl#213).
 #
@@ -177,56 +180,6 @@ end
 # `dot(F, η)` needs no ghosts: `F` is a field whose values are already known at every point,
 # so nothing has to be differenced at the face. The normal *derivative* of an unknown does,
 # and is the facet operator `∂ₙ` further down.
-
-"""
-    InnerGammaNormal{M, DIM} <: AbstractInnerGamma{M}
-
-The quadrature weight of the faces whose normal points along `DIM`, signed by which side of
-the axis the point sits on: `-∏_{e ≠ DIM} ĥ_e` on the `min` face, `+` on the `max` one, and
-zero anywhere else.
-
-The directional counterpart of [`InnerGamma`](@ref), which lumps every incident face into one
-number. Both hold their labels in `mask` until `form` resolves them, once, into the face
-mask, a field as `InnerGamma`'s is.
-"""
-struct InnerGammaNormal{M, DIM} <: AbstractInnerGamma{M}
-    mask::M
-end
-
-# Built from the labels type or face mask `M`, as `InnerGamma{M}()` is (operators/inner.jl).
-@inline function (::Type{InnerGammaNormal{M, DIM}})() where {M, DIM}
-    m = _mask_instance(M)
-    return InnerGammaNormal{typeof(m), DIM}(m)
-end
-
-@inline function compute_weight(
-        w::InnerGammaNormal{M, DIM}, space, I::CartesianIndex{D}, lin_idx::Int
-) where {M, DIM, D}
-    Ωₕ = mesh(space)
-    mask = w.mask
-    mask[DIM][1] && _on_facet(Ωₕ, I, DIM, 1) && return -_facet_measure(Ωₕ, I, Val(DIM))
-    mask[DIM][2] && _on_facet(Ωₕ, I, DIM, 2) && return _facet_measure(Ωₕ, I, Val(DIM))
-    return zero(eltype(Ωₕ))
-end
-
-# Whether the point `I` of the walked mesh is a node of facet `(d, s)`, `s` 1 for the
-# minimum and 2 for the maximum, and the facet's transverse measure there. On a ghost mesh
-# the facet is the physical one, inside the padded index space: a ghost is on no facet, and
-# the measure is the physical mesh's (the padded mesh gives the end node a whole cell).
-@inline function _on_facet(Ωₕ::AbstractMeshType, I::CartesianIndex, d::Int, s::Int)
-    return I[d] == (s == 1 ? 1 : npoints(Ωₕ, Tuple)[d])
-end
-@inline function _on_facet(G::_GhostMeshLike, J::CartesianIndex, d::Int, s::Int)
-    J in physical_indices(G) || return false
-    return _on_facet(G.physical, J - CartesianIndex(G.lo), d, s)
-end
-
-@inline function _facet_measure(Ωₕ::AbstractMeshType{D}, I, ::Val{d}) where {D, d}
-    return _transverse_measure(Ωₕ, I, Val(d), Val(D))
-end
-@inline function _facet_measure(G::_GhostMeshLike{D}, J, ::Val{d}) where {D, d}
-    return _transverse_measure(G.physical, J - CartesianIndex(G.lo), Val(d), Val(D))
-end
 
 """
     inner_Γ(F::NormalContraction, v; markers) -> LazyOp
@@ -674,37 +627,6 @@ end
 @inline Base.:+(u::LazyOp{D}, F::FacetOperator{D}) where {D} = _map_facets(op -> u + op, F)
 @inline Base.:-(F::FacetOperator{D}, u::LazyOp{D}) where {D} = _map_facets(op -> op - u, F)
 @inline Base.:-(u::LazyOp{D}, F::FacetOperator{D}) where {D} = _map_facets(op -> u - op, F)
-
-"""
-    InnerGammaFacet{M, DIM, SIDE, G} <: AbstractInnerGamma{M}
-
-The quadrature weight of one facet: the transverse measure `∏_{e ≠ DIM} ĥ_e` at the nodes of
-the facet of normal axis `DIM`, side `SIDE` (1 the minimum, 2 the maximum), when `mask`
-selects it, and zero anywhere else. Unsigned, since a `FacetOperator` carries its
-outward sign. `G[e]` says whether the term may read the ghosts along axis `e` (the facet's
-own for `e == DIM`, both `e` facets' at its corners otherwise): the facet operator's
-structural reach, which no weight reads. `form` checks it on the product's operands,
-skipping an axis `e ≠ DIM` that each conormal term there reads through a zero `K[DIM, e]`.
-`mask` holds the labels, then the face mask, as `InnerGamma`'s does.
-"""
-struct InnerGammaFacet{M, DIM, SIDE, G} <: AbstractInnerGamma{M}
-    mask::M
-end
-
-# Built from the labels type or face mask `M`, as `InnerGamma{M}()` is (operators/inner.jl).
-@inline function (::Type{InnerGammaFacet{M, DIM, SIDE, G}})() where {M, DIM, SIDE, G}
-    m = _mask_instance(M)
-    return InnerGammaFacet{typeof(m), DIM, SIDE, G}(m)
-end
-
-@inline function compute_weight(
-        w::InnerGammaFacet{M, DIM, SIDE}, space, I::CartesianIndex{D}, lin_idx::Int
-) where {M, DIM, SIDE, D}
-    Ωₕ = mesh(space)
-    w.mask[DIM][SIDE] && _on_facet(Ωₕ, I, DIM, SIDE) &&
-        return _facet_measure(Ωₕ, I, Val(DIM))
-    return zero(eltype(Ωₕ))
-end
 
 function _resolved_inner(::InnerGammaFacet{_SurfaceLabels{L}, DIM, SIDE, G}, Ωₕ,
         product) where {L, DIM, SIDE, G}

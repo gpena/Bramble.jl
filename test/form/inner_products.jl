@@ -149,7 +149,7 @@ using Bramble:
         file(f, l) = basename(String(which(f, Tuple{typeof(l), typeof(v)}).file))
         for f in (innerₕ, inner_Γ, inner₊ₓ, inner₊ᵧ, inner₊₂)
             @test file(f, uc) == "component.jl"
-            @test all(l -> file(f, l) == "inner.jl", ((x -> x[1]), 3.5, uₕ))
+            @test all(l -> file(f, l) == "inner_plus_builders.jl", ((x -> x[1]), 3.5, uₕ))
             @test which(f, Tuple{Float64, typeof(v)}) === which(f, Tuple{typeof(uₕ), typeof(v)})
         end
         @test innerₕ(uc, v) isa Bramble.OperatorAdd
@@ -263,8 +263,8 @@ using Bramble:
     @testset "Symbolic and numeric families stay apart" begin
         # `inner₊` names two different things. Given grid functions it computes a number
         # (`src/space/inner_product.jl`), and given operators it builds an AST node
-        # (`src/operators/inner.jl`). What keeps the two families from colliding is the
-        # `Tuple{Vararg{Tuple}}` restriction on the symbolic tuple overload.
+        # (`src/operators/inner_plus_builders.jl`). What keeps the two families from colliding
+        # is the `Tuple{Vararg{Tuple}}` restriction on the symbolic tuple overload.
         #
         # These assert the *resolution* rather than the result, so widening either
         # signature fails here instead of silently returning the wrong kind of thing.
@@ -275,8 +275,8 @@ using Bramble:
         @test numeric_file(Tuple{typeof((uₕ, uₕ)), typeof((uₕ, uₕ))}) == "inner_product.jl"
 
         grads = map(∇ₕ, (IndexedTrialFunction{2}(1), IndexedTrialFunction{2}(2)))
-        @test numeric_file(Tuple{typeof(∇ₕ(u)), typeof(∇ₕ(v))}) == "inner.jl"
-        @test numeric_file(Tuple{typeof(grads), typeof(grads)}) == "inner.jl"
+        @test numeric_file(Tuple{typeof(∇ₕ(u)), typeof(∇ₕ(v))}) == "inner_plus_builders.jl"
+        @test numeric_file(Tuple{typeof(grads), typeof(grads)}) == "inner_plus_builders.jl"
 
         # The restriction itself: a tuple of grid functions is not a tuple of tuples, and
         # that is the only reason the symbolic tuple overload does not swallow the numeric
@@ -287,7 +287,7 @@ using Bramble:
         # Rows of different types are still a tuple of tuples (#959).
         mixed = (∇ₕ(IndexedTrialFunction{2}(1) + IndexedTrialFunction{2}(2)), grads[2])
         @test !(typeof(mixed) <: NTuple{2, <:Tuple})
-        @test numeric_file(Tuple{typeof(mixed), typeof(mixed)}) == "inner.jl"
+        @test numeric_file(Tuple{typeof(mixed), typeof(mixed)}) == "inner_plus_builders.jl"
 
         # And the two families really do return different kinds of thing, which is what
         # makes a mis-resolution worth catching.
@@ -479,9 +479,9 @@ end
         Wₕ2 = gridspace(mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (4, 4), (true, true)))
         u2, v2 = TrialFunction{2}(), TestFunction{2}()
         method_file(T) = basename(String(which(inner₊, T).file))
-        @test method_file(Tuple{typeof(u2), typeof(v2), Val{(1, 2)}}) == "inner.jl"
-        @test method_file(Tuple{typeof(u2), typeof(v2), Val{()}}) == "inner.jl"
-        @test method_file(Tuple{typeof(u2), typeof(v2), Val{(1,)}}) == "inner.jl"
+        @test method_file(Tuple{typeof(u2), typeof(v2), Val{(1, 2)}}) == "inner_plus_builders.jl"
+        @test method_file(Tuple{typeof(u2), typeof(v2), Val{()}}) == "inner_plus_builders.jl"
+        @test method_file(Tuple{typeof(u2), typeof(v2), Val{(1,)}}) == "inner_plus_builders.jl"
     end
 end
 
