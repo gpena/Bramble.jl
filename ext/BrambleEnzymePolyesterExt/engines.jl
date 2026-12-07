@@ -18,7 +18,7 @@
 # averages, the ghost, multigrid and matrix-free bands), most of them outside this file's
 # reach, so no fixed adjoint covers it. Each `@batch` task runs an Enzyme derivative of
 # its own band, `f(out, rest..., nbands, b)`, through a thunk built on the host and handed
-# to the task through `BramblePolyesterExt`'s slot (`_handed`/`_take`), as `sweeps.jl` does.
+# to the task whole (`_handed`, read back with `_take`), as `sweeps.jl` does.
 #
 # - Forward: each task runs Enzyme's forward derivative of its band, writing `out` and its
 #   tangent at the band's points only; a batched thunk runs every lane in one call.
@@ -241,7 +241,7 @@ function EnzymeRules.forward(config::FwdConfig, func::Const{_RunBands}, ::Type{R
         typeof(out), Const{Int}, Const{Int}, map(typeof, rest)...)
     p = _BandsForward(thunk, f, out, rest, Vector{Any}(nothing, n))
     pe = _polyester_ext()
-    pe._handed(_bands_forward_run!, p, pe._take, n) && _bands_rethrow(p.errs)
+    _handed(_bands_forward_run!, p, pe._take, n) && _bands_rethrow(p.errs)
     return nothing
 end
 
@@ -674,7 +674,7 @@ function EnzymeRules.reverse(config::RevConfig, func::Const{_RunBands}, ::Type{R
         after = copy(out.val)
         copyto!(out.val, before)
         try
-            _bands_reverse!(pe._handed, pe._take, mode, nbands.val, ins, vals, out.val,
+            _bands_reverse!(_handed, pe._take, mode, nbands.val, ins, vals, out.val,
                 before, d_outs, live, W)
         finally
             copyto!(out.val, after)

@@ -70,22 +70,28 @@
 # A kernel the split cannot take apart (a user closure over an array, or data it cannot
 # split) crosses `@batch` whole, so that a method typed on `Vector` and an `isa Vector`
 # branch in user code still see the `Vector` and not a `PtrArray` (`_splits_kernel` below).
-# Whole, it would put a GC reference in the box and heap-allocate it. So the host stores the
-# kernel unchanged in a slot kept for its type and the loop captures only an isbits handle
-# to the slot (`_SlotRef`, `_handed` below): `avgₕ!` over such a closure allocates 0 B, and
-# each task reads the kernel back. A call claims its slot atomically, so concurrent calls
-# with one kernel type never share one, and gives it back after the join. A call that the
-# join does not finish normally (a Ctrl-C while the host waits) retires its slot: it stays
-# claimed for the rest of the session, because workers still running may read it.
+# Captured by the loop, it would put a GC reference in the box and heap-allocate it. So it
+# crosses in the type-erased payload the split kernels use (`_erased_batch` below): every
+# object it holds crosses as its address, and each task rebuilds the kernel around the same
+# objects. `avgₕ!` over such a closure allocates 0 B, and user code sees its own `Vector`.
 #
-# Boxing remains where no slot serves, and never gives a wrong result: an isbits kernel, a
-# kernel type arriving when 256 types already have slots, a call finding all 64 slots of its
-# type taken or retired, a `BigFloat`, a `Dict` or a `String` in a form
-# (`_batch_splittable`), and a reduction over storage other than a dense vector or a
-# contiguous view of one (`_Opaque`). A task body runs under an exception guard (`@_task`
-# below), so a throw inside a task reaches the caller with `CpuSerial`'s exception type and
-# text, never as a crash. No `CpuPolyester` call reaches `Threads.@threads` or
-# `Threads.@spawn`.
+# Boxing remains, and never gives a wrong result, for a `BigFloat`, a `Dict` or a `String`
+# in a form (`_batch_splittable`), and for a reduction over storage other than a dense
+# vector or a contiguous view of one (`_Opaque`). A task body runs under an exception guard
+# (`@_task` below), so a throw inside a task reaches the caller with `CpuSerial`'s
+# exception type and text, never as a crash. No `CpuPolyester` call reaches
+# `Threads.@threads` or `Threads.@spawn`.
+#
+# Interrupts. Every `@batch` loop here defers SIGINT from its launch to its join: a guarded
+# loop between `Base.sigatomic_begin()` and `Base.sigatomic_end()`, an unguarded one inside
+# `Base.disable_sigint`. A Ctrl-C during a sweep then raises an `InterruptException` from
+# `sigatomic_end`, after every task has joined and Polyester has freed its workers.
+# Undeferred, it could unwind out of the join and leave Polyester's worker reserved for the
+# rest of the session, or land in a guarded task and come back as a serial rerun and an
+# `ErrorException`. The limit: Ctrl-C takes effect only when the sweep ends. When the work
+# sits in a worker and the host's band is short, the sweep runs to its end first (a 6 s
+# worker band signalled at 1.5 s threw at 6.05 s, against 1.55 s undeferred), and a kernel
+# that never returns is never interrupted.
 module BramblePolyesterExt
 
 using Bramble
@@ -129,7 +135,7 @@ using PrecompileTools: @setup_workload, @compile_workload
 # Polyester turns them into runs the band body's loop as the array itself does: a dense
 # vector or a contiguous view of one. Any other storage (a strided view in a
 # `VectorElement`, say) crosses inside `_Opaque`, which `@batch` passes through untouched,
-# and each band unwraps it (`_take`, whose other methods read back a `_SlotRef` below).
+# and each band unwraps it (`_take`).
 # Otherwise the top-level call would run the band body on a strided `PtrArray`, and a nested
 # one, which `@batch` runs on the host without converting, on the view itself: two compiled
 # bodies, which associated differently while the bands were `@simd` loops
@@ -143,7 +149,9 @@ end
 
 @inline _hand_arrays(xs::Tuple{Vararg{Union{_PtrAlike, Tuple{Vararg{_PtrAlike}}}}}) = xs
 @inline _hand_arrays(xs::Tuple) = map(_Opaque, xs)
-@inline _take(o::_Opaque) = o.a  # the other `_take`s are with `_SlotRef` below
+@inline _take(o::_Opaque) = o.a
+# The Enzyme rules' task kernels cross whole and read back through this identity.
+@inline _take(k) = k
 
 # A mask crosses `@batch` as a tuple of its 64-bit word vectors, never as the `BitVector` or
 # `MarkedIndicesUnion` itself: a struct holding a GC reference puts Polyester's argument box
@@ -209,9 +217,11 @@ function Bramble._batch_dot(u::AbstractVector, w::SeparableWeights{D}, v::Abstra
     hu, hf, hv = _hand_arrays((u, w.factors, v))
     if D == 1
         ax = 1:first(dims)
-        @batch for b in 1:nb
-            @inbounds partials[b] = _separable_line_band(
-                _take(hu), _weights(_take(hf), dims), _take(hv), ax, nb, b)
+        Base.disable_sigint() do
+            @batch for b in 1:nb
+                @inbounds partials[b] = _separable_line_band(
+                    _take(hu), _weights(_take(hf), dims), _take(hv), ax, nb, b)
+            end
         end
     else
         # `_last_axis_chunks` clamps the block count to the last axis, as in `CpuThreaded`,
@@ -220,9 +230,11 @@ function Bramble._batch_dot(u::AbstractVector, w::SeparableWeights{D}, v::Abstra
         lin = LinearIndices(tail)
         blocks = _last_axis_chunks(CartesianIndices(tail), nb)
         fill!(partials, zero(T))
-        @batch for b in 1:length(blocks)
-            @inbounds partials[b] = _separable_block_band(
-                _take(hu), _weights(_take(hf), dims), _take(hv), lin, blocks, b)
+        Base.disable_sigint() do
+            @batch for b in 1:length(blocks)
+                @inbounds partials[b] = _separable_block_band(
+                    _take(hu), _weights(_take(hf), dims), _take(hv), lin, blocks, b)
+            end
         end
     end
     return sum(partials)
@@ -243,9 +255,11 @@ function Bramble._batch_dot_masked(
     cart = CartesianIndices(dims)
     chunks = _mask_chunks(mask)
     ax = 1:_mask_nwords(mask)
-    @batch for b in 1:nb
-        @inbounds partials[b] = _separable_masked_band(
-            _take(hu), _weights(_take(hf), dims), _take(hv), cart, chunks, ax, nb, b)
+    Base.disable_sigint() do
+        @batch for b in 1:nb
+            @inbounds partials[b] = _separable_masked_band(
+                _take(hu), _weights(_take(hf), dims), _take(hv), cart, chunks, ax, nb, b)
+        end
     end
     return sum(partials)
 end
@@ -272,9 +286,15 @@ macro _task(def)
     call = def.args[1]
     name, args = call.args[1], call.args[2:end]
     guard = Symbol(chopsuffix(string(name), "!"), "_threw")
+    # Each argument typed on its own parameter: Julia does not specialise on a `Function`
+    # argument a method only passes on, and a bare closure kernel would then be called
+    # dynamically, boxing the arrays and ranges it is called with.
+    Ts = [Symbol("_T_", a) for a in args]
+    targs = [:($a::$T) for (a, T) in zip(args, Ts)]
+    def.args[1] = Expr(:where, Expr(:call, name, targs...), Ts...)
     return esc(quote
         @noinline $def
-        @noinline function $guard($(args...))
+        @noinline function $guard($(targs...)) where {$(Ts...)}
             try
                 $name($(args...))
             catch
@@ -289,159 +309,6 @@ end
     foreach(f, iter)
     throw(ErrorException("a CpuPolyester task threw, but its work did not throw again \
         when rerun on the host"))
-end
-
-# --- A whole kernel handed to the tasks through a typed slot ------------------------- #
-#
-# A kernel that crosses `@batch` whole (a user closure over an array, `_splits_kernel`
-# below) would put Polyester's argument box on the heap, since the box holds a GC
-# reference. Instead the host stores the kernel, unchanged, in a slot kept for its type
-# `K`, and the loop captures only an isbits `_SlotRef{K}`, the slot table's index and the
-# slot's. Each task reads the kernel back (`_take`). User code sees its own objects.
-#
-# A slot is a `Vector{K}` that holds the kernel inline or is empty. `push!` fills it within
-# the capacity it keeps and `empty!` clears it, neither allocating, and `empty!` drops the
-# reference so an idle slot keeps no user data alive. A `Vector{Any}` would box the
-# kernel, and so would a `Vector{Union{Nothing, K}}`, whose union-typed store boxes the
-# kernel before copying it in (16 B per call, measured).
-#
-# Each call claims its own slot with an atomic bit swap, so two calls with the same kernel
-# type in flight at once (`Threads.@spawn`, a nested call from inside the user function,
-# recursion) never share one. The slot is cleared and given back only when `@batch`
-# returns, so after its join: a throw inside a task is caught by the `@_task` guard, and
-# the join completes first. Any exception that unwinds out of the join instead (a Ctrl-C
-# while the host waits) leaves workers still running, which may still read the slot, so
-# the slot is retired: it stays claimed and holds its kernel for the rest of the session,
-# and no later call can take it and hand those workers another call's kernel.
-#
-# Limits fall back to boxing, never to a wrong result: an isbits kernel (whose box stays
-# on the stack anyway), a kernel type arriving when 256 types have slots already, and a
-# call finding all 64 slots of its type taken or retired all cross whole.
-#
-# Ordering: the kernel is stored before `@batch` launches its tasks, and Polyester's launch
-# is a release that each task's acquire pairs with; the host clears the slot only after the
-# join. The type table maps each kernel type to its index in `_SLOTS`. It is never mutated
-# once published: registering a type takes `_SLOT_LOCK`, writes the new `_Slots` into
-# `_SLOTS`, and publishes a copy of the table with the type added. So a registered type is
-# found without the lock, and tasks read only `_SLOTS`, which is never resized.
-mutable struct _Slots{K}
-    const v::Vector{Vector{K}}
-    @atomic free::UInt64     # bit `key - 1` set: slot `key` is free
-    @atomic retired::UInt64  # bit `key - 1` set: slot `key` is retired
-end
-_Slots{K}() where {K} = _Slots{K}([sizehint!(K[], 1) for _ in 1:64], typemax(UInt64),
-    UInt64(0))
-
-struct _SlotRef{K}
-    id::Int
-    key::Int
-end
-
-mutable struct _SlotTable
-    @atomic ids::IdDict{Type, Int}
-end
-
-const _SLOT_TYPES = 256
-const _SLOT_LOCK = ReentrantLock()
-const _SLOT_TABLE = _SlotTable(IdDict{Type, Int}())
-const _SLOTS = Vector{Any}(nothing, _SLOT_TYPES)
-
-# The index of `K`'s slots in `_SLOTS`, registered on first use; 0 once the table is full.
-@inline function _slots_id(::Type{K}) where {K}
-    ids = @atomic :acquire _SLOT_TABLE.ids
-    id = get(ids, K, 0)::Int
-    (id != 0 || length(ids) >= _SLOT_TYPES) && return id
-    return _register_slots(K)
-end
-
-@noinline function _register_slots(::Type{K}) where {K}
-    return @lock _SLOT_LOCK begin
-        ids = @atomic :acquire _SLOT_TABLE.ids
-        id = get(ids, K, 0)::Int
-        if id == 0 && length(ids) < _SLOT_TYPES
-            id = length(ids) + 1
-            _SLOTS[id] = _Slots{K}()
-            grown = copy(ids)
-            grown[K] = id
-            @atomic :release _SLOT_TABLE.ids = grown
-        end
-        id
-    end
-end
-
-# A free slot of `k`'s type holding `k`, or `_SlotRef(0, 0)` to cross whole.
-@inline function _claim(k::K) where {K}
-    isbitstype(K) && return _SlotRef{K}(0, 0)
-    id = _slots_id(K)
-    id == 0 && return _SlotRef{K}(0, 0)
-    s = _SLOTS[id]::_Slots{K}
-    free = @atomic :acquire s.free
-    while free != 0
-        key = trailing_zeros(free) + 1
-        bit = UInt64(1) << (key - 1)
-        free, ok = @atomicreplace :acquire_release :acquire s.free free=>(free & ~bit)
-        if ok
-            push!(@inbounds(s.v[key]), k)
-            return _SlotRef{K}(id, key)
-        end
-    end
-    return _SlotRef{K}(0, 0)
-end
-
-function _release(r::_SlotRef{K}) where {K}
-    s = _SLOTS[r.id]::_Slots{K}
-    empty!(@inbounds(s.v[r.key]))
-    @atomic :acquire_release s.free |= UInt64(1) << (r.key - 1)
-    return nothing
-end
-
-function _retire(r::_SlotRef{K}) where {K}
-    s = _SLOTS[r.id]::_Slots{K}
-    @atomic :acquire_release s.retired |= UInt64(1) << (r.key - 1)
-    return nothing
-end
-
-# The kernel a task runs: itself, or read back from its slot.
-@inline _take(k) = k
-@inline _take(r::_SlotRef{K}) where {K} = @inbounds (_SLOTS[r.id]::_Slots{K}).v[r.key][1]
-
-# `run!(args..., h)` with `h` the slot holding `k`, else `k` itself; returns what `run!`
-# returns (whether a task threw). `run!` holds the `@batch`, so the `try` stays out of it.
-@inline function _handed(run!::R, k::K, args...) where {R, K}
-    r = _claim(k)
-    r.id == 0 && return run!(args..., k)
-    failed = try
-        run!(args..., r)
-    catch
-        _retire(r)
-        rethrow()
-    end
-    _release(r)
-    return failed
-end
-
-# The number of kernel types with slots, and whether every slot not retired is free and
-# empty: the checks of the slot tests.
-_slot_types() = length(@atomic :acquire _SLOT_TABLE.ids)
-
-function _slots_quiescent()
-    ids = @atomic :acquire _SLOT_TABLE.ids
-    return all(id -> _quiescent(_SLOTS[id]), values(ids))
-end
-
-function _quiescent(s::_Slots)
-    free, retired = (@atomic :acquire s.free), (@atomic :acquire s.retired)
-    return all(1:length(s.v)) do key
-        bit = UInt64(1) << (key - 1)
-        return free & bit != 0 ? isempty(s.v[key]) : retired & bit != 0
-    end
-end
-
-function __init__()
-    # Start from an empty type table in every session, whatever precompilation left in it.
-    @atomic :release _SLOT_TABLE.ids = IdDict{Type, Int}()
-    fill!(_SLOTS, nothing)
-    return nothing
 end
 
 # --- _batch_for!/_batch_axis_for! (src/utils/linear_algebra.jl) -------------------- #
@@ -468,14 +335,14 @@ end
 #
 # Only those kernel types split (`_splits_kernel`), and only around a user function with
 # nothing to split (isbits: no captured arrays). A user closure over an array crosses whole
-# with its kernel, through a typed slot (`_handed` above): rebuilt, it would capture a
-# `PtrArray` in place of its `Vector`, which a method typed on `Vector` rejects and an
+# with its kernel, in the erased payload (`_erased_batch` below): rebuilt, it would capture
+# a `PtrArray` in place of its `Vector`, which a method typed on `Vector` rejects and an
 # `isa Vector` branch reads differently. So does any other kernel, and a kernel the split
 # cannot take apart (a `BigFloat` target). A throwing kernel (a user function evaluated per
 # point) is caught in the task and rerun on the host (`@_task` below), so its exception
-# reaches the caller unchanged. A kernel crossing whole takes `_batch_whole!`, an index
-# collection other than a unit range or a `CartesianIndices` (a `Vector{Int}`, a stepped
-# range) a per-index `@batch`.
+# reaches the caller unchanged. An index collection other than a unit range or a
+# `CartesianIndices` (a `Vector{Int}`, a stepped range) is cut into bands of positions
+# (`_batch_each!`).
 #
 # The kernel argument is `::F where {F}` because `Base.Fix1 <: Function`: Julia does not
 # specialise on an unannotated `Function` argument it only passes on, so the split was
@@ -526,9 +393,7 @@ struct _Scat end
     @inbounds _write_components!(mats, k(i), i)
     return nothing
 end
-# The array whose indices a covering sweep rebuilds, and the arrays the split takes as `hot`.
-@inline _lead(::_Fill, v) = v
-@inline _lead(::_Scat, mats) = mats[1]
+# The arrays the split takes as `hot`.
 @inline _hot(::_Fill, v) = (v,)
 @inline _hot(::_Scat, mats) = mats
 
@@ -567,11 +432,23 @@ end
 # boxed parent took. Copied into the `Ref`, the fields load once and the same build ran in
 # 90 µs. Written out in each task, not behind a helper: inlined through
 # one, the `Ref` was elided and the reloads came back.
+#
+# A unit range starting at 1 (every `Rₕ!`/`avgₕ!` sweep) gets its own copy of the loop, its
+# slab cut from `Base.OneTo`, so LLVM sees the start and runs one counter for the index and
+# for `i - 1`. Cut from the range as the payload holds it, the counter took one more
+# instruction per point, and a masked `Rₕ!` at 1025² ran 6% slower (111 against 105 µs,
+# 4 threads).
 @_task function _split_slab!(tag, skel, arrays, dst, idxs, n, b)
     w, k = Ref((dst, _rejoin(skel, arrays)))[]
-    _put_slab!(tag, w, k, _slab(idxs, n, b))
+    if _from_one(idxs)
+        _put_slab!(tag, w, k, _slab(Base.OneTo(last(idxs)), n, b))
+    else
+        _put_slab!(tag, w, k, _slab(idxs, n, b))
+    end
     return nothing
 end
+@inline _from_one(idxs::AbstractUnitRange) = first(idxs) == 1
+@inline _from_one(idxs) = false
 
 # Which index collections a sweep cuts into slabs: the fill takes unit ranges and
 # `CartesianIndices`, the scatter any range (stepped, descending). A type test, so it folds.
@@ -580,38 +457,47 @@ _slabbed(::_Scat, ::AbstractRange) = true
 _slabbed(tag, idxs) = false
 
 # The sweep both entries share: per index for any other collection or on offset axes, else
-# split, else whole. The fill's entry has one method, as the stub's `RefValue` method beside
-# it needs (two would be ambiguous with it), so `_slabbed` sorts its index collections here.
+# by slabs, the kernel split or whole. The fill's entry has one method, as the stub's
+# `RefValue` method beside it needs (two would be ambiguous with it), so `_slabbed` sorts its
+# index collections here.
 function _batch_sweep!(tag, dst, idxs, f::F) where {F}
     (!_slabbed(tag, idxs) || _offset(idxs, _hot(tag, dst)...)) &&
         return _batch_each!(tag, dst, idxs, f)
     skel, arrays = _kernel_parts(f, _hot(tag, dst)...)
-    skel isa _Whole && return _batch_whole!(tag, dst, idxs, arrays)
     a, n = _ascending(idxs), Threads.nthreads()
     failed = GC.@preserve f _erased_batch(_split_slab_threw, n, tag, skel, arrays, dst, a, n)
     failed && Base.inferencebarrier(_rerun!)(tag, dst, f, idxs)
     return nothing
 end
-# The split sweeps' `@batch` loop is typed on nothing that depends on the kernel, so a new
-# user function compiles no Polyester method. The guarded task and its arguments
-# (split kernel, its arrays, the destinations, the index range) are encoded as one isbits
-# payload: isbits values as they are, each mutable object as its address (`_Obj`), a tuple
-# element by element, and any other immutable value (a `SubArray`) field by field
-# (`_Fields`). Only an argument itself, or an element of a tuple argument, crosses as `_Raw`
-# (below); a field inside `_Fields` that is not isbits crosses as `_Obj` or as `_Fields`
-# again, never as `_Raw`, so `_dec` rebuilds the value with its own field types. The caller
-# roots the arguments with `GC.@preserve` for the whole loop and holds the payload in a
-# `Ref`. The loop captures only two pointers, the payload's and that of a C-callable entry
-# compiled for the payload's type, which decodes the arguments (`unsafe_pointer_to_objref`)
-# and runs the task. `_erased_run` and Polyester's machinery under it are compiled once, in
-# this extension's image, for every kernel and user function. A throwing task is rerun on
-# the host through the original arguments, behind `Base.inferencebarrier`, so the caller
-# does not infer the rerun's closure over the user function.
+# The sweeps' `@batch` loop is typed on nothing that depends on the kernel, so a new user
+# function compiles no Polyester method. The guarded task and its arguments (the kernel,
+# split or whole, its arrays, the destinations, the index range) are encoded as one payload
+# of plain data, from the declared types (`_enc_type`): isbits values as they are; each
+# value held by reference (a mutable object, a type, a `Symbol`, a `String`, any field of a
+# non-concrete declared type) as its address (`_Obj`); a field declared as a union of isbits
+# types inline (`_U`); a tuple element by element; and any other immutable value (a
+# `SubArray`, a closure) field by field (`_Fields`). Only an argument itself, or an element
+# of a tuple argument, crosses as `_Raw` (below); a field inside `_Fields` crosses as `_Obj`,
+# `_U` or `_Fields` again, never as `_Raw`, so `_dec` rebuilds the value with its own field
+# types. One generated function per argument type emits the whole nested encode as one flat
+# expression, and one the decode, so inference meets no recursion: a recursive encoder
+# widened three levels down and boxed the payload. The caller roots the arguments with
+# `GC.@preserve` for the whole loop and holds the payload in a `Ref`. The loop captures only
+# two pointers, the payload's and that of a C-callable entry compiled for the payload's type,
+# which decodes the arguments (`unsafe_pointer_to_objref`) and runs the task. `_erased_run`
+# and Polyester's machinery under it are compiled once, in this extension's image, for every
+# kernel and user function. A throwing task is rerun on the host through the original
+# arguments, behind `Base.inferencebarrier`, so the caller does not infer the rerun's
+# closure over the user function.
 struct _Obj{A}
     p::Ptr{Cvoid}
 end
 struct _Fields{T, E}
     e::E
+end
+# A field declared as a union of isbits types, held inline as the field holds it.
+struct _U{U}
+    x::U
 end
 # A dense array of isbits elements (an `Array`, a contiguous view of one, a reshape of one)
 # crosses as `_Raw`, its pointer and dimensions: the band bodies index it with no array
@@ -626,35 +512,58 @@ Base.@propagate_inbounds function Base.getindex(a::_Raw, i::Int)
     @boundscheck checkbounds(a, i)
     return unsafe_load(a.p, i)
 end
-Base.@propagate_inbounds function Base.setindex!(a::_Raw, x, i::Int)
+# Converted before the store: a value the kernel's inference left abstract would otherwise
+# reach `unsafe_store!` and dispatch on it.
+Base.@propagate_inbounds function Base.setindex!(a::_Raw{T}, x, i::Int) where {T}
     @boundscheck checkbounds(a, i)
-    unsafe_store!(a.p, x, i)
+    unsafe_store!(a.p, convert(T, x)::T, i)
     return a
 end
 const _Rawable{T} = Union{Array{T}, Base.FastContiguousSubArray{T, <:Any, <:Array{T}},
     Base.ReshapedArray{T, <:Any, <:Array{T}}}
-@inline _enc(x::T) where {T} = isbitstype(T) ? x : _enc_heap(x)
+# The address of an object held by reference: no box, as the value is one already.
+@inline _vptr(x) = ccall(:jl_value_ptr, Ptr{Cvoid}, (Any,), x)
+# At generation time: how a value declared `T` crosses.
+function _enc_type(@nospecialize(T))
+    isbitstype(T) && return T
+    isconcretetype(T) || return Base.isbitsunion(T) ? _U{T} : _Obj{T}
+    Base.allocatedinline(T) || return _Obj{T}
+    return _Fields{T, Tuple{(_enc_type(fieldtype(T, i)) for i in 1:fieldcount(T))...}}
+end
+function _enc_expr(@nospecialize(T), ex)
+    E = _enc_type(T)
+    E === T && return ex
+    E <: _U && return :($E($ex))
+    E <: _Obj && return :($E(_vptr($ex)))
+    fs = [_enc_expr(fieldtype(T, i), :(getfield($ex, $i))) for i in 1:fieldcount(T)]
+    return :($E($(Expr(:tuple, fs...))))
+end
+function _dec_expr(@nospecialize(E), ex)
+    E <: _U && return :(getfield($ex, :x))
+    E <: _Obj && return :(unsafe_pointer_to_objref(getfield($ex, :p))::$(E.parameters[1]))
+    E <: _Fields || return ex
+    T, F = E.parameters
+    fs = [_dec_expr(fieldtype(F, i), :(getfield(getfield($ex, :e), $i)))
+          for i in 1:fieldcount(F)]
+    return T <: Tuple ? Expr(:call, :tuple, fs...) : Expr(:new, T, fs...)
+end
+@generated function _enc_value(x)
+    return Expr(:block, Expr(:meta, :inline), _enc_expr(x, :x))
+end
+@inline _enc(x) = _enc_value(x)
+@inline _enc(x::Tuple) = map(_enc, x)
 @inline function _enc(x::_Rawable{T}) where {T}
-    return isbitstype(T) ? _Raw{T, ndims(x)}(pointer(x), size(x)) : _enc_heap(x)
+    return isbitstype(T) ? _Raw{T, ndims(x)}(pointer(x), size(x)) : _enc_value(x)
 end
-@inline _enc_heap(x::T) where {T} = ismutabletype(T) ? _Obj{T}(pointer_from_objref(x)) :
-                                    _enc_fields(x)
-@inline _enc_heap(x::Tuple) = map(_enc, x)
-# A field keeps its declared type through the round trip: no `_Raw` below the top level.
-@inline _enc_field(x::T) where {T} = isbitstype(T) ? x : _enc_field_heap(x)
-@inline _enc_field_heap(x::T) where {T} = ismutabletype(T) ?
-                                          _Obj{T}(pointer_from_objref(x)) : _enc_fields(x)
-@inline _enc_field_heap(x::Tuple) = map(_enc_field, x)
-@generated function _enc_fields(x::T) where {T}
-    e = Expr(:tuple, (:(_enc_field(getfield(x, $i))) for i in 1:fieldcount(T))...)
-    return :(_Fields{T, typeof($e)}($e))
+# An array the task must index as the caller does (offset axes): field by field, never `_Raw`.
+struct _Keep{A}
+    a::A
 end
-@inline _dec(x) = x
-@inline _dec(o::_Obj{A}) where {A} = unsafe_pointer_to_objref(o.p)::A
+@inline _enc(k::_Keep) = _enc_value(k.a)
+@generated function _dec(x)
+    return Expr(:block, Expr(:meta, :inline), _dec_expr(x, :x))
+end
 @inline _dec(t::Tuple) = map(_dec, t)
-@generated function _dec(f::_Fields{T, E}) where {T, E}
-    return Expr(:new, T, (:(_dec(f.e[$i])) for i in 1:fieldcount(E))...)
-end
 function _slab_entry(p::Ptr{P}, b::Int) where {P}
     t = _dec(unsafe_load(p))
     return Cint(first(t)(Base.tail(t)..., b))
@@ -663,11 +572,15 @@ end
 # Polyester's `@batch` reads `ccall` in its body as a captured variable: call it here.
 @inline _call_entry(fp::Ptr{Cvoid}, p::Ptr{Cvoid}, b::Int) = ccall(fp, Cint,
     (Ptr{Cvoid}, Int), p, b) != Cint(0)
+# SIGINT is deferred across the launch and the join (see the header): a Ctrl-C raises its
+# `InterruptException` from `sigatomic_end`, once the tasks have joined.
 @noinline function _erased_run(fp::Ptr{Cvoid}, p::Ptr{Cvoid}, n::Int)
     failed = false
+    Base.sigatomic_begin()
     @batch reduction=((|, failed),) for b in 1:n
         failed |= _call_entry(fp, p, b)
     end
+    Base.sigatomic_end()
     return failed
 end
 @inline function _erased_batch(task::T, n::Int, args...) where {T}
@@ -678,117 +591,43 @@ end
 end
 @noinline _rerun!(tag, dst, f, idxs) = _rerun_on_host(i -> _put!(tag, dst, f, i), idxs)
 
-# A whole kernel's loop runs one guarded slab per iteration, not one guarded index: a
-# guarded call per index ran an `avgₕ!` closure over an array 5% slower than a loop that
-# captured the whole kernel. Its box should stay no bigger than that loop's, which captured
-# `v`, the kernel and `idxs`. When `idxs` covers `v` (every `Rₕ!`/`avgₕ!` sweep), the loop
-# runs over `Base.OneTo(Threads.nthreads())` and each task rebuilds its slab from `v`'s own
-# indices (`_full`), so it captures `v`, the kernel and that range, and no `idxs`. Any other
-# `idxs` crosses as `_Slabs`, the slabs as one loop range: that captures `idxs` plus the
-# index range `@batch` takes of any array it loops over, which makes the box larger than that
-# loop's. Looping over `1:n` with `idxs` captured would make it larger still.
-struct _Lin end
-struct _Cart end
-@inline _cover(v, idxs::AbstractUnitRange) = !Base.has_offset_axes(v) &&
-                                             idxs == Base.OneTo(length(v)) ? _Lin() : nothing
-@inline _cover(v, idxs::CartesianIndices) = idxs == CartesianIndices(v) ? _Cart() : nothing
-@inline _cover(v, idxs) = nothing
-@inline _full(v, ::_Lin) = Base.OneTo(length(v))
-@inline _full(v, ::_Cart) = CartesianIndices(size(v))
-
-struct _Slabs{T, R} <: AbstractVector{T}
-    idxs::R
-end
-_Slabs(idxs) = _Slabs{typeof(_slab(idxs, 1, 1)), typeof(idxs)}(idxs)
-Base.size(::_Slabs) = (Threads.nthreads(),)
-Base.@propagate_inbounds Base.getindex(s::_Slabs, b::Int) = _slab(
-    s.idxs, Threads.nthreads(), b)
-
-# The whole kernel `h` reaches each task as itself or through its slot (`_handed` above).
-# An isbits kernel arrives as itself, and the task is compiled for `h::Function`. Inlined
-# there, the slab loop would call the kernel dynamically at every index and box what it
-# passes and returns; called, `_put_slab!` dispatches once per slab. A concretely typed `h`
-# (a slot) keeps the loop inlined: called, a masked `Rₕ!` at 1025² ran 17.6% slower.
-@inline function _put_whole!(tag, dst, h::H, r) where {H}
-    isconcretetype(H) && return _put_slab!(tag, dst, _take(h), r)
-    return @noinline _put_slab!(tag, dst, _take(h), r)
-end
-
-@_task function _whole_slab!(tag, dst, h, r)
-    _put_whole!(tag, dst, h, r)
-    return nothing
-end
-
-@_task function _whole_part!(tag, dst, h, kind, b)
-    _put_whole!(tag, dst, h, _slab(_full(_lead(tag, dst), kind), Threads.nthreads(), b))
-    return nothing
-end
-
-@noinline function _cover_run!(tag, dst, kind, h::H) where {H}
-    failed = false
-    @batch reduction=((|, failed),) for b in Base.OneTo(Threads.nthreads())
-        failed |= _whole_part_threw(tag, dst, h, kind, b)
-    end
-    return failed
-end
-
-@noinline function _slabs_run!(tag, dst, idxs, h::H) where {H}
-    failed = false
-    @batch reduction=((|, failed),) for r in _Slabs(idxs)
-        failed |= _whole_slab_threw(tag, dst, h, r)
-    end
-    return failed
-end
-
-# A kernel crossing whole, unsplit, one slab per iteration behind the same guard: the
-# covering loop when `idxs` covers the destination, as `kind` says, the slabs otherwise.
-function _batch_whole!(tag, dst, idxs, k::K) where {K}
-    kind = _cover(_lead(tag, dst), idxs)
-    failed = if kind === nothing
-        _handed(_slabs_run!, k, tag, dst, _ascending(idxs))
-    else
-        _handed(_cover_run!, k, tag, dst, kind)
-    end
-    failed && _rerun_on_host(i -> _put!(tag, dst, k, i), idxs)
-    return nothing
-end
-
 # Any other index collection (a `Vector{Int}`, a stepped range), and any destination or
-# index range with offset axes, which the slabs (`_band_range` counts positions from 1) and
-# the covering loop (`_full` rebuilds 1-based indices) would misplace: one index per
-# iteration, the kernel crossing whole, behind the same guard.
+# index range with offset axes, which the slabs (`_band_range` counts positions from 1)
+# would misplace: bands of positions in `idxs` (`_batch_each!` below).
 @inline _offset(arrays...) = any(Base.has_offset_axes, arrays)
 
 # `@batch` splits its range assuming a positive step: on a descending range (`9:-1:1`) it
-# skips every index, and on a `CartesianIndices` with a descending axis it hangs. Every
-# `@batch ... for x in idxs|bidx` below walks `_ascending(idxs)` instead, the same indices
-# in ascending order. Order does not matter, since each sweep writes distinct entries.
-# The split and whole sweeps' slabs are cut from `_ascending(idxs)` too: `_band_range` of a
+# skips every index, and on a `CartesianIndices` with a descending axis it hangs. The slabs
+# are cut from `_ascending(idxs)`, the same indices in ascending order: `_band_range` of a
 # descending `StepRange{UInt, Int}` comes back with a corrupt step, which `@batch` reads as
-# empty. `_rerun_on_host` keeps the original collection, so a throwing kernel raises the
-# same first exception as `CpuSerial`.
+# empty. Order does not matter, since each sweep writes distinct entries. `_rerun_on_host`
+# keeps the original collection, so a throwing kernel raises the same first exception as
+# `CpuSerial`.
 @inline _ascending(r::AbstractUnitRange) = r
 @inline _ascending(r::AbstractRange) = step(r) < 0 ? reverse(r) : r
 @inline _ascending(c::CartesianIndices) = CartesianIndices(map(_ascending, c.indices))
 @inline _ascending(idxs) = idxs
 
-@_task function _put_one!(tag, dst, h, i)
-    _put!(tag, dst, _take(h), i)
+# Bands of positions in `idxs`, not of indices, so any collection in any order splits. The
+# destinations and `idxs` cross as `_Keep`, so a view with offset axes keeps them: a 1-based
+# `_Raw` in its place wrote other cells of the parent.
+@_task function _each_slab!(tag, skel, arrays, dst, idxs, n, b)
+    w, k = Ref((dst, _rejoin(skel, arrays)))[]
+    o = firstindex(idxs) - 1
+    for j in _band_range(1:length(idxs), n, b)
+        @inbounds _put!(tag, w, k, idxs[o + j])
+    end
     return nothing
 end
-
-@noinline function _each_run!(tag, dst, idxs, h::H) where {H}
-    failed = false
-    @batch reduction=((|, failed),) for i in _ascending(idxs)
-        failed |= _put_one_threw(tag, dst, h, i)
-    end
-    return failed
-end
+@inline _keep(::_Fill, v) = _Keep(v)
+@inline _keep(::_Scat, mats) = map(_Keep, mats)
 
 function _batch_each!(tag, dst, idxs, f::F) where {F}
-    k = _for_host_raw(f)
-    failed = _handed(_each_run!, k, tag, dst, idxs)
-    failed && _rerun_on_host(i -> _put!(tag, dst, k, i), idxs)
+    skel, arrays = _kernel_parts(f, _hot(tag, dst)...)
+    n = Threads.nthreads()
+    failed = GC.@preserve f _erased_batch(_each_slab_threw, n, tag, skel, arrays,
+        _keep(tag, dst), _Keep(idxs), n)
+    failed && Base.inferencebarrier(_rerun!)(tag, dst, f, idxs)
     return nothing
 end
 
@@ -935,12 +774,14 @@ end
 function _batch_bands!(kind, h1, h2, cold, lin_indices, k1, k2, ax, bidx, nbands, rest)
     skel, arrays = _split_or_whole(cold, h1, h2)
     failed = false
+    Base.sigatomic_begin()
     GC.@preserve cold begin
         @batch reduction=((|, failed),) for b in _ascending(bidx)
             failed |= _sweep_band_threw(kind, skel, arrays, h1, h2, lin_indices, k1, k2,
                 rest, ax, nbands, b)
         end
     end
+    Base.sigatomic_end()
     failed && _rerun_on_host(bidx) do b
         point = _point(kind, h1, h2, cold, lin_indices, k1, k2)
         for I in CartesianIndices((rest..., _band_range(ax, nbands, b)))
@@ -958,11 +799,13 @@ end
 function _batch_points!(kind, h1, h2, cold, lin_indices, k1, k2, idxs)
     skel, arrays = _split_or_whole(cold, h1, h2)
     failed = false
+    Base.sigatomic_begin()
     GC.@preserve cold begin
         @batch reduction=((|, failed),) for I in _ascending(idxs)
             failed |= _sweep_one_threw(kind, skel, arrays, h1, h2, lin_indices, k1, k2, I)
         end
     end
+    Base.sigatomic_end()
     failed && _rerun_on_host(I -> _point(kind, h1, h2, cold, lin_indices, k1, k2)(I), idxs)
     return nothing
 end
@@ -1028,8 +871,10 @@ end
 # refill (`_jf_values!`, `_jf_betas!`) splits its space and stencils itself. Its `f` comes
 # in a 1-tuple, because a bare function in `rest` is not specialised on.
 function Bramble._batch_run_bands!(f::F, nbands::Int, out::AbstractVector, rest::Vararg{Any, N}) where {F, N}
-    @batch for b in 1:nbands
-        f(out, rest..., nbands, b)
+    Base.disable_sigint() do
+        @batch for b in 1:nbands
+            f(out, rest..., nbands, b)
+        end
     end
     return nothing
 end
@@ -1067,11 +912,13 @@ function Bramble._batch_mf_bands!(
     skel, arrays = _split_or_whole(parts, y, x)
     len, omin, omax = last(plan.dims), plan.omin, plan.omax
     failed = false
+    Base.sigatomic_begin()
     GC.@preserve parts begin
         @batch reduction=((|, failed),) for b in 1:nbands
             failed |= _mf_band_threw(skel, arrays, y, x, len, nbands, b, omin, omax)
         end
     end
+    Base.sigatomic_end()
     failed && _rerun_on_host(1:nbands) do b
         _mf_apply_parts!(
             _MFPass(_MF_BAND, _band_range(1:len, nbands, b), omin, omax, _MF_NO_COLLECT),
@@ -1101,8 +948,10 @@ end
 function Bramble._batch_broadcast!(v::AbstractVector, bc, ax)
     n = Threads.nthreads()
     raw = _bc_host_raw(bc)
-    @batch for b in 1:n
-        _broadcast_band!(v, _bc_host_rebuild(raw), ax, n, b)
+    Base.disable_sigint() do
+        @batch for b in 1:n
+            _broadcast_band!(v, _bc_host_rebuild(raw), ax, n, b)
+        end
     end
     return nothing
 end
@@ -1130,10 +979,13 @@ function Bramble._batch_kron_lines!(
         lines::CartesianIndices, m::Int
 )
     raw = map(_kron_host_raw, terms)
-    @batch for o in 1:length(lines)
-        off = (o - 1) * m
-        _kron_line_init!(y, β, off, m)
-        _kron_line_terms!(y, map(_kron_host_rebuild, raw), cs, x, Tuple(lines[o]), ss, off, m)
+    Base.disable_sigint() do
+        @batch for o in 1:length(lines)
+            off = (o - 1) * m
+            _kron_line_init!(y, β, off, m)
+            _kron_line_terms!(y, map(_kron_host_rebuild, raw), cs, x, Tuple(lines[o]), ss, off,
+                m)
+        end
     end
     return nothing
 end
@@ -1154,12 +1006,14 @@ function Bramble._batch_csr_spmv!(
         nzval::AbstractVector, u::AbstractVector
 )
     z = zero(promote_type(eltype(du), eltype(nzval), eltype(u)))
-    @batch for i in 1:(length(rowptr) - 1)
-        acc = z
-        @inbounds for k in rowptr[i]:(rowptr[i + 1] - 1)
-            acc += nzval[perm[k]] * u[colval[k]]
+    Base.disable_sigint() do
+        @batch for i in 1:(length(rowptr) - 1)
+            acc = z
+            @inbounds for k in rowptr[i]:(rowptr[i + 1] - 1)
+                acc += nzval[perm[k]] * u[colval[k]]
+            end
+            @inbounds du[i] -= acc
         end
-        @inbounds du[i] -= acc
     end
     return nothing
 end

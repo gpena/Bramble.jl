@@ -66,9 +66,12 @@ call. The three modes of a hook fail with the same message, so one column carrie
 - A case's first failure is not always in its own hook. The bilinear cases build the
   diffusion coefficient with `Mₕ(uₕ)`, which enters `_batch_average_engine!` and
   `_batch_broadcast!` before the replay (`also_reaches` in the TOML), and Enzyme reports the
-  first failure it compiles. Likewise `_batch_for!` and `_batch_axis_for!` fail in
-  `_slabs_run!`, and the linear sweeps in `_batch_bands!`, the ext helpers those hooks call.
-  The cases still reach their own hook, which is what the census claims.
+  first failure it compiles. Likewise `_batch_for!` and `_batch_axis_for!` failed in
+  `_slabs_run!`, `_batch_scatter_for!` in `_scatter_cover_run!`, and the linear sweeps in
+  `_batch_bands!`, the ext helpers those hooks call. The first two helpers ran a whole
+  kernel through a typed slot. Both are gone since gpena/Bramble.jl#1066: a whole kernel
+  now crosses in the erased payload of `_erased_run`, as a split one does. The cases still
+  reach their own hook, which is what the census claims.
 - The failure has one shape everywhere: `IllegalTypeAnalysisException`, first frame
   `+ @ ./pointer.jl:314` under `ManualMemory.store!` in Polyester's `setup_batch!`. The plain
   `Polyester.@batch` loop of the first reproducer below throws the same exception type with

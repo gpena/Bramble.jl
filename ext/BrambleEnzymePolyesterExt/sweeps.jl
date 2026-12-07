@@ -10,10 +10,10 @@
 # derivative per slab, one slab per `@batch` task. Enzyme compiles a thunk on first use, so
 # the thunk is built on the host before the launch. The task's arguments (the thunk, `v`,
 # the closure and its shadows) are not isbits, and `@batch` would turn their arrays into
-# `PtrArray`s that the thunk's signature rejects; they cross through `BramblePolyesterExt`'s
-# typed slot (`_handed`, read back in the task with `_take`), as its whole kernels do. That
-# extension is looked up when a rule runs (`_polyester_ext`): an extension cannot import
-# another, and both load with Polyester.
+# `PtrArray`s that the thunk's signature rejects; they cross whole in one struct (`_handed`
+# below, read back in the task with `BramblePolyesterExt._take`). That extension is looked
+# up when a rule runs (`_polyester_ext`): an extension cannot import another, and both load
+# with Polyester.
 #
 # Forward: each task runs Enzyme's forward derivative of `_fill_slab!` on its slab, which
 # writes the slab's `v` and its tangent. No two tasks write one entry.
@@ -55,6 +55,12 @@ const _BatchFor = typeof(Bramble._batch_for!)
     pe === nothing && error("BramblePolyesterExt is not loaded, though Polyester is")
     return pe
 end
+
+# `run!(args..., k)`: the task kernel `k` (the thunk, the arrays and shadows it reads)
+# crosses `@batch` whole, in Polyester's heap-allocated box, and each task reads it back
+# with `BramblePolyesterExt._take`, the identity on it. Crossing whole keeps every array
+# the thunk's signature names a `Vector` and not a `PtrArray`.
+@inline _handed(run!::R, k::K, args...) where {R, K} = run!(args..., k)
 
 # Slab `b` of `n` of `idxs`, cut by position: a sub-range of a range, a slab of a
 # `CartesianIndices`' last axis, or a view of any other index vector.
@@ -236,7 +242,7 @@ function _hook_forward(config::FwdConfig, hook::Symbol, ops, prim::P, v, idxs, f
     # A `BatchDuplicated` `v` and `f` make a batched thunk: each task runs every lane.
     mode = Enzyme.set_runtime_activity(Enzyme.Forward, EnzymeRules.runtime_activity(config))
     pe = _polyester_ext()
-    _batch_for_forward!(pe._handed, pe._take, mode, ops.body, v, idxs.val, f)
+    _batch_for_forward!(_handed, pe._take, mode, ops.body, v, idxs.val, f)
     return nothing
 end
 
@@ -538,7 +544,7 @@ function _hook_reverse(config::RevConfig, ops, tape, v, idxs, f)
         mode = Enzyme.set_runtime_activity(Enzyme.ReverseSplitNoPrimal,
             EnzymeRules.runtime_activity(config))
         pe = _polyester_ext()
-        run!() = _batch_for_reverse!(pe._handed, pe._take, mode, ops.dot, d_vs, idxs.val,
+        run!() = _batch_for_reverse!(_handed, pe._take, mode, ops.dot, d_vs, idxs.val,
             fp, f.val, dfl, FA)
         v_tape === nothing ? run!() : _with_values(run!, v.val, v_tape)
     end

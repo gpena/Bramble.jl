@@ -513,7 +513,7 @@ function _act_reverse!(config, run!::R, slab::F, n::Int, len::Int, target, parts
     fwd, rev = Enzyme.autodiff_thunk(mode, Const{F}, Const, map(typeof, first(args))...,
         Const{UnitRange{Int}})
     p = _AsmReverse(fwd, rev, slab, args, len, Vector{Any}(nothing, n))
-    pe._handed(run!, p, pe._take, n) && _rethrow_first(p.errs)
+    _handed(run!, p, pe._take, n) && _rethrow_first(p.errs)
     for (j, w) in enumerate(live)
         dt = _shadow(target, w)
         dy, dx, dcold = pe._replay_parts(dt[])
@@ -534,7 +534,7 @@ end
 # Adds the tasks' `x̄` copies into `dx`: under `@batch` for an array (`_bands_reduce!`), one
 # by one otherwise.
 function _act_add_input!(pe, dx::Array, copies)
-    return _bands_reduce!(pe._handed, pe._take, dx, copies, nothing)
+    return _bands_reduce!(_handed, pe._take, dx, copies, nothing)
 end
 function _act_add_input!(pe, dx, copies)
     foreach(c -> dx .+= c, copies)

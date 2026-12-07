@@ -684,9 +684,17 @@ using ThreadTeams: ThreadTeams
                 # `Base.inferencebarrier` (src/assembly/bilinear_execution.jl): the fallback for a
                 # transposed pair whose two block tuples differ in length, a case the types
                 # already rule out, so the barrier keeps it from being inferred at all. In
-                # BramblePolyesterExt, `_rerun_bands!`/`_rerun_scatter!` sit behind it, so a
-                # split sweep's caller does not infer the host rerun over the user function.
+                # BramblePolyesterExt, `_rerun!` sits behind it, so a sweep's caller does not
+                # infer the host rerun over the user function.
                 :inferencebarrier,
+                # `Base.sigatomic_begin`, `Base.sigatomic_end` (BramblePolyesterExt): defer
+                # SIGINT across each guarded `@batch` join (gpena/Bramble.jl#1066).
+                # `Base.allocatedinline`, `Base.isbitsunion`: how the erased payload's encoder
+                # tells a field held by reference, or an inline union, from its declared type.
+                :sigatomic_begin,
+                :sigatomic_end,
+                :allocatedinline,
+                :isbitsunion,
                 # `Core.kwcall`: named in `precompile(Core.kwcall,
                 # (...))` directives in `src/precompile/solver_sessions.jl` and
                 # `src/precompile/form_sessions.jl`, caching the keyword-call entry
