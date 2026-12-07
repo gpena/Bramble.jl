@@ -45,9 +45,9 @@ call. The three modes of a hook fail with the same message, so one column carrie
 |:--|:--|:--|:--|:--|:--|:--|:--|
 | `_batch_dot` | `innerₕ(u, w)` | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_batch_dot` |
 | `_batch_dot_masked` | `Bramble._dot_masked(policy, u, weights, w, mask)`, positional | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_batch_dot_masked` |
-| `_batch_for!` | `Rₕ(W, f)` with a closure over the parameters | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_slabs_run!` |
-| `_batch_axis_for!` | `Bramble._sweep_for!` on a `CartesianIndices` | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_slabs_run!` |
-| `_batch_scatter_for!` | `Rₕ` on a composite space | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_scatter_cover_run!` |
+| `_batch_for!` | `Rₕ(W, f)` with a closure over the parameters | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_slabs_run!` (removed in #1066; see below) |
+| `_batch_axis_for!` | `Bramble._sweep_for!` on a `CartesianIndices` | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_slabs_run!` (removed in #1066; see below) |
+| `_batch_scatter_for!` | `Rₕ` on a composite space | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_scatter_cover_run!` (removed in #1066; see below) |
 | `_batch_bilinear_band_replay!` | `assemble` of a diffusion form, 41 x 41 | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_batch_average_engine!` |
 | `_batch_bilinear_colour_replay!` | `assemble` of the same form, 41 x 3 | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_batch_average_engine!` |
 | `_batch_linear_colour_sweep!` | `assemble` of `innerₕ(uₕ, D₋ᵧ(v))`, 41 x 3 | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_batch_bands!` |
