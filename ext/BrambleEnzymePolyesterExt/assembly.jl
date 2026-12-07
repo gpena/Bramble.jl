@@ -1,9 +1,9 @@
 # assembly.jl: Enzyme rules for the `CpuPolyester` assembly sweeps. The bilinear replays
 # (`_batch_bilinear_band_replay!`, `_batch_bilinear_colour_replay!`,
-# src/assembly/bilinear_execution.jl) add each point's stencil into a replay target's `nzval`;
+# src/assembly/bilinear_sweep.jl) add each point's stencil into a replay target's `nzval`;
 # the linear sweeps (`_batch_linear_band_sweep!`, `_batch_linear_colour_sweep!`,
-# src/assembly/linear.jl) add it into `b`. Each hook call is one colour, so no two points of a
-# call write one entry.
+# src/assembly/linear_sweeps.jl) add it into `b`. Each hook call is one colour, so no two
+# points of a call write one entry.
 #
 # The rules take the calls `src/` makes through the hooks' `Ref` methods: the target (a
 # bilinear sweep's) and the parts `(sp, term, mesh_markers)` (and `α`, a linear sweep's) each

@@ -2,7 +2,7 @@
 # sweeps (`_batch_bilinear_*_replay!`, `_batch_linear_*_sweep!`) and their shared band walk.
 
 # --- _batch_bilinear_band_replay!/_batch_bilinear_colour_replay! ---- #
-# (src/assembly/bilinear_execution.jl)
+# (src/assembly/bilinear_sweep.jl)
 #
 # `target::_ReplayTarget` -- rather than the stub's unconstrained `target` -- is what makes
 # each of these a genuine specialisation of its `src/` stub, so a redefinition of the stub's
@@ -67,7 +67,7 @@ end
 # The sweep hooks' shared body. A replay and a right-hand-side scatter differ only in the
 # step each task runs per point, `_point(kind, ...)`, which each task builds around the
 # arrays it received. So one `@batch` body walks bands and one walks a colour's points, for
-# all four hooks, as `_sweep_coloured!` and its loops (bilinear_execution.jl) do for
+# all four hooks, as `_sweep_coloured!` and its loops (bilinear_sweep.jl) do for
 # `CpuThreaded`. `h1`, `h2` are the storage vectors crossing as top-level loop arguments,
 # `cold` the parts crossing as one `_batch_split`, and `lin_indices`, `k1`, `k2` the step's
 # isbits rest (`row_offset`, `col_offset` for a replay, `offset`, `α` for a scatter). They
@@ -173,13 +173,13 @@ function Bramble._batch_bilinear_colour_replay!(
         row_offset, col_offset, idxs)
 end
 
-# --- _batch_linear_colour_sweep!/_batch_linear_band_sweep! (src/assembly/linear.jl) ---- #
+# --- _batch_linear_colour_sweep!/_batch_linear_band_sweep! (src/assembly/linear_sweeps.jl) ---- #
 #
 # As above, for the right-hand-side sweep: `_scatter_linear_point!` is the shared entry rule
 # with the `CpuThreaded` sweep's `_LinearPoint`, and the bodies are the replay's own
 # (`_batch_bands!`, `_batch_points!`).
 #
-# `b::AbstractVector` (matching the `CpuThreaded` reference signature in linear.jl), for the
+# `b::AbstractVector` (matching the `CpuThreaded` reference signature in linear_sweeps.jl), for the
 # same reason the bilinear pair above is now constrained on `A`.
 #
 # As the replay hooks do, neither captures the space or the term whole: `b` crosses as a

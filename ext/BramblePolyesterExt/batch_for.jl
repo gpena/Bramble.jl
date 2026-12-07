@@ -49,7 +49,7 @@ end
         when rerun on the host"))
 end
 
-# --- _batch_for!/_batch_axis_for! (src/utils/linear_algebra.jl) -------------------- #
+# --- _batch_for!/_batch_axis_for! (src/utils/threading.jl) ----------------------- #
 #
 # The counterparts of `_threaded_for!`/`_threaded_axis_for!`: `v[i] = f(i)` over `idxs`, a
 # linear range for `_batch_for!` and a `CartesianIndices` for `_batch_axis_for!`, one band of
@@ -64,9 +64,9 @@ end
 # A kernel Bramble defines does not cross `@batch` whole: `_RₕKernel` holds the coordinate
 # vectors and a `_MaskedKernel` its `BitVector`s, and any GC reference puts Polyester's
 # argument box on the heap. `v` crosses as a top-level loop argument and the kernel as one
-# `_batch_split` (`_split_or_whole` below), each task rebuilding it around the `PtrArray`s:
-# the `_RₕKernel` points, the `_AvgKernel` half points and the weight build's
-# `Fix1(__prod, factors)` vectors in place. A `_MaskedKernel`'s masks first become
+# `_batch_split` (`_split_or_whole`, in `replay_sweeps.jl` and `engine_hooks.jl`), each task
+# rebuilding it around the `PtrArray`s: the `_RₕKernel` points, the `_AvgKernel` half points
+# and the weight build's `Fix1(__prod, factors)` vectors in place. A `_MaskedKernel`'s masks first become
 # their 64-bit word vectors (`_for_host_raw`), each rebuilt as `_ChunkBits`, a bit test over
 # the words. A single-iteration `@batch` runs its body inline on the plain `Vector`s, which
 # the rebuild accepts as well.
@@ -86,7 +86,7 @@ end
 # specialise on an unannotated `Function` argument it only passes on, so the split was
 # built from an abstractly typed kernel and boxed on the heap on every weight build.
 
-# One mask's 64-bit words, indexed as the `BitVector` they came from (`_mask_bit` below).
+# One mask's 64-bit words, indexed as the `BitVector` they came from (`_mask_bit`, in `batch_reductions.jl`).
 struct _ChunkBits{C}
     chunks::C
 end
@@ -376,7 +376,7 @@ function Bramble._batch_axis_for!(v::AbstractArray, idxs::CartesianIndices, f::F
     return _batch_sweep!(_Fill(), v, idxs, f)
 end
 
-# --- _batch_scatter_for! (src/utils/linear_algebra.jl) ------------------------------ #
+# --- _batch_scatter_for! (src/utils/threading.jl) --------------------------------- #
 #
 # Mirrors `_threaded_scatter_for!`: `g` is evaluated once per index and its tuple of results
 # is unpacked into every destination array in `mats` by `_write_components!` (unrolled at

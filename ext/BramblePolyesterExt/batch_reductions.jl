@@ -1,7 +1,7 @@
 # ext/BramblePolyesterExt/batch_reductions.jl: `_batch_dot` and `_batch_dot_masked`, the
 # `@batch` reductions of `BramblePolyesterExt` (the module is in ../BramblePolyesterExt.jl).
 
-# --- _batch_dot/_batch_dot_masked (src/utils/linear_algebra.jl) -------------------- #
+# --- _batch_dot/_batch_dot_masked (src/space/dot_kernels.jl) ----------------------- #
 #
 # The Polyester counterparts of `CpuThreaded`'s reductions, with the same result. Each cuts
 # the work into `Threads.nthreads()` fixed bands, runs the very band bodies `CpuThreaded`
@@ -19,7 +19,7 @@
 # the three policies agree bitwise.
 #
 # `partials` is this task's own reused buffer, `Bramble._partials(T)`
-# (src/utils/linear_algebra.jl), so a warm call allocates nothing.
+# (src/space/dot_kernels.jl), so a warm call allocates nothing.
 
 # The arrays a reduction's bands read cross `@batch` as they are only when the `PtrArray`
 # Polyester turns them into runs the band body's loop as the array itself does: a dense
@@ -51,7 +51,7 @@ end
 @inline _mask_chunks(mask::MarkedIndicesUnion) = mask.chunks
 
 # The word accessors are `Bramble`'s own (`_mask_word`, `_mask_nwords`, `_mask_length`,
-# utils/linear_algebra.jl): `_mask_word` also takes the tuple of word vectors a band here
+# utils/marked_indices.jl): `_mask_word` also takes the tuple of word vectors a band here
 # gets, and ORs it unrolled by recursion over the tuple.
 
 # One-based bit test against the word vectors. `MarkedIndicesUnion` has no `getindex` by
@@ -63,8 +63,8 @@ end
 end
 
 # The masked band body: `_dot_masked_band` for a `SeparableWeights` weight
-# (src/utils/linear_algebra.jl, src/space/inner_product.jl) over the mask's words rather
-# than the mask, the same walk and the same `muladd`s in the same order.
+# (src/space/dot_kernels.jl) over the mask's words rather than the mask, the same walk and
+# the same `muladd`s in the same order.
 # The sums agree when both copies fuse alike, as from `-O1` up, the gate's level. On
 # aarch64 a `muladd` does not fuse at `-O0`, so an `-O0` extension image loaded beside an
 # `-O2` Bramble image sums a mask differently; that gap is known and no gate exercises it.
@@ -87,10 +87,10 @@ end
 end
 
 # The `SeparableWeights` hooks. `inner₊(uₕ, vₕ, Val(S))` passes the weight as the
-# *second* positional argument (space/inner_product.jl), so under `CpuPolyester` it is
+# *second* positional argument (space/dot_kernels.jl), so under `CpuPolyester` it is
 # `_batch_dot`'s own second parameter -- these dispatch on that position, mirroring the
 # `CpuThreaded` methods of `_threaded_dot`/`_threaded_dot_masked` in
-# space/inner_product.jl, whose band bodies they run. The weight crosses `@batch` as its
+# space/dot_kernels.jl, whose band bodies they run. The weight crosses `@batch` as its
 # factor vectors and `dims`, not as the struct, for the reason the masks do above, and each
 # band rebuilds it from them (`_weights`).
 @inline _weights(factors::NTuple{D, VT}, dims) where {D, VT} = SeparableWeights{

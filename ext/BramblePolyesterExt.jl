@@ -13,27 +13,27 @@
 # (`_assemble_bilinear!`, `assemble_parallel!`, `_assemble_linear!`) are untouched by this
 # file: it only supplies what runs once the caller has already zeroed and dispatched.
 #
-# `src/utils/linear_algebra.jl`: `_batch_for!`, `_batch_axis_for!`, `_batch_scatter_for!`,
+# `src/utils/threading.jl`: `_batch_for!`, `_batch_axis_for!`, `_batch_scatter_for!`,
 # `_batch_dot` and `_batch_dot_masked`.
 #
-# `src/assembly/bilinear_execution.jl`: `_batch_bilinear_colour_replay!` and
+# `src/assembly/bilinear_sweep.jl`: `_batch_bilinear_colour_replay!` and
 # `_batch_bilinear_band_replay!`.
 #
-# `src/assembly/linear.jl`: `_batch_linear_colour_sweep!` and `_batch_linear_band_sweep!`.
+# `src/assembly/linear_sweeps.jl`: `_batch_linear_colour_sweep!` and `_batch_linear_band_sweep!`.
 #
-# `src/utils/linear_algebra.jl`: `_batch_run_bands!`, the `@batch` counterpart of
+# `src/utils/threading.jl`: `_batch_run_bands!`, the `@batch` counterpart of
 # `_run_bands!`'s `CpuThreaded` arm, generic over the band function `f`. The difference and
-# average engines (`src/operators/difference.jl`, `src/operators/average.jl`) reach it as
+# average engines (`src/operators/difference_engine.jl`, `src/operators/average.jl`) reach it as
 # the divergence, curl, shift and multigrid engines do, with `_difference_band!`,
 # `_average_band!` or `_centered_average_band!` as `f`.
 #
-# `src/assembly/matrix_free.jl`: `_batch_mf_bands!`, the fused matrix-free product, one band
-# per `@batch` task.
+# `src/assembly/matrix_free_threaded.jl`: `_batch_mf_bands!`, the fused matrix-free product,
+# one band per `@batch` task.
 #
 # `src/space/vectorelement.jl`: `_batch_broadcast!`, one `_broadcast_band!` per band of a
 # fused broadcast.
 #
-# `src/assembly/kronecker.jl`: `_batch_kron_lines!`, which runs a `KroneckerLinearOperator`
+# `src/assembly/kronecker_kernels.jl`: `_batch_kron_lines!`, which runs a `KroneckerLinearOperator`
 # product's grid lines under `@batch` when the operator's own policy is `CpuPolyester`.
 #
 # `src/problems/semidiscrete_rhs.jl`: `_batch_csr_spmv!`, which runs the explicit
@@ -42,12 +42,12 @@
 # A threaded refill replays recorded `nzval` positions instead of searching, for every unit.
 # `_batch_bilinear_band_replay!`/`_batch_bilinear_colour_replay!` are the `@batch`
 # counterparts of the `Threads.@threads` bodies `_launch_band_colour!` and `_launch_colour!`
-# run under `CpuThreaded` (bilinear_execution.jl): the colouring is identical,
+# run under `CpuThreaded` (bilinear_sweep.jl): the colouring is identical,
 # `_replay_point!` reads the recording at each point.
 #
 # `Polyester.@batch` accepts a `CartesianIndices` directly (`closure.jl`'s own `splitloop`
 # already splits it along its last axis, the same trick `_threaded_axis_for!` hand-rolls for
-# `Threads.@threads`), so none of the manual axis-chunking `src/utils/linear_algebra.jl` uses
+# `Threads.@threads`), so none of the manual axis-chunking `src/utils/threading.jl` uses
 # for the threaded path is reproduced here. Axis-chunking helps `Threads.@threads` (it removes a linear-index conversion `Threads`
 # cannot avoid on its own) but hurts `@batch`, which already does the equivalent split
 # internally -- chunking on top would split twice. The reductions are the exception: they
@@ -87,7 +87,7 @@
 # exception type and text, never as a crash. No `CpuPolyester` call reaches
 # `Threads.@threads` or `Threads.@spawn`.
 #
-# Interrupts. Every `@batch` loop in this file defers SIGINT from its launch to its join: a
+# Interrupts. Every `@batch` loop in this extension defers SIGINT from its launch to its join: a
 # guarded loop between `Base.sigatomic_begin()` and `Base.sigatomic_end()`, an unguarded one
 # inside `Base.disable_sigint`. So do the Enzyme rules' task loops (`_handed`,
 # BrambleEnzymePolyesterExt/sweeps.jl); their other derivative loops do not. A Ctrl-C

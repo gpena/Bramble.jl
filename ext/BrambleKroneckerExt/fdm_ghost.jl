@@ -1,6 +1,6 @@
 # ext/BrambleKroneckerExt/fdm_ghost.jl: `fdm_*` on forms over ghost spaces, through the
-# reduced Kronecker operator, and the preconditioner's `ldiv!`. Included from
-# `ext/BrambleKroneckerExt.jl` after `fdm_refill.jl`.
+# reduced Kronecker operator, and the preconditioner's `ldiv!`. `ext/BrambleKroneckerExt.jl`
+# includes `fdm_ghost.jl` last, after `fdm_refill.jl`.
 
 # --- 5. Forms on ghost spaces ------------------------------------------------------ #
 #

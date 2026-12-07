@@ -181,7 +181,7 @@ function EnzymeRules.reverse(config::RevConfig, func::Const{<:_StaticPartials}, 
 end
 
 # The bilinear and linear sweeps' runners: `point` holds the written storage and the term,
-# and arrives behind a `Ref` (`_threaded_bands!`, src/assembly/bilinear_execution.jl).
+# and arrives behind a `Ref` (`_threaded_bands!`, src/assembly/bilinear_sweep.jl).
 # `_threaded_bands_ref!` is the band runner's caller, ruled as the runner is, so Enzyme
 # never compiles `_static_or_serial`'s `try` around the point: a facet weight's `Bool`
 # mask spilled there with its padding stopped it with `EnzymeNoTypeError` (#1179).

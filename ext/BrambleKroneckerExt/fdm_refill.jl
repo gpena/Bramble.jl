@@ -1,7 +1,7 @@
 # ext/BrambleKroneckerExt/fdm_refill.jl: `fdm_factorize!`, which refills a built
 # factorisation from a new operator by replaying its recorded classification, with the
-# `potrf` loop it checks definiteness with, then `fdm_solve!` and `fdm_preconditioner`. Included from
-# `ext/BrambleKroneckerExt.jl` after `fdm_solve.jl`.
+# `potrf` loop it checks definiteness with, then `fdm_solve!` and `fdm_preconditioner`.
+# `ext/BrambleKroneckerExt.jl` includes `fdm_refill.jl` after `fdm_solve.jl`.
 
 # --- 4. Refill ---------------------------------------------------------------------- #
 #

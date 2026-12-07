@@ -1,8 +1,8 @@
 # ext/BrambleKroneckerExt/fdm_factorizations.jl: the two factorisations `fdm_solve` builds:
 # the symmetric-definite eigenproblem (LAPACK `sygvd`) and the generalised Schur form
 # (`gges3`, its pointer cache in `__init__`), with their workspaces and the in-place
-# decompositions. Included from `ext/BrambleKroneckerExt.jl` after `fdm_classify.jl`; the
-# solve that applies them is in `fdm_solve.jl`.
+# decompositions. `ext/BrambleKroneckerExt.jl` includes `fdm_factorizations.jl` after
+# `fdm_classify.jl`; the solve that applies them is in `fdm_solve.jl`.
 
 # The LAPACK workspace of one axis's symmetric-definite eigenproblem (`xsygvd`), sized by a
 # query at build so that `_fdm_decompose!` allocates nothing: `B` takes a copy of `M_d` (and
@@ -452,7 +452,7 @@ function _schur_triangular!(p::Vector, f::_SchurFactorization, k::Int)
     return p
 end
 
-# Solves the level-`k` system `α Σ_{d≤k} (...) + β P_k` (derivation above) in place on
+# Solves the level-`k` system `α Σ_{d≤k} (...) + β P_k` (derivation in `fdm_classify.jl`) in place on
 # `y[off + 1 : off + stride[k + 1]]`.
 function _schur_solve!(y::Vector, f::_SchurFactorization, k::Int, off::Int, α, β)
     if k == 0

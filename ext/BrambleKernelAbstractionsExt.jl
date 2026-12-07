@@ -10,16 +10,17 @@
 # `Backend`; `BrambleMetalExt` supplies it for `Metal.MtlVector`.
 #
 # KernelAbstractions' own CPU backend is out of scope on purpose: the CPU sweeps in
-# `src/utils/linear_algebra.jl` stay `@simd`/`Threads.@threads`/`Polyester.@batch`, untouched
+# `src/utils/threading.jl` stay `@simd`/`Threads.@threads`/`Polyester.@batch`, untouched
 # by this file.
 #
 # Mesh coordinate kernels. Every kernel below fills a
 # device-backed `Mesh1D` vector (`pts`, `half_pts`, `spacings`, `half_spacings`, or the
-# refined-points buffer) with exactly the arithmetic the CPU loop in `src/mesh/mesh1d.jl`
-# already performs -- with one deliberate exception: every `* 0.5` becomes `/ 2`, since a
-# `Float64` literal would force `Float64` arithmetic inside the kernel, and Apple Silicon
-# GPUs do not support double precision at all (`metal_backend`'s own docstring). Dividing by
-# the `Int` literal `2` promotes to the array's own float type instead, matching what the
+# refined-points buffer) with exactly the arithmetic the CPU loops in
+# `src/mesh/mesh1d_metrics.jl` and `src/mesh/mesh1d_build.jl` already perform -- with one
+# deliberate exception: every `* 0.5` becomes `/ 2`, since a `Float64` literal would force
+# `Float64` arithmetic inside the kernel, and Apple Silicon GPUs do not support double
+# precision at all (`metal_backend`'s own docstring). Dividing by the `Int` literal `2`
+# promotes to the array's own float type instead, matching what the
 # CPU path computes to within rounding, never forcing `Float64`.
 #
 # No `@compile_workload` here or in `BrambleMetalExt`: a kernel needs a device at precompile
@@ -55,7 +56,7 @@ import Bramble:
 # Fused uniform mesh init: one kernel over `1:(n + 1)` fills
 # points, spacings, half points and half spacings together for a uniform device mesh.
 # Every entry is closed-form arithmetic on `a`, `b`, `h` and `n` alone, so this kernel
-# reads nothing back from global memory. `src/mesh/mesh1d.jl` dispatches only the uniform,
+# reads nothing back from global memory. `src/mesh/mesh1d_build.jl` dispatches only the uniform,
 # non-collapsed, device-backed, `n >= 2` case here; any other device mesh with `n >= 2`
 # takes the fused non-uniform kernel below.
 # ---------------------------------------------------------------------------
@@ -92,7 +93,7 @@ end
 # items fills `spacings`, `half_pts` and `half_spacings` together from `pts` alone.
 # Each thread reads only its own 3-point local stencil of `pts`: the interior half spacing
 # recomputes both adjacent spacings from `pts` directly, so `spacings` never has to be
-# written to memory before this kernel can read it back. `src/mesh/mesh1d.jl`
+# written to memory before this kernel can read it back. `src/mesh/mesh1d_metrics.jl`
 # (`_fill_metrics!`) dispatches a device-backed `n >= 2` mesh here, at both construction
 # and `set_points!`; the formula is correct for any coordinates, not only genuinely
 # non-uniform ones, which is what lets `set_points!` (with no uniformity flag to branch
@@ -115,7 +116,7 @@ end
                 half_pts[i] = (pts[i] + pts[i - 1]) / 2
             else
                 # Sum the two already-rounded adjacent spacings and halve, the same
-                # association `half_spacing!` (src/mesh/mesh1d.jl) uses --
+                # association `half_spacing!` (src/mesh/mesh1d_metrics.jl) uses --
                 # `(spacing(i) + spacing(i + 1)) * 0.5` -- rather than the cheaper,
                 # marginally more accurate two-point difference `(pts[i + 1] - pts[i - 1]) / 2`
                 # this kernel used before. A fused kernel that changes results is not a
@@ -144,7 +145,7 @@ function _launch_nonuniform_mesh1d_metrics!(
 end
 
 # ---------------------------------------------------------------------------
-# `_refine_indices!` (CPU original: `_refine_indices_fill!(::Array, ...)`, mesh/mesh1d.jl)
+# `_refine_indices!` (CPU original: `_refine_indices_fill!(::Array, ...)`, mesh/mesh1d_build.jl)
 # ---------------------------------------------------------------------------
 
 @kernel function _refine_indices_kernel!(new_points, @Const(old_points), N_old)
@@ -164,7 +165,7 @@ end
 
 # ---------------------------------------------------------------------------
 # The `GpuPolicy` device sweep seam
-# (`src/utils/linear_algebra.jl`), and the two operators that evaluate a
+# (`src/utils/threading.jl`), and the two operators that evaluate a
 # user-supplied function on the device -- `Rₕ!` (`src/operators/restriction.jl`) and
 # `avgₕ!` (`src/operators/cell_average.jl`).
 #
@@ -217,7 +218,7 @@ end
 
 # --- the generic `_sweep_for!`/`_sweep_scatter_for!` seam ------------------ #
 #
-# `_sweep_for!`/`_sweep_scatter_for!` (`src/utils/linear_algebra.jl`)
+# `_sweep_for!`/`_sweep_scatter_for!` (`src/utils/threading.jl`)
 # check locality before reaching here: only a `DeviceLocality` destination paired with a
 # `GpuPolicy` dispatches to `_gpu_for!`/`_gpu_scatter_for!` below.
 
@@ -319,7 +320,7 @@ function _launch_cell_average!(dest::Union{AbstractVector, Tuple}, x, idxs, node
     return nothing
 end
 
-# --- Difference, jump and average operators (src/operators/difference.jl and
+# --- Difference, jump and average operators (src/operators/difference_engine.jl and
 # src/operators/average.jl are the CPU originals) ---------------------------------- #
 #
 # `jump.jl` needs nothing of its own here: `jump_dim!`/`jump!` forward straight into
@@ -341,7 +342,7 @@ end
 # methods the CPU sweep calls, so the device and host answers stay identical by construction
 # for every family except the reciprocal-spacing case below. `h` arrives already resolved to
 # either `nothing` or a plain top-level array by `Bramble._resolve_device_spacing`
-# (`difference.jl`), never the `StarSpacings` wrapper, which, like any struct nesting a
+# (`difference_engine.jl`), never the `StarSpacings` wrapper, which, like any struct nesting a
 # device array, fails kernel compilation.
 #
 # --- Launch shape ------------------------------------------------------------------------
@@ -491,7 +492,7 @@ end
         fwd = in_ref[fwd_idx]
         i_dim = Int(i_dim32)
         # `CrossWeighted`'s interior formula reads `h[i]` *and* `h[i + 1]`
-        # (`_compute_difference`, difference.jl): at `i_dim == n` that second read is out of
+        # (`_compute_difference`, difference_engine.jl): at `i_dim == n` that second read is out of
         # bounds, even though the result is about to be discarded by the `ifelse` below --
         # every thread still evaluates it speculatively, branch-free. `i_interior` clamps to
         # `n - 1` only for that speculative read; `i_dim` itself (unclamped) is still what
@@ -605,8 +606,8 @@ function _launch_dirichlet_rows_csr!(rowPtr, colVal, nzVal, rows::Vector)
 end
 
 # `KroneckerLinearOperator` `mul!` as one fused kernel
-# (`src/assembly/kronecker.jl`). One work item per entry `g` of `y`: it recovers its grid index
-# from `dims`/`strides`, then sums every term's contribution -- the product of the term's
+# (`src/assembly/kronecker_apply.jl`). One work item per entry `g` of `y`: it recovers its
+# grid index from `dims`/`strides`, then sums every term's contribution -- the product of the term's
 # diagonal entries at that index times, for its one sparse factor (if any) on axis `e`, the
 # factor's row `i_e` against `x` along axis `e`, or `x[g]` itself for the mass term. Every
 # 1D factor is symmetric, so row `i_e` is read from CSC column `i_e`. No write conflicts and
@@ -957,14 +958,14 @@ end
 #   - a write that reaches device memory through something other than a `@kernel` launch on
 #     that queue, such as a plain `copyto!`, which queues a transfer like a kernel launch
 #     does.
-#     `_flush_device_scatter!` and `_zero_stored!` (`src/assembly/bilinear_traversal.jl`) are
+#     `_flush_device_scatter!` and `_zero_stored!` (`src/assembly/scatter_seam.jl`) are
 #     this second kind: `_flush_device_scatter!` ends a device-resident matrix's assembly
 #     with `copyto!(A.nzVal, mirror.nzval)` and calls `ka_synchronize` right after. That call
 #     keeps `assemble`/`assemble!` from returning before the write lands, a race that shows
 #     only at larger sizes over repeated assemblies.
 #
 # A host reduction is a boundary of the first kind without any extra call needed: `_dot`'s
-# device method (`src/utils/linear_algebra.jl`) is `sum(conj.(u) .* v .* w)`, and fetching a
+# device method (`src/space/dot_kernels.jl`) is `sum(conj.(u) .* v .* w)`, and fetching a
 # `GPUArrays` reduction's result to a host scalar already forces the device to finish
 # everything queued before it -- `innerₕ`/`normₕ` synchronise by returning a plain number,
 # not by this file calling anything.

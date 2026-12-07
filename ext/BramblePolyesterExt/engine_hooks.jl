@@ -1,14 +1,14 @@
 # ext/BramblePolyesterExt/engine_hooks.jl: the band-engine hooks `_batch_run_bands!`,
 # `_batch_mf_bands!`, `_batch_broadcast!`, `_batch_kron_lines!` and `_batch_csr_spmv!`.
 
-# --- _batch_run_bands! (src/utils/linear_algebra.jl) -------------------- #
+# --- _batch_run_bands! (src/utils/threading.jl) ----------------------- #
 #
 # `CpuPolyester`'s `_run_bands!`: `f` is whichever band engine (`_difference_band!`, with its
 # `_AddScaled` writer for the divergences and curls or without one for the difference
 # engine, `_average_band!`, `_avg_backward_inplace!`, ...) the caller passed to
 # `_run_bands!` itself, so this stays generic over `f` rather than naming one. The writer is
 # isbits and crosses `@batch` by value. `out::AbstractVector` is always the first of
-# `args...` at every `_run_bands!` call site (difference.jl, average.jl, kronecker.jl,
+# `args...` at every `_run_bands!` call site (difference_engine.jl, average.jl, kronecker_kernels.jl,
 # vector_calculus.jl, the ghost operators), the same constraint that
 # makes this a genuine specialisation of the `src/` stub rather than a redefinition of its
 # fully unconstrained signature. The jacobian
@@ -23,7 +23,7 @@ function Bramble._batch_run_bands!(f::F, nbands::Int, out::AbstractVector, rest:
     return nothing
 end
 
-# --- _batch_mf_bands! (src/assembly/matrix_free.jl) -------------------- #
+# --- _batch_mf_bands! (src/assembly/matrix_free_threaded.jl) ---- #
 #
 # `CpuPolyester`'s fused matrix-free sweep runs one band per `@batch` task, each walking
 # every unit over its band, as `_mf_band_task!` does. No plan, form or sink crosses whole,
@@ -38,8 +38,8 @@ end
 # single-iteration `@batch` runs its body inline on the plain `Vector`s, which the rebuild
 # accepts as well. The caller (`_mf_product!`) has checked on the host that the plan is the
 # product's form's. Parts that do not split cross whole, the host-bound AST among them
-# (`_split_or_whole` above). The walk each unit is cut to (`_WalkCut`, or `nothing`)
-# crosses with them, its line ranges as `PtrArray`s.
+# (`_split_or_whole`, as in `replay_sweeps.jl`). The walk each unit is cut to (`_WalkCut`, or
+# `nothing`) crosses with them, its line ranges as `PtrArray`s.
 @_task function _mf_band!(skel, arrays, y, x, len, nbands, b, omin, omax)
     (α, mask), Wu, Wv, ast, geom, walk = _rejoin(skel, arrays)
     own = _band_range(1:len, nbands, b)
@@ -100,7 +100,7 @@ function Bramble._batch_broadcast!(v::AbstractVector, bc, ax)
     return nothing
 end
 
-# --- _batch_kron_lines! (src/assembly/kronecker.jl) -------------------------------- #
+# --- _batch_kron_lines! (src/assembly/kronecker_kernels.jl) ------------------- #
 #
 # `CpuPolyester`'s host `KroneckerLinearOperator` product: one grid line along axis 1 per
 # `@batch` iteration, each line `_kron_line_init!` then `_kron_line_terms!`, exactly the

@@ -1,7 +1,7 @@
 # ext/BrambleKroneckerExt/fdm_solve.jl: applying the factorisations: `ldiv!`, the sum
 # factorisation `_fdm_apply`, the form-to-operator step and the `fdm_solve` and
-# `fdm_factorize` entry points. Included from `ext/BrambleKroneckerExt.jl`
-# after `fdm_factorizations.jl`; refilling a built factorisation is in `fdm_refill.jl`.
+# `fdm_factorize` entry points. `ext/BrambleKroneckerExt.jl` includes `fdm_solve.jl` after
+# `fdm_factorizations.jl`; refilling a built factorisation is in `fdm_refill.jl`.
 
 # Either factorisation the Kronecker route builds.
 const _AnyFactorization = Union{_FDMFactorization, _SchurFactorization}

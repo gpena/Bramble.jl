@@ -15,8 +15,8 @@
 # re-walking the form's AST:
 #
 #   1. `Kronecker.kronecker(K)`: the same object as `SparseMatrixCSC(K)`
-#      (`src/assembly/kronecker.jl`), built from `Kronecker.jl`'s own `⊗` instead of `kron` --
-#      for a single term this stays the lazy `KroneckerProduct` `Kronecker.jl` itself
+#      (`src/assembly/kronecker_apply.jl`), built from `Kronecker.jl`'s own `⊗` instead of
+#      `kron` -- for a single term this stays the lazy `KroneckerProduct` `Kronecker.jl` itself
 #      returns from `⊗`; summing more than one term falls back to `Kronecker.jl`'s own
 #      `AbstractMatrix` `+`, which materialises (verified directly: `A ⊗ B` agrees with
 #      `kron(A, B)`, not `kron(B, A)`, so no axis-order flip is needed against
@@ -66,8 +66,8 @@ using PrecompileTools: @setup_workload, @compile_workload
 # --- 1. Conversion to a Kronecker.jl object ------------------------------------------ #
 
 # One term's coefficient times its Kronecker product, last axis leftmost -- the same
-# convention `SparseMatrixCSC(K)` uses (`src/assembly/kronecker.jl`), with `⊗` standing in for
-# `kron` (they agree, module docstring above). The coefficient goes through `_kron_scalar`
+# convention `SparseMatrixCSC(K)` uses (`src/assembly/kronecker_apply.jl`), with `⊗` standing
+# in for `kron` (they agree, module docstring above). The coefficient goes through `_kron_scalar`
 # as in `SparseMatrixCSC(K)`, so a Float32 `K` stays Float32 (gpena/Bramble.jl#600) while a
 # Dual or Complex `Ref` coefficient keeps its own type, which `T(c)` would not.
 @inline function _kron_jl_term(term, ::Type{T}) where {T}
@@ -87,7 +87,7 @@ same thing calling `+` on two `Kronecker.jl` objects of unrelated shape does any
 not a limitation specific to this method.
 
 `collect(Kronecker.kronecker(K))` and `Matrix(Kronecker.kronecker(K))` agree with
-`SparseMatrixCSC(K)` (`src/assembly/kronecker.jl`) -- both are the same sum of Kronecker
+`SparseMatrixCSC(K)` (`src/assembly/kronecker_apply.jl`) -- both are the same sum of Kronecker
 products, read off the same `K.terms`.
 
 # Examples

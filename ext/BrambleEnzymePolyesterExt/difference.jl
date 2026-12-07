@@ -1,5 +1,5 @@
 # difference.jl: Enzyme rules for the difference engine, `_run_bands!(::CpuPolyester,
-# _difference_band!, out, in_ref, h, dims, dir, dim_val)` (src/operators/difference.jl),
+# _difference_band!, out, in_ref, h, dims, dir, dim_val)` (src/operators/difference_engine.jl),
 # which reaches `_batch_run_bands!` with the kernel behind a `Ref`.
 #
 # The engine writes `out = A(h) in_ref`, linear in `in_ref`, one `_difference_band!` per
