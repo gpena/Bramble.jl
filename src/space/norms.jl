@@ -1,7 +1,7 @@
 # norms.jl
 
-# The discrete norms (`normₕ`, `norm₁ₕ`, `snorm₁ₕ`, `norm₊`, `norminf`, `norm(uₕ, kind)`) and
-# the seminorm sums they use. Moved out of `inner_product.jl`.
+# The discrete norms of `norms.jl` (`normₕ`, `norm₁ₕ`, `snorm₁ₕ`, `norm₊`, `norminf`,
+# `norm(uₕ, kind)`) and the seminorm sums they use. Moved out of `inner_product.jl`.
 
 """
     normₕ(uₕ::VectorElement) -> Number

@@ -1,7 +1,7 @@
 # marked_indices.jl
 
-# `MarkedIndices` and `MarkedIndicesUnion`, the chunk-skipping walk over a mask's set bits.
-# Moved out of `linear_algebra.jl` (now `utils/threading.jl`).
+# `marked_indices.jl` holds `MarkedIndices` and `MarkedIndicesUnion`, the chunk-skipping walk
+# over a mask's set bits. Moved out of `linear_algebra.jl` (now `utils/threading.jl`).
 
 #===========================================================================#
 # Walking a boundary mask
@@ -51,7 +51,7 @@ Base.eltype(::Type{MarkedIndices}) = Int
 
 Lazily iterates the 1-based positions where the union of `masks` is set.
 
-The multi-marker counterpart of [`MarkedIndices`](@ref): `_combined_mask` (space/inner_product.jl)
+The multi-marker counterpart of [`MarkedIndices`](@ref): `_combined_mask` (mesh/marker_masks.jl)
 used to materialize the union into a fresh `BitVector` via `copy` + `.|=` before walking it,
 one heap allocation per call (gpena/Bramble.jl#149). This ORs each mask's 64-bit chunk on the
 fly instead, so the union is never materialized -- still proportional to the number of set
@@ -62,7 +62,7 @@ All `masks` must have the same length, which becomes `len`; the constructor thro
 
 `offset` is added to every position the iteration yields, as for [`MarkedIndices`](@ref); the
 reaction walk uses it to shift a leaf's positions into the parent vector. It applies to
-iteration only. The masked dots and the word accessors below read `chunks` and `len` and
+iteration only. The masked dots (`space/dot_kernels.jl`) and the word accessors below read `chunks` and `len` and
 never `offset`, so a union built with a non-zero offset must not reach them: only
 `_reaction_marked` (postprocessing/reaction.jl) builds one, and it only iterates.
 """

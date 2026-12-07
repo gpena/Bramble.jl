@@ -1,10 +1,10 @@
 # dot_kernels.jl
 
-# The `_dot` table: the separable, masked, threaded and device kernels, and the entries that
-# dispatch on the execution policy. Moved out of `inner_product.jl` and `linear_algebra.jl`
-# (now `utils/threading.jl`).
+# The `_dot` table in `dot_kernels.jl`: the separable, masked, threaded and device kernels, and
+# the entries that dispatch on the execution policy. Moved out of `inner_product.jl` and
+# `linear_algebra.jl` (now `utils/threading.jl`).
 
-# Weight-side specializations of `_dot`/`_dot_masked` (utils/linear_algebra.jl) for a
+# Weight-side specializations of `_dot`/`_dot_masked` (below, in `dot_kernels.jl`) for a
 # lazy `SeparableWeights` (scalar_gridspace.jl): `weights(Wₕ, Val(S))` returns one of these
 # for every staggered set `S` that is neither `()` nor a singleton (gpena/Bramble.jl#115,
 # #234).
@@ -23,8 +23,8 @@
 #
 # `CpuSerial` and `CpuThreaded` reach these methods by dispatch on the weight type;
 # `CpuPolyester` goes to `_batch_dot`/`_batch_dot_masked` before the weight is consulted, and
-# `CpuThreadTeams` to its own `_dot`/`_dot_masked` methods (`src/utils/linear_algebra.jl`
-# and below).
+# `CpuThreadTeams` to its own `_dot`/`_dot_masked` methods further down in
+# `dot_kernels.jl`.
 @inline function _dot(
         u::AbstractVector, w::SeparableWeights{D, <:Any, VT}, v::AbstractVector
 ) where {D, VT}
@@ -73,12 +73,12 @@ end
 # type, so a `SeparableWeights` is never read through its linear `getindex`.
 #
 # The dense method splits `CartesianIndices(Base.tail(w.dims))` along its last axis into
-# `Threads.nthreads()` static bands via `_last_axis_chunks` (`src/utils/linear_algebra.jl`,
+# `Threads.nthreads()` static bands via `_last_axis_chunks` (`src/utils/threading.jl`,
 # already used by `_threaded_axis_for!` to split the same way), each band's task
 # walking its lines with the serial line-sum structure -- the trailing-factor product `c`
 # and a line sum over axis 1, in a fixed order (`_separable_block_band` below) -- and
 # landing one partial sum in a fixed `Threads.nthreads()`-length buffer, summed serially at
-# the end (the same shape `_threaded_dot` in `src/utils/linear_algebra.jl` uses). A line's
+# the end (the same shape `_threaded_dot_masked` in `dot_kernels.jl` uses). A line's
 # offset into `u`/`v` is `(LinearIndices(tail_dims)[J] - 1) * n₁`, computed directly from
 # `J` rather than accumulated across iterations as the serial loop does, since bands are
 # visited out of order. `D == 1` has no tail axis to split -- `Base.tail((n₁,))` is `()` --
@@ -86,7 +86,7 @@ end
 # with the trailing product `c` fixed at `one(T)`. At one thread both return the serial
 # `_dot` above, as the vector-weight method does.
 #
-# The masked reduction is `_threaded_dot_masked` (`src/utils/linear_algebra.jl`) itself: its
+# The masked reduction is `_threaded_dot_masked` (below, in `dot_kernels.jl`) itself: its
 # band reads `w` through a `CartesianIndex` (`w[cart[i]]`), never the linear `Int` `getindex`
 # this specialization exists to avoid.
 @noinline function _threaded_dot(
@@ -118,11 +118,11 @@ end
 # The per-band partial sums of the dense `SeparableWeights` `_threaded_dot` above: one band
 # of the single line when `D == 1`, one block of lines otherwise. Each is one compiled body
 # shared by the threaded loop and the serial one `_static_or_serial`
-# (src/utils/linear_algebra.jl) falls back to, so both return the same partial sums bitwise.
+# (src/utils/threading.jl) falls back to, so both return the same partial sums bitwise.
 # `BramblePolyesterExt`'s `_batch_dot` runs them too, one band per `@batch` iteration, which
 # is what makes a `CpuPolyester` reduction equal `CpuThreaded`'s bitwise
 # (gpena/Bramble.jl#473): a change here changes both policies. They sum through
-# `_fixed_order_sum` (src/utils/linear_algebra.jl, gpena/Bramble.jl#942).
+# `_fixed_order_sum` (`dot_kernels.jl`, gpena/Bramble.jl#942).
 @noinline function _separable_line_band(u, w::SeparableWeights, v, ax, nchunks::Int, b::Int)
     T = promote_type(eltype(u), eltype(w), eltype(v))
     f₁ = first(w.factors)
@@ -156,7 +156,7 @@ end
 end
 
 # `CpuThreadTeams`' dense `SeparableWeights` reduction: `_threaded_dot` above with its bands
-# on the team (`_team_partials!`) and its sums in `_partials(T)` (src/utils/linear_algebra.jl).
+# on the team (`_team_partials!`) and its sums in `_partials(T)` (`dot_kernels.jl`).
 # `_last_axis_chunks` can return fewer blocks than threads, so the surplus sums are zeroed
 # first, as `CpuThreaded`'s fresh buffer has them.
 @noinline function _dot(
@@ -185,7 +185,7 @@ end
 end
 
 # The masked `SeparableWeights` reduction is `_threaded_dot_masked` itself
-# (`src/utils/linear_algebra.jl`), whose band reads `w` through `_masked_cart`. These two are
+# (`dot_kernels.jl`), whose band reads `w` through `_masked_cart`. These two are
 # the only methods of both, as no other weight reaches a masked reduction. The term is
 # the one `_separable_masked_band` in `BramblePolyesterExt` keeps a copy of, so a change
 # here must be made there too (gpena/Bramble.jl#473).
@@ -297,7 +297,7 @@ end
     )
 end
 # The bands' sum (`_separable_line_band` and `_separable_block_band` in
-# src/space/inner_product.jl). `step(s, i)` adds the `i`-th term
+# src/space/dot_kernels.jl). `step(s, i)` adds the `i`-th term
 # to `s` through `_band_madd`. Eight running sums take every eighth index, the leftover
 # indices go on the first in turn, and the eight are combined as a fixed tree. There is no
 # `@simd` and no `muladd`. LLVM reassociates a `@simd` sum when it vectorizes it, at `-O2`
@@ -335,7 +335,7 @@ end
 # --- Execution-policy-dispatched reduction entries (gpena/Bramble.jl#190, #301) #
 #
 # `inner₊` (`src/space/inner_product.jl`) passes a policy into `_dot`/`_dot_masked`, always
-# with a `SeparableWeights` weight, whose methods are in that file. `CpuSerial` runs the
+# with a `SeparableWeights` weight, whose methods are in `dot_kernels.jl`. `CpuSerial` runs the
 # serial kernel. `CpuThreaded` reduces over `Threads.nthreads()` static chunks
 # (`_threaded_dot`, `_threaded_dot_masked`) into a buffer sized by the thread count and
 # sums it serially. `CpuPolyester` reaches the
@@ -404,7 +404,7 @@ end
 The `k`-th of `nchunks` partial sums of [`_threaded_dot_masked`](@ref), over the mask words
 [`_band_range`](@ref)`(ax, nchunks, k)`. One compiled body serves the threaded loop and the
 serial one [`_static_or_serial`](@ref) falls back to. The weight is a `SeparableWeights`
-(`src/space/inner_product.jl`). The band reads it through its `CartesianIndices`
+(`src/space/dot_kernels.jl`). The band reads it through its `CartesianIndices`
 (`_masked_cart`, `_masked_term`), never through the linear `getindex`. `BramblePolyesterExt`
 keeps a copy of `_dot_masked_band` over the mask's words (`_separable_masked_band`), so a
 change here must be made there too
@@ -454,7 +454,7 @@ end
 # Device reductions (gpena/Bramble.jl#94, #174).
 #
 # `_dot` and `_dot_masked` dispatch on the policy alone: each policy has its own method, the
-# host ones below, the `GpuPolicy` ones in `src/space/inner_product.jl`. The locality comes
+# host ones below, the `GpuPolicy` ones in `src/space/dot_kernels.jl`. The locality comes
 # from the policy (`locality(::CpuPolicy) = HostLocality()`, `locality(::GpuPolicy) =
 # DeviceLocality()`, `src/utils/backend.jl`), so the pair is always `(Host, Cpu)` or
 # `(Device, Gpu)` and no mismatched pair exists to throw on.
@@ -471,7 +471,7 @@ end
     _dot(policy::ExecutionPolicy, u, w, v) -> Number
 
 Policy-dispatched [`_dot`](@ref), one method per policy. The weight is a `SeparableWeights`,
-whose methods are in `src/space/inner_product.jl`. [`CpuSerial`](@ref) reaches the serial
+whose methods are in `src/space/dot_kernels.jl`. [`CpuSerial`](@ref) reaches the serial
 method, [`CpuThreaded`](@ref) reaches `_threaded_dot`, [`CpuPolyester`](@ref) reaches
 [`_batch_dot`](@ref) and [`CpuThreadTeams`](@ref) runs `_threaded_dot`'s bands on the team; a
 [`GpuPolicy`](@ref) reaches the device methods.

@@ -65,7 +65,7 @@ end
 # ==============================================================================
 
 # Taps and weights, read by `local_stencil` (assembly/stencil_eval.jl) and
-# `stencil_offsets` (ast/stencil_pattern.jl).
+# `stencil_offsets` (ast/stencil_pattern.jl, and assembly/ghost_stencil_rules.jl for the ghost facet).
 @inline _stencil_taps(::BackwardDifference) = (Val(0), Val(-1))
 @inline _stencil_taps(::ForwardDifference) = (Val(1), Val(0))
 

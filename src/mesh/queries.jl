@@ -57,7 +57,7 @@ end
 #
 # Float32 is Metal's only floating type, and its uniform-mesh construction
 # (`x[i] = a + (i - 1) * h` in `_points!`, then `pts[i] - pts[i - 1]` in `spacing!`,
-# `src/mesh/mesh1d.jl`) leaves a few ULPs of drift between spacings that are mathematically
+# `src/mesh/mesh1d_metrics.jl`) leaves a few ULPs of drift between spacings that are mathematically
 # equal. That drift tracks the mesh's span, not `h_ref` alone -- `n * abs(h_ref)` estimates
 # the span of a uniform mesh without any extra array read -- so the eps term below scales
 # with it instead of with `h_ref` directly, which would need a forever-growing constant as
@@ -288,7 +288,7 @@ collapses to once every face with a given normal is present: the `2^(D-1)` faces
 `d` differ by taking the forward or the backward cell on each transverse axis, so their sum
 factorises into a product of averaged spacings, and `half_spacing` is exactly that average.
 
-Corners need no special case, because `half_spacing!` (mesh/mesh1d.jl) already truncates at
+Corners need no special case, because `half_spacing!` (mesh/mesh1d_metrics.jl) already truncates at
 the two ends: `half_spacings[1] = h₁/2` and `half_spacings[n] = h_N/2` are the one-sided
 halves a point at the end of a surface needs. A corner of the unit square therefore receives
 `(h₁ + k₁)/2`, the sum of its two incident edges' halves, and a marker union needs no
@@ -303,7 +303,8 @@ an `h/2` that must not be there.
 The face set is carried as a mask, `NTuple{D, NTuple{2, Bool}}` -- per axis, whether the
 `min` and the `max` face belong to the surface. Its *type* is fixed by `D` alone, so the
 weight is type-stable and allocation-free whether the mask is a runtime value (the numeric
-`inner_Γ`) or the field of the symbolic `InnerGamma` (operators/inner.jl).
+`inner_Γ`) or the field of the symbolic `InnerGamma` (operators/inner_weights.jl, built by
+`inner_Γ` in operators/inner_builders.jl).
 =#
 
 # The `(axis, side)` of the face `s` names, canonical symbol or alias, or `nothing`. Read from

@@ -146,7 +146,7 @@ end
 # No `weights(::CompositeGridSpace, ...)` method: leaves can have different meshes and
 # therefore different weights, so there is no single vector that could correctly answer
 # for the whole composite (gpena/Bramble.jl#67); the same reason `normₕ`/`norm₊`
-# (space/inner_product.jl) are typed for a `ScalarGridSpace` only. A composite raises the
+# (space/norms.jl) are typed for a `ScalarGridSpace` only. A composite raises the
 # `MethodError` those already document as the contract; call `weights` on a `components`
 # leaf instead.
 

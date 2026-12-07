@@ -1,6 +1,6 @@
 # The `CpuThreadTeams` runners (gpena/Bramble.jl#1293): `BrambleThreadTeamsExt` supplies the
 # one hook, `_team_chunks!`, and these run a sweep, a banded engine or a reduction on it.
-# Each takes the arguments of its `_static_*` namesake in `linear_algebra.jl`, so a band body
+# Each takes the arguments of its `_static_*` namesake in `threading.jl`, so a band body
 # written for `CpuThreaded` runs here unchanged. Each hands the hook a plain closure over
 # its arguments: the team keeps it in a slot typed on it, so nothing allocates.
 
@@ -32,7 +32,7 @@ end
     return nothing
 end
 
-# `CpuThreadTeams`'s `_run_bands!` (the others are in utils/linear_algebra.jl) runs
+# `CpuThreadTeams`'s `_run_bands!` (the others are in utils/threading.jl) runs
 # `CpuThreaded`'s bands on the team, one per chunk (`_team_bands!`).
 @noinline function _run_bands!(::CpuThreadTeams, f::F, args::Vararg{Any, N}) where {F, N}
     return _team_bands!(f, Threads.nthreads(), args...)

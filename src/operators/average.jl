@@ -29,7 +29,7 @@
 # `_apply_averaged!` reaches this for a device-backed destination (`_average_on!`), instead of
 # `_average_band!`'s scalar-indexing CPU sweep below. `ext/BrambleKernelAbstractionsExt.jl`
 # fills it in with a `KernelAbstractions.@kernel` that calls the very `_compute_average`
-# methods above, once per grid point -- see `operators/difference.jl`'s matching stub for
+# methods above, once per grid point -- see `operators/difference_engine.jl`'s matching stub for
 # why that keeps the device and host answers identical by construction. Without the
 # extension loaded, the launcher throws a named diagnostic instead of failing on a scalar
 # index.
@@ -96,7 +96,7 @@ end
 # A composite grid function is averaged one component at a time. The scalar method's checks
 # and write re-check aliasing and re-derive `_grid_dims` per leaf, every leaf checked before
 # the first is written, same as the difference operators' `_apply_spaced!`
-# (operators/difference.jl).
+# (operators/difference_engine.jl).
 @inline function _apply_averaged!(
         vₕ::VectorElement{<:CompositeGridSpace},
         uₕ::VectorElement{<:CompositeGridSpace},
@@ -115,7 +115,7 @@ end
 #
 # `(u(i-1) + 2u(i) + u(i+1))/4` along one direction, zero on both end slices of that
 # direction, the truncation `Dc` uses. It reads both neighbours, so it traverses with
-# `_centered_stencil_ranges` (operators/difference.jl) rather than `_stencil_ranges`.
+# `_centered_stencil_ranges` (operators/difference_engine.jl) rather than `_stencil_ranges`.
 #------------------------------------------------------------------------------------------#
 
 # Divided by 4 rather than multiplied by 0.25, for the element-type reason given at
@@ -151,7 +151,7 @@ end
 #------------------------------------------------------------------------------------------#
 # Policy-dispatched CPU average engines (gpena/Bramble.jl#356)
 #
-# The same split `_difference_engine!`'s policy methods make (operators/difference.jl):
+# The same split `_difference_engine!`'s policy methods make (operators/difference_engine.jl):
 # `CpuSerial` runs the whole grid (the forward/backward average as the single band `1, 1`,
 # the centered one through its own engine above), `CpuThreaded` runs one band of the grid's
 # last axis per thread, `CpuPolyester` reaches the `_batch_…` hooks
@@ -568,7 +568,7 @@ end
 # Expression rendering (gpena/Bramble.jl#274)
 # ==============================================================================
 
-# The shared `expression` method is in `operators/difference.jl`.
+# The shared `expression` method is in `operators/vector_calculus_forms.jl`.
 _expression_stem(::BackwardAverage) = "M"
 _expression_stem(::ForwardAverage) = "M₊"
 _expression_stem(::CenteredAverage) = "Mc"

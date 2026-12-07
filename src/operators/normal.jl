@@ -813,7 +813,8 @@ end
 
 # --- Expression rendering (gpena/Bramble.jl#274) ----------------------------------- #
 
-# `InnerGammaNormal`'s case of `_inner_name` (operators/inner.jl): `inner_Γ` plus the
+# `InnerGammaNormal`'s case of `_inner_name` (operators/inner.jl), a weight type of
+# operators/inner_weights.jl: the `inner_Γ` builder's name (operators/inner_builders.jl) plus the
 # direction subscript, as `InnerPlus{Dim}` gets.
 _inner_name(::InnerGammaNormal{MASK, DIM}) where {MASK, DIM} = "inner_Γ" * _BRAMBLE_var2symbol[DIM]
 

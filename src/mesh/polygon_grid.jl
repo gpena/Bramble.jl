@@ -1,6 +1,6 @@
 # polygon_grid.jl: the grid line closure `_mesh` applies for polygon and level-set markers:
-# `_close_grid!`, `_grid_closure`, `_Crossings` and `_closure_insert!`. Split out of
-# `meshnd.jl`, which keeps the mesh type and its construction.
+# `_close_grid!`, `_grid_closure`, `_Crossings` and `_closure_insert!`. `polygon_grid.jl` is
+# split out of `meshnd.jl`, which keeps the mesh type and its construction.
 
 # A domain without polygon or level-set markers keeps the submeshes it was given, so a plain
 # mesh has the points (and draws the random numbers) it always had. The second value is the

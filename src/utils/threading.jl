@@ -1,7 +1,7 @@
 # threading.jl
 
-# The execution-policy sweep seam: `_sweep_for!`, the `_batch_*` hooks, `_run_bands!` and
-# `_in_threaded_region`. Renamed from `linear_algebra.jl`; `MarkedIndices` moved to
+# The execution-policy sweep seam of `threading.jl`: `_sweep_for!`, the `_batch_*` hooks,
+# `_run_bands!` and `_in_threaded_region`. Renamed from `linear_algebra.jl`; `MarkedIndices` moved to
 # `marked_indices.jl` and the `_dot` kernels to `space/dot_kernels.jl`.
 
 """
@@ -132,7 +132,7 @@ end
 # `_gpu_for!`/`_gpu_scatter_for!` rather than refusing it outright. Both are declared here
 # with their array/index/kernel arguments deliberately untyped -- matching the `ka_device`/
 # `_launch_refine_indices!` fallback idiom (`src/utils/device_kernels.jl`,
-# `src/mesh/mesh1d.jl`) -- so `ext/BrambleKernelAbstractionsExt.jl` can add a strictly more
+# `src/mesh/mesh1d_metrics.jl`) -- so `ext/BrambleKernelAbstractionsExt.jl` can add a strictly more
 # specific method (typed on `AbstractArray`) instead of overwriting this one. Without that
 # extension loaded, both fall straight through to the same `_throw_no_device_sweep` message
 # CPU callers have always seen, so the diagnostic never regresses into a bare `MethodError`.

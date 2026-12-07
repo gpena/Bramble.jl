@@ -1,7 +1,7 @@
 # inner_gamma.jl
 
-# The numeric `inner_Γ`: the boundary integral of a product over labelled grid faces, with
-# its surface sums for host and device. Moved out of `inner_product.jl`.
+# The numeric `inner_Γ` of `inner_gamma.jl`: the boundary integral of a product over labelled grid
+# faces, with its surface sums for host and device. Moved out of `inner_product.jl`.
 
 """
     inner_Γ(uₕ::VectorElement, vₕ::VectorElement, labels::Symbol...) -> Number
@@ -52,7 +52,7 @@ storage of `uₕ` or `vₕ` does not hold one value per point of the mesh of `sp
 `ArgumentError` when the two live on different meshes, as for [`innerₕ`](@ref).
 
 The symbolic twin, for use inside a form, is `inner_Γ(g, v; markers = …)`
-(`operators/inner.jl`). It takes its regions as a keyword, to sit beside `innerₕ`; this
+(`operators/inner_builders.jl`). It takes its regions as a keyword, to sit beside `innerₕ`; this
 one keeps the positional labels it has always had. It does not refuse a face set holding both
 faces of an axis with two points or fewer: it assembles every face selected.
 
@@ -102,7 +102,7 @@ end
 # grid walk is the one every other inner product here does, and the boundary is a vanishing
 # fraction of the points, so the arithmetic saved by a marked-index walk is not worth a
 # second traversal shape. The same weight is read per point by the symbolic path
-# (`compute_weight(::InnerGamma, …)`, operators/inner.jl), from the mask the same
+# (`compute_weight(::InnerGamma, …)`, operators/inner_weights.jl), from the mask the same
 # `_surface_mask` resolves, so the two layers compute the same number by construction.
 @inline function _surface_sum(Ωₕ, mask, u, v)
     acc = zero(eltype(u)) * zero(eltype(v)) * zero(eltype(Ωₕ))
@@ -117,7 +117,7 @@ end
 end
 
 # Policy-dispatched entry point (gpena/Bramble.jl#311), the same shape as `_dot`/`_dot_masked`
-# (src/utils/linear_algebra.jl): a `CpuPolicy` reaches the host loop above unchanged, whatever
+# (src/space/dot_kernels.jl): a `CpuPolicy` reaches the host loop above unchanged, whatever
 # its concrete flavour, since `_surface_sum` above does no threading of its own; a `GpuPolicy`
 # reaches the device method below instead of scalar-indexing `u`/`v` and `half_spacings`.
 @inline _surface_sum(::CpuSerial, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)

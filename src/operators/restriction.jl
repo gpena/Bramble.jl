@@ -269,7 +269,7 @@ function _probe_point(Ωₕ, markers::NTuple{N, Symbol}) where {N}
     return _probe_point_value(Ωₕ, first(idxs))
 end
 
-# `point(Ωₕ, idx)` (src/mesh/mesh1d.jl) is `points(Ωₕ)[idx]`, a scalar `getindex` that
+# `point(Ωₕ, idx)` (src/mesh/mesh1d.jl) is `points(Ωₕ)[idx]`, a scalar read that
 # `GPUArraysCore` disallows outside a kernel once `points(Ωₕ)` is device-backed
 # (gpena/Bramble.jl#94, #174).
 # `Rₕ`/`avgₕ` (never `Rₕ!`/`avgₕ!`) reach this once per call, on the host, purely to sample

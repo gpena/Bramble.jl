@@ -23,7 +23,7 @@
 # --- Device dispatch for the fused vector-calculus kernels ---------------------------------------------------- #
 #
 # On the host the operators below add each direction into their destination with
-# `_difference_band!` and the writer `_AddScaled` (operators/difference.jl), which
+# `_difference_band!` and the writer `_AddScaled` (operators/difference_engine.jl), which
 # scalar-indexes it. On a device destination every entry point launches one fused
 # `KernelAbstractions` kernel instead (`ext/BrambleKernelAbstractionsExt.jl`); without the
 # extension the launcher throws a named error.
@@ -79,7 +79,7 @@ end
 
 # --- The accumulating engines ------------------------------------------------------- #
 #
-# `_difference_engine!` (operators/difference.jl) *writes* its result, one direction at a
+# `_difference_engine!` (operators/difference_engine.jl) *writes* its result, one direction at a
 # time. A divergence and a curl sum several directions into one array, so they add
 # instead, and the destination is zeroed once by the caller rather than per direction. The
 # adding engine is the difference band itself, `_difference_band!` with the writer
@@ -628,13 +628,13 @@ end
 #
 # `εₕ(uₕ) = (∇ₕuₕ + ∇ₕuₕᵀ)/2`, with each shear half averaged onto the edge centre the two
 # share: `ε_ii = D₋ᵢ(uᵢ)`, `ε_ij = (M₋ᵢ(D₋ⱼ(uᵢ)) + M₋ⱼ(D₋ᵢ(uⱼ)))/2`. The form-level `divₕ(u)`
-# (difference.jl) is the same operator as `divₕ` above; the staggered divergence of a form
+# (vector_calculus_forms.jl) is the same operator as `divₕ` above; the staggered divergence of a form
 # is `divₘₕ(u)`, which has no runtime twin (gpena/Bramble.jl#694).
 
 # The backward average, in place: `out[I] = (out[I] + out[I - eᵢ]) / 2` along `DIM`, zero on
 # the first slice, exactly `_average_engine!`'s `Backward()` case (operators/average.jl)
 # computes out of place. `_stencil_ranges`/`_stencil_step` are the same shared traversal
-# helpers `_difference_engine!` (difference.jl) and the accumulating engines above build the
+# helpers `_difference_engine!` (difference_engine.jl) and the accumulating engines above build the
 # in-place, `@inbounds @simd` engines out of; this one cannot join them, because it needs the
 # *reverse* of their order.
 #

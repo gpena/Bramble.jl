@@ -1,7 +1,7 @@
 # inner_weights.jl
 
-# The inner-product weights and the `InnerGamma*` types, moved out of `inner.jl` and
-# `normal.jl`. It sits before `inner.jl`, which uses them.
+# `inner_weights.jl` holds the inner-product weights and the `InnerGamma*` types, moved out of
+# `inner.jl` and `normal.jl`. It sits before `inner.jl`, which uses them.
 
 # ==============================================================================
 # Struct Definitions
@@ -77,7 +77,7 @@ end
 # The weight of the labels type or face mask `M`, written as a type parameter:
 # `InnerGamma{_SurfaceLabels{L}}()` holds the labels, `InnerGamma{((true, false),)}()`
 # the mask.
-# `InnerGammaNormal` and `InnerGammaFacet` (operators/normal.jl) are built the same way.
+# `InnerGammaNormal` and `InnerGammaFacet` (below, in `inner_weights.jl`) are built the same way.
 @inline _mask_instance(::Type{M}) where {M} = M()
 @inline _mask_instance(m) = m
 @inline (::Type{InnerGamma{M}})() where {M} = InnerGamma(_mask_instance(M))
@@ -229,7 +229,7 @@ struct InnerGammaNormal{M, DIM} <: AbstractInnerGamma{M}
     mask::M
 end
 
-# Built from the labels type or face mask `M`, as `InnerGamma{M}()` is (operators/inner.jl).
+# Built from the labels type or face mask `M`, as `InnerGamma{M}()` is (above, in `inner_weights.jl`).
 @inline function (::Type{InnerGammaNormal{M, DIM}})() where {M, DIM}
     m = _mask_instance(M)
     return InnerGammaNormal{typeof(m), DIM}(m)
@@ -280,7 +280,7 @@ struct InnerGammaFacet{M, DIM, SIDE, G} <: AbstractInnerGamma{M}
     mask::M
 end
 
-# Built from the labels type or face mask `M`, as `InnerGamma{M}()` is (operators/inner.jl).
+# Built from the labels type or face mask `M`, as `InnerGamma{M}()` is (above, in `inner_weights.jl`).
 @inline function (::Type{InnerGammaFacet{M, DIM, SIDE, G}})() where {M, DIM, SIDE, G}
     m = _mask_instance(M)
     return InnerGammaFacet{typeof(m), DIM, SIDE, G}(m)

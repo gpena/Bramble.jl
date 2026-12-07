@@ -5,10 +5,10 @@
 
 # --- Centered vector calculus ------------------------------------- #
 #
-# The centered family reuses the accumulating machinery above with `Centered()` as the
-# direction: `_accumulate_one!` runs the centered difference band, and `divcₕ`/`curlcₕ` go
-# through `_divergence!`/`_curl!` unchanged. The strain tensor needs no averaging, since
-# every centered difference sits on the grid point itself.
+# The centered family of `vector_calculus_variants.jl` reuses the accumulating machinery of
+# `vector_calculus.jl` with `Centered()` as the direction: `_accumulate_one!` runs the centered
+# difference band, and `divcₕ`/`curlcₕ` go through `_divergence!`/`_curl!` unchanged. The strain
+# tensor needs no averaging, since every centered difference sits on the grid point itself.
 #
 # There is no device kernel for any of them yet. Each entry point checks the locality of its
 # destination (or, for the allocating forms, of its input) before any scalar indexing, and
@@ -371,7 +371,7 @@ function curl̃ₕ!(vₕ, uₕ)
 end
 
 # The forward average, in place: `out[I] = (out[I] + out[I + eᵢ]) / 2` along `DIM`, zero on
-# the last slice, the mirror of `_avg_backward_inplace!` above. Traversed in forward order,
+# the last slice, the mirror of `_avg_backward_inplace!` (`vector_calculus.jl`). Traversed in forward order,
 # so `out[I + eᵢ]` still holds its pre-averaged value when `I` is visited, and the last
 # slice is zeroed only after the interior pass has read it. Not `@simd`, for the same
 # carried-dependency reason.
@@ -648,7 +648,7 @@ const _DivCurlOperand = Union{Tuple{Vararg{VectorElement}}, VectorElement}
 # --- ⋅ and × over a form-side trial/test function ------------------ #
 #
 # Only `∇ₕ ⋅ u`, `∇cₕ ⋅ u` and `∇̽ₕ ⋅ u` contract over a symbolic `u`: `divₕ`, `divcₕ` and
-# `div̽ₕ` have `LazyOp` methods (src/operators/difference.jl). No curl and neither `div₊ₕ`
+# `div̽ₕ` have `LazyOp` methods (src/operators/vector_calculus_forms.jl). No curl and neither `div₊ₕ`
 # nor `diṽₕ` has one, so the other seven throw an `ArgumentError` naming the missing
 # operator here, at `form`, instead of a `MethodError` on internal types at `assemble`.
 # `LazyOp` (ast/ast.jl) is included before this file, the AST core preceding

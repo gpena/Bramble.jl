@@ -10,7 +10,7 @@
 # ==============================================================================
 # ==============================================================================
 
-# Symbolic counterpart of interpolate_at / πₕ! / πₕ (above):
+# Symbolic counterpart of interpolate_at / πₕ! / πₕ (in `interpolation.jl`):
 # wraps a grid function's interpolant as a SourceFunction, so it composes with the rest of
 # the AST layer exactly the way any other source does. This is a second method of the same
 # `πₕ` the numeric layer defines (dispatch distinguishes them by arity), not a separate name.
@@ -62,7 +62,7 @@ end
 
 # The blend is `eltype(uₕ)` weighted by fractions of `x` against `uₕ`'s mesh; a `Number`
 # fill joins it. Read without evaluating, so it holds wherever the walked point falls
-# (`_leaf_eltype`, assembly/linear.jl, asks it for a form's element type).
+# (`_leaf_eltype`, assembly/form_eltype.jl, asks it for a form's element type).
 @inline _interpolant_type(f::GridInterpolant, ::Type{X}) where {X} = promote_type(
     eltype(f.uₕ), float(promote_type(X, eltype(space(f.uₕ)))), _fill_type(f.outside))
 @inline _fill_type(outside::Number) = typeof(outside)
@@ -442,7 +442,7 @@ _all_interpolated(::_InterpSide, ::LinearProduct) = true
 # Whether the term carries an interpolation of that side anywhere. The test side decides which
 # leaf's grid the sweep walks: the native side's, since that is the side whose mesh supplies
 # the quadrature weight the product integrates against. The trial side is asked only by
-# `_check_one_interpolated_side` (operators/inner.jl): the walked leaf does not depend on it,
+# `_check_one_interpolated_side` (operators/inner_builders.jl): the walked leaf does not depend on it,
 # since a trial-side interpolation leaves the test side native and that is where the sweep
 # already walks.
 _has_interp(::_InterpSide, ::LazyOp) = false
@@ -528,7 +528,7 @@ end
 
 # The same walk rebinds a term's interpolations with `:clamp` in place of `:error`, for the
 # product on a ghost space to read at a node its zero weight discards (`local_stencil` on a
-# `_GhostSpace`, `assembly/stencil_eval.jl`, #1099). The sentinel passes through every
+# `_GhostSpace`, `assembly/ghost_stencil_rules.jl`, #1099). The sentinel passes through every
 # node's rebuild as the two leaves do; the nodes keep their bound source, so the term's
 # type is unchanged.
 struct _QuietOutside end

@@ -1,7 +1,7 @@
 # difference_engine.jl
 #
-# The difference stencil engine shared by the families in `difference.jl`: the direction
-# types (`Centered`, `CrossWeighted`), the per-point spacing readers, the one-sided and
+# The difference stencil engine (`difference_engine.jl`) shared by the families in `difference.jl`:
+# the direction types (`Centered`, `CrossWeighted`), the per-point spacing readers, the one-sided and
 # centered traversals, the averaged-spacing `D̃` engine, the precondition checks on a leaf's
 # submesh, and the launcher hooks the device extensions fill in. It is included right before
 # `difference.jl`, which builds the matrices and `@operator_family` aliases on top of it; the
@@ -254,7 +254,7 @@ end
 
 # --- Deriving h and checking preconditions from a leaf's own submesh -------------- #
 #
-# Every scaled family below (finite differences, D̃, Dc, D̽ₕ) shares one shape: derive `h`
+# Every scaled family of `difference.jl` (finite differences, D̃, Dc, D̽ₕ) shares one shape: derive `h`
 # from the direction's submesh, check the direction's precondition on it, then apply the
 # stencil. The direction alone says what `h` is and whether there is a precondition, so
 # both are methods on it rather than functions threaded through as arguments: each call
@@ -819,7 +819,7 @@ end
 #------------------------------------------------------------------------------------------#
 
 # Deliberately untyped, matching the `_launch_restriction!`/`_launch_refine_indices!`
-# fallback idiom (`operators/restriction.jl`, `src/mesh/mesh1d.jl`): the extension's
+# fallback idiom (`operators/restriction.jl`, `src/mesh/mesh1d_metrics.jl`): the extension's
 # methods are typed on `AbstractVector`/`Tuple`, and a fallback with the same signature
 # would overwrite them instead of adding a genuinely more specific dispatch.
 """

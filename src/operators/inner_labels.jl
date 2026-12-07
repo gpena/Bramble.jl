@@ -12,7 +12,7 @@
 # knows the mesh a label is defined on (gpena/Bramble.jl#660): resolving them there is a
 # runtime computation producing the face mask, made once per form, not once per grid point,
 # held as a field so the node that comes out has a type the labels' type fixes
-# (gpena/Bramble.jl#895). The normal and facet weights (operators/normal.jl) take theirs here.
+# (gpena/Bramble.jl#895). The normal and facet weights (operators/inner_weights.jl) take theirs here.
 @inline function _label_set(markers)
     labels = _as_labels(markers)
     isempty(labels) && _throw_no_surface_labels()
@@ -33,7 +33,7 @@ end
 
 # The faces of every surface product in `ast`, resolved on the mesh of the leaf its sweep
 # walks: a leaf of the test space `Vₕ`, or of the trial space `Wₕ` when the product
-# interpolates on the test side (`_walked_leaf`, operators/interpolation.jl). A linear form
+# interpolates on the test side (`_walked_leaf`, operators/interpolation_node.jl). A linear form
 # passes its test space twice. Runs before `simplify_ast`.
 @inline function _resolve_surfaces_for_space(ast, Vₕ, Wₕ = Vₕ)
     _has_surface_labels(ast) || return ast
@@ -70,7 +70,7 @@ function _resolve_surfaces(op::LinearProduct{D}, spaces) where {D}
     return LinearProduct{D, W}(w, op.left_op, op.right_op)
 end
 
-# Routed as `_check_centered_meshes` (assembly/linear.jl) routes: a product naming a
+# Routed as `_check_centered_meshes` (assembly/form_checks.jl) routes: a product naming a
 # component of the walked side is resolved on that leaf's mesh; one naming none reaches the
 # diagonal blocks, so each leaf it walks there has to read its labels as the same faces. A
 # product naming a component of the other side alone is resolved on the first leaf, and the
@@ -106,7 +106,7 @@ function _resolved_on_side(
 end
 
 # The weight `w` of the product `op`, resolved on `Ωₕ`. A weight that checks the
-# product's operands (`InnerGammaFacet`, operators/normal.jl) reads `op`; the others need
+# product's operands (`InnerGammaFacet`, operators/inner_weights.jl) reads `op`; the others need
 # only the mesh.
 _resolved_inner(w, Ωₕ, op) = _resolved_inner(w, Ωₕ)
 _resolved_inner(w, Ωₕ) = w

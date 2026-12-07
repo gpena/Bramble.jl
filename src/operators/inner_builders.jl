@@ -1,14 +1,15 @@
 # inner_builders.jl
 
-# The `innerₕ` and `inner_Γ` builders, moved out of `inner.jl`. It sits before `inner.jl`.
+# `inner_builders.jl` holds the `innerₕ` and `inner_Γ` builders, moved out of `inner.jl`. It sits
+# before `inner.jl`.
 
 # ==============================================================================
 # User-Facing API & Overloads
 # ==============================================================================
 
 #=
-`markers`, on every `innerₕ`/`inner₊`/`inner₊ₓ`/`inner₊ᵧ`/`inner₊₂` below (both bilinear
-and linear forms), restricts the product to the union of the labelled regions: a mask on
+`markers`, on every `innerₕ`/`inner₊`/`inner₊ₓ`/`inner₊ᵧ`/`inner₊₂` below and in
+`inner_plus_builders.jl` (both bilinear and linear forms), restricts the product to the union of the labelled regions: a mask on
 which grid points the assembled term contributes to at all, the symbolic counterpart of the
 numeric `markers` keyword on `space/inner_product.jl`'s versions of the same names.
 
@@ -35,7 +36,7 @@ end
 end
 
 #=
-Every public spelling below differs from its neighbours in exactly two ways: which weight
+Every public spelling below and in `inner_plus_builders.jl` differs from its neighbours in exactly two ways: which weight
 the product carries, and how a bare left operand becomes a source node. The weight is
 already a type -- `InnerH`, `InnerPlus{Dim}` -- and already the second parameter of the node
 being built, so it is passed as its own singleton rather than encoded a second time in a
@@ -106,7 +107,7 @@ end
 @inline _as_source(l::Number, ::Val{D}) where {D} = source_number(l, Val(D))
 # The VectorElement itself, not its `parent` storage: its space names the mesh it lives on,
 # which `form` checks against the leaf it is read on (`_check_source_meshes`,
-# assembly/linear.jl). It is an AbstractVector, so `op.vec[lin_idx]` reads it unchanged.
+# assembly/form_checks.jl). It is an AbstractVector, so `op.vec[lin_idx]` reads it unchanged.
 @inline _as_source(l::VectorElement, ::Val{D}) where {D} = SourceVector{D, typeof(l)}(l)
 @inline _as_source(d::DiracSource{D}, ::Val{D}) where {D} = d
 

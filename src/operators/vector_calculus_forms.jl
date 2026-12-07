@@ -28,7 +28,7 @@
 # The tensor comes back in a `_GradientRows`. Indexing, `length`, iteration,
 # `map`, broadcasting and `Tuple(g)` act on the tuple it holds; nothing else does. It
 # marks the rows as the gradient of one composite (gpena/Bramble.jl#958). `inner₊` of two
-# of them (inner.jl) builds the sum a plain tuple of gradient tuples builds, as the
+# of them (inner_plus_builders.jl) builds the sum a plain tuple of gradient tuples builds, as the
 # component of each leaf is in its type (gpena/Bramble.jl#1229).
 
 """
@@ -340,7 +340,7 @@ spatial dimension,
 
 Every term is collocated at the grid point, so the result is a plain operator sum usable
 wherever an operator is, e.g. `innerₕ(p, divcₕ(v))`. Shares its name with the runtime
-[`divcₕ`](@ref) over grid functions (`operators/vector_calculus.jl`).
+[`divcₕ`](@ref) over grid functions (`operators/vector_calculus_variants.jl`).
 
 See also: [`εcₕ`](@ref), [`divₕ`](@ref).
 """
@@ -433,7 +433,7 @@ per spatial dimension,
 
 Every term is co-located at the grid point, so the result is a plain operator sum usable
 wherever an operator is, e.g. `innerₕ(p, div̽ₕ(v))`. Shares its name with the runtime
-[`div̽ₕ`](@ref) over grid functions (`operators/vector_calculus.jl`).
+[`div̽ₕ`](@ref) over grid functions (`operators/vector_calculus_variants.jl`).
 
 See also: [`ε̽ₕ`](@ref), [`divcₕ`](@ref).
 """

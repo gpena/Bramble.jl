@@ -63,8 +63,8 @@ end
 end
 
 # Called only on a `LinearProduct`'s own `left_op`, which is source-only by construction:
-# every constructor above chooses `LinearProduct` over `BilinearProduct` precisely by
-# checking `_is_source_only(left)` first. So the contraction below is unconditional.
+# every constructor in `inner_builders.jl` and `inner_plus_builders.jl` chooses `LinearProduct`
+# over `BilinearProduct` precisely by checking `_is_source_only(left)` first. So the contraction below is unconditional.
 @inline function _contracted_left_stencil(
         op, space, I::CartesianIndex{D}, markers, lin_idx::Int
 ) where {D}
@@ -129,6 +129,7 @@ end
 
 # One name per weight type. `InnerGammaNormal` adds its own method to this same generic
 # function in normal.jl, which is included after this file -- no forward declaration needed.
+# `InnerGammaNormal` itself is defined in `inner_weights.jl`.
 _inner_name(::InnerH) = "innerₕ"
 _inner_name(::InnerPlus{Dim}) where {Dim} = "inner₊" * _BRAMBLE_var2symbol[Dim]
 _inner_name(::InnerPlusSet{S}) where {S} = "inner₊"

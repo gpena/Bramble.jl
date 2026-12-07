@@ -43,8 +43,8 @@ end
     return index_in_marker(Ωₕ, markers[1])
 end
 
-# `N > 1`: its caller `inner₊(..., ::Val{S})` below only walks the result and never indexes
-# into it, so the union can stay a lazy `MarkedIndicesUnion` (utils/linear_algebra.jl)
+# `N > 1`: its caller `inner₊(..., ::Val{S})` (space/inner_product.jl) only walks the result and never indexes
+# into it, so the union can stay a lazy `MarkedIndicesUnion` (utils/marked_indices.jl)
 # instead of a freshly allocated `BitVector` -- unlike `_combined_mask` above
 # (gpena/Bramble.jl#149).
 @inline function _combined_marked_indices(Ωₕ, markers::NTuple{N, Symbol}) where {N}

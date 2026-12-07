@@ -55,13 +55,13 @@ between chained device calls, only at a genuine host boundary:
 
   - converting a device array to a host one (`Array(...)`, `host_points`, ...), or any other
     host-side read, reduction or assertion -- though a `GPUArrays` reduction that returns a
-    plain host scalar (`sum`, which `_dot`'s device method in `src/utils/linear_algebra.jl`
+    plain host scalar (`sum`, which `_dot`'s device method in `src/space/dot_kernels.jl`
     uses, and so `innerₕ`/`normₕ` too) already synchronises by fetching that scalar, with no
     call to this function needed;
   - a write that reaches device memory some way other than a `@kernel` launch on that same
     queue -- a plain `copyto!`, which queues asynchronously exactly like a kernel launch
     does, but is not one of the launches above. `_flush_device_scatter!`
-    (`src/assembly/bilinear_traversal.jl`) is this function's first caller for exactly that
+    (`src/assembly/scatter_seam.jl`) is this function's first caller for exactly that
     reason: it ends a device-resident matrix's assembly with
     `copyto!(A.nzVal, mirror.nzval)`, and calling this right after is what keeps
     `assemble`/`assemble!` from returning before that write lands (a race found at
