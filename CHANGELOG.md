@@ -31,6 +31,16 @@ refactors that keep behaviour do not.
   threads under `CpuThreaded`, where it now allocates a small per-call buffer (#1069).
 - `dm(t)` and `dm(t, p)` on `DomainMarkers` return a `DomainMarkers` with the conditions
   fixed at that time, so `typeof(Ω(t))` changes; no exported or public name changes (#1051).
+- Under `CpuThreadTeams`, the first operator, inner product, assembly, matrix-free or Kronecker
+  product on a 3D mesh takes 40 to 115 ms where it took 0.3 to 6.9 s, and the first
+  `semidiscretize_rhs` call takes 0.19 s in 3D and 0.29 s in 2D where it took 5.1 s and 0.59 s.
+  First calls in 1D are unchanged (2.6 to 4.6 s for assembly, the matrix-free product and the
+  right-hand side). The extension now precompiles those calls, so `using ThreadTeams` after
+  Bramble takes 88 ms instead of 55 ms, its precompile 29 s instead of 18 s and its image 71 MB
+  instead of 43 MB (#1444).
+- Ctrl-C during a `CpuPolyester` sweep now waits for the sweep to finish and then raises an
+  `InterruptException`, where it could leave Polyester's worker reserved for the rest of the
+  session or end in an `ErrorException` after a serial rerun (#1066).
 
 ### Fixed
 
