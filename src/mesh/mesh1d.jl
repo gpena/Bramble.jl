@@ -149,6 +149,13 @@ from its submeshes' states. A state is its own walk state.
 @inline _walk_mesh(Ωₕ::Mesh1D) = _st(Ωₕ)
 @inline _walk_mesh(s::Mesh1DState) = s
 
+# The walk state type of a `Mesh1D` for the split of a walk argument (`_batch_split`). The
+# method names the mesh's parameters so `Type{Union{}}` cannot reach its `fieldtype`.
+function _batch_state_type(::Type{Mesh1D{BT, CI, VT, T}}) where {BT, CI, VT, T}
+    return fieldtype(Mesh1D{BT, CI, VT, T}, :state)
+end
+_batch_state_type(::Type{T}) where {T <: Mesh1DState} = T
+
 @inline _set_state!(Ωₕ::Mesh1D, s::Mesh1DState) = (setfield!(Ωₕ, :state, s); return nothing)
 
 # `s` with the named fields replaced; `set` and `collapsed` never change. The type parameters

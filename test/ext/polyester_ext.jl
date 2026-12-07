@@ -11,7 +11,7 @@ using Test
 using Bramble
 using Bramble: CpuPolyester, Serial, execution_policy, test_space, _normalize_dirichlet,
                apply_dirichlet_conditions!, allocate_system_matrix, assemble_parallel!,
-               inner₊ₓ, D₋ₓ, S₊ₓ!, S₊ᵧ!, S₊₂!, S₋ₓ!, S₋ᵧ!, S₋₂!, GeometricMeshHierarchy,
+               inner₊ₓ, D₋ₓ, D₋ᵧ, S₊ₓ!, S₊ᵧ!, S₊₂!, S₋ₓ!, S₋ᵧ!, S₋₂!, GeometricMeshHierarchy,
                change_points!
 using Polyester
 using SparseArrays
@@ -60,7 +60,7 @@ end
 # gpena/Bramble.jl#437): what its loop captures crosses `@batch` as plain arrays and isbits
 # values, so Polyester's argument box stays on the stack. An `avgₕ!` source closure over an
 # array is never split (a rebuilt closure would capture a `PtrArray` in place of its
-# `Vector`): its kernel reaches the tasks whole through a typed slot, and allocates nothing
+# `Vector`): its kernel reaches the tasks whole in the erased payload, and allocates nothing
 # either. A path that boxes would be listed here with its bound.
 const _PA_BOX_CEILINGS = Dict{String, Int}()
 
@@ -1558,12 +1558,20 @@ _uc_typed(c::Vector{Float64}, x) = c[1] * x[1] + c[2] * x[2]^2
     @test res[2] == res[1]
     @test all(v -> all(>=(0), v), res[2][6:10]) && any(!iszero, res[2][6])
 
+    # The slab sweeps on ranges that start past 1 or step (fill and scatter), and the
+    # per-index ones on the rest, each equal to `CpuSerial`'s bit for bit.
     n = 50
-    for idxs in ([3, 1, 7, 50, 22], 2:3:n)
+    for idxs in ([3, 1, 7, 50, 22], 1:n, 3:(n - 2), 2:3:n, n:-1:1)
         vp, vs = zeros(n), zeros(n)
         Bramble._sweep_for!(CpuPolyester(), vp, idxs, i -> c[1] * i + 1)
         Bramble._sweep_for!(CpuSerial(), vs, idxs, i -> c[1] * i + 1)
-        @test vp == vs && count(!iszero, vp) == length(idxs)
+        @test (idxs, reinterpret(UInt64, vp)) == (idxs, reinterpret(UInt64, vs))
+        @test count(!iszero, vp) == length(idxs)
+        sp, ss = zeros(n), zeros(n)
+        Bramble._sweep_scatter_for!(CpuPolyester(), (sp,), idxs, i -> (c[1] * i + 1,))
+        Bramble._sweep_scatter_for!(CpuSerial(), (ss,), idxs, i -> (c[1] * i + 1,))
+        @test (idxs, reinterpret(UInt64, sp)) == (idxs, reinterpret(UInt64, ss))
+        @test count(!iszero, sp) == length(idxs)
     end
 
     # Destinations and index ranges with offset axes take the per-index sweep: the slabs
@@ -1580,9 +1588,9 @@ _uc_typed(c::Vector{Float64}, x) = c[1] * x[1] + c[2] * x[2]^2
         end
     end
 
-    # Such a closure's sweep allocates nothing warm: its kernel reaches the tasks through a
-    # typed slot, not Polyester's argument box (gpena/Bramble.jl#476). Silent on a single
-    # thread, where `@batch` runs serially.
+    # Such a closure's sweep allocates nothing warm: its kernel reaches the tasks in the
+    # erased payload, not Polyester's argument box (gpena/Bramble.jl#476, #1066). Silent on
+    # a single thread, where `@batch` runs serially.
     # Fresh names: `u` and `W` are assigned inside the `map` above, so reusing them here
     # would box them and measure the box.
     if Threads.nthreads() >= 2
@@ -1597,82 +1605,145 @@ _uc_typed(c::Vector{Float64}, x) = c[1] * x[1] + c[2] * x[2]^2
     end
 end
 
-# A kernel crossing `@batch` whole reaches the tasks through a typed slot
-# (gpena/Bramble.jl#476). The slot table's limits fall back to crossing whole, never to a
-# wrong result: every slot of the kernel's type taken, a slot retired by an interrupted
-# call (never handed out again, still holding its kernel), and a full type table. The
-# covering, slab, per-index and scatter sweeps each equal `CpuSerial`'s in every case.
-_se_kernel(c) = i -> c[1] * i + 1
-@testset "slot exhaustion falls back" begin
-    PE = Base.get_extension(Bramble, :BramblePolyesterExt)
-    n = 200
-    function sweeps_agree(f)
-        ok = true
-        for idxs in (1:n, 3:(n - 2), 2:3:n)
-            vp, vs = zeros(n), zeros(n)
-            Bramble._sweep_for!(CpuPolyester(), vp, idxs, f)
-            Bramble._sweep_for!(CpuSerial(), vs, idxs, f)
-            ok &= vp == vs && count(!iszero, vp) == length(idxs)
-            sp, ss = zeros(n), zeros(n)
-            Bramble._sweep_scatter_for!(CpuPolyester(), (sp,), idxs, i -> (f(i),))
-            Bramble._sweep_scatter_for!(CpuSerial(), (ss,), idxs, i -> (f(i),))
-            ok &= sp == ss && count(!iszero, sp) == length(idxs)
+# A Ctrl-C during a `CpuPolyester` sweep raises a clean `InterruptException` once the sweep
+# ends, and leaves Polyester's worker free (gpena/Bramble.jl#1066). A child process at 2
+# threads signals itself partway through three sweeps of about a second on 1025²: `Rₕ!`
+# with a closure over a `Vector` whose work sits in the worker's band (`hostlight`), the
+# same with a kernel that polls a safepoint at every point (`safepoint`), and
+# `_batch_run_bands!` with a band function whose host band is light (`bands`). Undeferred,
+# the first and last threw in the join and left the worker reserved for the rest of the
+# session, and the second came back as an `ErrorException` after a serial rerun. Each
+# trial checks that the exception came after the sweep ended (the deferral), that the
+# interrupted sweep wrote the full result, and that the worker is free again.
+const _SI_CHILD = raw"""
+using Bramble, Polyester, Random
+using Bramble: CpuPolyester
+Base.exit_on_sigint(false)
+const PW = Polyester.PolyesterWeave
+const PID = getpid()
+@inline function slow(s, K)
+    for _ in 1:K
+        s = fma(s, 0.9999, 1.0e-4)
+    end
+    return s
+end
+@inline poll(s, K) = (GC.safepoint(); slow(s, K))
+function band!(out, K, nbands, b)
+    for i in Bramble._band_range(1:length(out), nbands, b)
+        @inbounds out[i] = slow(i * 1.0e-6, b == nbands ? K ÷ 50 : K)
+    end
+    return nothing
+end
+const C = [0.3]
+sweep!(::Val{:hostlight}, u, K) = Rₕ!(u, let c = C, K = K
+    x -> c[1] * slow(x[1] + x[2], x[2] < 0.5 ? K : K ÷ 50)
+end)
+sweep!(::Val{:safepoint}, u, K) = Rₕ!(u, let c = C, K = K
+    x -> c[1] * poll(x[1] + x[2], K)
+end)
+sweep!(::Val{:bands}, u, K) = Bramble._batch_run_bands!(band!, Threads.nthreads(), parent(u), K)
+Random.seed!(1066)
+const U = element(gridspace(mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (1025, 1025),
+    (false, false); backend = backend(policy = CpuPolyester()))))
+const DOG = run(`sh -c "sleep 300; kill -9 $PID"`; wait = false)  # watchdog
+for mode in (:hostlight, :safepoint, :bands)
+    m = Val(mode)
+    sweep!(m, U, 50)
+    K = max(50, round(Int, 50 / @elapsed(sweep!(m, U, 50))))  # about a second
+    T = @elapsed sweep!(m, U, K)
+    full = copy(parent(U))
+    fill!(parent(U), 0.0)
+    free0 = count_ones(PW.WORKERS[][1])
+    sig = run(`sh -c "sleep $(0.4T); kill -INT $PID"`; wait = false)
+    t0 = time()
+    outcome = try
+        sweep!(m, U, K)
+        "missed"
+    catch e
+        e isa InterruptException ? "clean" : "threw $(nameof(typeof(e)))"
+    end
+    t = time() - t0
+    outcome == "missed" && try
+        sleep(3.0)
+    catch
+    end
+    wait(sig)
+    sleep(0.5)
+    late = t >= 0.6T
+    println("TRIAL\t", mode, "\t", outcome, "\t", late, "\t", parent(U) == full, "\t",
+        count_ones(PW.WORKERS[][1]) == free0)
+    Polyester.reset_threads!()
+end
+kill(DOG)
+"""
+@testset "Ctrl-C raises after the join (#1066)" begin
+    if Threads.nthreads() >= 2
+        project = something(Base.active_project())
+        cmd = `$(Base.julia_cmd()) --project=$project --startup-file=no --threads=2 -e $(_SI_CHILD)`
+        out = read(ignorestatus(cmd), String)
+        for mode in ("hostlight", "safepoint", "bands")
+            m = match(Regex("^TRIAL\\t$mode\\t(.*)\$", "m"), out)
+            @test m !== nothing
+            m === nothing && continue
+            outcome, late, full, free = split(m[1], '\t')
+            @test (mode, outcome) == (mode, "clean")
+            @test (mode, late, full, free) == (mode, "true", "true", "true")
         end
-        return ok
     end
-    f, held = _se_kernel([0.5]), _se_kernel([9.0])
-    @test sweeps_agree(f)
-    id = PE._slots_id(typeof(f))
-    @test id > 0 && PE._slots_quiescent()
+end
 
-    # Every slot of the type taken: the sweeps cross whole and box (on two or more
-    # threads, where `@batch` boxes at all), and allocate nothing again once freed.
-    refs = [PE._claim(held) for _ in 1:64]
-    @test all(r -> r.id == id, refs)
-    @test allunique(r -> r.key, refs)
-    @test PE._claim(f).id == 0
-    @test sweeps_agree(_se_kernel([0.25]))
-    vb = zeros(n)
+# The form sweeps defer SIGINT too: band and point-colour assembly (`_batch_bands!`,
+# `_batch_points!`) and the fused matrix-free product (`_batch_mf_bands!`). On the calling
+# thread `Base.sigatomic_end()` throws an `ErrorException` unless SIGINT is deferred, so a
+# coefficient that calls it, then `sigatomic_begin`, at every point the host walks fails a
+# sweep run undeferred: the task guard catches the throw, and the serial rerun, outside any
+# deferral, throws it to the caller. The references run with `_SI_HOST[] = 0`, no thread.
+const _SI_HOST = Ref(0)
+function _si_coef(x)
+    if Threads.threadid() == _SI_HOST[]
+        Base.sigatomic_end()
+        Base.sigatomic_begin()
+    end
+    return 1.0 + x[1]
+end
+# Coefficient values that run `_si_coef` at every read.
+struct _SIValues <: AbstractVector{Float64}
+    n::Int
+end
+Base.size(a::_SIValues) = (a.n,)
+Base.getindex(::_SIValues, i::Int) = _si_coef((1.0e-3 * i,))
+# `_si_values(W) * op` scales `op` by them: `f * op` takes its values from the thunk `f`.
+_si_values(W) = () -> _SIValues(length(parent(element(W))))
+@testset "form sweeps defer SIGINT (#1066)" begin
     if Threads.nthreads() >= 2
-        @test _pa_bytes(() -> Bramble._sweep_for!(CpuPolyester(), vb, 1:n, f)) > 0
+        _si_space(policy, dims) = (Random.seed!(1066);
+            gridspace(mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), dims,
+                (false, false); backend = backend(policy = policy))))
+        cases = (
+            ("bands", (33, 33), W -> assemble(form(W, v -> innerₕ(1.0, _si_values(W) * v)))),
+            ("points", (65, 3), W -> assemble(form(W, v -> innerₕ(1.0, _si_values(W) * D₋ᵧ(v))))),
+            ("mf bands",
+                (33, 33),
+                function (W)
+                    op = matrix_free_operator(form(W, W,
+                        (u, v) -> innerₕ(_si_values(W) * u, v) + inner₊(∇ₕ(u), ∇ₕ(v))))
+                    return op * collect(range(0.5, 2.0; length = size(op, 2)))
+                end))
+        for (name, dims, run) in cases
+            _SI_HOST[] = 0
+            ref = run(_si_space(CpuSerial(), dims))
+            Wp = _si_space(CpuPolyester(), dims)
+            _SI_HOST[] = Threads.threadid()
+            got = try
+                run(Wp)
+            catch e
+                e
+            finally
+                _SI_HOST[] = 0
+            end
+            @test (name, got isa Exception ? got : got ≈ ref) == (name, true)
+        end
     end
-    foreach(PE._release, refs)
-    @test PE._slots_quiescent()
-    if Threads.nthreads() >= 2
-        @test _pa_bytes(() -> Bramble._sweep_for!(CpuPolyester(), vb, 1:n, f)) == 0
-    end
-
-    # A retired slot keeps its kernel and is never claimed again.
-    gone = PE._claim(held)
-    PE._retire(gone)
-    @test PE._slots_quiescent() && PE._take(gone) === held
-    rest = [PE._claim(held) for _ in 1:63]
-    @test all(r -> r.id == id, rest)
-    @test gone.key ∉ [r.key for r in rest]
-    @test PE._claim(f).id == 0
-    @test sweeps_agree(_se_kernel([0.75]))
-    foreach(PE._release, rest)
-    @test PE._slots_quiescent() && PE._take(gone) === held && sweeps_agree(f)
-
-    # A full type table: a new kernel type gets no slots and crosses whole.
-    ids = @atomic PE._SLOT_TABLE.ids
-    full = copy(ids)
-    k = 0
-    while length(full) < PE._SLOT_TYPES
-        k += 1
-        full[Val{(:filler, k)}] = id
-    end
-    fresh = let c = [1.5]
-        i -> c[1] * i - 2
-    end
-    try
-        @atomic PE._SLOT_TABLE.ids = full
-        @test PE._slots_id(typeof(fresh)) == 0
-        @test sweeps_agree(fresh)
-    finally
-        @atomic PE._SLOT_TABLE.ids = ids
-    end
-    @test PE._slot_types() == length(ids) && PE._slots_quiescent()
 end
 
 # A stencil entry missing from the matrix's pattern is reported by the recording's position

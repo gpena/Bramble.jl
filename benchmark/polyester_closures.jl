@@ -14,8 +14,8 @@
 # `avgₕ!` (plain, masked, composite) with a closure over a `Vector` on a jittered
 # non-uniform 2D mesh (n = 65 and 1025 points per axis): the paths whose Polyester argument
 # box this plan removes. `contention` has 8 `Threads.@spawn` tasks each call `avgₕ!` 10
-# times with a closure of one shared type (n = 65 and 257), so it prices the per-call slot
-# claim when callers meet; its figure is the wall time of all 80 calls.
+# times with a closure of one shared type (n = 65 and 257), so it prices concurrent callers
+# of one kernel type; its figure is the wall time of all 80 calls.
 #
 # Each case is timed at AB_LAYOUTS (default 5) array placements: every one is built after a
 # pad of 16 KiB pages from a fixed seed, so the arrays land at several address offsets
@@ -26,8 +26,8 @@
 #
 # `--list` prints one case name per line. `--first-call` runs each closure case's first call
 # in a fresh child process (Polyester, 65 points per axis; FC_RUNS children, default 3) and
-# prints `FIRSTCALL<TAB>case<TAB>ms`, the median: the slot table adds a registration on
-# a closure type's first use, and the figure includes compilation.
+# prints `FIRSTCALL<TAB>case<TAB>ms`, the median, compilation included: a closure type's
+# first use compiles its payload encoder and task.
 #===========================================================================#
 const CLOSURE_CASES = ["Rₕ! closure", "Rₕ! masked closure", "Rₕ! composite closure",
     "avgₕ! closure", "avgₕ! masked closure", "avgₕ! composite closure"]
@@ -82,8 +82,8 @@ function jittered_space(n, policy; seed = 4321)
     return gridspace(Ω)
 end
 
-# A closure over a `Vector`. Every call returns the same closure type, so a kernel of this
-# type claims a slot in the same table whichever case or task builds it.
+# A closure over a `Vector`. Every call returns the same closure type, so every case and task
+# runs one compiled kernel type.
 user_function(c) = x -> c[1] * sin(3x[1] + 2x[2]) + c[2] * x[1] * x[2]
 # Composite: the closure returns a tuple, one component per space.
 user_pair(f) = x -> (f(x), x[2])

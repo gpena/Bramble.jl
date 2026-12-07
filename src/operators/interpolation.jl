@@ -769,7 +769,7 @@ struct TestSide end
 @inline _interp_slot(::Type{TestSide}) = AbsoluteRow
 
 # The side as a value, read off the type. Every side-dependent query goes through this rather
-# than dispatching on the parameter directly: `UnaryWrapper` (assembly/stencil_eval.jl) names
+# than dispatching on the parameter directly: `UnaryWrapper` (ast/structure.jl) names
 # `InterpolationNode{D}`, and a method fixing a *later* parameter than `D` is neither more
 # nor less specific than that union, which makes the pair ambiguous. One method on the
 # unparameterized type is not, and the branch still folds away, since `Side` is in the type.
@@ -985,7 +985,7 @@ stencil_shift_trait(::DiracSource) = PointDependentStencil()
 # A `GridFunctionScale` is point-dependent in its own right, whatever it wraps: the
 # coefficient it reads varies from point to point exactly like a source's value does, so a
 # neighbour's contribution needs the coefficient re-read there, not relabelled here. Without
-# this, `UnaryWrapper`'s fallback (`stencil_shift_trait(op.inner_op)`, assembly/stencil_eval.jl)
+# this, `UnaryWrapper`'s fallback (`stencil_shift_trait(op.inner_op)`, ast/structure.jl)
 # forwards to whatever the wrapped trial/test function reports -- translation-invariant --
 # and `D₋ₓ(cₕ * u)` reads the coefficient at the point being visited instead of the point
 # the difference's tap reaches.

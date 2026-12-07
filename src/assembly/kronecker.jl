@@ -694,6 +694,23 @@ function _kron_to_storage(::DeviceLocality, be, F::SparseMatrixCSC)
     )
 end
 
+# The element type of a device factor is that of its values, as for any matrix factor.
+Base.eltype(::Type{<:_KronDeviceDiagonal{V}}) where {V} = eltype(V)
+Base.eltype(::Type{<:_KronDeviceSparse{V}}) where {V} = eltype(V)
+Base.eltype(F::Union{_KronDeviceDiagonal, _KronDeviceSparse}) = eltype(typeof(F))
+
+# The inverse of `_kron_to_storage`: a host factor stays as it is, a device one is copied
+# back to a `Diagonal` or a `SparseMatrixCSC{T, Int}`. They are the 1D factors, O(n_d) per
+# axis, so the copy is negligible.
+_kron_host_factor(F) = F
+_kron_host_factor(F::_KronDeviceDiagonal) = Diagonal(Array(F.diag))
+function _kron_host_factor(F::_KronDeviceSparse)
+    m = length(F.colptr) - 1
+    return SparseMatrixCSC(
+        m, m, Vector{Int}(Array(F.colptr)), Vector{Int}(Array(F.rowval)), Array(F.nzval)
+    )
+end
+
 # A host term's factors moved to the device; the host kernels' `line` and `rows` stay
 # behind.
 function _kron_to_storage(loc::DeviceLocality, be, t::KroneckerTerm)

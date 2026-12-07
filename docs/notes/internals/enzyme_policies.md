@@ -45,9 +45,9 @@ call. The three modes of a hook fail with the same message, so one column carrie
 |:--|:--|:--|:--|:--|:--|:--|:--|
 | `_batch_dot` | `innerₕ(u, w)` | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_batch_dot` |
 | `_batch_dot_masked` | `Bramble._dot_masked(policy, u, weights, w, mask)`, positional | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_batch_dot_masked` |
-| `_batch_for!` | `Rₕ(W, f)` with a closure over the parameters | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_slabs_run!` |
-| `_batch_axis_for!` | `Bramble._sweep_for!` on a `CartesianIndices` | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_slabs_run!` |
-| `_batch_scatter_for!` | `Rₕ` on a composite space | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_scatter_cover_run!` |
+| `_batch_for!` | `Rₕ(W, f)` with a closure over the parameters | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_slabs_run!` (removed in #1066; see below) |
+| `_batch_axis_for!` | `Bramble._sweep_for!` on a `CartesianIndices` | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_slabs_run!` (removed in #1066; see below) |
+| `_batch_scatter_for!` | `Rₕ` on a composite space | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_scatter_cover_run!` (removed in #1066; see below) |
 | `_batch_bilinear_band_replay!` | `assemble` of a diffusion form, 41 x 41 | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_batch_average_engine!` |
 | `_batch_bilinear_colour_replay!` | `assemble` of the same form, 41 x 3 | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_batch_average_engine!` |
 | `_batch_linear_colour_sweep!` | `assemble` of `innerₕ(uₕ, D₋ᵧ(v))`, 41 x 3 | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_batch_bands!` |
@@ -66,9 +66,12 @@ call. The three modes of a hook fail with the same message, so one column carrie
 - A case's first failure is not always in its own hook. The bilinear cases build the
   diffusion coefficient with `Mₕ(uₕ)`, which enters `_batch_average_engine!` and
   `_batch_broadcast!` before the replay (`also_reaches` in the TOML), and Enzyme reports the
-  first failure it compiles. Likewise `_batch_for!` and `_batch_axis_for!` fail in
-  `_slabs_run!`, and the linear sweeps in `_batch_bands!`, the ext helpers those hooks call.
-  The cases still reach their own hook, which is what the census claims.
+  first failure it compiles. Likewise `_batch_for!` and `_batch_axis_for!` failed in
+  `_slabs_run!`, `_batch_scatter_for!` in `_scatter_cover_run!`, and the linear sweeps in
+  `_batch_bands!`, the ext helpers those hooks call. The first two helpers ran a whole
+  kernel through a typed slot. Both are gone since gpena/Bramble.jl#1066: a whole kernel
+  now crosses in the erased payload of `_erased_run`, as a split one does. The cases still
+  reach their own hook, which is what the census claims.
 - The failure has one shape everywhere: `IllegalTypeAnalysisException`, first frame
   `+ @ ./pointer.jl:314` under `ManualMemory.store!` in Polyester's `setup_batch!`. The plain
   `Polyester.@batch` loop of the first reproducer below throws the same exception type with

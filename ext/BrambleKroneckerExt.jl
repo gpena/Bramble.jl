@@ -301,12 +301,9 @@ end
 # yet the stiffness of a Float32 mesh keeps its Float32 rounding. Mapped over the tuples of
 # terms and factors, so a refill computes it without allocating.
 function _fdm_data_eps(K::KroneckerLinearOperator{T}) where {T}
-    e(F) = eps(real(_fdm_factor_eltype(F)))
+    e(F) = eps(real(eltype(F)))
     return foldl(max, map(t -> foldl(max, map(e, t.factors)), K.terms); init = eps(real(T)))
 end
-_fdm_factor_eltype(F) = eltype(F)
-_fdm_factor_eltype(F::Bramble._KronDeviceDiagonal) = eltype(F.diag)
-_fdm_factor_eltype(F::Bramble._KronDeviceSparse) = eltype(F.nzval)
 
 # On the dense restricted `A_d` a factorisation keeps, in Float64 loops, so a build and a
 # refill run the same test and a refill allocates nothing.
@@ -340,22 +337,11 @@ function _fdm_check_kernel(A::NTuple{D, Matrix}, c_m, ϵ::Real, precond::Bool) w
     return nothing
 end
 
-# A device-backed `K` holds `_KronDeviceDiagonal`/`_KronDeviceSparse`
-# factors (`src/assembly/kronecker.jl`); `_fdm_host_factor` brings each back to the host as a
-# `Diagonal`/`SparseMatrixCSC` first. They are the 1D factors, O(n_d) per axis, and the
-# eigendecomposition below is a host LAPACK call anyway, so this copy is negligible.
-_fdm_host_factor(F) = F
-_fdm_host_factor(F::Bramble._KronDeviceDiagonal) = Diagonal(Array(F.diag))
-function _fdm_host_factor(F::Bramble._KronDeviceSparse)
-    m = length(F.colptr) - 1
-    return SparseMatrixCSC(m, m, Vector{Int}(Array(F.colptr)), Vector{Int}(Array(F.rowval)),
-        Array(F.nzval))
-end
-
-# One factor as the classification compares it: on the host, sparse, restricted to `r`
+# One factor as the classification compares it: on the host (a device-backed `K`'s factors
+# come back through `Bramble._kron_host_factor`), sparse, restricted to `r`
 # (`2:end-1` under `dirichlet = :boundary`). Stored zeros stay stored: every comparison
 # below walks entries through `_fdm_next`, which treats a stored zero as absent.
-_fdm_factor(F, r) = sparse(_fdm_host_factor(F))[r, r]
+_fdm_factor(F, r) = sparse(Bramble._kron_host_factor(F))[r, r]
 
 # Factor equality up to rounding: the same factor is usually the same cached object.
 function _fdm_same(A::SparseMatrixCSC, B::SparseMatrixCSC)

@@ -11,7 +11,7 @@
 # calling convention at the hook. The form term's functor is a closure over its coefficient
 # elements, so the rules take the closure route of `_batch_for!` (sweeps.jl): one Enzyme
 # derivative of a serial slab of the hook's loop per `@batch` task, through a thunk built on
-# the host and handed to the tasks through `BramblePolyesterExt`'s typed slot. A band hook
+# the host and handed to the tasks whole (`_handed`, sweeps.jl). A band hook
 # runs one task per band of its colour, as its primal does; a colour hook cuts its colour's
 # points into `Threads.nthreads()` slabs, one `@batch` per colour as its primal.
 #
@@ -143,7 +143,7 @@ function _asm_forward!(config, run!::R, slab::F, n::Int, len::Int, args...) wher
         Const{UnitRange{Int}})
     p = _AsmForward(thunk, slab, args, len, Vector{Any}(nothing, n))
     pe = _polyester_ext()
-    pe._handed(run!, p, pe._take, n) && _rethrow_first(p.errs)
+    _handed(run!, p, pe._take, n) && _rethrow_first(p.errs)
     return nothing
 end
 
@@ -279,7 +279,7 @@ function _asm_reverse!(config, run!::R, slab::F, n::Int, len::Int, out, parts, p
         Const{UnitRange{Int}})
     p = _AsmReverse(fwd, rev, slab, args, len, Vector{Any}(nothing, n))
     pe = _polyester_ext()
-    pe._handed(run!, p, pe._take, n) && _rethrow_first(p.errs)
+    _handed(run!, p, pe._take, n) && _rethrow_first(p.errs)
     for (j, w) in enumerate(live), b in 1:n
 
         a = args[j, b]

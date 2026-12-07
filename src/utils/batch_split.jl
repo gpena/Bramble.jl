@@ -25,9 +25,17 @@ _BatchNode{T}(fields::F) where {T, F <: Tuple} = _BatchNode{T, F}(fields)
 # A plain array whose elements `@batch` can pass by pointer.
 _batch_is_slot(@nospecialize(T)) = T isa DataType && T <: Array && isbitstype(eltype(T))
 
-# A mesh the walk reads through `_walk_mesh`: an outer, mutable one.
+# The type of `_walk_mesh(Ωₕ)` for a mesh `Ωₕ` of type `T`, or `nothing` when `T` is not a mesh
+# the walk reads through a state. A hook: each mesh type's file adds its method (the `Mesh1D`
+# one names the mesh's parameters so `Type{Union{}}` cannot reach its `fieldtype`), and a
+# state is its own, as `_walk_mesh(s::Mesh1DState)` is, so inference reaches both from a
+# mesh's state, where `_batch_is_mesh` is false at run time but not to JET.
+_batch_state_type(@nospecialize(T)) = nothing
+
+# A mesh the walk reads through `_walk_mesh`: an outer, mutable one. The mutable test stays:
+# a state's method returns the state itself, and the walk would recurse on it.
 function _batch_is_mesh(@nospecialize(T))
-    return T isa DataType && T <: AbstractMeshType && ismutabletype(T)
+    return T isa DataType && ismutabletype(T) && _batch_state_type(T) !== nothing
 end
 
 # A `Ref` coefficient, read once at split time.
@@ -35,40 +43,34 @@ function _batch_is_ref(@nospecialize(T))
     return T isa DataType && T <: Base.RefValue && isbitstype(T.parameters[1])
 end
 
-# A `SpaceWeights`, a mutable struct (gpena/Bramble.jl#1154): split field by field as the
+# The immutable twin a mutable struct of type `T` is split as, or `nothing`. A hook, with one
+# method beside `SpaceWeights` (gpena/Bramble.jl#1154): it is split field by field as the
 # immutable `_SplitWeights` of the same fields, which a task rebuilds without allocating and
 # reads from its own registers. Its vectors cross as slots, so `@batch` roots them for the
 # loop as it roots every other array.
+_batch_split_twin(@nospecialize(T)) = nothing
+
+# A mutable struct with a twin, as `SpaceWeights` has one.
 function _batch_is_weights(@nospecialize(T))
-    return T isa DataType && T <: SpaceWeights && isconcretetype(T)
+    return T isa DataType && isconcretetype(T) && _batch_split_twin(T) !== nothing
 end
-_split_weights_type(@nospecialize(T)) = _SplitWeights{T.parameters...}
+_split_weights_type(@nospecialize(T)) = _batch_split_twin(T)::Type
+
+# Set by `Bramble.jl` once the last hook method is defined. A generated function's generator
+# runs in the world its method was defined in: a package image holds every hook, but a run in
+# the process that defined them, before `Bramble` finished loading, would find none and
+# answer "not a mesh", which a cache would keep. So each generator throws instead.
+@noinline function _throw_batch_hooks_missing()
+    throw(ErrorException("_batch_split's hooks are not all visible: it was called from the " *
+                         "world in which Bramble was still loading"))
+end
+_check_batch_hooks() = isdefined(@__MODULE__, :_BATCH_HOOKS_LOADED) || _throw_batch_hooks_missing()
 
 # A value split field by field: a concrete immutable struct or tuple that is not isbits.
 function _batch_is_node(@nospecialize(T))
     T isa DataType && isconcretetype(T) && isstructtype(T) || return false
     return !ismutabletype(T) && !isbitstype(T)
 end
-
-# The type of `_walk_mesh(Ωₕ)` for a mesh `Ωₕ` of type `T`. The `Mesh1D` method names the
-# mesh's parameters so `Type{Union{}}` cannot reach its `fieldtype`, and a state is its own,
-# as `_walk_mesh(s::Mesh1DState)` is: inference reaches both from a mesh's state, where
-# `_batch_is_mesh` is false at run time but not to JET.
-function _batch_state_type(::Type{Mesh1D{BT, CI, VT, T}}) where {BT, CI, VT, T}
-    return fieldtype(Mesh1D{BT, CI, VT, T}, :state)
-end
-_batch_state_type(::Type{T}) where {T <: Mesh1DState} = T
-function _batch_state_type(::Type{MeshnD{D, BT, CI, SM, T}}) where {D, BT, CI, SM, T}
-    SM′ = Tuple{map(_batch_state_type, fieldtypes(SM))...}
-    return MeshnDState{D, BT, CI, SM′, T, fieldtype(MeshnD, :words)}
-end
-_batch_state_type(::Type{T}) where {T <: MeshnDState} = T
-# A `GhostMesh`'s state holds its physical and padded meshes' states, so the rebuilt space
-# still takes the ghost methods (the absent-point checks, the physical facets).
-function _batch_state_type(::Type{GhostMesh{D, M, P}}) where {D, M, P}
-    return GhostMeshState{D, _batch_state_type(M), _batch_state_type(P)}
-end
-_batch_state_type(::Type{T}) where {T <: GhostMeshState} = T
 
 @noinline function _throw_batch_resistor(T, path::String)
     throw(ArgumentError("_batch_split has no rule for $path::$T: only plain arrays of an " *
@@ -143,6 +145,7 @@ takes one rule:
   captures it whole, which boxes.
 """
 @generated function _batch_split(x)
+    _check_batch_hooks()
     pre, leaves = Any[], Any[]
     sk = _batch_split_expr!(pre, leaves, x, :x, "x")
     return Expr(:block, Expr(:meta, :inline), pre..., :(($sk, ($(leaves...),))))
@@ -244,7 +247,10 @@ costs the caller nothing. A split hook that meets `false` (an array of `BigFloat
 `BigFloat` coefficient, a struct holding a `Vector{Float64}` field) captures its arguments
 whole instead.
 """
-@generated _batch_splittable(::Type{T}) where {T} = _batch_splits(T)
+@generated function _batch_splittable(::Type{T}) where {T}
+    _check_batch_hooks()
+    return _batch_splits(T)
+end
 
 # The expression rebuilding the skeleton piece `ex` of type `S`, and its type; `A` is the
 # arrays tuple's type.
@@ -287,6 +293,7 @@ one type alike, so it always meets this.
   when two arrays of one original type arrive as different array types.
 """
 @generated function _batch_rebuild(skeleton, arrays::Tuple)
+    _check_batch_hooks()
     sub = _batch_slot_types!(IdDict{Any, Any}(), skeleton, arrays)
     ex = first(_batch_rebuild_expr(skeleton, :skeleton, arrays, sub))
     return Expr(:block, Expr(:meta, :inline), ex)

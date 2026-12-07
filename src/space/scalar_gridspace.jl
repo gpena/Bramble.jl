@@ -151,6 +151,9 @@ struct _SplitWeights{D, T, VT <: AbstractVector{T}} <: _AbstractWeights{D, T, VT
     built_version::Int
 end
 
+# The twin a `SpaceWeights` is split as (`_batch_split`): the same fields, held inline.
+_batch_split_twin(::Type{SpaceWeights{D, T, VT}}) where {D, T, VT} = _SplitWeights{D, T, VT}
+
 """
     ScalarGridSpace(mesh::MType, weights::SpaceWeights{D, T, VT})
     ScalarGridSpace{D, T, VT, MType}(mesh::MType, weights::SpaceWeights{D, T, VT})
