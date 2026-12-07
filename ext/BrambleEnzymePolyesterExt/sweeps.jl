@@ -59,8 +59,16 @@ end
 # `run!(args..., k)`: the task kernel `k` (the thunk, the arrays and shadows it reads)
 # crosses `@batch` whole, in Polyester's heap-allocated box, and each task reads it back
 # with `BramblePolyesterExt._take`, the identity on it. Crossing whole keeps every array
-# the thunk's signature names a `Vector` and not a `PtrArray`.
-@inline _handed(run!::R, k::K, args...) where {R, K} = run!(args..., k)
+# the thunk's signature names a `Vector` and not a `PtrArray`. SIGINT is deferred across
+# the launch and the join, as in `BramblePolyesterExt` (see its header), so a Ctrl-C
+# raises from `sigatomic_end`, once no task reads `k` any more. A throw out of `run!`
+# needs no `try`, since the `catch` that stops it restores the deferral count.
+@inline function _handed(run!::R, k::K, args...) where {R, K}
+    Base.sigatomic_begin()
+    out = run!(args..., k)
+    Base.sigatomic_end()
+    return out
+end
 
 # Slab `b` of `n` of `idxs`, cut by position: a sub-range of a range, a slab of a
 # `CartesianIndices`' last axis, or a view of any other index vector.

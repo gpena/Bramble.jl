@@ -11,7 +11,7 @@ using Test
 using Bramble
 using Bramble: CpuPolyester, Serial, execution_policy, test_space, _normalize_dirichlet,
                apply_dirichlet_conditions!, allocate_system_matrix, assemble_parallel!,
-               inner₊ₓ, D₋ₓ, S₊ₓ!, S₊ᵧ!, S₊₂!, S₋ₓ!, S₋ᵧ!, S₋₂!, GeometricMeshHierarchy,
+               inner₊ₓ, D₋ₓ, D₋ᵧ, S₊ₓ!, S₊ᵧ!, S₊₂!, S₋ₓ!, S₋ᵧ!, S₋₂!, GeometricMeshHierarchy,
                change_points!
 using Polyester
 using SparseArrays
@@ -1558,12 +1558,20 @@ _uc_typed(c::Vector{Float64}, x) = c[1] * x[1] + c[2] * x[2]^2
     @test res[2] == res[1]
     @test all(v -> all(>=(0), v), res[2][6:10]) && any(!iszero, res[2][6])
 
+    # The slab sweeps on ranges that start past 1 or step (fill and scatter), and the
+    # per-index ones on the rest, each equal to `CpuSerial`'s bit for bit.
     n = 50
-    for idxs in ([3, 1, 7, 50, 22], 2:3:n)
+    for idxs in ([3, 1, 7, 50, 22], 1:n, 3:(n - 2), 2:3:n, n:-1:1)
         vp, vs = zeros(n), zeros(n)
         Bramble._sweep_for!(CpuPolyester(), vp, idxs, i -> c[1] * i + 1)
         Bramble._sweep_for!(CpuSerial(), vs, idxs, i -> c[1] * i + 1)
-        @test vp == vs && count(!iszero, vp) == length(idxs)
+        @test (idxs, reinterpret(UInt64, vp)) == (idxs, reinterpret(UInt64, vs))
+        @test count(!iszero, vp) == length(idxs)
+        sp, ss = zeros(n), zeros(n)
+        Bramble._sweep_scatter_for!(CpuPolyester(), (sp,), idxs, i -> (c[1] * i + 1,))
+        Bramble._sweep_scatter_for!(CpuSerial(), (ss,), idxs, i -> (c[1] * i + 1,))
+        @test (idxs, reinterpret(UInt64, sp)) == (idxs, reinterpret(UInt64, ss))
+        @test count(!iszero, sp) == length(idxs)
     end
 
     # Destinations and index ranges with offset axes take the per-index sweep: the slabs
@@ -1680,6 +1688,60 @@ kill(DOG)
             outcome, late, full, free = split(m[1], '\t')
             @test (mode, outcome) == (mode, "clean")
             @test (mode, late, full, free) == (mode, "true", "true", "true")
+        end
+    end
+end
+
+# The form sweeps defer SIGINT too: band and point-colour assembly (`_batch_bands!`,
+# `_batch_points!`) and the fused matrix-free product (`_batch_mf_bands!`). On the calling
+# thread `Base.sigatomic_end()` throws an `ErrorException` unless SIGINT is deferred, so a
+# coefficient that calls it, then `sigatomic_begin`, at every point the host walks fails a
+# sweep run undeferred: the task guard catches the throw, and the serial rerun, outside any
+# deferral, throws it to the caller. The references run with `_SI_HOST[] = 0`, no thread.
+const _SI_HOST = Ref(0)
+function _si_coef(x)
+    if Threads.threadid() == _SI_HOST[]
+        Base.sigatomic_end()
+        Base.sigatomic_begin()
+    end
+    return 1.0 + x[1]
+end
+# Coefficient values that run `_si_coef` at every read.
+struct _SIValues <: AbstractVector{Float64}
+    n::Int
+end
+Base.size(a::_SIValues) = (a.n,)
+Base.getindex(::_SIValues, i::Int) = _si_coef((1.0e-3 * i,))
+# `_si_values(W) * op` scales `op` by them: `f * op` takes its values from the thunk `f`.
+_si_values(W) = () -> _SIValues(length(parent(element(W))))
+@testset "form sweeps defer SIGINT (#1066)" begin
+    if Threads.nthreads() >= 2
+        _si_space(policy, dims) = (Random.seed!(1066);
+            gridspace(mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), dims,
+                (false, false); backend = backend(policy = policy))))
+        cases = (
+            ("bands", (33, 33), W -> assemble(form(W, v -> innerₕ(1.0, _si_values(W) * v)))),
+            ("points", (65, 3), W -> assemble(form(W, v -> innerₕ(1.0, _si_values(W) * D₋ᵧ(v))))),
+            ("mf bands",
+                (33, 33),
+                function (W)
+                    op = matrix_free_operator(form(W, W,
+                        (u, v) -> innerₕ(_si_values(W) * u, v) + inner₊(∇ₕ(u), ∇ₕ(v))))
+                    return op * collect(range(0.5, 2.0; length = size(op, 2)))
+                end))
+        for (name, dims, run) in cases
+            _SI_HOST[] = 0
+            ref = run(_si_space(CpuSerial(), dims))
+            Wp = _si_space(CpuPolyester(), dims)
+            _SI_HOST[] = Threads.threadid()
+            got = try
+                run(Wp)
+            catch e
+                e
+            finally
+                _SI_HOST[] = 0
+            end
+            @test (name, got isa Exception ? got : got ≈ ref) == (name, true)
         end
     end
 end

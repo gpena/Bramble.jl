@@ -39,6 +39,7 @@ Pages = [
     "ast/ast.jl",
     "ast/common.jl",
     "assembly/stencil_eval.jl",
+    "ast/structure.jl",
     "ast/simplifier.jl",
     "ast/component.jl",
     "assembly/block_extract.jl",

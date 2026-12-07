@@ -82,16 +82,19 @@
 # exception type and text, never as a crash. No `CpuPolyester` call reaches
 # `Threads.@threads` or `Threads.@spawn`.
 #
-# Interrupts. Every `@batch` loop here defers SIGINT from its launch to its join: a guarded
-# loop between `Base.sigatomic_begin()` and `Base.sigatomic_end()`, an unguarded one inside
-# `Base.disable_sigint`. A Ctrl-C during a sweep then raises an `InterruptException` from
-# `sigatomic_end`, after every task has joined and Polyester has freed its workers.
+# Interrupts. Every `@batch` loop in this file defers SIGINT from its launch to its join: a
+# guarded loop between `Base.sigatomic_begin()` and `Base.sigatomic_end()`, an unguarded one
+# inside `Base.disable_sigint`. So do the Enzyme rules' task loops (`_handed`,
+# BrambleEnzymePolyesterExt/sweeps.jl); their other derivative loops do not. A Ctrl-C
+# during a sweep then raises an `InterruptException` from `sigatomic_end`, after every task
+# has joined and Polyester has freed its workers.
 # Undeferred, it could unwind out of the join and leave Polyester's worker reserved for the
 # rest of the session, or land in a guarded task and come back as a serial rerun and an
 # `ErrorException`. The limit: Ctrl-C takes effect only when the sweep ends. When the work
 # sits in a worker and the host's band is short, the sweep runs to its end first (a 6 s
 # worker band signalled at 1.5 s threw at 6.05 s, against 1.55 s undeferred), and a kernel
-# that never returns is never interrupted.
+# that never returns is interrupted only by a forced (repeated) Ctrl-C, which can leave the
+# worker reserved.
 module BramblePolyesterExt
 
 using Bramble
@@ -384,8 +387,9 @@ end
 # The store each sweep makes at index `i`: `v[i] = k(i)` for `_batch_for!` and
 # `_write_components!(mats, k(i), i)` for `_batch_scatter_for!`. One isbits tag names it, and
 # one set of tasks and runners below serves both sweeps (`_put!` one index, `_put_slab!` a
-# slab). The destination, `v` or `mats`,
-# stays a top-level loop argument: a struct holding it would put Polyester's box on the heap.
+# slab). The destination, `v` or `mats`, stays a payload argument of its own: only an
+# argument, or an element of a tuple argument, crosses as `_Raw`; inside a struct it would
+# cross as `_Obj`, and each store would go through the array object.
 struct _Fill end
 struct _Scat end
 @inline _put!(::_Fill, v, k::K, i) where {K} = (@inbounds v[i] = k(i); nothing)

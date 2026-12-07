@@ -33,7 +33,7 @@ end
 end
 
 # `CpuThreadTeams`'s `_run_bands!` (the others are in utils/linear_algebra.jl) runs
-# `CpuThreaded`'s bands on the team, one per chunk (`_team_bands!`, utils/team.jl).
+# `CpuThreaded`'s bands on the team, one per chunk (`_team_bands!`).
 @noinline function _run_bands!(::CpuThreadTeams, f::F, args::Vararg{Any, N}) where {F, N}
     return _team_bands!(f, Threads.nthreads(), args...)
 end
