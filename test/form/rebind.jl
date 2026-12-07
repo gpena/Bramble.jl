@@ -174,7 +174,7 @@ end
 end
 
 # A constant scale summed with a coefficient is widened by `form` to the coefficient's type
-# where it differs (`_split_restricted_products`, assembly/bilinear.jl); a Float64 `s`
+# where it differs (`_split_restricted_products`, ast/restricted_split.jl); a Float64 `s`
 # rebound to a complex one leaves the scale Float64 unless the rebound tree runs that pass
 # again, and every refill then boxes. Bytes against the form built with `new` directly.
 @testset "rebind: complex coefficient by a scale" begin

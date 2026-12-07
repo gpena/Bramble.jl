@@ -114,8 +114,8 @@ using ThreadTeams: ThreadTeams
                 # `SeparableWeights` (commit d8c34602): the Bramble internal `weights(Wₕ,
                 # Val(S))` returns for `length(S) >= 2` (src/space/scalar_gridspace.jl) --
                 # `_batch_dot`/`_batch_dot_masked` are specialised on it
-                # (ext/BramblePolyesterExt.jl:25) the same way the `CpuSerial`/`CpuThreaded`
-                # methods in `space/inner_product.jl` already are, so a `CpuPolyester` inner
+                # (ext/BramblePolyesterExt/batch_reductions.jl) the same way the `CpuSerial`/`CpuThreaded`
+                # methods in `space/dot_kernels.jl` already are, so a `CpuPolyester` inner
                 # product avoids the same per-point `CartesianIndex` conversion cost. Not
                 # exported or public.
                 :SeparableWeights,
@@ -171,9 +171,10 @@ using ThreadTeams: ThreadTeams
                 :_kron_line_init!,
                 :_kron_line_terms!,
                 # `_MFFusedPlan`, `_MFPass`, `_MF_BAND`, `_MF_NO_COLLECT`, `_mf_apply_parts!`,
-                # `_mf_host_ast` (src/assembly/matrix_free.jl): the matrix-free product's fused
-                # plan, its pass kinds and its host-side AST copy, which `_batch_mf_bands!`
-                # runs under `@batch`; `_mf_apply_parts!` is the method it extends.
+                # `_mf_host_ast` (src/assembly/matrix_free.jl, src/assembly/matrix_free_threaded.jl):
+                # the matrix-free product's fused plan, its pass kinds and its host-side AST
+                # copy, which `_batch_mf_bands!` runs under `@batch`; `_mf_apply_parts!` is the
+                # method it extends.
                 :_MFFusedPlan,
                 :_MFPass,
                 :_MF_BAND,
@@ -181,18 +182,18 @@ using ThreadTeams: ThreadTeams
                 :_mf_apply_parts!,
                 :_mf_host_ast,
                 # `_last_axis_chunks`, `_separable_line_band`, `_separable_block_band`
-                # (src/utils/linear_algebra.jl, src/space/inner_product.jl): the per-band
+                # (src/utils/threading.jl, src/space/dot_kernels.jl): the per-band
                 # bodies and the last-axis chunking of the separable inner product, shared
                 # with the `CpuThreaded` methods so a `CpuPolyester` reduction cuts and sums
                 # identically.
                 :_last_axis_chunks,
                 :_separable_line_band,
                 :_separable_block_band,
-                # `_threaded_dot` (src/utils/linear_algebra.jl, src/space/inner_product.jl):
-                # the `CpuThreaded` reduction, which the unmasked `_batch_dot` hooks return at
-                # one thread, so the three CPU policies agree bitwise there.
+                # `_threaded_dot` (src/space/dot_kernels.jl): the `CpuThreaded` reduction,
+                # which the unmasked `_batch_dot` hooks return at one thread, so the three CPU
+                # policies agree bitwise there.
                 :_threaded_dot,
-                # `_partials` (src/utils/linear_algebra.jl): a task's reused partial-sum
+                # `_partials` (src/space/dot_kernels.jl): a task's reused partial-sum
                 # buffer, shared with `CpuThreadTeams` so a warm reduction allocates nothing.
                 :_partials,
                 # `BlasInt`, `@blasfunc`, `libblastrampoline` (BrambleKroneckerExt): the `ccall`
@@ -390,7 +391,7 @@ using ThreadTeams: ThreadTeams
                 :_has_device_csr_mirror,
                 # `_scatter_position`, `_scatter_add!`, `_zero_stored!`
                 # (BrambleSparseMatricesCSRExt): the row-major CSR counterparts of the CSC
-                # scatter/zero primitives `bilinear_traversal.jl`/`bilinear.jl` already reach.
+                # scatter/zero primitives `scatter_seam.jl`/`bilinear.jl` already reach.
                 :_scatter_position,
                 # `_scatter_storage`: the CSR extension's storage hook, same family
                 :_scatter_storage,
@@ -426,7 +427,7 @@ using ThreadTeams: ThreadTeams
                 :_batch_bilinear_colour_replay!,
                 # `_batch_run_bands!`: the
                 # `Polyester.@batch` counterpart of `_run_bands!`'s `CpuThreaded` arm in
-                # `src/utils/linear_algebra.jl`, reached by the difference, average,
+                # `src/utils/threading.jl`, reached by the difference, average,
                 # divergence, curl and strain-average engines. It stays generic over the
                 # band function `f` instead of naming one, extended here rather than
                 # called.
@@ -437,9 +438,10 @@ using ThreadTeams: ThreadTeams
                 # extended here rather than called.
                 :_batch_broadcast!,
                 # `_batch_csr_spmv!` (src/problems/semidiscrete_rhs.jl), `_batch_kron_lines!`
-                # (src/assembly/kronecker.jl), `_batch_mf_bands!` (src/assembly/matrix_free.jl):
-                # the same `Polyester.@batch` counterparts, one per CSR product, Kronecker line
-                # sweep and matrix-free band sweep, extended here rather than called.
+                # (src/assembly/kronecker_kernels.jl), `_batch_mf_bands!`
+                # (src/assembly/matrix_free_threaded.jl): the same `Polyester.@batch`
+                # counterparts, one per CSR product, Kronecker line sweep and matrix-free band
+                # sweep, extended here rather than called.
                 :_batch_csr_spmv!,
                 :_batch_kron_lines!,
                 :_batch_mf_bands!,
@@ -698,7 +700,7 @@ using ThreadTeams: ThreadTeams
                 # `simplify_ast`'s `_scale_parts` for a raw source naming no component.
                 # Lowering target of tuple destructuring, not declared public in `Base`.
                 :indexed_iterate,
-                # `Base.deepcopy_internal` (src/mesh/mesh1d.jl): the method `deepcopy`
+                # `Base.deepcopy_internal` (src/mesh/mesh1d_build.jl): the method `deepcopy`
                 # documents for a type that needs its own deep copy; a deep-copied mesh takes
                 # a fresh identity there.
                 :deepcopy_internal,

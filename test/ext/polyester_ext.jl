@@ -981,7 +981,7 @@ end
 # engines and both average engines) runs banded along the grid's last axis, one band per
 # `@batch` task (mirroring `test/space/threaded_stencils.jl`'s own
 # `CpuThreaded` check; the engines reach `Bramble._batch_run_bands!` in
-# `ext/BramblePolyesterExt.jl`). Every point is still
+# `ext/BramblePolyesterExt/engine_hooks.jl`). Every point is still
 # computed by the very loop body the serial engine runs, so the answer must equal `Serial()`
 # exactly, not merely to a tolerance -- the meshes are non-uniform for the same reason: on a
 # uniform mesh a band that picked up the wrong spacing index would still give the right
@@ -1100,7 +1100,7 @@ end
 # --- Broadcast under CpuPolyester ------------------------------------------ #
 #
 # `_broadcast_copyto!`'s `CpuPolyester` arm (`_polyester_broadcast!`/`_batch_broadcast!`,
-# ext/BramblePolyesterExt.jl) runs `dest .= expr` in the same bands `_threaded_broadcast!`
+# ext/BramblePolyesterExt/engine_hooks.jl) runs `dest .= expr` in the same bands `_threaded_broadcast!`
 # runs under `CpuThreaded`, one per `Polyester.@batch` task instead of one per
 # `Threads.@threads` thread -- mirroring test/space/threaded_broadcast.jl's own `CpuThreaded`
 # check. Every point runs the very loop body the serial broadcast runs, so the answer must

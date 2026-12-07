@@ -345,7 +345,7 @@ end
     # The Polyester hook, never the Cartesian loop.
     @testset "CpuPolyester takes Polyester hook (#190)" begin
         # `inner₊(uₕ, vₕ, Val(S))` passes `execution_policy(space(uₕ))` through to the
-        # policy-dispatched `_dot`/`_dot_masked` (`src/utils/linear_algebra.jl`):
+        # policy-dispatched `_dot`/`_dot_masked` (`src/space/dot_kernels.jl`):
         # `CpuSerial`/`CpuThreaded` fall through to the plain methods (positive control
         # below); `CpuPolyester` must reach the `_batch_dot`/`_batch_dot_masked` hook and
         # its "Polyester not loaded" error for a `SeparableWeights`, without ever running

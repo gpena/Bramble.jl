@@ -62,7 +62,7 @@
 # the final `OK-S7.2-CROSSOVER` marker only prints if every check across the
 # whole sweep passed.
 #
-# `_dot(::CpuThreaded, u, v, w)` (src/utils/linear_algebra.jl) is now a real
+# `_dot(::CpuThreaded, u, v, w)` (src/space/dot_kernels.jl) is now a real
 # threaded reduction (`_threaded_dot`, gpena/Bramble.jl#301, commits ad3ab31a
 # and 237ca306): it partitions `1:length(u)` into `Threads.nthreads()` static
 # chunks, each accumulated with `@simd` and reduced across chunks with
@@ -75,7 +75,7 @@
 # `assemble_parallel!` (`src/assembly/bilinear.jl`) always takes the band-coloured
 # sweep (`_assemble_bilinear_cached!` with `_ThreadedReplay()`), regardless of
 # `trial_space`'s own policy: `_effective_parallel_policy`
-# (`src/utils/linear_algebra.jl`) coerces `CpuSerial` to `CpuThreaded` on exactly
+# (`src/utils/threading.jl`) coerces `CpuSerial` to `CpuThreaded` on exactly
 # this path, so there is no space you can hand `assemble_parallel!` that makes
 # it run the *sweep* single-threaded. What this script's "serial (ms)" column
 # measures instead is `assemble!` on a `Serial()` space, which takes the serial

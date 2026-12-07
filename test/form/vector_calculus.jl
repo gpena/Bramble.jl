@@ -344,7 +344,7 @@ end
     # ∇ₕ ⋅ u in a bilinear form on a composite space.
     @testset "forms: ∇ₕ ⋅ u, composite bilinear" begin
         # Only the backward, centered and cross-weighted families have a *symbolic* `div`
-        # over a trial/test function (src/operators/difference.jl); the refusals of the
+        # over a trial/test function (src/operators/vector_calculus_forms.jl); the refusals of the
         # rest are tested below. `divₕ` builds an `inner₊`-only container; the collocated
         # `divcₕ`/`div̽ₕ` are plain operator sums that `innerₕ` accepts.
         Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 2.0)), (7, 6), (false, false))

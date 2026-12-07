@@ -554,7 +554,7 @@ else
             Bramble._unseed_mesh1d_rng!()
 
             # Host draws are Float64, device draws get converted to Float32 (see
-            # mesh1d.jl's `_generate_random_points!`), so the comparison tolerates that
+            # mesh1d_points.jl's `_generate_random_points!`), so the comparison tolerates that
             # rounding rather than demanding exact equality.
             @test isapprox(
                 Array(points(Ωg_seeded)), Float32.(points(Ωc_seeded)); rtol = 1.0f-6

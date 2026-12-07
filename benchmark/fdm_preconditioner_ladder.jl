@@ -7,7 +7,7 @@
 #     FDM_LADDER_QUICK=1 julia --threads=2 --project=benchmark \
 #         benchmark/fdm_preconditioner_ladder.jl
 #
-# `fdm_preconditioner(a; dirichlet)` (`ext/BrambleKroneckerExt.jl`) applies
+# `fdm_preconditioner(a; dirichlet)` (`ext/BrambleKroneckerExt/fdm_refill.jl`) applies
 # the fast-diagonalisation inverse of the form's Laplacian-like part `K_L`, every term that
 # differs from the per-axis masses on at most one axis, and leaves the mixed-derivative
 # terms `K_R` to the Krylov solver. #444 expects the iteration count to stay bounded under

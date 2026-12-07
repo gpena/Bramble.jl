@@ -786,7 +786,7 @@ function frame_candidates(fr)
     insrc = occursin("/src/", file) && occursin("Bramble", file)
     out = Int[]
     if insrc
-        base == "kronecker.jl" && fn === :_kron_fused! && push!(out, 1)
+        base == "kronecker_kernels.jl" && fn === :_kron_fused! && push!(out, 1)
         base == "vector_calculus.jl" &&
             fn in (:Δₕ!, :_laplacian_direction!, :_accumulate_laplacian!) && push!(out, 2)
         if base == "semidiscrete_rhs.jl" || base == "semidiscrete.jl"

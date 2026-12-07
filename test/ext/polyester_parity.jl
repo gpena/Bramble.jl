@@ -1,5 +1,5 @@
 # test/ext/polyester_parity.jl: `CpuPolyester` sweeps over a descending index collection
-# visit the same indices as `CpuSerial` (ext/BramblePolyesterExt.jl, `_ascending`).
+# visit the same indices as `CpuSerial` (ext/BramblePolyesterExt/batch_for.jl, `_ascending`).
 #
 # Gated like every other ext/*.jl file (test/runtests.jl only reaches this group under
 # BRAMBLE_TEST_GROUP=ext or full). Standalone:

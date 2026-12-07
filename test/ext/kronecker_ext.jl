@@ -18,9 +18,9 @@ using Bramble: CpuPolyester, Serial, execution_policy
 # `Kronecker.jl` interop and fast diagonalisation for a separable `BilinearForm`
 # (gpena/Bramble.jl#259), layered on `KroneckerLinearOperator`
 # (gpena/Bramble.jl#162, test/form/kronecker.jl). `fdm_solve` has no forward stub in
-# `src/Bramble.jl` yet (see `ext/BrambleKroneckerExt.jl`'s module docstring), so it is
-# reached the same way any other not-yet-exported extension function would be: off the
-# loaded extension module itself.
+# `src/Bramble.jl` yet (see `ext/BrambleKroneckerExt.jl`'s module docstring and
+# `ext/BrambleKroneckerExt/fdm_solve.jl`), so it is reached the same way any other
+# not-yet-exported extension function would be: off the loaded extension module itself.
 const KronExt = Base.get_extension(Bramble, :BrambleKroneckerExt)
 @assert KronExt !== nothing "BrambleKroneckerExt did not load -- is Kronecker.jl a test dependency?"
 # `fdm_solve` is Bramble's own binding (`function fdm_solve end` in `src/Bramble.jl`), and

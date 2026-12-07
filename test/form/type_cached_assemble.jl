@@ -22,7 +22,7 @@ const _traced_ad = AutoSparse(
 )
 
 @testset "type_cached_assemble!" begin
-    # Non-uniform (`false`): mesh1d.jl's `_generate_random_points!` draws from the global
+    # Non-uniform (`false`): mesh1d_points.jl's `_generate_random_points!` draws from the global
     # RNG, so an unseeded run's point placement differs run to run -- and the Newton solve
     # below asserts a specific iteration bound (`length(newton_residuals) < 6`), which an
     # unlucky draw could plausibly miss. Seeded so the test is reproducible, not just

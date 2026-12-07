@@ -575,7 +575,7 @@ end
     end
 
     # The matrix-free sweep evaluates the surface weight by its own branch-free test of the
-    # mask (`_stencil_weight`, operators/inner.jl), the assembly by `compute_weight`: both
+    # mask (`_stencil_weight`, operators/inner_weights.jl), the assembly by `compute_weight`: both
     # must select the faces the markers name, on a non-uniform mesh (#895).
     @testset "Matrix-free mul! matches assembly" begin
         Wₕ = gridspace(random_mesh((9, 8); seed = 5))
