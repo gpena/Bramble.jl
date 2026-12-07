@@ -288,11 +288,17 @@ Pages = [
     "operators/shift.jl",
     "operators/stencil.jl",
     "operators/stencil_matrix.jl",
+    "operators/difference_engine.jl",
     "operators/difference.jl",
+    "operators/difference_nodes.jl",
+    "operators/vector_calculus_forms.jl",
     "operators/jump.jl",
     "operators/average.jl",
     "operators/interpolation.jl",
+    "operators/interpolation_node.jl",
     "operators/ghost_vector_operators.jl",
     "space/inner_product.jl",
+    "space/inner_gamma.jl",
+    "space/norms.jl",
 ]
 ```
