@@ -17,20 +17,12 @@ using Random
 using LinearAlgebra: opnorm, norm, diag
 using Bramble
 import Bramble
-using Bramble: polygon, polygon_spaces, Dcₓ, Dcᵧ, D₋ₓ, D₋ᵧ, inner₊ₓ, inner₊ᵧ
-using ..TestUtils: alloc_test
+using Bramble: polygon, polygon_spaces, Dcₓ, Dcᵧ
+using ..TestUtils: FIG1, FIG1_BOX, VNOTCH, VNOTCH_BOX, alloc_test, fg_exterior_reads, fg_hand_norms,
+                   fg_library_classes, fg_library_system, fg_lines
 
 isdefined(Main, :FGOracle) || Base.include(Main, joinpath(@__DIR__, "FGOracle.jl"))
 const O = Main.FGOracle
-
-# Figure 1 of the paper; the V-notch, a reflex vertex at (1, 2) between two oblique edges,
-# whose exterior node (0, 2) is read through the diagonals by two interior nodes.
-const FIG1 = [(0.0, 2.0), (2.0, 0.0), (4.0, 0.0), (6.0, 2.0), (6.0, 3.0), (4.0, 3.0),
-    (4.0, 5.0), (2.0, 5.0), (0.0, 3.0)]
-const FIG1_BOX = interval(0.0, 6.0) × interval(0.0, 5.0)
-const VNOTCH = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0), (0.0, 3.0), (1.0, 2.0),
-    (0.0, 1.0)]
-const VNOTCH_BOX = interval(0.0, 4.0) × interval(0.0, 4.0)
 
 zero_(x) = 0.0
 one_(x) = 1.0
@@ -43,97 +35,29 @@ f5(x) = 1 + x[1]^2 * x[2]^3 - x[1]^5 + 2 * x[2]^4
 g_var(x) = exp(x[1]) * sin(x[2]) + x[1]^3 * x[2]
 
 polygon_mesh(V, box, n, unif) = mesh(domain(box, :P => polygon(V)), n, unif)
-lines(Ωₕ) = (collect(points(Ωₕ(1))), collect(points(Ωₕ(2))))
-
-# The library's labels in the oracle's encoding.
-function library_classes(Ωₕ)
-    xs, ys = lines(Ωₕ)
-    cls = fill(-1, length(xs), length(ys))
-    cls[reshape(Bramble.index_in_marker(Ωₕ, :P), size(cls))] .= 1
-    cls[reshape(Bramble.index_in_marker(Ωₕ, :P_boundary), size(cls))] .= 0
-    return cls
-end
-
-# Exterior diagonal reads of interior nodes, and the nodes read by more than one.
-function exterior_reads(cls)
-    reads = Dict{CartesianIndex{2}, Int}()
-    for k in findall(==(1), cls), s in ((1, 1), (1, -1), (-1, 1), (-1, -1))
-
-        p = k + CartesianIndex(s)
-        cls[p] == -1 && (reads[p] = get(reads, p, 0) + 1)
-    end
-    return sum(values(reads); init = 0), count(>(1), values(reads))
-end
-
-# The library's system: a and c at the midpoint of the edge behind each node, b, d and q at
-# the nodes; `b === nothing` drops the mixed term, `d` and `q` likewise.
-function library_system(Ωₕ, a, b, c, f, g; d = nothing, q = nothing)
-    U, W = polygon_spaces(Ωₕ, :P, g)
-    S = Bramble.padded_space(U)
-    xs, ys = lines(Ωₕ)
-    behind(x, j) = (x[max(j - 1, 1)] + x[j]) / 2
-    aₕ, cₕ = element(S), element(S)
-    aₕ .= vec([a((behind(xs, j), ys[l])) for j in eachindex(xs), l in eachindex(ys)])
-    cₕ .= vec([c((xs[j], behind(ys, l))) for j in eachindex(xs), l in eachindex(ys)])
-    bₕ = b === nothing ? nothing : Rₕ(S, b)
-    dₕ = d === nothing ? nothing : Rₕ(S, d)
-    qₕ = q === nothing ? nothing : Rₕ(S, q)
-    function bilinear(w, v)
-        t = inner₊ₓ(aₕ * D₋ₓ(w), D₋ₓ(v)) + inner₊ᵧ(cₕ * D₋ᵧ(w), D₋ᵧ(v))
-        bₕ === nothing || (t += innerₕ(-1.0 * Dcₓ(bₕ * Dcᵧ(w)) - Dcᵧ(bₕ * Dcₓ(w)), v))
-        dₕ === nothing || (t += innerₕ(Dcₓ(dₕ * w), v))
-        qₕ === nothing || (t += innerₕ(qₕ * w, v))
-        return t
-    end
-    fₕ = avgₕ(S, f)
-    A, F = assemble(form(U, W, bilinear), form(W, v -> innerₕ(fₕ, v)))
-    return Matrix(A), collect(F)
-end
 
 relerr(x, y) = maximum(abs, x .- y) / maximum(abs, y)
 
 # The oracle on the library's grid and labels, both systems with the library's rows divided
 # by the dual-cell area, and the zero-exterior oracle.
 function compare(Ωₕ, V, a, b, c, f, g; d = nothing, q = nothing)
-    xs, ys = lines(Ωₕ)
+    xs, ys = fg_lines(Ωₕ)
     cls = O.classify(xs, ys, V)
-    A, F = library_system(Ωₕ, a, b, c, f, g; d = d, q = q)
+    A, F = fg_library_system(Ωₕ, :P, a, b, c, f, g; d = d, q = q)
     bo = b === nothing ? zero_ : b
     Aoracle, Foracle, int = O.fg_system(xs, ys, cls, a, bo, c, f, g; d = d, q = q)
     Az = O.fg_system(xs, ys, cls, a, bo, c, f, g; d = d, q = q, exterior = :zero)[1]
     ar = O.dual_areas(xs, ys, int)
     return (; cls, A = A ./ ar, F = F ./ ar, Aoracle = Matrix(Aoracle), Foracle,
         Az = Matrix(Az), u = A \ F, uoracle = Matrix(Aoracle) \ Foracle,
-        reads = exterior_reads(cls), xs, ys, int)
-end
-
-# The norms on Ω̄ₕ of #879 by hand: the values `v` at the interior nodes `int`, 0 on Γ and
-# outside. The squared L² norm sums the dual-cell areas; the squared H¹ seminorm sums, over
-# the grid edges with both ends in Ω̄ (`cls ≥ 0`), the dual length times the squared
-# difference over the edge length.
-function hand_norms(xs, ys, cls, int, v)
-    V = zeros(length(xs), length(ys))
-    V[int] .= v
-    half(z, j) = ((j < length(z) ? z[j + 1] : z[j]) - (j > 1 ? z[j - 1] : z[j])) / 2
-    s = 0.0
-    for l in eachindex(ys), j in 1:(length(xs) - 1)
-
-        cls[j, l] >= 0 && cls[j + 1, l] >= 0 || continue
-        s += half(ys, l) * (V[j + 1, l] - V[j, l])^2 / (xs[j + 1] - xs[j])
-    end
-    for l in 1:(length(ys) - 1), j in eachindex(xs)
-
-        cls[j, l] >= 0 && cls[j, l + 1] >= 0 || continue
-        s += half(xs, j) * (V[j, l + 1] - V[j, l])^2 / (ys[l + 1] - ys[l])
-    end
-    return sqrt(sum(O.dual_areas(xs, ys, int) .* v .^ 2)), sqrt(s), maximum(abs, v)
+        reads = fg_exterior_reads(cls), xs, ys, int)
 end
 
 # `Rₕ` and the norms on the trial space `U` of `polygon_spaces(Ωₕ, label, uq)`, `cls` the
-# oracle's labels: `Rₕ` holds f at the interior nodes, the norms match `hand_norms`, the
+# oracle's labels: `Rₕ` holds f at the interior nodes, the norms match `fg_hand_norms`, the
 # error of the quadratic solve is round-off, and the test space `W` still refuses.
 function check_trial_norms(Ωₕ, label, cls)
-    xs, ys = lines(Ωₕ)
+    xs, ys = fg_lines(Ωₕ)
     C = CartesianIndices(cls)
     int = findall(==(1), vec(cls))
     uq(x) = x[1]^2 + x[2]^2 + x[1] + 2 * x[2]
@@ -144,7 +68,7 @@ function check_trial_norms(Ωₕ, label, cls)
     r! = element(U)
     @test Rₕ!(r!, g_var) === r!
     @test parent(r!) == parent(r)
-    n, s, m = hand_norms(xs, ys, cls, int, parent(r))
+    n, s, m = fg_hand_norms(xs, ys, cls, int, parent(r))
     @test normₕ(r) ≈ n rtol = 1e-13
     @test snorm₁ₕ(r) ≈ s rtol = 1e-13
     @test norm₁ₕ(r) ≈ hypot(n, s) rtol = 1e-13
@@ -173,8 +97,8 @@ end
     @testset "Rₕ and norms on the trial space" begin
         Random.seed!(2)
         M = polygon_mesh(FIG1, FIG1_BOX, (10, 9), (false, false))
-        cls = O.classify(lines(M)..., FIG1)
-        @test cls == library_classes(M)
+        cls = O.classify(fg_lines(M)..., FIG1)
+        @test cls == fg_library_classes(M, :P)
         check_trial_norms(M, :P, cls)
     end
 
@@ -182,7 +106,7 @@ end
         # Dual areas are 1: the rows agree unscaled.
         M = polygon_mesh(FIG1, FIG1_BOX, (7, 6), (true, true))
         r = compare(M, FIG1, one_, one_, one_, f5, g_var)
-        @test r.cls == library_classes(M)
+        @test r.cls == fg_library_classes(M, :P)
         @test size(r.A) == (13, 13)
         @test opnorm(r.A - r.Aoracle, Inf) < 1e-12
         @test relerr(r.F, r.Foracle) < 1e-12
@@ -192,7 +116,7 @@ end
         MN = polygon_mesh(VNOTCH, VNOTCH_BOX, (5, 5), (true, true))
         for b in (nothing, one_, b_var)
             r = compare(MN, VNOTCH, one_, b, one_, f5, g_var)
-            @test r.cls == library_classes(MN)
+            @test r.cls == fg_library_classes(MN, :P)
             @test relerr(r.A, r.Aoracle) < 1e-12
             @test relerr(r.F, r.Foracle) < 1e-12
             @test relerr(r.u, r.uoracle) < 1e-10
@@ -208,7 +132,7 @@ end
         M = polygon_mesh(FIG1, FIG1_BOX, (9, 8), (false, false))
         @test length(points(M(1))) > 9   # the closure added lines
         r = compare(M, FIG1, a_var, b_var, c_var, f5, g_var; d = d_var, q = q_var)
-        @test r.cls == library_classes(M)
+        @test r.cls == fg_library_classes(M, :P)
         @test relerr(r.A, r.Aoracle) < 1e-12
         @test relerr(r.F, r.Foracle) < 1e-12
         @test relerr(r.u, r.uoracle) < 1e-10
@@ -221,7 +145,7 @@ end
         MN = polygon_mesh(VNOTCH, VNOTCH_BOX, (6, 7), (false, false))
         for b in (nothing, b_var)
             r = compare(MN, VNOTCH, a_var, b, c_var, f5, g_var; d = d_var)
-            @test r.cls == library_classes(MN)
+            @test r.cls == fg_library_classes(MN, :P)
             @test relerr(r.A, r.Aoracle) < 1e-12
             @test relerr(r.F, r.Foracle) < 1e-12
             @test relerr(r.u, r.uoracle) < 1e-10
@@ -241,7 +165,7 @@ end
         Bramble.change_points!(M, markers(domain(FIG1_BOX, :P => P)), (xs, ys))
         uq(x) = x[1]^2 + x[2]^2 + x[1] + 2 * x[2]
         r = compare(M, FIG1, one_, one_, one_, x -> -4.0, uq)
-        @test r.cls == library_classes(M)
+        @test r.cls == fg_library_classes(M, :P)
         @test relerr(r.A, r.Aoracle) < 1e-12
         @test relerr(r.F, r.Foracle) < 1e-12
         exact = [uq((r.xs[k[1]], r.ys[k[2]]))
@@ -297,7 +221,7 @@ end
 
         for (name, M) in (("jittered Figure 1", Mj), ("integer Figure 1", Mi))
             @testset "$name" begin
-                cls = library_classes(M)
+                cls = fg_library_classes(M, :P)
                 dx = refusal(M, cls, wide.xx)
                 dx === nothing || @test dx[2] == 0 && abs(dx[1]) >= 2
                 dy = refusal(M, cls, wide.yy)
@@ -308,7 +232,7 @@ end
         end
 
         @testset "integer V-notch" begin
-            cls = library_classes(Mn)
+            cls = fg_library_classes(Mn, :P)
             refusal(Mn, cls, wide.xx)
             refusal(Mn, cls, wide.xyx)
             refusal(Mn, cls, wide.lap2)

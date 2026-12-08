@@ -8,92 +8,19 @@ module PoliciesTests
 # test/ext/ghost_polyester.jl, where Polyester is loaded.
 
 using Test
-using Random
 using Bramble
 import Bramble
-using Bramble: CpuSerial, CpuThreaded, Dcₓ, Dcᵧ, matrix_free_operator, polygon,
-               polygon_spaces
-using LinearAlgebra: mul!, norm
-using SparseArrays: SparseMatrixCSC, nonzeros
+using Bramble: CpuSerial, CpuThreaded
+using LinearAlgebra: norm
+using SparseArrays: nonzeros
 
-using ..TestUtils: WITH_3D_TESTS, ghost_mesh
-
-const K = [2.0 1.0; 1.0 2.0]
-
-# Polygon and level-set spaces (#878): `polygon_spaces` on a mesh built with a backend of
-# policy `pol`, the way `ghost_mesh` builds its meshes. Builders copied from
-# test/ghost/polygon_support.jl, polygon_oracle.jl and levelset_spaces.jl.
-const FIG1 = [(0.0, 2.0), (2.0, 0.0), (4.0, 0.0), (6.0, 2.0), (6.0, 3.0), (4.0, 3.0),
-    (4.0, 5.0), (2.0, 5.0), (0.0, 3.0)]
-const VNOTCH = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0), (0.0, 3.0), (1.0, 2.0),
-    (0.0, 1.0)]
-const OCTAGON = [(1.0, 0.0), (3.0, 0.0), (4.0, 1.0), (4.0, 3.0), (3.0, 4.0), (1.0, 4.0),
-    (0.0, 3.0), (0.0, 1.0)]
-
-disk(p) = hypot(p[1], p[2]) - 1
-
-policy_backend(pol) = backend(vector_type = Vector{Float64},
-    matrix_type = SparseMatrixCSC{Float64, Int}, policy = pol)
-
-box(x0, x1, y0, y1) = interval(1.0 * x0, 1.0 * x1) × interval(1.0 * y0, 1.0 * y1)
-
-# The jittered mesh of `box` with the curve `:P => shape` (a polygon or a level set).
-function curve_mesh(pol, shape, box, n, seed)
-    Random.seed!(seed)
-    return mesh(domain(box, :P => shape), n, (false, false); backend = policy_backend(pol))
-end
-
-# (name, conflict nodes expected, matrix-free form, mesh builder of the policy): the
-# jittered Figure 1, the V-notch, whose exterior node (0, 2) is read by two interior nodes
-# (a conflict node, which a matrix-free mixed form refuses), the convex octagon and a
-# level-set disk.
-const CURVES = (
-    (name = "Figure 1", conflict = false, f_free = :mixed,
-        build = pol -> curve_mesh(pol, polygon(FIG1), box(0, 6, 0, 5), (10, 9), 2)),
-    (name = "V-notch", conflict = true, f_free = :laplacian,
-        build = pol -> curve_mesh(pol, polygon(VNOTCH), box(0, 4, 0, 4), (6, 7), 7)),
-    (name = "octagon", conflict = false, f_free = :mixed,
-        build = pol -> curve_mesh(pol, polygon(OCTAGON), box(-1, 5, -1, 5), (19, 19), 2)),
-    (name = "level-set disk", conflict = false, f_free = :mixed,
-        build = pol -> curve_mesh(pol, levelset(disk), box(-1.25, 1.25, -1.25, 1.25),
-            (20, 20), 2)))
-
-mixed(w) = Dcₓ(Dcᵧ(w)) + Dcᵧ(Dcₓ(w))
-laplacian_mixed(u, v) = innerₕ(-1.0 * Δₕ(u) - 0.4 * mixed(u), v)
-boundary_data(x) = 1 + x[1] - 2x[2] + x[1] * x[2]
-
-# Matrix, load, refilled matrix, refilled pair, solution, its lift and the matrix-free
-# product of the form with `f_free` on one mesh, under `pol`.
-function curve_by(build, pol, f_free)
-    Ω = build(pol)
-    U, W = polygon_spaces(Ω, :P, boundary_data)
-    a, l = form(U, W, laplacian_mixed), form(W, source)
-    A, F = assemble(a, l)
-    A2 = copy(A)
-    fill!(nonzeros(A2), 0.0)
-    assemble!(A2, a)
-    A3, F3 = copy(A), copy(F)
-    fill!(nonzeros(A3), 0.0)
-    fill!(F3, 0.0)
-    assemble!(A3, F3, a, l)
-    u = pde_solve(A, F)
-    af = form(U, W, f_free === :mixed ? laplacian_mixed : laplacian)
-    op = matrix_free_operator(af)
-    x = collect(range(-1.0, 2.0; length = size(op, 2)))
-    z = zeros(size(op, 1))
-    mul!(z, op, x)
-    return (A = A, F = F, A2 = A2, A3 = A3, F3 = F3, u = u, U = Bramble.lift(U, u).data,
-        z = z, zA = assemble(af) * x, conflicts = count(U.rows.conflict),
-        policy = Bramble.execution_policy(Ω))
-end
-
-laplacian(u, v) = innerₕ(-Δₕ(u), v)
-source(v) = innerₕ(x -> 1.0 + x[1], v)
+using ..TestUtils: CURVES, GHOST_K, ThreadMarks, WITH_3D_TESTS, curve_by, curve_laplacian, curve_source,
+                   ghost_conormal2, ghost_mesh, marked_form, nthreads_seen
 
 # Matrix, load, refilled matrix, solution and its lift on `space(Ω)` under `pol`.
-function solve_by(pol, ns, space; f = laplacian, kwargs...)
+function solve_by(pol, ns, space; f = curve_laplacian, kwargs...)
     C = space(ghost_mesh(pol, ns))
-    a, l = form(C, C, f), form(C, source)
+    a, l = form(C, C, f), form(C, curve_source)
     A, F = assemble(a, l; kwargs...)
     A2 = copy(A)
     fill!(nonzeros(A2), 0.0)
@@ -117,37 +44,11 @@ function same_as_serial(ns, space; kwargs...)
     return r0
 end
 
-# A vector that marks, per thread, every task that reads or writes it: a band function that
-# runs on more than one thread marks more than one, a path left serial marks one.
-struct ThreadMarks{T, V <: AbstractVector{T}} <: AbstractVector{T}
-    data::V
-    seen::Vector{Bool}
-end
-ThreadMarks(v::AbstractVector) = ThreadMarks(v, fill(false, Threads.maxthreadid()))
-Base.size(r::ThreadMarks) = size(r.data)
-Base.IndexStyle(::Type{<:ThreadMarks}) = IndexLinear()
-@inline function Base.getindex(r::ThreadMarks, i::Int)
-    @inbounds r.seen[Threads.threadid()] = true
-    return r.data[i]
-end
-@inline function Base.setindex!(r::ThreadMarks, x, i::Int)
-    @inbounds r.seen[Threads.threadid()] = true
-    return setindex!(r.data, x, i)
-end
-nthreads_seen(r::ThreadMarks) = count(r.seen)
-
-# The form `a` with its map's arrays marked, so that each path's band function reads one.
-function marked_form(a)
-    marks = (k, v) -> v isa AbstractVector && k !== :A_pad ? ThreadMarks(v) : v
-    fields = map(k -> marks(k, getfield(a, k)), fieldnames(typeof(a)))
-    return Bramble.GhostBilinearForm(fields...)
-end
-
 # The threads that ran the reduction, the two passes of the load and `lift` under `pol`,
 # their values checked against the unmarked paths'.
 function band_threads(pol)
-    C = constrained(gridspace(ghost_mesh(pol, (9, 11)); ghosts = :boundary), robin_conormal)
-    a, l = form(C, C, laplacian), form(C, source)
+    C = constrained(gridspace(ghost_mesh(pol, (9, 11)); ghosts = :boundary), ghost_conormal2)
+    a, l = form(C, C, curve_laplacian), form(C, curve_source)
     A, F = assemble(a, l)
     am = marked_form(a)
     Am = copy(A)
@@ -166,10 +67,6 @@ function band_threads(pol)
         lift = nthreads_seen(um))
 end
 
-function robin_conormal(u)
-    (:xmin => ∂ₙ(u; K) => 1.0, :xmax => u + ∂ₙ(u; K) => x -> x[2],
-        :ymin => ∂ₙ(u; K) => 0.0, :ymax => 2.0 * u + ∂ₙ(u; K) => 1.0)
-end
 function named_dirichlet(u)
     (:xmin => ∂ₙ(u) => 1.0, :xmax => ∂ₙₙ(u) => x -> x[1],
         :ymin => u => x -> x[1], :ymax => ∂ₙ(u) => 1.0)
@@ -180,7 +77,7 @@ end
 
     @testset "2D Robin with conormal corners" begin
         same_as_serial((9, 11),
-            Ω -> constrained(gridspace(Ω; ghosts = :boundary), robin_conormal))
+            Ω -> constrained(gridspace(Ω; ghosts = :boundary), ghost_conormal2))
     end
 
     @testset "2D named facets, ∂ₙₙ, Dirichlet relation" begin
@@ -212,10 +109,10 @@ end
     end
 
     @testset "Load with d = 0 refills, CpuThreaded" begin
-        rel = u -> map(F -> F => ∂ₙ(u; K) => 0.0, (:xmin, :xmax, :ymin, :ymax))
+        rel = u -> map(F -> F => ∂ₙ(u; K = GHOST_K) => 0.0, (:xmin, :xmax, :ymin, :ymax))
         b = map((CpuSerial(), CpuThreaded())) do pol
             C = constrained(gridspace(ghost_mesh(pol, (9, 11)); ghosts = :boundary), rel)
-            l = form(C, source)
+            l = form(C, curve_source)
             b = assemble(l)
             fill!(b, 0.0)
             assemble!(b, l)
@@ -247,7 +144,7 @@ end
     end
 
     @testset "Repeated threaded runs: the same bits" begin
-        space = Ω -> constrained(gridspace(Ω; ghosts = :boundary), robin_conormal)
+        space = Ω -> constrained(gridspace(Ω; ghosts = :boundary), ghost_conormal2)
         r0 = solve_by(CpuThreaded(), (30, 32), space)
         for _ in 1:3
             r = solve_by(CpuThreaded(), (30, 32), space)
@@ -273,8 +170,8 @@ end
 
     @testset "Every band count covers every entry once" begin
         C = constrained(gridspace(ghost_mesh(CpuSerial(), (9, 11)); ghosts = :boundary),
-            robin_conormal)
-        a, l = form(C, C, laplacian), form(C, source)
+            ghost_conormal2)
+        a, l = form(C, C, curve_laplacian), form(C, curve_source)
         A, F = assemble(a, l)
         E, d = Bramble.closure(C)
         u = collect(range(-1.0, 2.0; length = Bramble.ndofs(C)))
@@ -298,8 +195,8 @@ end
 
     @testset "assemble_parallel! names assemble!" begin
         C = constrained(gridspace(ghost_mesh(CpuThreaded(), (6, 7)); ghosts = :boundary),
-            robin_conormal)
-        a, l = form(C, C, laplacian), form(C, source)
+            ghost_conormal2)
+        a, l = form(C, C, curve_laplacian), form(C, curve_source)
         A = assemble(a)
         @test_throws ArgumentError Bramble.assemble_parallel!(A, a)
         err = try

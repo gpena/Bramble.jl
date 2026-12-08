@@ -22,20 +22,12 @@ using Random
 using SparseArrays: SparseMatrixCSC
 using Bramble
 import Bramble
-using Bramble: polygon_spaces, Dcₓ, Dcᵧ, D₋ₓ, D₋ᵧ, inner₊ₓ, inner₊ᵧ
+using Bramble: polygon_spaces
+using ..TestUtils: BOX_DISK, disk, ellipse, fg_exterior_reads, fg_hand_norms, fg_library_classes,
+                   fg_library_system, fg_lines
 
 isdefined(Main, :FGOracle) || Base.include(Main, joinpath(@__DIR__, "FGOracle.jl"))
 const O = Main.FGOracle
-
-const BOX = interval(-1.25, 1.25) × interval(-1.25, 1.25)
-
-disk(p) = hypot(p[1], p[2]) - 1
-
-# The ellipse of semi-axes 1 and 0.6, its major axis at angle θ.
-function ellipse(θ)
-    c, s = cos(θ), sin(θ)
-    return p -> (c * p[1] + s * p[2])^2 + ((-s * p[1] + c * p[2]) / 0.6)^2 - 1
-end
 
 a_var(x) = 1 + 0.3 * x[1] * x[2]
 c_var(x) = 2 + sin(x[1]) * x[2]
@@ -45,8 +37,7 @@ q_var(x) = 1 + x[1]^2
 f5(x) = 1 + x[1]^2 * x[2]^3 - x[1]^5 + 2 * x[2]^4
 g_var(x) = exp(x[1]) * sin(x[2]) + x[1]^3 * x[2]
 
-levelset_mesh(φ, n, unif) = mesh(domain(BOX, :D => levelset(φ)), (n, n), unif)
-lines(Ωₕ) = (collect(points(Ωₕ(1))), collect(points(Ωₕ(2))))
+levelset_mesh(φ, n, unif) = mesh(domain(BOX_DISK, :D => levelset(φ)), (n, n), unif)
 
 # |φ| / |∇φ| at p, the gradient by central differences.
 function distance(φ, p)
@@ -68,62 +59,17 @@ function phi_classes(φ, xs, ys, Γ, tol)
     return cls
 end
 
-# The library's labels in the oracle's encoding.
-function library_classes(Ωₕ)
-    xs, ys = lines(Ωₕ)
-    cls = fill(-1, length(xs), length(ys))
-    cls[reshape(Bramble.index_in_marker(Ωₕ, :D), size(cls))] .= 1
-    cls[reshape(Bramble.index_in_marker(Ωₕ, :D_boundary), size(cls))] .= 0
-    return cls
-end
-
-# Exterior diagonal reads of interior nodes, and the nodes read by more than one.
-function exterior_reads(cls)
-    reads = Dict{CartesianIndex{2}, Int}()
-    for k in findall(==(1), cls), s in ((1, 1), (1, -1), (-1, 1), (-1, -1))
-
-        p = k + CartesianIndex(s)
-        cls[p] == -1 && (reads[p] = get(reads, p, 0) + 1)
-    end
-    return sum(values(reads); init = 0), count(>(1), values(reads))
-end
-
-# The library's system: a and c at the midpoint of the edge behind each node, b, d and q at
-# the nodes; `b === nothing` drops the mixed term, `d` and `q` likewise.
-function library_system(Ωₕ, a, b, c, f, g; d = nothing, q = nothing)
-    U, W = polygon_spaces(Ωₕ, :D, g)
-    S = Bramble.padded_space(U)
-    xs, ys = lines(Ωₕ)
-    behind(x, j) = (x[max(j - 1, 1)] + x[j]) / 2
-    aₕ, cₕ = element(S), element(S)
-    aₕ .= vec([a((behind(xs, j), ys[l])) for j in eachindex(xs), l in eachindex(ys)])
-    cₕ .= vec([c((xs[j], behind(ys, l))) for j in eachindex(xs), l in eachindex(ys)])
-    bₕ = b === nothing ? nothing : Rₕ(S, b)
-    dₕ = d === nothing ? nothing : Rₕ(S, d)
-    qₕ = q === nothing ? nothing : Rₕ(S, q)
-    function bilinear(w, v)
-        t = inner₊ₓ(aₕ * D₋ₓ(w), D₋ₓ(v)) + inner₊ᵧ(cₕ * D₋ᵧ(w), D₋ᵧ(v))
-        bₕ === nothing || (t += innerₕ(-1.0 * Dcₓ(bₕ * Dcᵧ(w)) - Dcᵧ(bₕ * Dcₓ(w)), v))
-        dₕ === nothing || (t += innerₕ(Dcₓ(dₕ * w), v))
-        qₕ === nothing || (t += innerₕ(qₕ * w, v))
-        return t
-    end
-    fₕ = avgₕ(S, f)
-    A, F = assemble(form(U, W, bilinear), form(W, v -> innerₕ(fₕ, v)))
-    return SparseMatrixCSC(A), collect(F)
-end
-
 relerr(x, y) = maximum(abs, x - y) / maximum(abs, y)
 
 # The oracle on the library's grid, its labels from φ, both systems with the library's rows
 # divided by the dual-cell area, and the zero-exterior oracle.
 function compare(Ωₕ, cls, a, b, c, f, g; d = nothing, q = nothing)
-    xs, ys = lines(Ωₕ)
-    A, F = library_system(Ωₕ, a, b, c, f, g; d = d, q = q)
+    xs, ys = fg_lines(Ωₕ)
+    A, F = fg_library_system(Ωₕ, :D, a, b, c, f, g; d = d, q = q, matrix = SparseMatrixCSC)
     Aoracle, Foracle, int = O.fg_system(xs, ys, cls, a, b, c, f, g; d = d, q = q)
     Az = O.fg_system(xs, ys, cls, a, b, c, f, g; d = d, q = q, exterior = :zero)[1]
     ar = O.dual_areas(xs, ys, int)
-    return (; A = A ./ ar, F = F ./ ar, Aoracle, Foracle, Az, reads = exterior_reads(cls),
+    return (; A = A ./ ar, F = F ./ ar, Aoracle, Foracle, Az, reads = fg_exterior_reads(cls),
         xs, ys, int)
 end
 
@@ -134,31 +80,10 @@ const CASES = (("disk", disk, h -> 1e-12), ("ellipse 30°", ellipse(π / 6), h -
 
 # The oracle's labels on the mesh, the vertices at the bound `tol(h)` of φ = 0.
 function mesh_classes(φ, Ωₕ, tol)
-    xs, ys = lines(Ωₕ)
+    xs, ys = fg_lines(Ωₕ)
     Γ = findall(reshape(Bramble.index_in_marker(Ωₕ, :D_boundary), length(xs), length(ys)))
     h = max(maximum(diff(xs)), maximum(diff(ys)))
     return phi_classes(φ, xs, ys, Γ, tol(h))
-end
-
-# The norms on Ω̄ₕ of #879 by hand, as in polygon_oracle.jl: the values `v` at the interior
-# nodes `int`, 0 on Γ and outside; dual-cell areas for the L² norm, and for the H¹
-# seminorm the grid edges with both ends in Ω̄ (`cls ≥ 0`).
-function hand_norms(xs, ys, cls, int, v)
-    V = zeros(length(xs), length(ys))
-    V[int] .= v
-    half(z, j) = ((j < length(z) ? z[j + 1] : z[j]) - (j > 1 ? z[j - 1] : z[j])) / 2
-    s = 0.0
-    for l in eachindex(ys), j in 1:(length(xs) - 1)
-
-        cls[j, l] >= 0 && cls[j + 1, l] >= 0 || continue
-        s += half(ys, l) * (V[j + 1, l] - V[j, l])^2 / (xs[j + 1] - xs[j])
-    end
-    for l in 1:(length(ys) - 1), j in eachindex(xs)
-
-        cls[j, l] >= 0 && cls[j, l + 1] >= 0 || continue
-        s += half(xs, j) * (V[j, l + 1] - V[j, l])^2 / (ys[l + 1] - ys[l])
-    end
-    return sqrt(sum(O.dual_areas(xs, ys, int) .* v .^ 2)), sqrt(s), maximum(abs, v)
 end
 
 @testset "Level-set spaces against the F&G oracle" begin
@@ -168,15 +93,15 @@ end
         Random.seed!(1)
         Ωₕ = levelset_mesh(disk, 20, (false, false))
         cls = mesh_classes(disk, Ωₕ, h -> 1e-12)
-        @test cls == library_classes(Ωₕ)
-        xs, ys = lines(Ωₕ)
+        @test cls == fg_library_classes(Ωₕ, :D)
+        xs, ys = fg_lines(Ωₕ)
         C = CartesianIndices(cls)
         int = findall(==(1), vec(cls))
         uq(x) = x[1]^2 + x[2]^2 + x[1] + 2 * x[2]
         U, W = polygon_spaces(Ωₕ, :D, uq)
         r = Rₕ(U, g_var)
         @test parent(r) == [g_var((xs[C[k][1]], ys[C[k][2]])) for k in int]
-        n, s, m = hand_norms(xs, ys, cls, int, parent(r))
+        n, s, m = fg_hand_norms(xs, ys, cls, int, parent(r))
         @test normₕ(r) ≈ n rtol = 1e-13
         @test snorm₁ₕ(r) ≈ s rtol = 1e-13
         @test norm₁ₕ(r) ≈ hypot(n, s) rtol = 1e-13
@@ -197,7 +122,7 @@ end
         Random.seed!(seed)
         Ωₕ = levelset_mesh(φ, n, (false, false))
         cls = mesh_classes(φ, Ωₕ, tol)
-        @test cls == library_classes(Ωₕ)
+        @test cls == fg_library_classes(Ωₕ, :D)
         r = compare(Ωₕ, cls, a_var, b_var, c_var, f5, g_var; d = d_var, q = q_var)
         @test size(r.A, 1) == count(==(1), cls)
         @test relerr(r.A, r.Aoracle) < 1e-12
@@ -215,7 +140,7 @@ end
         Random.seed!(3)
         Ωₕ = levelset_mesh(ellipse(π / 6), 30, (false, false))
         cls = mesh_classes(ellipse(π / 6), Ωₕ, h -> h^2 / 4)
-        @test cls == library_classes(Ωₕ)
+        @test cls == fg_library_classes(Ωₕ, :D)
         zero_(x) = 0.0
         one_(x) = 1.0
         r = compare(Ωₕ, cls, one_, zero_, one_, f5, g_var)

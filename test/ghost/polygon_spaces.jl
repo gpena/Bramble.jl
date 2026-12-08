@@ -22,65 +22,30 @@ using LinearSolve: KrylovJL_GMRES, solve
 using Kronecker: Kronecker
 using ForwardDiff: ForwardDiff
 
-using ..TestUtils: _Const
+using ..TestUtils: FIG1, FIG1_BOX, VNOTCH, VNOTCH_BOX, _Const, ghost_mixed, ghost_uq, marker_labels,
+                   reduced_oracle
 
-# Figure 1 of the paper, its three oblique edges of slope ±1 apart; the V-notch, a reflex
-# vertex at (1, 2) between two oblique edges; an L without oblique edges.
-const FIG1 = [(0.0, 2.0), (2.0, 0.0), (4.0, 0.0), (6.0, 2.0), (6.0, 3.0), (4.0, 3.0),
-    (4.0, 5.0), (2.0, 5.0), (0.0, 3.0)]
-const VNOTCH = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0), (0.0, 3.0), (1.0, 2.0),
-    (0.0, 1.0)]
+# The shared oracle (`reduced_oracle`, `substitute`) is a hand-written loop independent of
+# Bramble's closure, so a bug in it would pass all four polygon and level-set files.
+
+# An L without oblique edges.
 const LSHAPE = [(1.0, 1.0), (5.0, 1.0), (5.0, 3.0), (3.0, 3.0), (3.0, 5.0), (1.0, 5.0)]
 
 polygon_mesh(V, box, n, unif) = mesh(domain(box, :P => polygon(V)), n, unif)
-fig1_mesh(n, unif) = polygon_mesh(FIG1, interval(0.0, 6.0) × interval(0.0, 5.0), n, unif)
-vnotch_mesh(n, unif) = polygon_mesh(VNOTCH, interval(0.0, 4.0) × interval(0.0, 4.0), n,
-    unif)
-
-# Separable-additive (u_xy = 0), so (3.2) is exact, with −Δu = −4.
-uq(x) = x[1]^2 + x[2]^2 + x[1] + 2x[2]
-mixed(w) = Dcₓ(Dcᵧ(w)) + Dcᵧ(Dcₓ(w))
-
-labels(Ωₕ) = (Bramble.index_in_marker(Ωₕ, :P), Bramble.index_in_marker(Ωₕ, :P_boundary))
-
-# The reduced system from the plain space's matrix and load, sharing no closure code: rows
-# and columns of the interior nodes, the boundary columns times `g` to the load, and each
-# exterior column `p = i + (sx, sy)` of row `i` as `+1` on `i + (sx, 0)` and `i + (0, sy)`
-# and `−1` on `i`; any other exterior read is an error.
-function oracle(Ωₕ, f_a, f_l, g)
-    Wp = gridspace(Ωₕ)
-    Ap = Matrix(assemble(form(Wp, Wp, f_a)))
-    Fp = assemble(form(Wp, f_l))
-    I, Γ = labels(Ωₕ)
-    car = CartesianIndices(Bramble.npoints(Ωₕ, Tuple))
-    lin = LinearIndices(car)
-    gv = [Γ[k] ? g(Bramble.point(Ωₕ, car[k])) : 0.0 for k in eachindex(I)]
-    B = copy(Ap)
-    for i in findall(I), p in findall(.!(I .| Γ))
-
-        a = Ap[i, p]
-        iszero(a) && continue
-        sx, sy = Tuple(car[p] - car[i])
-        @assert abs(sx) == 1 && abs(sy) == 1
-        B[i, p] = 0
-        B[i, lin[car[i] + CartesianIndex(sx, 0)]] += a
-        B[i, lin[car[i] + CartesianIndex(0, sy)]] += a
-        B[i, i] -= a
-    end
-    return B[I, I], Fp[I] .- B[I, Γ] * gv[Γ]
-end
+fig1_mesh(n, unif) = polygon_mesh(FIG1, FIG1_BOX, n, unif)
+vnotch_mesh(n, unif) = polygon_mesh(VNOTCH, VNOTCH_BOX, n, unif)
 
 @testset "Polygon spaces (#202, #204)" begin
     @testset "Figure 1: exact for quadratics" begin
         Random.seed!(2)
         Ωₕ = fig1_mesh((10, 9), (false, false))
-        U, W = polygon_spaces(Ωₕ, :P, uq)
-        I, Γ = labels(Ωₕ)
-        f_a = (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.4 * mixed(w), v)
+        U, W = polygon_spaces(Ωₕ, :P, ghost_uq)
+        I, Γ = marker_labels(Ωₕ, :P)
+        f_a = (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.4 * ghost_mixed(w), v)
         A, F = assemble(form(U, W, f_a), form(W, v -> innerₕ(_Const(-4.0), v)))
         @test size(A) == (count(I), count(I))
         uh = lift(U, A \ F).data
-        uex = Rₕ(gridspace(Ωₕ), uq).data
+        uex = Rₕ(gridspace(Ωₕ), ghost_uq).data
         @test maximum(abs, uh[I] .- uex[I]) < 1e-9
         @test uh[Γ] == uex[Γ]
         X = .!(I .| Γ)
@@ -95,13 +60,13 @@ end
     @testset "rows match the plain-matrix oracle" begin
         Random.seed!(5)
         for (Ωₕ, f_a) in (
-            (fig1_mesh((9, 8), (false, false)), (w, v) -> innerₕ(-1.0 * Δₕ(w) - mixed(w), v)),
-            (vnotch_mesh((5, 5), (true, true)), (w, v) -> innerₕ(-1.0 * mixed(w), v)))
+            (fig1_mesh((9, 8), (false, false)), (w, v) -> innerₕ(-1.0 * Δₕ(w) - ghost_mixed(w), v)),
+            (vnotch_mesh((5, 5), (true, true)), (w, v) -> innerₕ(-1.0 * ghost_mixed(w), v)))
             g(x) = 1 + x[1] - 2x[2] + x[1] * x[2]
             f_l = v -> innerₕ(x -> sin(x[1]) + x[2], v)
             U, W = polygon_spaces(Ωₕ, :P, g)
             A, F = assemble(form(U, W, f_a), form(W, f_l))
-            Aoracle, Foracle = oracle(Ωₕ, f_a, f_l, g)
+            Aoracle, Foracle = reduced_oracle(Ωₕ, :P, f_a, f_l, g)
             @test maximum(abs, Matrix(A) .- Aoracle) < 1e-12 * maximum(abs, Aoracle)
             @test maximum(abs, F .- Foracle) < 1e-12 * maximum(abs, Foracle)
         end
@@ -111,7 +76,7 @@ end
         Random.seed!(3)
         Ωₕ = fig1_mesh((8, 7), (false, false))
         U, W = polygon_spaces(Ωₕ, :P, _Const(0.0))
-        I, _ = labels(Ωₕ)
+        I, _ = marker_labels(Ωₕ, :P)
         keep = findall(I)
         for k in (1, 7, length(keep))
             e = zeros(length(keep))
@@ -125,9 +90,9 @@ end
     @testset "(3.2) at every extended node" begin
         Random.seed!(4)
         Ωₕ = fig1_mesh((9, 9), (false, false))
-        U, _ = polygon_spaces(Ωₕ, :P, uq)
-        I, Γ = labels(Ωₕ)
-        uex = Rₕ(gridspace(Ωₕ), uq).data
+        U, _ = polygon_spaces(Ωₕ, :P, ghost_uq)
+        I, Γ = marker_labels(Ωₕ, :P)
+        uex = Rₕ(gridspace(Ωₕ), ghost_uq).data
         z = rand(Xoshiro(1), count(I))
         uz = lift(U, z).data
         car = CartesianIndices(Bramble.npoints(Ωₕ, Tuple))
@@ -154,8 +119,8 @@ end
     @testset "innerₕ weight is the dual-cell area" begin
         Random.seed!(6)
         Ωₕ = fig1_mesh((9, 8), (false, false))
-        U, W = polygon_spaces(Ωₕ, :P, uq)
-        I, _ = labels(Ωₕ)
+        U, W = polygon_spaces(Ωₕ, :P, ghost_uq)
+        I, _ = marker_labels(Ωₕ, :P)
         n = Bramble.npoints(Ωₕ, Tuple)
         xs = [Bramble.point(Ωₕ, (i, 1))[1] for i in 1:n[1]]
         ys = [Bramble.point(Ωₕ, (1, j))[2] for j in 1:n[2]]
@@ -171,13 +136,13 @@ end
         Random.seed!(7)
         Ωₕ = polygon_mesh(LSHAPE, interval(0.0, 6.0) × interval(0.0, 6.0), (9, 9),
             (false, false))
-        U, W = polygon_spaces(Ωₕ, :P, uq)
-        I, Γ = labels(Ωₕ)
+        U, W = polygon_spaces(Ωₕ, :P, ghost_uq)
+        I, Γ = marker_labels(Ωₕ, :P)
         @test !any(U.rows.extended)
         A, F = assemble(form(U, W, (w, v) -> innerₕ(-1.0 * Δₕ(w), v)),
             form(W, v -> innerₕ(_Const(-4.0), v)))
         uh = lift(U, A \ F).data
-        @test maximum(abs, uh[I] .- Rₕ(gridspace(Ωₕ), uq).data[I]) < 1e-10
+        @test maximum(abs, uh[I] .- Rₕ(gridspace(Ωₕ), ghost_uq).data[I]) < 1e-10
         @test all(iszero, uh[.!(I .| Γ)])
     end
 
@@ -185,7 +150,7 @@ end
         Ωₕ = vnotch_mesh((5, 5), (true, true))
         g(x) = x[1]^2 + x[2]^2
         U, W = polygon_spaces(Ωₕ, :P, g)
-        I, _ = labels(Ωₕ)
+        I, _ = marker_labels(Ωₕ, :P)
         @test findall(U.rows.conflict) == [LinearIndices((5, 5))[1, 3]]
         uex = Rₕ(gridspace(Ωₕ), g).data[I]
         l = form(W, v -> innerₕ(_Const(-4.0), v))
@@ -193,20 +158,20 @@ end
         @test maximum(abs, A \ F .- uex) < 1e-12
         # Reader rows by hand: interior nodes 1 = (1, 1) and 6 = (1, 3) both read (0, 2).
         U0, W0 = polygon_spaces(Ωₕ, :P, _Const(0.0))
-        AM, _ = assemble(form(U0, W0, (w, v) -> innerₕ(mixed(w), v)),
+        AM, _ = assemble(form(U0, W0, (w, v) -> innerₕ(ghost_mixed(w), v)),
             form(W0, v -> innerₕ(_Const(0.0), v)))
         @test AM[1, 1] ≈ 0.5 && AM[6, 6] ≈ -0.5
         @test AM[1, 4] ≈ 0.5 && AM[6, 4] ≈ -0.5
         @test AM[6, 1] == 0 && AM[1, 6] == 0
-        AX, FX = assemble(form(U, W, (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.5 * mixed(w), v)), l)
+        AX, FX = assemble(form(U, W, (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.5 * ghost_mixed(w), v)), l)
         @test maximum(abs, AX \ FX .- uex) < 1e-12
     end
 
     @testset "V-notch: variable b, random grid" begin
         Random.seed!(11)
         Ωₕ = vnotch_mesh((7, 6), (false, false))
-        U, W = polygon_spaces(Ωₕ, :P, uq)
-        I, _ = labels(Ωₕ)
+        U, W = polygon_spaces(Ωₕ, :P, ghost_uq)
+        I, _ = marker_labels(Ωₕ, :P)
         @test count(U.rows.conflict) > 0
         bₕ = Rₕ(Bramble.padded_space(U), x -> 0.3 + 0.1 * x[1] * x[2])
         f_a = (w, v) -> innerₕ(-1.0 * Δₕ(w) - Dcₓ(bₕ * Dcᵧ(w)) - Dcᵧ(bₕ * Dcₓ(w)), v)
@@ -215,20 +180,20 @@ end
         f_p = (w, v) -> innerₕ(-1.0 * Δₕ(w) - Dcₓ(bp * Dcᵧ(w)) - Dcᵧ(bp * Dcₓ(w)), v)
         f_l = v -> innerₕ(x -> -4.0 + x[1], v)
         A, F = assemble(form(U, W, f_a), form(W, f_l))
-        Aoracle, Foracle = oracle(Ωₕ, f_p, f_l, uq)
+        Aoracle, Foracle = reduced_oracle(Ωₕ, :P, f_p, f_l, ghost_uq)
         @test maximum(abs, Matrix(A) .- Aoracle) < 1e-12 * maximum(abs, Aoracle)
         @test maximum(abs, F .- Foracle) < 1e-12 * maximum(abs, Foracle)
         # Constant b: exact for the separable quadratic.
-        A2, F2 = assemble(form(U, W, (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.5 * mixed(w), v)),
+        A2, F2 = assemble(form(U, W, (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.5 * ghost_mixed(w), v)),
             form(W, v -> innerₕ(_Const(-4.0), v)))
-        @test maximum(abs, A2 \ F2 .- Rₕ(gridspace(Ωₕ), uq).data[I]) < 1e-10
+        @test maximum(abs, A2 \ F2 .- Rₕ(gridspace(Ωₕ), ghost_uq).data[I]) < 1e-10
     end
 
     @testset "warm assemble! allocates nothing" begin
         Random.seed!(12)
         Ωₕ = vnotch_mesh((7, 6), (false, false))
-        U, W = polygon_spaces(Ωₕ, :P, uq)
-        a = form(U, W, (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.5 * mixed(w), v))
+        U, W = polygon_spaces(Ωₕ, :P, ghost_uq)
+        a = form(U, W, (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.5 * ghost_mixed(w), v))
         l = form(W, v -> innerₕ(_Const(-4.0), v))
         A, F = assemble(a, l)
         assemble!(A, F, a, l)
@@ -288,14 +253,14 @@ end
 
     @testset "refusals" begin
         Random.seed!(2)
-        Ω = domain(interval(0.0, 6.0) × interval(0.0, 5.0), :P => polygon(FIG1))
+        Ω = domain(FIG1_BOX, :P => polygon(FIG1))
         Ωₕ = mesh(Ω, (10, 9), (false, false))
-        U, W = polygon_spaces(Ωₕ, :P, uq)
+        U, W = polygon_spaces(Ωₕ, :P, ghost_uq)
         l = form(W, v -> innerₕ(_Const(-4.0), v))
         # Dcₓ(Dcₓ(u)) reads two nodes along x, beyond the scheme's stencil.
         @test_throws ArgumentError form(U, W, (w, v) -> innerₕ(Dcₓ(Dcₓ(w)), v))
         @test_throws ArgumentError assemble(form(U, W, (w, v) -> innerₕ(-1.0 * Δₕ(w), v)),
-            l; dirichlet = (:P_boundary => uq,))
+            l; dirichlet = (:P_boundary => ghost_uq,))
         e = @test_throws ArgumentError form(U, W,
             (w, v) -> innerₕ(w, v) + 2.0 * innerₕ(_Const(1.0), w) * innerₕ(_Const(1.0), v))
         @test occursin("RankOneUpdate", e.value.msg) && occursin("without it", e.value.msg)
@@ -305,11 +270,11 @@ end
         yf = collect(0.0:5.0)
         yf[2] = 1.3
         Bramble.change_points!(Mf, markers(Ω), (collect(0.0:6.0), yf))
-        @test_throws ArgumentError polygon_spaces(Mf, :P, uq)
+        @test_throws ArgumentError polygon_spaces(Mf, :P, ghost_uq)
         M1 = polygon_mesh([(1.0, 1.0), (2.0, 1.0), (2.0, 2.0), (1.0, 2.0)],
             interval(0.0, 3.0) × interval(0.0, 3.0), (4, 4), (true, true))
-        @test_throws ArgumentError polygon_spaces(M1, :P, uq)
-        @test_throws ArgumentError polygon_spaces(Ωₕ, :Q, uq)
+        @test_throws ArgumentError polygon_spaces(M1, :P, ghost_uq)
+        @test_throws ArgumentError polygon_spaces(Ωₕ, :Q, ghost_uq)
     end
 
     @testset "vertex within the merge tolerance" begin
@@ -319,12 +284,12 @@ end
         V = [(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (1 + δ, 1.0), (1 + δ, 2.0), (2.0, 3.0),
             (1.0, 3.0), (0.0, 2.0)]
         Ωₕ = polygon_mesh(V, interval(0.0, 3.0) × interval(0.0, 3.0), (7, 7), (true, true))
-        U, W = polygon_spaces(Ωₕ, :P, uq)
+        U, W = polygon_spaces(Ωₕ, :P, ghost_uq)
         @test Bramble.ndofs(U) > 0
-        I, _ = labels(Ωₕ)
-        A, F = assemble(form(U, W, (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.5 * mixed(w), v)),
+        I, _ = marker_labels(Ωₕ, :P)
+        A, F = assemble(form(U, W, (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.5 * ghost_mixed(w), v)),
             form(W, v -> innerₕ(_Const(-4.0), v)))
-        @test maximum(abs, A \ F .- Rₕ(gridspace(Ωₕ), uq).data[I]) < 1e-8
+        @test maximum(abs, A \ F .- Rₕ(gridspace(Ωₕ), ghost_uq).data[I]) < 1e-8
     end
 
     @testset "test space as trial side" begin
@@ -332,7 +297,7 @@ end
         # boundary nodes reads them as 0, the trial space with g = 0.
         Ωₕ = fig1_mesh((7, 6), (true, true))
         U0, W = polygon_spaces(Ωₕ, :P, _Const(0.0))
-        @test_throws ArgumentError form(W, W, (w, v) -> innerₕ(-1.0 * Δₕ(w) - mixed(w), v))
+        @test_throws ArgumentError form(W, W, (w, v) -> innerₕ(-1.0 * Δₕ(w) - ghost_mixed(w), v))
         f_a = (w, v) -> innerₕ(-1.0 * Δₕ(w), v)
         @test assemble(form(W, W, f_a)) == assemble(form(U0, W, f_a))
     end
@@ -340,15 +305,15 @@ end
     @testset "composites of polygon spaces" begin
         Random.seed!(2)
         # Each block equals the scalar form of its pair of components, the cross block
-        # `mixed(u(1))` tested against `v(2)` (the V-notch's conflict node among them) too:
+        # `ghost_mixed(u(1))` tested against `v(2)` (the V-notch's conflict node among them) too:
         # a conflict move's columns are nodes of the trial component's block.
-        f11 = (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.5 * mixed(w), v)
-        f21 = (w, v) -> innerₕ(mixed(w), v)
+        f11 = (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.5 * ghost_mixed(w), v)
+        f21 = (w, v) -> innerₕ(ghost_mixed(w), v)
         f22 = (w, v) -> innerₕ(-1.0 * Δₕ(w), v)
         fc = (w, v) -> f11(w[1], v[1]) + f21(w[1], v[2]) + f22(w[2], v[2])
         for (Ωₕ, conflict) in ((fig1_mesh((10, 9), (false, false)), false),
             (vnotch_mesh((5, 5), (true, true)), true))
-            U, W = polygon_spaces(Ωₕ, :P, uq)
+            U, W = polygon_spaces(Ωₕ, :P, ghost_uq)
             n = Bramble.ndofs(U)
             A = assemble(form(U × U, W × W, fc))
             B11, B21, B22 = (assemble(form(U, W, f)) for f in (f11, f21, f22))
@@ -384,7 +349,7 @@ end
             # `dirichlet` keeps its message per component.
             l = form(W × W, v -> innerₕ(_Const(1.0), v[1]) + innerₕ(_Const(1.0), v[2]))
             @test_throws ArgumentError assemble(form(U × U, W × W, f_a), l;
-                dirichlet = (:P_boundary => uq,))
+                dirichlet = (:P_boundary => ghost_uq,))
         end
     end
 
@@ -392,9 +357,9 @@ end
         rng = Xoshiro(13)
         Random.seed!(2)
         Ωₕ = fig1_mesh((10, 9), (false, false))
-        U, W = polygon_spaces(Ωₕ, :P, uq)
+        U, W = polygon_spaces(Ωₕ, :P, ghost_uq)
         @test !any(U.rows.conflict)
-        a = form(U, W, (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.4 * mixed(w), v))
+        a = form(U, W, (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.4 * ghost_mixed(w), v))
         l = form(W, v -> innerₕ(_Const(-4.0), v))
         A = assemble(a)
         x, y = rand(rng, size(A, 2)), rand(rng, size(A, 1))
@@ -407,7 +372,7 @@ end
         # On the V-notch the matrix-free product would miss the substitution of the conflict
         # node a mixed form reads; a form that does not read it applies.
         UN, WN = polygon_spaces(vnotch_mesh((5, 5), (true, true)), :P, _Const(0.0))
-        am = form(UN, WN, (w, v) -> innerₕ(mixed(w), v))
+        am = form(UN, WN, (w, v) -> innerₕ(ghost_mixed(w), v))
         @test_throws ArgumentError Bramble.matrix_free_operator(am)
         xm, ym = rand(rng, Bramble.ndofs(UN)), rand(rng, Bramble.ndofs(WN))
         @test_throws ArgumentError am(xm, ym)
@@ -423,14 +388,14 @@ end
     @testset "linear_problem and solve (#880)" begin
         Random.seed!(2)
         Ωₕ = fig1_mesh((10, 9), (false, false))
-        U, W = polygon_spaces(Ωₕ, :P, uq)
-        a = form(U, W, (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.4 * mixed(w), v))
+        U, W = polygon_spaces(Ωₕ, :P, ghost_uq)
+        a = form(U, W, (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.4 * ghost_mixed(w), v))
         l = form(W, v -> innerₕ(_Const(-4.0), v))
         A, F = assemble(a, l)
         prob = linear_problem(a, l)
         @test prob.A == A && prob.b == F
-        I, _ = labels(Ωₕ)
-        uex = Rₕ(gridspace(Ωₕ), uq).data[I]
+        I, _ = marker_labels(Ωₕ, :P)
+        uex = Rₕ(gridspace(Ωₕ), ghost_uq).data[I]
         @test maximum(abs, solve(prob).u .- uex) < 1e-9
         uₕ = solve(a, l)
         @test Bramble.space(uₕ) === U
@@ -442,7 +407,7 @@ end
     @testset "Kronecker, fdm, GMG refusals (#880)" begin
         Random.seed!(2)
         Ωₕ = fig1_mesh((10, 9), (false, false))
-        U, W = polygon_spaces(Ωₕ, :P, uq)
+        U, W = polygon_spaces(Ωₕ, :P, ghost_uq)
         a = form(U, W, (w, v) -> innerₕ(-1.0 * Δₕ(w), v))
         F = assemble(a, form(W, v -> innerₕ(_Const(-4.0), v)))[2]
         # The facet-ghost messages name relations per facet and `constrained`, neither of
@@ -466,7 +431,7 @@ end
         @test polygon_msg(e) && occursin("#846", e.value.msg)
         # The L's vertices lie on the odd lines of the 7² grid, off every line of the
         # coarse 4² grid, where `polygon_spaces` throws: the finest level is built first.
-        build(W0) = (S = polygon_spaces(mesh(W0), :P, uq);
+        build(W0) = (S = polygon_spaces(mesh(W0), :P, ghost_uq);
             form(S[1], S[2], (w, v) -> innerₕ(-1.0 * Δₕ(w), v)))
         for Ωg in (fig1_mesh((13, 11), (true, true)),
             polygon_mesh(LSHAPE, interval(0.0, 6.0) × interval(0.0, 6.0), (7, 7),

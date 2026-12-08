@@ -19,10 +19,10 @@ using LinearSolve: KrylovJL_GMRES, LinearProblem, solve
 using SciMLBase: ReturnCode
 using WriteVTK: WriteVTK
 
-const OCTAGON = [(1.0, 0.0), (3.0, 0.0), (4.0, 1.0), (4.0, 3.0), (3.0, 4.0), (1.0, 4.0),
-    (0.0, 3.0), (0.0, 1.0)]
-const FIG1 = [(0.0, 2.0), (2.0, 0.0), (4.0, 0.0), (6.0, 2.0), (6.0, 3.0), (4.0, 3.0),
-    (4.0, 5.0), (2.0, 5.0), (0.0, 3.0)]
+# The shared oracle (`reduced_oracle`, `substitute`) is a hand-written loop independent of
+# Bramble's closure, so a bug in it would pass all four polygon and level-set files.
+using ..TestUtils: BOX_DENTED, BOX_DISK, FIG1, FIG1_BOX, OCTAGON, disk, dented_egg, ghost_mixed, ghost_uq,
+                   levelset_mesh, marker_labels, reduced_oracle
 
 function polygon_mesh(V, box, n, seed)
     Random.seed!(seed)
@@ -32,46 +32,14 @@ function octagon_mesh(T = Float64)
     polygon_mesh([T.(v) for v in OCTAGON],
         interval(T(-1), T(5)) × interval(T(-1), T(5)), (19, 19), 2)
 end
-fig1_mesh() = polygon_mesh(FIG1, interval(0.0, 6.0) × interval(0.0, 5.0), (10, 9), 2)
+fig1_mesh() = polygon_mesh(FIG1, FIG1_BOX, (10, 9), 2)
 
 # (name, mesh), both jittered.
 const MESHES = (("octagon", octagon_mesh()), ("Figure 1", fig1_mesh()))
 
-# Separable-additive (u_xy = 0), so (3.2) is exact, with −Δu = −4.
-uq(x) = x[1]^2 + x[2]^2 + x[1] + 2x[2]
-mixed(w) = Dcₓ(Dcᵧ(w)) + Dcᵧ(Dcₓ(w))
 upwind(w, v) = innerₕ(-1.0 * Δₕ(w) + D₋ₓ(w) + D₋ᵧ(w), v)
 
-labels(Ωₕ) = (Bramble.index_in_marker(Ωₕ, :P), Bramble.index_in_marker(Ωₕ, :P_boundary))
-
 relerr(x, y) = norm(x - y) / norm(y)
-
-# The reduced system from the plain space's matrix and load, sharing no closure code: rows
-# and columns of the interior nodes, the boundary columns times `g` to the load, and each
-# exterior column `p = i + (sx, sy)` of row `i` as `+1` on `i + (sx, 0)` and `i + (0, sy)`
-# and `−1` on `i`; any other exterior read is an error.
-function oracle(Ωₕ, f_a, f_l, g)
-    Wp = gridspace(Ωₕ)
-    Ap = Matrix(assemble(form(Wp, Wp, f_a)))
-    Fp = assemble(form(Wp, f_l))
-    I, Γ = labels(Ωₕ)
-    car = CartesianIndices(Bramble.npoints(Ωₕ, Tuple))
-    lin = LinearIndices(car)
-    gv = [Γ[k] ? g(Bramble.point(Ωₕ, car[k])) : 0.0 for k in eachindex(I)]
-    B = copy(Ap)
-    for i in findall(I), p in findall(.!(I .| Γ))
-
-        a = Ap[i, p]
-        iszero(a) && continue
-        sx, sy = Tuple(car[p] - car[i])
-        @assert abs(sx) == 1 && abs(sy) == 1
-        B[i, p] = 0
-        B[i, lin[car[i] + CartesianIndex(sx, 0)]] += a
-        B[i, lin[car[i] + CartesianIndex(0, sy)]] += a
-        B[i, i] -= a
-    end
-    return B[I, I], Fp[I] .- B[I, Γ] * gv[Γ]
-end
 
 # The bilinear blend of `u` (one value per node) on the cell of `Ωₕ` holding `p`, by hand.
 function bilinear(Ωₕ, u, p)
@@ -89,7 +57,7 @@ apply(P, x) = ldiv!(similar(x), P, x)
 
 @testset "Polygon support (#882)" begin
     @testset "$name: oblique edges extend nodes" for (name, Ωₕ) in MESHES
-        U, _ = polygon_spaces(Ωₕ, :P, uq)
+        U, _ = polygon_spaces(Ωₕ, :P, ghost_uq)
         @test count(U.rows.extended) > 0
         @test !any(U.rows.conflict)
     end
@@ -100,14 +68,14 @@ apply(P, x) = ldiv!(similar(x), P, x)
         U, W = polygon_spaces(Ωₕ, :P, g)
         a = form(U, W, upwind)
         A, F = assemble(a, form(W, f_l))
-        Aoracle, Foracle = oracle(Ωₕ, upwind, f_l, g)
+        Aoracle, Foracle = reduced_oracle(Ωₕ, :P, upwind, f_l, g)
         @test maximum(abs, Matrix(A) .- Aoracle) < 1e-12 * maximum(abs, Aoracle)
         @test maximum(abs, F .- Foracle) < 1e-12 * maximum(abs, Foracle)
         # The scheme is exact for a linear u, for which D₋ₓ u + D₋ᵧ u = 1 − 2.
         ul(x) = 1 + x[1] - 2x[2]
         UL, WL = polygon_spaces(Ωₕ, :P, ul)
         AL, FL = assemble(form(UL, WL, upwind), form(WL, v -> innerₕ(x -> -1.0, v)))
-        I, _ = labels(Ωₕ)
+        I, _ = marker_labels(Ωₕ, :P)
         @test maximum(abs, AL \ FL .- Rₕ(gridspace(Ωₕ), ul).data[I]) < 1e-10
         x = rand(Xoshiro(1), size(A, 2))
         z = zeros(size(A, 1))
@@ -116,8 +84,8 @@ apply(P, x) = ldiv!(similar(x), P, x)
     end
 
     @testset "$name: ILU and AMG preconditioned GMRES" for (name, Ωₕ) in MESHES
-        U, W = polygon_spaces(Ωₕ, :P, uq)
-        a = form(U, W, (w, v) -> upwind(w, v) - 0.4 * innerₕ(mixed(w), v))
+        U, W = polygon_spaces(Ωₕ, :P, ghost_uq)
+        a = form(U, W, (w, v) -> upwind(w, v) - 0.4 * innerₕ(ghost_mixed(w), v))
         A, F = assemble(a, form(W, v -> innerₕ(x -> 1.0 + x[1], v)))
         u = A \ F
         x = rand(Xoshiro(2), size(A, 1))
@@ -140,15 +108,15 @@ apply(P, x) = ldiv!(similar(x), P, x)
     end
 
     @testset "$name: interpolate_at of lift(U, u)" for (name, Ωₕ) in MESHES
-        U, W = polygon_spaces(Ωₕ, :P, uq)
-        A, F = assemble(form(U, W, (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.4 * mixed(w), v)),
+        U, W = polygon_spaces(Ωₕ, :P, ghost_uq)
+        A, F = assemble(form(U, W, (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.4 * ghost_mixed(w), v)),
             form(W, v -> innerₕ(x -> -4.0, v)))
         uₕ = lift(U, A \ F)
         p = (2.03, 1.71)
-        I, _ = labels(Ωₕ)
+        I, _ = marker_labels(Ωₕ, :P)
         @test interpolate_at(uₕ, p) ≈ bilinear(Ωₕ, uₕ.data, p) rtol = 1e-12
         # The nodal values are the quadratic's, so the blend is the blend of its values.
-        uex = Rₕ(gridspace(Ωₕ), uq).data
+        uex = Rₕ(gridspace(Ωₕ), ghost_uq).data
         @test abs(interpolate_at(uₕ, p) - bilinear(Ωₕ, uex, p)) < 1e-9
         k = findfirst(I)
         @test interpolate_at(uₕ, Bramble.point(Ωₕ, CartesianIndices(
@@ -156,7 +124,7 @@ apply(P, x) = ldiv!(similar(x), P, x)
     end
 
     @testset "$name: export_vtk of lift(U, u)" for (name, Ωₕ) in MESHES
-        U, W = polygon_spaces(Ωₕ, :P, uq)
+        U, W = polygon_spaces(Ωₕ, :P, ghost_uq)
         A, F = assemble(form(U, W, (w, v) -> innerₕ(-1.0 * Δₕ(w), v)),
             form(W, v -> innerₕ(x -> -4.0, v)))
         uₕ = lift(U, A \ F)
@@ -201,7 +169,7 @@ apply(P, x) = ldiv!(similar(x), P, x)
     # #964, #1069: the grid function on Ω̄ₕ is one concrete type, a view on the stored
     # physical space, and the type of the same call on a plain ghost space of the mesh.
     @testset "$name: polygon element is inferred (#964)" for (name, Ωₕ) in MESHES
-        U, _ = polygon_spaces(Ωₕ, :P, uq)
+        U, _ = polygon_spaces(Ωₕ, :P, ghost_uq)
         uh = Rₕ(U, x -> 1 + x[1] * x[2])
         e = @inferred Bramble._physical_element(:snorm₁ₕ, uh)
         @test space(e) === U.physical
@@ -214,24 +182,24 @@ apply(P, x) = ldiv!(similar(x), P, x)
 
     @testset "Float32 keeps its eltype" begin
         Ωₕ = octagon_mesh(Float32)
-        U, W = polygon_spaces(Ωₕ, :P, uq)
-        A, F = assemble(form(U, W, (w, v) -> innerₕ(-1.0f0 * Δₕ(w) - 0.4f0 * mixed(w), v)),
+        U, W = polygon_spaces(Ωₕ, :P, ghost_uq)
+        A, F = assemble(form(U, W, (w, v) -> innerₕ(-1.0f0 * Δₕ(w) - 0.4f0 * ghost_mixed(w), v)),
             form(W, v -> innerₕ(x -> -4.0f0, v)))
         @test eltype(A) == Float32 && eltype(F) == Float32
         u = A \ F
         @test eltype(u) == Float32
         uₕ = lift(U, u)
         @test eltype(uₕ.data) == Float32
-        I, _ = labels(Ωₕ)
-        @test maximum(abs, u .- Rₕ(gridspace(Ωₕ), uq).data[I]) <= 1e-3
+        I, _ = marker_labels(Ωₕ, :P)
+        @test maximum(abs, u .- Rₕ(gridspace(Ωₕ), ghost_uq).data[I]) <= 1e-3
     end
 
     # #1007: the trial space keeps its interior index and the plain space of Ω̄ₕ, so the
     # norms rebuild neither. The index is the interior marker's nodes and also the one the
     # closure gives (an interior node's column of Eᵀ holds its degree of freedom alone).
     @testset "$name: stored interior index (#1007)" for (name, Ωₕ) in MESHES
-        U, _ = polygon_spaces(Ωₕ, :P, uq)
-        I, _ = labels(Ωₕ)
+        U, _ = polygon_spaces(Ωₕ, :P, ghost_uq)
+        I, _ = marker_labels(Ωₕ, :P)
         idx = Bramble._polygon_interior(U)
         @test idx == findall(I)
         Et = U.Et
@@ -256,27 +224,9 @@ apply(P, x) = ldiv!(similar(x), P, x)
     end
 end
 
-# #901: levelset_spaces.jl's meshes, with its builder.
-const BOX_DISK = interval(-1.25, 1.25) × interval(-1.25, 1.25)
-const BOX_EGG = interval(-1.35, 1.35) × interval(-1.35, 1.35)
-
-disk(p) = hypot(p[1], p[2]) - 1
-
-# r = 1 + 0.12 cos θ + 0.05 cos 2θ − 0.06 exp(−(Δθ/0.25)²), Δθ the angle to the
-# diagonal direction 3π/4 (wrapped), the whole curve rotated by 10°.
-function dented_egg(p)
-    θ = atan(p[2], p[1]) - deg2rad(10)
-    Δ = mod(θ - 3π / 4 + π, 2π) - π
-    return hypot(p[1], p[2]) - (1 + 0.12 * cos(θ) + 0.05 * cos(2θ) - 0.06 * exp(-(Δ / 0.25)^2))
-end
-
-function levelset_mesh(φ, box, n, seed)
-    Random.seed!(seed)
-    return mesh(domain(box, :D => levelset(φ)), (n, n), (false, false))
-end
-
+# #901: levelset_spaces.jl's meshes.
 const LEVELSET_MESHES = (("disk", levelset_mesh(disk, BOX_DISK, 20, 2)),
-    ("dented egg", levelset_mesh(dented_egg, BOX_EGG, 40, 3)))
+    ("dented egg", levelset_mesh(dented_egg(deg2rad(10)), BOX_DENTED, 40, 3)))
 
 @testset "Level-set support (#901)" begin
     @testset "$name: test space as trial side" for (name, Ωₕ) in LEVELSET_MESHES
@@ -284,7 +234,7 @@ const LEVELSET_MESHES = (("disk", levelset_mesh(disk, BOX_DISK, 20, 2)),
         # boundary nodes reads them as 0, the trial space with g = 0.
         U0, W = polygon_spaces(Ωₕ, :D, x -> 0.0)
         @test count(U0.rows.extended) > 0
-        @test_throws ArgumentError form(W, W, (w, v) -> innerₕ(-1.0 * Δₕ(w) - mixed(w), v))
+        @test_throws ArgumentError form(W, W, (w, v) -> innerₕ(-1.0 * Δₕ(w) - ghost_mixed(w), v))
         f_a = (w, v) -> innerₕ(-1.0 * Δₕ(w), v)
         @test assemble(form(W, W, f_a)) == assemble(form(U0, W, f_a))
     end
