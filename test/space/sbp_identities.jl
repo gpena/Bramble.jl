@@ -6,9 +6,8 @@ using Bramble: Dcᵧ, Dc₂, Dcₓ, D₋ᵧ, D₋₂, D₋ₓ, Mᵧ, M₂, Mₓ,
 using Bramble: inner₊ₓ, set_points!
 # Internal since v3.0 (gpena/Bramble.jl#211): defined and documented, not exported.
 import Bramble: M₊ₓ
-using Random
 using Supposition
-using ..TestUtils: WITH_SLOW_TESTS, WITH_3D_TESTS
+using ..TestUtils: FIELD_VAL_KW, POSITIVE_H_KW, WITH_SLOW_TESTS, WITH_3D_TESTS, seeded_mesh
 using ..TestUtils: _nonuniform_points, _zero_boundary!
 
 # Discrete integration by parts for the centered divergence.
@@ -61,8 +60,7 @@ using ..TestUtils: _nonuniform_points, _zero_boundary!
         for (lbl, unif) in (("uniform", true), ("random", false)), n in (11, 51, 201)
 
             @testset "$lbl, $n points" begin
-                Random.seed!(20260913)
-                Ωₕ = mesh(domain(interval(0.0, 1.0)), n, unif)
+                Ωₕ = seeded_mesh((n,); seed = 20260913, uniform = unif)
                 Wₕ = gridspace(Ωₕ)
                 uₕ = Rₕ(Wₕ, x -> sin(pi * x) * (1 + x))     # zero at both ends
                 vₕ = Rₕ(Wₕ, x -> sin(2pi * x) * x * (1 - x))
@@ -75,10 +73,7 @@ using ..TestUtils: _nonuniform_points, _zero_boundary!
     @testset "2D & 3D" begin
         for unif in (true, false)
             @testset "$(unif ? "uniform" : "random")" begin
-                Random.seed!(20260913)
-                Ω2 = mesh(
-                    domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (21, 19), (unif, unif)
-                )
+                Ω2 = seeded_mesh((21, 19); seed = 20260913, uniform = unif)
                 W2 = gridspace(Ω2)
                 b2 = x -> sin(pi * x[1]) * sin(pi * x[2])
                 # distinct per component, so a mix-up between the two cannot pass
@@ -114,8 +109,7 @@ using ..TestUtils: _nonuniform_points, _zero_boundary!
         # backward gradient and the tuple method of inner₊, which sums the directional
         # inner products. The right-hand side is then one call rather than a sum of D of
         # them, and it goes through inner₊'s generated tuple path instead of the scalar one.
-        Random.seed!(20260913)
-        Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (17, 15), (false, false))
+        Ωₕ = seeded_mesh((17, 15); seed = 20260913)
         Wₕ = gridspace(Ωₕ)
         b = x -> sin(pi * x[1]) * sin(pi * x[2])
         uₕ = (Rₕ(Wₕ, x -> b(x) * (1 + x[1])), Rₕ(Wₕ, x -> b(x) * (2 - x[2]^2)))
@@ -130,8 +124,7 @@ using ..TestUtils: _nonuniform_points, _zero_boundary!
     end
 
     @testset "Boundary vanishing" begin
-        Random.seed!(20260913)
-        Ωₕ = mesh(domain(interval(0.0, 1.0)), 41, false)
+        Ωₕ = seeded_mesh((41,); seed = 20260913)
         Wₕ = gridspace(Ωₕ)
         zero_bdry = Rₕ(Wₕ, x -> sin(pi * x) * (1 + x))
         nonzero = Rₕ(Wₕ, x -> cos(x) + 0.7)
@@ -148,8 +141,7 @@ using ..TestUtils: _nonuniform_points, _zero_boundary!
         # The control for the M/M₊ convention above: substituting the forward average
         # shifts one factor by a cell, and the identity fails even on fields vanishing on
         # the whole boundary.
-        Random.seed!(20260913)
-        Ωₕ = mesh(domain(interval(0.0, 1.0)), 41, false)
+        Ωₕ = seeded_mesh((41,); seed = 20260913)
         Wₕ = gridspace(Ωₕ)
         uₕ = Rₕ(Wₕ, x -> sin(pi * x) * (1 + x))
         vₕ = Rₕ(Wₕ, x -> sin(2pi * x) * x * (1 - x))
@@ -160,12 +152,8 @@ using ..TestUtils: _nonuniform_points, _zero_boundary!
     end
 
     WITH_SLOW_TESTS && @testset "Random grids (Supposition)" begin
-        positive_h = Data.Floats{Float64}(;
-            minimum = 0.01, maximum = 10.0, nans = false, infs = false
-        )
-        field_val = Data.Floats{Float64}(;
-            minimum = -100.0, maximum = 100.0, nans = false, infs = false
-        )
+        positive_h = Data.Floats{Float64}(; POSITIVE_H_KW...)
+        field_val = Data.Floats{Float64}(; FIELD_VAL_KW...)
 
         # The comparison the checks use: scale-normalised, because a random grid can put
         # several orders of magnitude between the smallest and the largest cell and the

@@ -6,7 +6,7 @@ using Bramble: D₋ᵧ, D₋₂, D₋ₓ, index_in_marker, inner₊ᵧ, inner₊
 using Bramble: set_points!
 using Random
 using Supposition
-using ..TestUtils: TEST_DIMS, WITH_3D_TESTS, WITH_SLOW_TESTS
+using ..TestUtils: FIELD_VAL_KW, POSITIVE_H_KW, TEST_DIMS, WITH_3D_TESTS, WITH_SLOW_TESTS
 using ..TestUtils: _boundary_vanishing, _nonuniform_points, _zero_boundary!
 
 # The discrete Poincaré and Sobolev embedding inequalities (gpena/Bramble.jl#187), for grid
@@ -143,12 +143,8 @@ end
     end
 
     WITH_SLOW_TESTS && @testset "Random grids (Supposition)" begin
-        positive_h = Data.Floats{Float64}(;
-            minimum = 0.01, maximum = 10.0, nans = false, infs = false
-        )
-        field_val = Data.Floats{Float64}(;
-            minimum = -100.0, maximum = 100.0, nans = false, infs = false
-        )
+        positive_h = Data.Floats{Float64}(; POSITIVE_H_KW...)
+        field_val = Data.Floats{Float64}(; FIELD_VAL_KW...)
         #holds(lhs, rhs) = lhs <= rhs * (1 + 1e-10) + 1e-12
 
         # 1D carries both inequalities, which is where the L^∞ one is stated.

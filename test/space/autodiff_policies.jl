@@ -9,7 +9,7 @@ using ForwardDiff
 using DifferentiationInterface
 using SparseConnectivityTracer: TracerSparsityDetector
 using SparseMatrixColorings: GreedyColoringAlgorithm
-using ..TestUtils: _fd, _have
+using ..TestUtils: _fd, _have, seeded_mesh
 
 # Which AD backend differentiates through Bramble under which CPU execution policy, dense
 # and sparse. autodiff_backends.jl and autodiff_heavy.jl survey the backends on the default
@@ -39,11 +39,7 @@ using ..TestUtils: _fd, _have
 # A seeded non-uniform mesh, reseeded per call, so every policy differentiates the same
 # grid as the `Serial()` reference.
 function dense_problems(policy)
-    Random.seed!(1234)
-    Ωₕ = mesh(
-        domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (41, 41), (false, false);
-        backend = backend(policy = policy)
-    )
+    Ωₕ = seeded_mesh((41, 41); seed = 1234, policy)
     Wₕ = gridspace(Ωₕ)
     uₕ(p) = Rₕ(Wₕ, x -> p[1] * sin(x[1]) + p[2] * x[2]^2)
     return (
@@ -66,8 +62,7 @@ end
 policy_α(u) = 3 + 1 / (1 + u^2)
 
 function nonlinear_problem(policy)
-    Random.seed!(1234)
-    Ωₕ = mesh(domain(interval(0.0, 1.0)), 300, false; backend = backend(policy = policy))
+    Ωₕ = seeded_mesh((300,); seed = 1234, policy)
     Wₕ = gridspace(Ωₕ)
     gₕ = element(Wₕ)
     avgₕ!(gₕ, x -> exp(x[1]))

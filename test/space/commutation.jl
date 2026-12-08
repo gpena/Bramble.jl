@@ -7,9 +7,8 @@ using Bramble: set_points!
 # Internal since v3.0 (gpena/Bramble.jl#211): defined and documented, not exported.
 import Bramble: diff₋ₓ, diff₊ᵧ, D₊ₓ, D₊ᵧ, M₊ₓ
 using Bramble: diff₋ₓ, diff₊ᵧ
-using Random
 using Supposition
-using ..TestUtils: WITH_SLOW_TESTS, WITH_3D_TESTS, _nonuniform_points
+using ..TestUtils: FIELD_VAL_KW, POSITIVE_H_KW, WITH_SLOW_TESTS, WITH_3D_TESTS, _nonuniform_points, seeded_mesh
 
 # Mixed differences commute.
 #
@@ -51,10 +50,7 @@ using ..TestUtils: WITH_SLOW_TESTS, WITH_3D_TESTS, _nonuniform_points
     @testset "2D" begin
         for (lbl, unif) in (("uniform", true), ("random", false))
             @testset "$lbl" begin
-                Random.seed!(20260830)
-                Ωₕ = mesh(
-                    domain(interval(0.0, 1.0) × interval(0.0, 2.0)), (9, 11), (unif, unif)
-                )
+                Ωₕ = seeded_mesh((9, 11); seed = 20260830, uniform = unif, lengths = (1, 2))
                 Wₕ = gridspace(Ωₕ)
                 uₕ = Rₕ(Wₕ, x -> exp(x[1]) * sin(3x[2]) + x[1] * x[2])
 
@@ -71,12 +67,7 @@ using ..TestUtils: WITH_SLOW_TESTS, WITH_3D_TESTS, _nonuniform_points
     WITH_3D_TESTS && @testset "3D direction pairs" begin
         for (lbl, unif) in (("uniform", true), ("random", false))
             @testset "$lbl" begin
-                Random.seed!(20260830)
-                Ωₕ = mesh(
-                    domain(box((0.0, 0.0, 0.0), (1.0, 2.0, 3.0))),
-                    (7, 6, 5),
-                    (unif, unif, unif)
-                )
+                Ωₕ = seeded_mesh((7, 6, 5); seed = 20260830, uniform = unif, lengths = (1, 2, 3))
                 Wₕ = gridspace(Ωₕ)
                 uₕ = Rₕ(Wₕ, x -> exp(x[1]) * sin(x[2]) * (x[3] + 1) + x[1] * x[3])
 
@@ -100,8 +91,7 @@ using ..TestUtils: WITH_SLOW_TESTS, WITH_3D_TESTS, _nonuniform_points
         # The composite dispatch applies the operator to each component in turn, so it
         # must commute for the same reason. This is the path that once wrote out of
         # bounds, so it is worth exercising here too.
-        Random.seed!(20260830)
-        Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (6, 7), (true, false))
+        Ωₕ = seeded_mesh((6, 7); seed = 20260830, uniform = (true, false))
         Vₕ = gridspace(Ωₕ, Val(3))
         cₕ = Rₕ(Vₕ, (x -> x[1] * x[2], x -> sin(x[1]), x -> exp(x[2])))
 
@@ -111,12 +101,8 @@ using ..TestUtils: WITH_SLOW_TESTS, WITH_3D_TESTS, _nonuniform_points
     end
 
     WITH_SLOW_TESTS && @testset "Random grids (Supposition)" begin
-        positive_h = Data.Floats{Float64}(;
-            minimum = 0.01, maximum = 10.0, nans = false, infs = false
-        )
-        field_val = Data.Floats{Float64}(;
-            minimum = -100.0, maximum = 100.0, nans = false, infs = false
-        )
+        positive_h = Data.Floats{Float64}(; POSITIVE_H_KW...)
+        field_val = Data.Floats{Float64}(; FIELD_VAL_KW...)
 
         @check function check_commutation_2d(
                 hx = Data.Vectors(positive_h; min_size = 3, max_size = 7),
@@ -157,8 +143,7 @@ using ..TestUtils: WITH_SLOW_TESTS, WITH_3D_TESTS, _nonuniform_points
     @testset "Non-vacuous check" begin
         # Two operators along the SAME direction do not commute in general, so a version
         # of the check that compared any two operators would pass for the wrong reason.
-        Random.seed!(20260830)
-        Ωₕ = mesh(domain(interval(0.0, 1.0)), 17, false)
+        Ωₕ = seeded_mesh((17,); seed = 20260830)
         uₕ = Rₕ(gridspace(Ωₕ), x -> exp(x) + x^3)
 
         @test !isapprox(parent(D₋ₓ(Mₓ(uₕ))), parent(Mₓ(D₊ₓ(uₕ))))
