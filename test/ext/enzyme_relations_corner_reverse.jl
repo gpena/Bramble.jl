@@ -22,14 +22,7 @@ using ..TestUtils: _have, ghost_mesh, TEST_FILE
 const RUN_ENZYME = _have(:Enzyme) && TEST_FILE == "ext/enzyme_relations_corner_reverse.jl"
 RUN_ENZYME && @eval using Enzyme
 
-_auto(mode) = DI.AutoEnzyme(; mode = Enzyme.set_runtime_activity(mode),
-    function_annotation = Enzyme.Const)
-
-_kt(i, j, λ) = [λ * (i == d) * (j == e) + 0.5 * ((i == j) * (d == e) + (i == e) * (j == d))
-                for d in 1:2, e in 1:2]
-_trac(u, i, λ) = ∂ₙ(u(1); K = _kt(i, 1, λ)) + ∂ₙ(u(2); K = _kt(i, 2, λ))
-_clamped(F, u) = (F => u(1) => 0.0, F => u(2) => 0.0, F => ∂ₙₙ(u(1)) => 0.0,
-    F => ∂ₙₙ(u(2)) => 0.0)
+include(joinpath(@__DIR__, "enzyme_relations_helpers.jl"))
 
 # The loss of tractions on `:xmin` and `:ymin` of `W × W`, with `λ = p[1]` in the
 # operators' `K` (`:λ`) or `β = p[1]` in `β * u(i)` on one traction of each facet (`:β`),

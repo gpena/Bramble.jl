@@ -33,12 +33,9 @@ using ..TestUtils: _have, ghost_mesh, TEST_FILE
 const RUN_ENZYME = _have(:Enzyme) && TEST_FILE == "ext/enzyme_relations_threaded.jl"
 RUN_ENZYME && @eval using Enzyme
 
+include(joinpath(@__DIR__, "enzyme_relations_helpers.jl"))
+
 const TOL = 1e-8
-
-_relerr(g, ref) = maximum(abs, g .- ref) / maximum(abs, ref)
-
-_auto(mode) = DI.AutoEnzyme(; mode = Enzyme.set_runtime_activity(mode),
-    function_annotation = Enzyme.Const)
 
 _entries() = Base.get_extension(Bramble, :BrambleEnzymeExt)._rule_entries(:_threaded_bands_ref!)
 
