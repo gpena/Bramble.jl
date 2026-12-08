@@ -13,7 +13,7 @@ using DifferentiationInterface: AutoForwardDiff
 import DifferentiationInterface as DI
 using Random
 using ..TestUtils: MG_SEED, TEST_DIMS, WITH_3D_TESTS, ZeroBasedVector, _mg_jitter_mesh, _mg_spd,
-                   _mg_transfer_meshes, alloc_ok, OPTIMIZED
+                   _mg_transfer_meshes, alloc_ok, alloc_test, thrown, OPTIMIZED
 
 # Geometric multigrid. Meshes are non-uniform throughout: on a uniform
 # mesh rebuilding each level from the domain would nest too, and hide a hierarchy that does
@@ -28,12 +28,6 @@ end
 
 _mg_axes(p::AbstractVector{<:Number}) = (p,)
 _mg_axes(p::Tuple) = p
-
-# Allocation of a warmed transfer, behind a function barrier.
-_mg_palloc(xf, H, l, xc) = (prolongate!(xf, H, l, xc); @allocated prolongate!(xf, H, l, xc))
-_mg_calloc(xc, H, l, xf) = (coarsen!(xc, H, l, xf); @allocated coarsen!(xc, H, l, xf))
-_mg_lalloc(y, P, x) = (ldiv!(y, P, x); @allocated ldiv!(y, P, x))
-_mg_falloc(f!, x, b) = (f!(x, b); @allocated f!(x, b))
 
 # The oracle `P`.
 _mg_oracle(Ωf, Ωc) = interpolation_matrix(gridspace(Ωf), gridspace(Ωc))
@@ -155,8 +149,8 @@ end
             # ⟨P xc, yf⟩ = ⟨xc, Pᵀ yf⟩, and the fine input is left as it was.
             @test isapprox(dot(xf, yf), dot(xc, yc); rtol = 1e-13)
             @test yf == y0
-            @test _mg_palloc(xf, H, l, xc) == 0
-            @test _mg_calloc(yc, H, l, yf) == 0
+            @test alloc_test(prolongate!, xf, H, l, xc) == 0
+            @test alloc_test(coarsen!, yc, H, l, yf) == 0
             # Grid functions give the same as their raw storage.
             uc, uf = element(Wc), element(Wf)
             parent(uc) .= xc
@@ -275,7 +269,7 @@ end
             backend = backend(policy = Parallel()))
         H = GeometricMeshHierarchy(Ω, 2)
         xc, xf = randn(npoints(H[1])), zeros(npoints(H[2]))
-        return (_mg_palloc(xf, H, 2, xc), _mg_calloc(xc, H, 2, xf))
+        return (alloc_test(prolongate!, xf, H, 2, xc), alloc_test(coarsen!, xc, H, 2, xf))
     end
     @test bytes[1] == bytes[2]
 end
@@ -296,15 +290,15 @@ const _MG_SMOOTHER_SHAPES = filter(c -> c[1] in TEST_DIMS, ((1, 33), (2, (17, 13
 # The colour of each unknown: the parity of its zero-based index sum.
 _mg_colours(dims) = [mod(sum(Tuple(I)) - length(dims), 2) for I in CartesianIndices(dims)][:]
 
-# `sweeps` of forward Gauss-Seidel in the red-then-black ordering: the lower triangle of the
-# permuted matrix, solved densely.
-function _mg_rbgs_dense(A, x, b, dims, sweeps)
+# `sweeps` of Gauss-Seidel in the red-then-black ordering, solved densely with a triangle of
+# the permuted matrix: `LowerTriangular` is forward, `UpperTriangular` backward.
+function _mg_rbgs_dense(A, x, b, dims, sweeps, tri = LowerTriangular)
     c = _mg_colours(dims)
     p = [findall(==(0), c); findall(==(1), c)]
     Ap = A[p, p]
     xp, bp = x[p], b[p]
     for _ in 1:sweeps
-        xp += LowerTriangular(Ap) \ (bp - Ap * xp)
+        xp += tri(Ap) \ (bp - Ap * xp)
     end
     y = similar(x)
     y[p] = xp
@@ -326,8 +320,6 @@ end
 
 # The highest-frequency grid function, (-1)^(sum of indices).
 _mg_checkerboard(dims) = [(-1.0)^sum(Tuple(I)) for I in CartesianIndices(dims)][:]
-
-_mg_salloc(s, x, b) = (smooth!(s, x, b); @allocated smooth!(s, x, b))
 
 @testset "gmg: smoothers damp high frequencies" begin
     for (D, n) in _MG_SMOOTHER_SHAPES, dl in (nothing, :boundary)
@@ -375,7 +367,7 @@ _mg_salloc(s, x, b) = (smooth!(s, x, b); @allocated smooth!(s, x, b))
         @test ratio(chebyshev_smoother(op)) < 0.5
         @test ratio(red_black_gauss_seidel(op)) < 0.5
         for sm in (jacobi_smoother(op), chebyshev_smoother(op), red_black_gauss_seidel(op))
-            @test _mg_salloc(sm, copy(x0), b) == 0
+            @test alloc_test(smooth!, sm, copy(x0), b) == 0
             # A `VectorElement` iterate and right-hand side act on their storage.
             uₕ, bₕ = element(W, copy(x0)), element(W, b)
             @test smooth!(sm, uₕ, bₕ) === uₕ
@@ -404,7 +396,7 @@ _mg_salloc(s, x, b) = (smooth!(s, x, b); @allocated smooth!(s, x, b))
         @test sm.inv_diagonal isa Vector{Float32}
         @test eltype(smooth!(sm, copy(hf32), b32)) === Float32
         @test norm(A32 * smooth!(sm, copy(hf32), b32)) < 0.5f0 * norm(A32 * hf32)
-        @test _mg_salloc(sm, x32, b32) == 0
+        @test alloc_test(smooth!, sm, x32, b32) == 0
     end
 
     # A mixed difference couples diagonal neighbours, which share a colour.
@@ -508,26 +500,9 @@ function _mg_dense_fmg(As, Ps, ω, ν₁, ν₂, b)
     return x
 end
 
-# `sweeps` of backward Gauss-Seidel in the red-then-black ordering.
-function _mg_rbgs_dense_reverse(A, x, b, dims, sweeps)
-    c = _mg_colours(dims)
-    p = [findall(==(0), c); findall(==(1), c)]
-    Ap = A[p, p]
-    xp, bp = x[p], b[p]
-    for _ in 1:sweeps
-        xp += UpperTriangular(Ap) \ (bp - Ap * xp)
-    end
-    y = similar(x)
-    y[p] = xp
-    return y
-end
-
 # The cycles compose many products on random meshes (level matrices of condition ~300 and
 # more), so they agree with the dense references to about 1e-13 relative, not to the last bit.
 _mg_close(a, b) = isapprox(a, b; rtol = 1e-11)
-
-_mg_ldalloc(y, P, x) = (ldiv!(y, P, x); @allocated ldiv!(y, P, x))
-_mg_cycalloc(f, x, P, b) = (f(x, P, b); @allocated f(x, P, b))
 
 # The matrix of `x ↦ P \ x`.
 _mg_dense_inverse(P) = (n = first(size(P)); reduce(hcat, [P \ [Float64(i == j) for i in 1:n] for j in 1:n]))
@@ -562,9 +537,9 @@ _mg_dense_inverse(P) = (n = first(size(P)); reduce(hcat, [P \ [Float64(i == j) f
 
     # Reversed red-black is backward Gauss-Seidel; the default order is unchanged.
     rb = red_black_gauss_seidel(_mg_spd(gridspace(Ω)); sweeps = 2)
-    @test _mg_agree(smooth!(rb, copy(x0), b; reverse = true), _mg_rbgs_dense_reverse(As[3], x0, b, (17, 9), 2))
+    @test _mg_agree(smooth!(rb, copy(x0), b; reverse = true), _mg_rbgs_dense(As[3], x0, b, (17, 9), 2, UpperTriangular))
     @test _mg_agree(smooth!(rb, copy(x0), b; reverse = false), _mg_rbgs_dense(As[3], x0, b, (17, 9), 2))
-    @test _mg_salloc(rb, copy(x0), b) == 0
+    @test alloc_test(smooth!, rb, copy(x0), b) == 0
 
     # Post-smoothing is the adjoint of pre-smoothing, so the V- and W-cycles are SPD for
     # every smoother, red-black included.
@@ -619,13 +594,13 @@ _mg_dense_inverse(P) = (n = first(size(P)); reduce(hcat, [P \ [Float64(i == j) f
     for cyc in (:V, :W, :FMG), sm in (op -> chebyshev_smoother(op), op -> red_black_gauss_seidel(op))
 
         P = gmg_preconditioner(_mg_spd, Ωf; cycle = cyc, smoother = sm)
-        @test _mg_ldalloc(zeros(n), P, b) == 0
+        @test alloc_test(ldiv!, zeros(n), P, b) == 0
         y = P \ b
         @test ldiv!(P, copy(b)) == y
         xₕ, bₕ = element(W, 0.0), element(W, b)
         @test ldiv!(xₕ, P, bₕ) === xₕ && parent(xₕ) == y
         for f in (v_cycle!, w_cycle!, fmg!)
-            @test _mg_cycalloc(f, copy(x0), P, b) == 0
+            @test alloc_test(f, copy(x0), P, b) == 0
             uₕ = element(W, copy(x0))
             @test f(uₕ, P, bₕ) === uₕ && parent(uₕ) == f(copy(x0), P, b)
         end
@@ -633,7 +608,7 @@ _mg_dense_inverse(P) = (n = first(size(P)); reduce(hcat, [P \ [Float64(i == j) f
         # `Vector` call, and nothing allocated.
         xv = view(copy(x0), 1:n)
         @test fmg!(xv, P, b) == fmg!(copy(x0), P, b)
-        @test _mg_cycalloc(fmg!, view(copy(x0), 1:n), P, b) == 0
+        @test alloc_test(fmg!, view(copy(x0), 1:n), P, b) == 0
     end
     P = gmg_preconditioner(_mg_spd, Ωf)
     @test sprint(show, P) == "GMGPreconditioner{V(2,2), 5 levels, (3, 3) to (33, 33) pts}"
@@ -678,18 +653,14 @@ _mg_dense_inverse(P) = (n = first(size(P)); reduce(hcat, [P \ [Float64(i == j) f
     P32 = gmg_preconditioner(_mg_spd, Ω32)
     b32 = randn(Float32, npoints(Ω32))
     @test eltype(P32) === Float32 && eltype(P32 \ b32) === Float32
-    @test alloc_ok(_mg_ldalloc(zeros(Float32, npoints(Ω32)), P32, b32))
+    @test alloc_ok(alloc_test(ldiv!, zeros(Float32, npoints(Ω32)), P32, b32))
     # The default tolerance √eps(Float32) sits above Float32's rounding floor; one below it
     # is refused with a message naming the tolerance and the element type.
     u32 = gmg_solve(_mg_spd, Ω32, b32)
     @test eltype(parent(u32)) === Float32
     A32 = assemble(_mg_spd(gridspace(Ω32)))
     @test norm(A32 * parent(u32) - b32) <= sqrt(eps(Float32)) * norm(b32)
-    err = try
-        gmg_solve(_mg_spd, Ω32, b32; tol = 1e-9, maxiters = 30)
-    catch e
-        e
-    end
+    err = thrown(() -> gmg_solve(_mg_spd, Ω32, b32; tol = 1e-9, maxiters = 30))
     @test err isa ErrorException && occursin("Float32", err.msg) && occursin("tol = 1.0e-9", err.msg)
 
     # `gmg_solve` reaches its tolerance and agrees with a direct solve.
@@ -728,11 +699,7 @@ _mg_dense_inverse(P) = (n = first(size(P)); reduce(hcat, [P \ [Float64(i == j) f
             C = V × V; form(C, C, (u, v) -> innerₕ(u(1), v(1)) + innerₕ(u(2), v(2)))), Ωf)
     @test_throws ArgumentError gmg_preconditioner(_mg_spd, mesh(domain(_mg_box(2)), (65, 66), (true, true)))
     # A 3-point axis allows no coarser level, so the message does not suggest more levels.
-    err = try
-        gmg_preconditioner(_mg_spd, mesh(domain(_mg_box(2)), (2049, 3), (true, true)))
-    catch e
-        e
-    end
+    err = thrown(() -> gmg_preconditioner(_mg_spd, mesh(domain(_mg_box(2)), (2049, 3), (true, true))))
     @test err isa ArgumentError && occursin("if the hierarchy allows them", sprint(showerror, err))
 end
 
@@ -796,13 +763,8 @@ end
     # or kept a pivot near `1e-16` and the cycle stalled.
     lap = V -> form(V, V, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
     I2 = interval(0.0, 1.0) × interval(0.0, 1.0)
-    # `_mg_jitter_mesh` passes a tuple, which a 1D `change_points!` does not take
-    Ω1 = mesh(domain(interval(0.0, 1.0)), 33, true)
-    x1 = collect(range(0.0, 1.0; length = 33)) .+ (0.3 / 32) .* (2 .* rand(Xoshiro(MG_SEED), 33) .- 1)
-    x1[1], x1[end] = 0.0, 1.0
-    Bramble.change_points!(Ω1, sort!(x1))
     for Ω in (mesh(domain(interval(0.0, 1.0)), 17, true), mesh(domain(I2), (17, 17), (true, true)),
-        Ω1, _mg_jitter_mesh(2, 17))
+        _mg_jitter_mesh(1, 33), _mg_jitter_mesh(2, 17))
         A = assemble(lap(gridspace(Ω)))
         x = randn(Xoshiro(3), size(A, 1))
         b = A * x
@@ -876,7 +838,7 @@ end
         f32 = Float32.(xr)
         @test ldiv!(z, P, f32) == complex.(P \ f32, 0.0) && eltype(P \ f32) == Float64
         yr = zeros(n)
-        @test _mg_lalloc(yr, P, xr) == 0
+        @test alloc_test(ldiv!, yr, P, xr) == 0
         @test yr == P \ xr
     end
 end
@@ -914,7 +876,7 @@ end
         @test_throws ArgumentError f!(zeros(n), b)
         # The real path still allocates nothing afterwards.
         xr, br = real.(x0), real.(b)
-        @test alloc_ok(_mg_falloc(f!, xr, br))
+        @test alloc_ok(alloc_test(f!, xr, br))
     end
     # reverse is passed to both parts: a forward sweep differs from a reverse one.
     @test smooth!(rb, copy(x0), b) != smooth!(rb, copy(x0), b; reverse = true)
@@ -1000,11 +962,7 @@ struct _MGTag end
         inverted = [D(Ta, Tb, k) for k in 1:n]
         for B in (bld(ForwardDiff.Dual{Ta}(0.7, 1.0)), bld(ForwardDiff.Dual{Tb}(0.7, 1.0)), bld(0.7))
             @test_throws ArgumentError gmg_solve(B, Ω, inverted; tol = 1e-11)
-            err = try
-                gmg_solve(B, Ω, inverted; tol = 1e-11)
-            catch e
-                e
-            end
+            err = thrown(() -> gmg_solve(B, Ω, inverted; tol = 1e-11))
             msg = err isa ArgumentError ? err.msg : ""
             @test occursin(string(Ta), msg) && occursin(string(Tb), msg)
         end
@@ -1019,7 +977,7 @@ struct _MGTag end
     Ω = _mg_jitter_mesh(2, 17)
     P = gmg_preconditioner(_mg_spd, Ω)
     b = ones(npoints(Ω))
-    loop(t) = (Bramble._gmg_solve_loop(P, b, :V, t, 100); @allocated Bramble._gmg_solve_loop(P, b, :V, t, 100))
+    loop(t) = alloc_test(Bramble._gmg_solve_loop, P, b, :V, t, 100)
     @test !OPTIMIZED || loop(1e-3) == loop(1e-11)
     # A Dual load on a hierarchy of its own Dual type runs one cycle loop, not the split's
     # value solve first: the solve allocates what that one loop does.
@@ -1091,7 +1049,7 @@ end
             # A Dual y takes the result of a real x: the real work vectors never hold y.
             zD = zeros(DT, n)
             @test ldiv!(zD, P, v) === zD && parts(zD) == (ref[1], zeros(n), zeros(n))
-            policy isa Bramble.CpuSerial && (yr = zeros(n); @test _mg_lalloc(yr, P, v) == 0 && yr == ref[1])
+            policy isa Bramble.CpuSerial && (yr = zeros(n); @test alloc_test(ldiv!, yr, P, v) == 0 && yr == ref[1])
         end
         P = gmg_preconditioner(_mg_spd, Ω)
         @test isapprox(ForwardDiff.jacobian(x -> P \ x, v), _mg_dense_inverse(P); rtol = 1e-11)
@@ -1141,7 +1099,7 @@ end
             xs = copy(xD)
             @test smooth!(s, xs, bD) === xs
             @test_throws ArgumentError smooth!(s, zeros(m), bD)
-            policy isa Bramble.CpuSerial && @test _mg_salloc(s, copy(v), b0) == 0
+            policy isa Bramble.CpuSerial && @test alloc_test(smooth!, s, copy(v), b0) == 0
         end
         s = red_black_gauss_seidel(op)
         @test parts(smooth!(s, copy(xD), bD; reverse = true)) ==

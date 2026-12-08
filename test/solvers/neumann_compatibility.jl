@@ -4,7 +4,7 @@ using Test
 using Bramble
 using Logging
 using LinearAlgebra: I
-using ..TestUtils: WITH_SLOW_TESTS
+using ..TestUtils: WITH_SLOW_TESTS, thrown
 
 const Ωd = domain(interval(0.0, 1.0) × interval(0.0, 1.0))
 const Ωr = domain(interval(0.0, 1.0) × interval(0.0, 2.0))
@@ -212,11 +212,7 @@ end
     Ωₕ = _mesh(9, :random)
     regular(Ωₕ) = ((A, F, w) = _harmonic(5)(Ωₕ); (A + I, F, w))
     @test_throws ArgumentError Bramble.neumann_compatibility(regular, Ωₕ)
-    err = try
-        Bramble.neumann_compatibility(regular, Ωₕ)
-    catch e
-        e
-    end
+    err = thrown(() -> Bramble.neumann_compatibility(regular, Ωₕ))
     @test occursin("constants", sprint(showerror, err))
 end
 

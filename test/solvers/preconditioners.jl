@@ -9,7 +9,7 @@ using LinearSolve: LinearProblem, KrylovJL_CG, solve
 using AlgebraicMultigrid: AlgebraicMultigrid
 using Random
 using ForwardDiff: ForwardDiff
-using ..TestUtils: TEST_DIMS, WITH_3D_TESTS, ZeroBasedVector
+using ..TestUtils: TEST_DIMS, WITH_3D_TESTS, ZeroBasedVector, _mg_jitter_mesh, alloc_test, seeded_mesh, thrown
 
 # Matrix-free preconditioners. Jacobi reads diag(A) off one stencil
 # walk, so every check compares it with `diag(assemble(a; dirichlet))`. Meshes are
@@ -19,11 +19,6 @@ using ..TestUtils: TEST_DIMS, WITH_3D_TESTS, ZeroBasedVector
 const PC_SEED = 3271
 
 _pc_agree(a, b) = isapprox(a, b; rtol = 1e-12, atol = 1e-12 * max(1.0, norm(b, Inf)))
-
-# Inside functions so `@allocated` measures the call alone.
-_pc_alloc3(y, P, x) = (ldiv!(y, P, x); @allocated ldiv!(y, P, x))
-_pc_alloc2(P, x) = (ldiv!(P, x); @allocated ldiv!(P, x))
-_pc_alloc_build(a, kw) = (jacobi_preconditioner(a; kw...); @allocated jacobi_preconditioner(a; kw...))
 
 # The 3D space is built from `slow` on; callers index only the 1D and 2D ones.
 function _pc_spaces()
@@ -72,20 +67,6 @@ function _pc_cg(A, b; kw...)
     return sol.iters, norm(A * sol.u - b) / norm(b)
 end
 
-# Uniform points, each jittered by up to ±0.3h.
-function _pc_hpd_mesh(D, n)
-    rng = Xoshiro(5)
-    Ω = mesh(domain(reduce(×, ntuple(_ -> interval(0.0, 1.0), D))), ntuple(_ -> n, D), ntuple(_ -> true, D))
-    h = 1 / (n - 1)
-    function pts()
-        x = collect(range(0.0, 1.0; length = n)) .+ 0.3h .* (2 .* rand(rng, n) .- 1)
-        x[1], x[end] = 0.0, 1.0
-        return sort!(x)
-    end
-    change_points!(Ω, D == 1 ? pts() : ntuple(_ -> pts(), D))
-    return Ω
-end
-
 # The identity, counting its applications.
 mutable struct _PCCounting
     n::Int
@@ -93,8 +74,7 @@ end
 LinearAlgebra.ldiv!(y::AbstractVector, c::_PCCounting, x::AbstractVector) = (c.n += 1; copyto!(y, x))
 
 function _pc_spd_form(n)
-    Random.seed!(PC_SEED)
-    W = gridspace(mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (n, n), (false, false)))
+    W = gridspace(seeded_mesh((n, n); seed = PC_SEED))
     κ = Rₕ(W, x -> 1 + 10 * sum(abs2, x))
     return form(W, W, (u, v) -> innerₕ(u, v) + inner₊(κ * ∇ₕ(u), ∇ₕ(v)))
 end
@@ -102,10 +82,7 @@ end
 # Chebyshev: mass plus variable diffusion on a non-uniform mesh in 1D-3D, SPD with no
 # Dirichlet rows, the problem the preconditioner is built for.
 function _pc_cheb_form(D, n)
-    Random.seed!(PC_SEED)
-    I = interval(0.0, 1.0)
-    Ω = D == 1 ? I : D == 2 ? I × I : I × I × I
-    W = gridspace(mesh(domain(Ω), ntuple(_ -> n, D), ntuple(_ -> false, D)))
+    W = gridspace(seeded_mesh(ntuple(_ -> n, D); seed = PC_SEED))
     κ = Rₕ(W, x -> 1 + sum(abs2, x))
     return form(W, W, (u, v) -> innerₕ(u, v) + inner₊(κ * ∇ₕ(u), ∇ₕ(v)))
 end
@@ -156,9 +133,9 @@ end
                 ldiv!(z, jacobi_preconditioner(matrix_free_operator(a; kw...)), x)
                 @test z == y
                 # O(ndofs): the diagonal, its mask and a fixed setup, never a matrix.
-                @test _pc_alloc_build(a, kw) < 4 * 8 * n + 4096
-                @test _pc_alloc3(y, P, x) == 0
-                @test _pc_alloc2(P, z) == 0
+                @test alloc_test(jacobi_preconditioner, a; kw...) < 4 * 8 * n + 4096
+                @test alloc_test(ldiv!, y, P, x) == 0
+                @test alloc_test(ldiv!, P, z) == 0
             end
         end
     end
@@ -167,8 +144,7 @@ end
     # takes its entries in the serial order: the diagonal is bitwise the serial one (#886).
     # The 41×37 box gives several bands at any thread count, and `Dcₓ` an unsymmetric row.
     @testset "jacobi: bitwise under every policy" begin
-        Random.seed!(PC_SEED)
-        W = gridspace(mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (41, 37), (false, false)))
+        W = gridspace(seeded_mesh((41, 37); seed = PC_SEED))
         box = form(W, W, (u, v) -> innerₕ(-1.0 * Δₕ(u), v) + innerₕ(0.5 * Dcₓ(u), v))
         for (name, a, dl) in ((("box", box, nothing),)..., _pc_cases()...)
             @testset "$name" begin
@@ -200,12 +176,7 @@ end
     @testset "jacobi: errors" begin
         W = _pc_spaces()[1]
         a = form(W, W, (u, v) -> innerₕ(u, v))
-        err = try
-            jacobi_preconditioner(a; policy = Bramble.GpuKernel())
-            nothing
-        catch e
-            e
-        end
+        err = thrown(() -> jacobi_preconditioner(a; policy = Bramble.GpuKernel()))
         @test err isa ArgumentError
         @test occursin("milestone/38", sprint(showerror, err))
         Wf = gridspace(mesh(domain(interval(0.0, 1.0)), 9, false))
@@ -262,8 +233,8 @@ end
             z = copy(x)
             ldiv!(P, z)
             @test z == y
-            @test _pc_alloc3(y, P, x) == 0
-            @test _pc_alloc2(P, z) == 0
+            @test alloc_test(ldiv!, y, P, x) == 0
+            @test alloc_test(ldiv!, P, z) == 0
         end
     end
 
@@ -302,7 +273,7 @@ end
               map(c -> complex(ForwardDiff.value(real(c)), ForwardDiff.value(imag(c))), zD) == ref
         # The real path still allocates nothing after a complex application.
         yr = zeros(n)
-        @test _pc_alloc3(yr, P, xr) == 0 && yr == P \ xr
+        @test alloc_test(ldiv!, yr, P, xr) == 0 && yr == P \ xr
     end
 
     @testset "chebyshev: Dual vectors (#1413)" begin
@@ -334,7 +305,7 @@ end
             # A real y cannot hold a Dual result.
             @test_throws ArgumentError ldiv!(zeros(n), P, xD)
             # The real path still allocates nothing after a Dual application.
-            policy isa CpuSerial && (yr = zeros(n); @test _pc_alloc3(yr, P, v) == 0 && yr == ref[1])
+            policy isa CpuSerial && (yr = zeros(n); @test alloc_test(ldiv!, yr, P, v) == 0 && yr == ref[1])
         end
     end
 
@@ -416,7 +387,7 @@ end
             κ = Rₕ(W, x -> 1 + 10 * sum(abs2, x)); form(W, W, (u, v) -> innerₕ(u, v) + inner₊(κ * ∇ₕ(u), ∇ₕ(v))))
         for D in (1, 2), n in ((65, 257, 1025), (17, 33, 49))[D], jitter in (false, true), f in (cform, vform)
             Random.seed!(1000 + n)
-            Ω = jitter ? _pc_hpd_mesh(D, n) :
+            Ω = jitter ? _mg_jitter_mesh(D, n; seed = 5) :
                 mesh(domain(reduce(×, ntuple(_ -> interval(0.0, 1.0), D))), ntuple(_ -> n, D), ntuple(_ -> false, D))
             a = f(gridspace(Ω))
             op = matrix_free_operator(a)
@@ -479,7 +450,7 @@ end
     # estimate is the top eigenvalue itself.
     @testset "chebyshev: λmax products and exactness" begin
         lap(W) = form(W, W, (u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
-        a = lap(gridspace(_pc_hpd_mesh(2, 17)))
+        a = lap(gridspace(_mg_jitter_mesh(2, 17; seed = 5)))
         op = matrix_free_operator(a)
         λ = eigmax(Symmetric(Matrix(assemble(a))))
         for k in (1, 5, 10)
@@ -488,7 +459,7 @@ end
             @test c.n == k + 1
             k == 10 && @test 0.9λ <= est <= 1.15λ
         end
-        a = lap(gridspace(_pc_hpd_mesh(1, 9)))
+        a = lap(gridspace(_mg_jitter_mesh(1, 9; seed = 5)))
         op = matrix_free_operator(a)
         λ = eigmax(Symmetric(Matrix(assemble(a))))
         @test abs(max_eigenvalue_estimate(op; iterations = 9, preconditioner = _PCCounting(0)) / λ - 1) <= 1e-7
@@ -595,7 +566,7 @@ end
     for (fname, build) in (("complex mass", _pc_hpd_mass), ("imaginary pair", _pc_hpd_pair)), D in (1, 2)
 
         @testset "$fname, $(D)D" begin
-            Ω = _pc_hpd_mesh(D, (33, 17)[D])
+            Ω = _mg_jitter_mesh(D, (33, 17)[D]; seed = 5)
             op = matrix_free_operator(build(gridspace(Ω)))
             A = Matrix(assemble(build(gridspace(Ω))))
             @test eltype(op) === ComplexF64
@@ -637,7 +608,7 @@ end
     # the Lanczos recurrence from the `ComplexF64` draws, or it evaluates (and differentiates)
     # a different estimate, which put the derivative 3% off.
     @testset "complex Dual λmax" begin
-        V = gridspace(_pc_hpd_mesh(1, 17))
+        V = gridspace(_mg_jitter_mesh(1, 17; seed = 5))
         xs = [cis(i) for i in 1:ndofs(V)]
         function g(p)
             k = element(V, Complex{typeof(p)})
@@ -675,12 +646,7 @@ end
 @testset "AMG stubs with the extension loaded" begin
     @test Base.get_extension(Bramble, :BrambleAlgebraicMultigridExt) !== nothing
     for f in (Bramble._amg_preconditioner, Bramble._amg_operator)
-        e = try
-            f(nothing)
-            nothing
-        catch err
-            err
-        end
+        e = thrown(() -> f(nothing))
         @test e isa ArgumentError
         msg = e isa ArgumentError ? e.msg : ""
         @test occursin("takes an AbstractMatrix; got a Nothing", msg)
