@@ -493,7 +493,7 @@ struct _MFUnits{P, S}
     s::S
 end
 @inline _summand_prep(::_MFUnits, walk) = _host_walk(walk)
-@inline _block_leaf(::_MFUnits, leaf) = host_weights(leaf)
+@inline _block_leaf(::_MFUnits, leaf) = host_weights(leaf::ScalarGridSpace)
 @inline _fuses_pairs(::_MFUnits) = false
 @inline _fuses_pairs(::_MFUnits{P, <:ActionSink}) where {P} = true
 @inline _unit(m::_MFUnits, ::Nothing, term, sp, ro::Int, co::Int) = (

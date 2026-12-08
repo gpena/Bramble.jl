@@ -161,7 +161,7 @@ end
 function (p::_CoordPass)(
         term::TERM, sp, row_offset::Int, col_offset::Int, dr::Int, dc::Int, half::Int
 ) where {TERM}
-    hp = _restrict_walk(host_weights(sp), p.walk)
+    hp = _restrict_walk(host_weights(sp::ScalarGridSpace), p.walk)
     if p.fill
         p.unit += 1
         u = p.unit
