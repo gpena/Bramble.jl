@@ -6,7 +6,7 @@ using Random
 using SparseArrays
 using SparseArrays: getcolptr
 using Bramble: D₋ₓ, D̃ₓ, D₋ᵧ, D̃ᵧ, jumpₓ, restrict_to
-using ..TestUtils: _fillnz!, alloc_test
+using ..TestUtils: alloc_test, refill_nonzeros!, seeded_mesh
 
 # A repeated `assemble(a)` builds its matrix from a copy of the pattern the form recorded and
 # replays the recording into it, instead of recording again (gpena/Bramble.jl#774). Every
@@ -14,13 +14,6 @@ using ..TestUtils: _fillnz!, alloc_test
 # scratch; meshes are non-uniform. A kept pattern must not outlive what it was recorded
 # against: moved points change values only, re-marked meshes change the pattern, and a
 # fill into another matrix replaces the recording.
-
-const _DOMAINS = (domain(interval(0.0, 1.0)), domain(interval(0.0, 1.0) × interval(0.0, 1.0)))
-
-function _mesh(D, n; seed = 774)
-    Random.seed!(seed)
-    return mesh(_DOMAINS[D], n, ntuple(_ -> false, D))
-end
 
 # The discrete Laplacian as nested differences, per dimension.
 _lap(u, ::Val{1}) = D̃ₓ(D₋ₓ(u))
@@ -48,7 +41,7 @@ const _SIZES = (((15,), (61,)), ((9, 11), (17, 21)))
 
 @testset "Repeated assemble (#774)" begin
     @testset "$(D)D: equals a fresh form" for D in (1, 2)
-        W = gridspace(_mesh(D, first(_SIZES[D])))
+        W = gridspace(seeded_mesh(first(_SIZES[D]); seed = 774))
         for f in _forms(W, Val(D))
             a = form(W, W, f)
             A = assemble(a)
@@ -63,7 +56,7 @@ const _SIZES = (((15,), (61,)), ((9, 11), (17, 21)))
     end
 
     @testset "$(D)D: repeated assemble with dirichlet" for D in (1, 2)
-        W = gridspace(_mesh(D, first(_SIZES[D])))
+        W = gridspace(seeded_mesh(first(_SIZES[D]); seed = 774))
         for f in _forms(W, Val(D))
             a = form(W, W, f)
             R = assemble(form(W, W, f); dirichlet = :boundary)
@@ -76,7 +69,7 @@ const _SIZES = (((15,), (61,)), ((9, 11), (17, 21)))
     end
 
     @testset "$(D)D: matrices do not alias" for D in (1, 2)
-        W = gridspace(_mesh(D, first(_SIZES[D])))
+        W = gridspace(seeded_mesh(first(_SIZES[D]); seed = 774))
         f = last(_forms(W, Val(D)))
         a = form(W, W, f)
         A = assemble(a)
@@ -84,7 +77,7 @@ const _SIZES = (((15,), (61,)), ((9, 11), (17, 21)))
         B = assemble(a)
         @test nonzeros(B) !== nonzeros(A) && rowvals(B) !== rowvals(A)
         @test getcolptr(B) !== getcolptr(A)
-        _fillnz!(B, NaN)
+        refill_nonzeros!(B, NaN)
         rowvals(B) .= 1
         getcolptr(B)[end] = 0
         @test _agrees(A, R)
@@ -93,7 +86,7 @@ const _SIZES = (((15,), (61,)), ((9, 11), (17, 21)))
 
     @testset "$(D)D: allocation tracks the matrix" for D in (1, 2)
         for n in _SIZES[D]
-            W = gridspace(_mesh(D, n))
+            W = gridspace(seeded_mesh(n; seed = 774))
             for f in _forms(W, Val(D))
                 a = form(W, W, f)
                 A = assemble(a)
@@ -106,7 +99,7 @@ const _SIZES = (((15,), (61,)), ((9, 11), (17, 21)))
     end
 
     @testset "$(D)D: moved points" for D in (1, 2)
-        Ω = _mesh(D, first(_SIZES[D]))
+        Ω = seeded_mesh(first(_SIZES[D]); seed = 774)
         W = gridspace(Ω)
         a = form(W, W, last(_forms(W, Val(D))))
         A = assemble(a)
@@ -145,7 +138,7 @@ const _SIZES = (((15,), (61,)), ((9, 11), (17, 21)))
     end
 
     @testset "$(D)D: other matrix's fill" for D in (1, 2)
-        W = gridspace(_mesh(D, first(_SIZES[D])))
+        W = gridspace(seeded_mesh(first(_SIZES[D]); seed = 774))
         f = first(_forms(W, Val(D)))
         a = form(W, W, f)
         A = assemble(a)
@@ -154,7 +147,7 @@ const _SIZES = (((15,), (61,)), ((9, 11), (17, 21)))
         # A wider pattern: the recording made into it indexes its own layout.
         C = A + sparse(1:n, n:-1:1, ones(n))
         @test nnz(C) > nnz(A)
-        _fillnz!(C, NaN)
+        refill_nonzeros!(C, NaN)
         assemble!(C, a)
         @test !a.cache.has_pattern
         B = assemble(a)

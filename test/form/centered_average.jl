@@ -4,17 +4,7 @@ using Test
 using Bramble
 using Random
 import Bramble: Mcₓ, Mcᵧ, Mc₂, Mcₕ, CenteredAverage, D₋ₓ, TrialFunction
-using ..TestUtils: _random_element, TEST_DIMS
-
-# A random non-uniform mesh on the unit cube of dimension `D`.
-function _nonuniform_space(D)
-    dom = D == 1 ? domain(interval(0.0, 1.0)) :
-          D == 2 ? domain(interval(0.0, 1.0) × interval(0.0, 1.0)) :
-          domain(box((0.0, 0.0, 0.0), (1.0, 1.0, 1.0)))
-    n = (9, 8, 7)
-    Ωₕ = D == 1 ? mesh(dom, n[1], false) : mesh(dom, n[1:D], ntuple(_ -> false, D))
-    return gridspace(Ωₕ)
-end
+using ..TestUtils: _random_element, random_mesh, TEST_DIMS
 
 @testset "Centered average in forms (#287)" begin
     Random.seed!(287)
@@ -30,7 +20,7 @@ end
     end
 
     for D in TEST_DIMS
-        Wₕ = _nonuniform_space(D)
+        Wₕ = gridspace(random_mesh((9, 8, 7)[1:D]))
         uₕ, vₕ = _random_element(Wₕ), _random_element(Wₕ)
         for d in 1:D
             @testset "$(D)D, direction $d" begin
@@ -52,7 +42,7 @@ end
     end
 
     @testset "expression" begin
-        Wₕ = _nonuniform_space(2)
+        Wₕ = gridspace(random_mesh((9, 8)))
         f = form(Wₕ, Wₕ, (u, v) -> innerₕ(Mcᵧ(D₋ₓ(u)), v))
         @test expression(f) == "innerₕ(Mcᵧ(D₋ₓ(u)), v)"
     end

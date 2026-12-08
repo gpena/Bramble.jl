@@ -3,13 +3,11 @@ module FormCenteredVectorCalculusTests
 using Test
 using Bramble
 using Random
-using ..TestUtils: WITH_3D_TESTS, TEST_DIMS
+using ..TestUtils: WITH_3D_TESTS, TEST_DIMS, random_mesh
 
 function _setup(D)
     Random.seed!(287)
-    dom = D == 2 ? domain(interval(0.0, 1.0) × interval(0.0, 1.0)) :
-          domain(box((0.0, 0.0, 0.0), (1.0, 1.0, 1.0)))
-    Ωₕ = mesh(dom, (9, 8, 7)[1:D], ntuple(_ -> false, D))
+    Ωₕ = random_mesh((9, 8, 7)[1:D])
     Wₕ = gridspace(Ωₕ)
     Vₕ = gridspace(Ωₕ, Val(D))
     p = element(Wₕ, 0.0)

@@ -4,17 +4,9 @@ using Test
 using Bramble
 using Random
 using LinearAlgebra: dot
-using ..TestUtils: @test_allocs, _grid_sample, _random_element, WITH_SLOW_TESTS
+using ..TestUtils: @test_allocs, _fixture, _grid_sample, _random_element, WITH_SLOW_TESTS
 import Bramble: D₋ₓ, D₊ₓ, Dcₓ, D̃ₓ, D̽ₓ, Mₓ, M₊ₓ, Mcₓ, jumpₓ, D₋ᵧ, Mcᵧ, D̽ᵧ, restrict_to,
                 jumpₙ
-
-# A random non-uniform mesh on the unit square (or interval): the relabelling bug this file
-# guards against is invisible on a uniform one.
-function _nonuniform_space(D)
-    dom = D == 1 ? domain(interval(0.0, 1.0)) : domain(interval(0.0, 1.0) × interval(0.0, 1.0))
-    Ωₕ = D == 1 ? mesh(dom, 11, false) : mesh(dom, (11, 9), (false, false))
-    return gridspace(Ωₕ)
-end
 
 const XOPS = (("D₋ₓ", D₋ₓ), ("D₊ₓ", D₊ₓ), ("Dcₓ", Dcₓ), ("D̃ₓ", D̃ₓ), ("D̽ₓ", D̽ₓ),
     ("Mₓ", Mₓ), ("M₊ₓ", M₊ₓ), ("Mcₓ", Mcₓ), ("jumpₓ", jumpₓ))
@@ -55,7 +47,7 @@ end
 @testset "Nested stencil operators in forms (#287)" begin
     Random.seed!(2877)
     for D in (1, 2)
-        Wₕ = _nonuniform_space(D)
+        Wₕ = _fixture(D)[2]
         u, w, f = _random_element(Wₕ), _random_element(Wₕ), _random_element(Wₕ)
         pairs = _pairs(D)
         @testset "$(D)D" begin
@@ -70,7 +62,7 @@ end
     # A tap reaching a restricted operand reads the region at the neighbour, not at the
     # point itself; oracle: the operator applied to `u` zeroed outside `:interior`.
     @testset "$(D)D Mₓ(D₋ₓ(restrict_to(:interior, u)))" for D in (1, 2)
-        Wₕ = _nonuniform_space(D)
+        Wₕ = _fixture(D)[2]
         u, w = _random_element(Wₕ), _random_element(Wₕ)
         a = form(Wₕ, Wₕ, (p, q) -> innerₕ(Mₓ(D₋ₓ(restrict_to(:interior, p))), q))
         A = assemble(a)
@@ -83,7 +75,7 @@ end
     end
 
     @testset "nested form: refill allocates nothing" begin
-        Wₕ = _nonuniform_space(2)
+        Wₕ = _fixture(2)[2]
         a = form(Wₕ, Wₕ, (u, v) -> innerₕ(Mcₓ(D₋ₓ(u)), D₊ₓ(Mₓ(v))))
         A = assemble(a)
         B = copy(A)
@@ -148,7 +140,7 @@ const LAP_KINDS_2D = (("Δₕ", "Δₕ"), ("Δₕ", "D₋ₓ"), ("D₋ₓ", "Δ�
 @testset "Δₕ nested in forms (#774)" begin
     Random.seed!(7741)
     for D in (1, 2)
-        Wₕ = _nonuniform_space(D)
+        Wₕ = _fixture(D)[2]
         u, w, f = _random_element(Wₕ), _random_element(Wₕ), _random_element(Wₕ)
         @testset "$(D)D" begin
             for ((n1, o1), (n2, o2)) in _laplacian_pairs(D)
@@ -164,7 +156,7 @@ end
 @testset "jumpₙ nested in inner_Γ (#205)" begin
     Random.seed!(2057)
     for D in (1, 2)
-        Wₕ = _nonuniform_space(D)
+        Wₕ = _fixture(D)[2]
         dims = D == 1 ? (11,) : (11, 9)
         u, w = _random_element(Wₕ), _random_element(Wₕ)
         # Each (operator, facet) check is two fresh compilations: the cover is two operators

@@ -7,6 +7,7 @@ using SparseArrays
 using SparseArrays: getcolptr
 using Bramble: CpuSerial, CpuThreaded, CpuPolyester, backend, assemble_add!,
                assemble_parallel!, allocate_system_matrix, D₋ₓ, πₕ, inner₊ₓ
+using ..TestUtils: refill_nonzeros!
 
 # An `Int32` sparse target assembles to the same bits as an `Int` one (gpena/Bramble.jl#469).
 # The position search answers an `Int` for any index type, so the recording holds `Int`
@@ -53,7 +54,7 @@ end
 function _refill!(A, a, entry)
     entry === :assemble! && return assemble!(A, a)
     entry === :assemble_parallel! && return assemble_parallel!(A, a)
-    fill!(nonzeros(A), 0.0)
+    refill_nonzeros!(A, 0.0)
     return assemble_add!(A, a)
 end
 
@@ -88,8 +89,8 @@ const _ENTRIES = (:assemble!, :assemble_parallel!, :assemble_add!)
         A32 = SparseMatrixCSC{Float64, Int32}(A64)
         # Twice: the first fill records, the second replays the recording.
         for _ in 1:2
-            fill!(nonzeros(A64), NaN)
-            fill!(nonzeros(A32), NaN)
+            refill_nonzeros!(A64, NaN)
+            refill_nonzeros!(A32, NaN)
             _refill!(A64, a, entry)
             _refill!(A32, a, entry)
             @test _bitwise(A32, A64)

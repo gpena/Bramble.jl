@@ -3,7 +3,7 @@ module FormBlockExtractTests
 using Test
 using InteractiveUtils: subtypes
 using Random
-using ..TestUtils: alloc_test, TEST_DIMS
+using ..TestUtils: alloc_test, random_mesh, TEST_DIMS
 using Bramble
 # Internal since v3.0 (gpena/Bramble.jl#211): defined and documented, not exported.
 import Bramble: D₊ₓ, D₊ᵧ, M₊ₓ, M₊ᵧ
@@ -221,9 +221,7 @@ end
 # The mirror (composite trial, scalar test) is the transpose.
 function _scalar_trial_composite_test(D)
     Random.seed!(287 + D)
-    dom = D == 2 ? domain(interval(0.0, 1.0) × interval(0.0, 1.0)) :
-          domain(box((0.0, 0.0, 0.0), (1.0, 1.0, 1.0)))
-    Ωₕ = mesh(dom, (7, 6, 5)[1:D], ntuple(_ -> false, D))
+    Ωₕ = random_mesh((7, 6, 5)[1:D])
     Wₕ = gridspace(Ωₕ)
     Vₕ = gridspace(Ωₕ, Val(D))
     p = Rₕ(Wₕ, x -> sin(3x[1]) + x[D]^2)
