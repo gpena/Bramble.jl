@@ -51,14 +51,16 @@ f1_2d(x) = 2π^2 * u_ex2d(x) + u_ex2d(x) + u_ex2d(x) * v_ex2d(x)
 f2_2d(x) = 8π^2 * v_ex2d(x) + v_ex2d(x) - u_ex2d(x) * v_ex2d(x)
 
 # The coupled bilinear form, with species coefficients `u_c` and `v_c` frozen in.
-coupled_form(Vₕ, u_c, v_c) = form(
-    Vₕ,
-    Vₕ,
-    (p, q) -> inner₊(∇ₕ(p(1)), ∇ₕ(q(1))) + innerₕ(p(1), q(1)) +
-              innerₕ(v_c * p(1), q(1)) +
-              inner₊(∇ₕ(p(2)), ∇ₕ(q(2))) + innerₕ(p(2), q(2)) -
-              innerₕ(u_c * p(2), q(2))
-)
+function coupled_form(Vₕ, u_c, v_c)
+    form(
+        Vₕ,
+        Vₕ,
+        (p, q) -> inner₊(∇ₕ(p(1)), ∇ₕ(q(1))) + innerₕ(p(1), q(1)) +
+                  innerₕ(v_c * p(1), q(1)) +
+                  inner₊(∇ₕ(p(2)), ∇ₕ(q(2))) + innerₕ(p(2), q(2)) -
+                  innerₕ(u_c * p(2), q(2))
+    )
+end
 
 # The coupled reaction-diffusion residual from docs/src/examples/coupled_reaction_diffusion.jl,
 # at a size small enough for a dense reference Jacobian (5x5 per species, 50 dofs total).

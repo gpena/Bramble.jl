@@ -227,7 +227,6 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
         end
 
         @testset "Enzyme: native BrambleEnzymeExt rule" begin
-
             Ωₕ = Bramble.mesh(Bramble.domain(Bramble.interval(0.0, 1.0)), 21, true)
             Wₕ = gridspace(Ωₕ)
             a = form(Wₕ, Wₕ, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))

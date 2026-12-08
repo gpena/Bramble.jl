@@ -12,7 +12,7 @@ using Polyester
 using Kronecker
 using ForwardDiff
 using ..TestUtils: TEST_DIMS, WITH_3D_TESTS, WITH_SLOW_TESTS, ZeroBasedVector, _graded_mesh,
-    kron_project_sum, kron_stale, refusal_message
+                   kron_project_sum, kron_stale, refusal_message
 
 # Regression tests for the edge cases the critics' probes found while the general Kronecker
 # operators (gpena/Bramble.jl#427, #439, #442) were built. Each testset is one area; each

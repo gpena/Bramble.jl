@@ -24,8 +24,10 @@ const TIMES = (0.0, 0.4, 1.3)
 
 const gb = (x, t) -> t * x[2]
 const gc = (x, t) -> sin(t) * x[1]
-rel2(t) = u -> (:xmin => ∂ₙ(u) => 0.0, :xmax => u + ∂ₙ(u) => datum_at(gb, t),
-    :ymin => u => datum_at(gc, t), :ymax => ∂ₙ(u) => 1.0)
+function rel2(t)
+    u -> (:xmin => ∂ₙ(u) => 0.0, :xmax => u + ∂ₙ(u) => datum_at(gb, t),
+        :ymin => u => datum_at(gc, t), :ymax => ∂ₙ(u) => 1.0)
+end
 const GHOSTS2 = (:xmin, :xmax, :ymax)
 
 const g1 = (x, t) -> cos(t) + x[1]
@@ -168,8 +170,10 @@ end
         # a state held at Float64 cannot follow a Dual time
         sₕ = element(Bramble.padded_space(C))
         sds = semidiscretize(form(C, C, laplacian), form(C, source); state = sₕ)
-        @test refuses(() -> sds(zeros(ForwardDiff.Dual{Nothing, Float64, 1}, length(u)), u, nothing,
-                ForwardDiff.Dual{Nothing}(t, 1.0)), "tgrad")
+        @test refuses(
+            () -> sds(zeros(ForwardDiff.Dual{Nothing, Float64, 1}, length(u)), u, nothing,
+                ForwardDiff.Dual{Nothing}(t, 1.0)),
+            "tgrad")
     end
 
     # A Dual time lifts into a padded buffer and a data buffer of its own type, kept on the

@@ -2110,7 +2110,8 @@ function curve_by(build, pol, f_free; bytes = false)
         z = z, zA = assemble(af) * x, conflicts = count(U.rows.conflict),
         policy = Bramble.execution_policy(Ω))
     bytes || return result
-    extra = (bytes = (matrix = alloc(() -> assemble!(A2, a)),
+    extra = (
+        bytes = (matrix = alloc(() -> assemble!(A2, a)),
             pair = alloc(() -> assemble!(A3, F3, a, l)), mul = alloc(() -> mul!(z, op, x))),
         A_pad = a.A_pad, whole = a.walk.whole)
     return merge(result, extra)

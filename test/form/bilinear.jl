@@ -81,8 +81,10 @@ const WA2 = gridspace(mesh(domain(interval(0.0, 1.0)), NA2, true))   # leaf size
 _loop_bytes(A, a) = alloc(() -> assemble!(A, a))
 
 # The form AST `f` builds on the space `S`, as `form(S, S, f)` resolves and simplifies it.
-_built(S, f) = Bramble.simplify_ast(Bramble._resolve_surfaces_for_space(
-    resolve_ast(f(Bramble.trial_function(S), Bramble.test_function(S))), S, S))
+function _built(S, f)
+    Bramble.simplify_ast(Bramble._resolve_surfaces_for_space(
+        resolve_ast(f(Bramble.trial_function(S), Bramble.test_function(S))), S, S))
+end
 
 # A 2D form over `S` that keeps `ast` whole, without the split `form` applies.
 _unsplit(S, ast) = Bramble.BilinearForm{2, typeof(S), typeof(S), typeof(ast)}(

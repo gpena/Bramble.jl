@@ -317,7 +317,8 @@ end
     U, Ut = parent(Bramble.lift(C, u, 1.5)), parent(Bramble.lift(Cfix(1.5), u))
     @test relerr(U, Ut; p = Inf, floor = eps()) <= 1e-13
     # A datum not finite where it meets a finite one is named, not called a disagreement.
-    @test refuses(() -> constrained(W,
+    @test refuses(
+        () -> constrained(W,
             u -> (:xmin => u => (x, s) -> 1 / s, :ymin => u => (x, s) -> s,
                 :xmin => ∂ₙ(u) => 0.0, :xmax => ∂ₙ(u) => 0.0, :ymax => ∂ₙ(u) => 0.0)),
         "on :xmin is not finite at t = 0")

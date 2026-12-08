@@ -54,7 +54,6 @@ function _composite_loss(W, what::Symbol)
     return f
 end
 
-
 # The loss of tractions on `:xmin` alone, `λ = p[1]` in their `K`, the other facets
 # clamped: no corner is one-sided.
 function _side_loss(W)

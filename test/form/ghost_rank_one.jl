@@ -94,7 +94,6 @@ function cases(D, T)
     end
 end
 
-
 @testset "matrix and load vs padded reference" begin
     for D in TEST_DIMS, T in (Float64, Float32), (name, Cu, Cv) in cases(D, T)
         tol = T == Float64 ? 1e-12 : 2e-5

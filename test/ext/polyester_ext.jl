@@ -76,8 +76,10 @@ using ForwardDiff: ForwardDiff
 
 using ..TestUtils: _mg_jitter_mesh
 
-_pa_jitter(n, policy; seed = 4321) = _mg_jitter_mesh(2, n; bk = backend(policy = policy), seed,
-    markers = X -> (:dir => boundary_symbols(X),))
+function _pa_jitter(n, policy; seed = 4321)
+    _mg_jitter_mesh(2, n; bk = backend(policy = policy), seed,
+        markers = X -> (:dir => boundary_symbols(X),))
+end
 _pa_space(n, policy) = gridspace(_pa_jitter(n, policy))
 _pa_leaf(n, policy) = gridspace(_pa_jitter(n, policy; seed = n))
 

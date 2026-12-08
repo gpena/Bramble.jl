@@ -103,9 +103,9 @@ end
         for cpu_policy in (CpuSerial(), CpuThreaded(), CpuPolyester(), CpuThreadTeams())
             err = thrown(
                 () -> backend(
-                    vector_type = MockDeviceVector{Float32},
-                    matrix_type = MockDeviceMatrix{Float32}, policy = cpu_policy
-                )
+                vector_type = MockDeviceVector{Float32},
+                matrix_type = MockDeviceMatrix{Float32}, policy = cpu_policy
+            )
             )
             @test err isa ArgumentError
             msg = sprint(showerror, err)
@@ -116,9 +116,9 @@ end
         # host VT + GpuKernel(): there is no device for the sweep to schedule against.
         err_host_gpu = thrown(
             () -> backend(
-                vector_type = Vector{Float32}, matrix_type = Matrix{Float32},
-                policy = GpuKernel()
-            )
+            vector_type = Vector{Float32}, matrix_type = Matrix{Float32},
+            policy = GpuKernel()
+        )
         )
         @test err_host_gpu isa ArgumentError
         msg_host_gpu = sprint(showerror, err_host_gpu)
@@ -128,9 +128,9 @@ end
         # device VT + host MT: a backend must be wholly host or wholly device.
         err_mixed = thrown(
             () -> backend(
-                vector_type = MockDeviceVector{Float32}, matrix_type = Matrix{Float32},
-                policy = GpuKernel()
-            )
+            vector_type = MockDeviceVector{Float32}, matrix_type = Matrix{Float32},
+            policy = GpuKernel()
+        )
         )
         @test err_mixed isa ArgumentError
         msg_mixed = sprint(showerror, err_mixed)
