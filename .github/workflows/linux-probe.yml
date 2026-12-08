@@ -1,8 +1,8 @@
 name: Linux avgₕ! allocation probe
 
 # Throwaway. Does the Linux-only avgₕ! allocation flake still fire? Runs the "Allocation
-# scaling" checks of test/space/vector_elements.jl (.github/probe_avg.jl) in 10 fresh Julia
-# processes per leg, under CI.yml's flags, with coverage on and off. Delete the branch after.
+# scaling" checks of test/space/vector_elements.jl (.github/probe_avg.jl) in 5 fresh Julia
+# processes on each of 20 runners, under CI.yml's flags, with coverage on and off. Delete the branch after.
 
 permissions:
   contents: read
@@ -15,13 +15,14 @@ env:
 
 jobs:
   probe:
-    name: ubuntu - coverage ${{ matrix.coverage }}
+    name: ubuntu - coverage ${{ matrix.coverage }} - host ${{ matrix.host }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         coverage: ["user", "none"]
+        host: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
@@ -29,13 +30,14 @@ jobs:
           version: "1.13"
       - name: Instantiate Bramble
         run: julia --project=. -e 'using Pkg; Pkg.instantiate()'
-      - name: Run the checks in 10 fresh processes
+      - name: Run the checks in 5 fresh processes
         run: |
+          lscpu | grep "Model name"
           fails=0
-          for i in $(seq 10); do
+          for i in $(seq 5); do
             echo "--- process $i"
             julia --project=. -O1 --check-bounds=yes --code-coverage=${{ matrix.coverage }} \
               .github/probe_avg.jl || fails=$((fails + 1))
           done
-          echo "$fails of 10 processes failed"
+          echo "$fails of 5 processes failed"
           [ "$fails" -eq 0 ]
