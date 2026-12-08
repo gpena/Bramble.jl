@@ -18,9 +18,9 @@
 # The rows, by dispatch site of `src/` (`grep -rn '::CpuThreaded\b\|::CpuPolyester\b' src`):
 #   `_sweep_for!`, `_sweep_scatter_for!`        Rₕ!, avgₕ!, project! rows
 #   `_dot`, `_dot_masked`, `_surface_sum`       innerₕ, inner₊ₓ rows. The `_surface_sum`
-#                                               forwarders never thread under any policy
-#                                               (they only unify the dispatch), so they get
-#                                               no row of their own.
+#                                               method for `CpuPolicy` never threads under
+#                                               any policy (it only unifies the dispatch),
+#                                               so it gets no row of its own.
 #   `_average_engine!`, `_centered_average_engine!`, `_difference_engine!`
 #                                               Mₓ!, Mcₓ!, D₋ₓ!, S₊ₓ! rows
 #   `_run_bands!`                               divₕ!, curlₕ!, εₕ! rows
