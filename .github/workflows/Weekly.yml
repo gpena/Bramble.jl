@@ -92,10 +92,10 @@ jobs:
           if [ "$last" = "${{ github.sha }}" ]; then echo "run=false" >> "$GITHUB_OUTPUT"; else echo "run=true" >> "$GITHUB_OUTPUT"; fi
 
   full:
-    name: Package extensions (Julia ${{ matrix.version }}, macOS-latest, ${{ matrix.shard }})
+    name: Package extensions (Julia ${{ matrix.version }}, ${{ startsWith(matrix.shard, 'ad-') && 'ubuntu-latest' || 'macOS-latest' }}, ${{ matrix.shard }})
     needs: changed
     if: ${{ needs.changed.outputs.run == 'true' && (!inputs.shard || startsWith(inputs.shard, 'ad-') || startsWith(inputs.shard, 'ext-')) }}
-    runs-on: macOS-latest
+    runs-on: ${{ startsWith(matrix.shard, 'ad-') && 'ubuntu-latest' || 'macOS-latest' }}
     # The macOS `backends` leg took 53 minutes as one job (2026-10-19), 23 of them in tests;
     # compiled images are not cached here (see below), so a leg spends most of its time
     # precompiling. By the test times of that run the two shards split the tests about 9 to
@@ -131,7 +131,7 @@ jobs:
       actions: write  # lets julia-actions/cache delete the superseded entry (delete-old-caches)
       id-token: write
     env:
-      JULIA_NUM_THREADS: 3
+      JULIA_NUM_THREADS: ${{ startsWith(matrix.shard, 'ad-') && 4 || 3 }}
     strategy:
       fail-fast: false
       matrix:
@@ -242,16 +242,16 @@ jobs:
   # the symbolic layer, which does not vary by OS. It took 26 minutes on ubuntu-latest
   # (2026-10-19), 10 of them in tests.
   grids:
-    name: Full combinatorial grids (Julia ${{ inputs.julia || '1.13' }}, macOS-latest)
+    name: Full combinatorial grids (Julia ${{ inputs.julia || '1.13' }}, ubuntu-latest)
     needs: changed
     if: ${{ needs.changed.outputs.run == 'true' && (!inputs.shard || inputs.shard == 'grids') }}
-    runs-on: macOS-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
       contents: read
       actions: write  # lets julia-actions/cache delete the superseded entry (delete-old-caches)
     env:
-      JULIA_NUM_THREADS: 3
+      JULIA_NUM_THREADS: 4
     steps:
       - uses: actions/checkout@v7
 
@@ -295,15 +295,15 @@ jobs:
   # one, on every Weekly run since 2026-12-01 (it never finished once). A shard is about a
   # fifth of that.
   downgrade:
-    name: Lower compat bounds (Julia 1.13, macOS-latest, ${{ matrix.shard }})
+    name: Lower compat bounds (Julia 1.13, ubuntu-latest, ${{ matrix.shard }})
     needs: changed
     if: ${{ needs.changed.outputs.run == 'true' && (inputs.julia || '1.13') == '1.13' && (!inputs.shard || !(startsWith(inputs.shard, 'ad-') || startsWith(inputs.shard, 'ext-') || inputs.shard == 'grids')) }}
-    runs-on: macOS-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
       contents: read
     env:
-      JULIA_NUM_THREADS: 3
+      JULIA_NUM_THREADS: 4
     strategy:
       fail-fast: false
       matrix:
