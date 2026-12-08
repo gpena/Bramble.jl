@@ -13,7 +13,7 @@
 module TestUtils
 
 using Test
-using LinearAlgebra: kron, norm
+using LinearAlgebra: kron, mul!, norm
 using SparseArrays: SparseMatrixCSC, nonzeros, spdiagm, spzeros
 using DifferentiationInterface: AutoForwardDiff, derivative
 using ForwardDiff
@@ -24,6 +24,8 @@ using Bramble: ×, Rₕ, Rₕ!, Serial, VectorElement, assemble, backend, box, c
                element, form, gridspace, inner₊, innerₕ, interval, iterative_refinement!, mesh, npoints, space,
                ∇ₕ
 using Bramble: indices, point
+using Bramble: Dcₓ, Dcᵧ, D₋ₓ, D₋ᵧ, assemble!, avgₕ, inner₊ₓ, inner₊ᵧ, levelset, matrix_free_operator, pde_solve,
+               points, polygon, polygon_spaces, Δₕ, ∂ₙ, ∂ₙₙ
 
 # The test group, read once here rather than in each entry point, so that a subsystem's own
 # `runtests.jl` -- which is a standalone entry point and does not go through
@@ -1190,6 +1192,35 @@ _reset_seen!() = (_SEEN[] = 0)
 # How many distinct threads have read a spy since the last reset.
 _threads_seen() = count_ones(_SEEN[])
 
+# --- Thread marks ----------------------------------------------------------------------- #
+
+# A vector that marks, per thread, every task that reads or writes it: a band function that
+# runs on more than one thread marks more than one, a path left serial marks one. Unlike
+# `_Spy` it counts per instance, so one form can mark each of its arrays apart.
+struct ThreadMarks{T, V <: AbstractVector{T}} <: AbstractVector{T}
+    data::V
+    seen::Vector{Bool}
+end
+ThreadMarks(v::AbstractVector) = ThreadMarks(v, fill(false, Threads.maxthreadid()))
+Base.size(r::ThreadMarks) = size(r.data)
+Base.IndexStyle(::Type{<:ThreadMarks}) = IndexLinear()
+@inline function Base.getindex(r::ThreadMarks, i::Int)
+    @inbounds r.seen[Threads.threadid()] = true
+    return r.data[i]
+end
+@inline function Base.setindex!(r::ThreadMarks, x, i::Int)
+    @inbounds r.seen[Threads.threadid()] = true
+    return setindex!(r.data, x, i)
+end
+nthreads_seen(r::ThreadMarks) = count(r.seen)
+
+# The form `a` with its map's arrays marked, so that each path's band function reads one.
+function marked_form(a)
+    marks = (k, v) -> v isa AbstractVector && k !== :A_pad ? ThreadMarks(v) : v
+    fields = map(k -> marks(k, getfield(a, k)), fieldnames(typeof(a)))
+    return Bramble.GhostBilinearForm(fields...)
+end
+
 # --- Device-array mock ------------------------------------------------------------------ #
 
 # Minimal DenseArray mock simulating a vendor GPU array type (MtlArray, CuArray) to check
@@ -1936,6 +1967,272 @@ end
 # The Kronecker construction of the operator matrices, compiled once here for the seven test
 # files that check `stencil_matrix` against it. Not exported: they import what they use.
 include("space/kronecker_oracle.jl")
+
+# --- Ghost and geometry fixtures -------------------------------------------------------- #
+#
+# The vertex lists, level sets, relation fixtures and oracle harnesses that test/ghost,
+# test/mesh and test/ext used to copy (#1324, #1433). Only identical variants share a name:
+# a file whose fixture differs keeps its own.
+
+# Figure 1 of the paper, its three oblique edges of slope ±1 apart; the V-notch, a reflex
+# vertex at (1, 2) between two oblique edges, whose exterior node (0, 2) is read through the
+# diagonals by two interior nodes; a convex octagon.
+const FIG1 = [(0.0, 2.0), (2.0, 0.0), (4.0, 0.0), (6.0, 2.0), (6.0, 3.0), (4.0, 3.0),
+    (4.0, 5.0), (2.0, 5.0), (0.0, 3.0)]
+const VNOTCH = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0), (0.0, 3.0), (1.0, 2.0),
+    (0.0, 1.0)]
+const OCTAGON = [(1.0, 0.0), (3.0, 0.0), (4.0, 1.0), (4.0, 3.0), (3.0, 4.0), (1.0, 4.0),
+    (0.0, 3.0), (0.0, 1.0)]
+const FIG1_BOX = interval(0.0, 6.0) × interval(0.0, 5.0)
+const VNOTCH_BOX = interval(0.0, 4.0) × interval(0.0, 4.0)
+
+# Level sets φ, negative inside: the unit disk, the ellipse of semi-axes 1 and 0.6 with its
+# major axis at angle θ, an egg turned by θ about (0.1, -0.05), and the dented egg
+# r = 1 + 0.12 cos θ + 0.05 cos 2θ − 0.06 exp(−(Δθ/0.25)²), Δθ the angle to the diagonal
+# direction 3π/4 (wrapped), the whole curve rotated by `tilt`: non-convex, orthogonally
+# convex.
+disk(p) = hypot(p[1], p[2]) - 1
+
+function ellipse(θ)
+    c, s = cos(θ), sin(θ)
+    return p -> (c * p[1] + s * p[2])^2 + ((-s * p[1] + c * p[2]) / 0.6)^2 - 1
+end
+
+function egg(θ)
+    c, s = cos(θ), sin(θ)
+    return function (p)
+        x, y = p[1] - 0.1, p[2] + 0.05
+        u, v = c * x + s * y, -s * x + c * y
+        return u^2 + v^2 * (1 + 0.4u) / 0.36 - 1
+    end
+end
+
+function dented_egg(tilt)
+    return function (p)
+        θ = atan(p[2], p[1]) - tilt
+        Δ = mod(θ - 3π / 4 + π, 2π) - π
+        return hypot(p[1], p[2]) - (1 + 0.12 * cos(θ) + 0.05 * cos(2θ) - 0.06 * exp(-(Δ / 0.25)^2))
+    end
+end
+
+const BOX_DISK = interval(-1.25, 1.25) × interval(-1.25, 1.25)
+const BOX_DENTED = interval(-1.35, 1.35) × interval(-1.35, 1.35)
+
+# The jittered `n × n` mesh of `box` with the level set `:D => φ`, the global RNG seeded
+# with `seed`.
+function levelset_mesh(φ, box, n, seed)
+    Random.seed!(seed)
+    return mesh(domain(box, :D => levelset(φ)), (n, n), (false, false))
+end
+
+# --- Curves on typed-policy meshes ---
+
+policy_backend(pol) = backend(vector_type = Vector{Float64},
+    matrix_type = SparseMatrixCSC{Float64, Int}, policy = pol)
+
+# Not `box`, which Bramble exports.
+curve_box(x0, x1, y0, y1) = interval(1.0 * x0, 1.0 * x1) × interval(1.0 * y0, 1.0 * y1)
+
+# The jittered mesh of `box` with the curve `:P => shape` (a polygon or a level set).
+function curve_mesh(pol, shape, box, n, seed)
+    Random.seed!(seed)
+    return mesh(domain(box, :P => shape), n, (false, false); backend = policy_backend(pol))
+end
+
+# (name, conflict nodes expected, matrix-free form, mesh builder of the policy): the
+# jittered Figure 1, the V-notch, whose exterior node (0, 2) is read by two interior nodes
+# (a conflict node, which a matrix-free mixed form refuses), the convex octagon and a
+# level-set disk.
+const CURVES = (
+    (name = "Figure 1", conflict = false, f_free = :mixed,
+        build = pol -> curve_mesh(pol, polygon(FIG1), curve_box(0, 6, 0, 5), (10, 9), 2)),
+    (name = "V-notch", conflict = true, f_free = :laplacian,
+        build = pol -> curve_mesh(pol, polygon(VNOTCH), curve_box(0, 4, 0, 4), (6, 7), 7)),
+    (name = "octagon", conflict = false, f_free = :mixed,
+        build = pol -> curve_mesh(pol, polygon(OCTAGON), curve_box(-1, 5, -1, 5), (19, 19), 2)),
+    (name = "level-set disk", conflict = false, f_free = :mixed,
+        build = pol -> curve_mesh(pol, levelset(disk), curve_box(-1.25, 1.25, -1.25, 1.25),
+            (20, 20), 2)))
+
+# --- Ghost relation fixtures ---
+
+# The conormal matrix of the relations below.
+const GHOST_K = [2.0 1.0; 1.0 2.0]
+
+ghost_robin1(u) = (:xmin => u + ∂ₙ(u) => 2.0, :xmax => ∂ₙ(u) => x -> x[1])
+function ghost_conormal2(u)
+    (:xmin => ∂ₙ(u; K = GHOST_K) => 1.0, :xmax => u + ∂ₙ(u; K = GHOST_K) => x -> x[2],
+        :ymin => ∂ₙ(u; K = GHOST_K) => 0.0, :ymax => 2.0 * u + ∂ₙ(u; K = GHOST_K) => 1.0)
+end
+# `:ymin` has no ghosts, its Dirichlet datum fixes its nodes.
+function ghost_dirichlet2(u)
+    (:xmin => ∂ₙ(u) => 1.0, :xmax => ∂ₙₙ(u) => x -> x[1],
+        :ymin => u => x -> 1.0 + x[1], :ymax => ∂ₙ(u) => 1.0)
+end
+function ghost_robin2(u)
+    (:xmin => u + ∂ₙ(u) => 1.0, :xmax => 3.0 * u + ∂ₙ(u) => x -> x[2],
+        :ymin => 0.5 * u + ∂ₙ(u) => 0.0, :ymax => 2.0 * u + ∂ₙ(u) => 1.0)
+end
+
+ghost_mixed(w) = Dcₓ(Dcᵧ(w)) + Dcᵧ(Dcₓ(w))
+# Separable-additive (u_xy = 0), so (3.2) is exact, with −Δu = −4.
+ghost_uq(x) = x[1]^2 + x[2]^2 + x[1] + 2x[2]
+ghost_bvar(x) = 0.3 + 0.1 * x[1] * x[2]
+
+laplacian_mixed(u, v) = innerₕ(-1.0 * Δₕ(u) - 0.4 * ghost_mixed(u), v)
+boundary_data(x) = 1 + x[1] - 2x[2] + x[1] * x[2]
+
+curve_laplacian(u, v) = innerₕ(-Δₕ(u), v)
+curve_source(v) = innerₕ(x -> 1.0 + x[1], v)
+
+# Matrix, load, refilled matrix, refilled pair, solution, its lift and the matrix-free
+# product of the form with `f_free` on one mesh, under `pol`. With `bytes = true` it adds the
+# warm bytes of the refills and of the product, `A_pad` and the whole-band flag of the form.
+function curve_by(build, pol, f_free; bytes = false)
+    Ω = build(pol)
+    U, W = polygon_spaces(Ω, :P, boundary_data)
+    a, l = form(U, W, laplacian_mixed), form(W, curve_source)
+    A, F = assemble(a, l)
+    A2 = copy(A)
+    fill!(nonzeros(A2), 0.0)
+    assemble!(A2, a)
+    A3, F3 = copy(A), copy(F)
+    fill!(nonzeros(A3), 0.0)
+    fill!(F3, 0.0)
+    assemble!(A3, F3, a, l)
+    u = pde_solve(A, F)
+    af = form(U, W, f_free === :mixed ? laplacian_mixed : curve_laplacian)
+    op = matrix_free_operator(af)
+    x = collect(range(-1.0, 2.0; length = size(op, 2)))
+    z = zeros(size(op, 1))
+    mul!(z, op, x)
+    result = (A = A, F = F, A2 = A2, A3 = A3, F3 = F3, u = u, U = Bramble.lift(U, u).data,
+        z = z, zA = assemble(af) * x, conflicts = count(U.rows.conflict),
+        policy = Bramble.execution_policy(Ω))
+    bytes || return result
+    extra = (bytes = (matrix = alloc(() -> assemble!(A2, a)),
+            pair = alloc(() -> assemble!(A3, F3, a, l)), mul = alloc(() -> mul!(z, op, x))),
+        A_pad = a.A_pad, whole = a.walk.whole)
+    return merge(result, extra)
+end
+
+# --- Reduced-system oracles ---
+
+# The interior and boundary node masks of the marker `L` (the boundary marker is `L_boundary`).
+marker_labels(Ωₕ, L) = (Bramble.index_in_marker(Ωₕ, L), Bramble.index_in_marker(Ωₕ, Symbol(L, :_boundary)))
+
+# A block `(t, c)` of the plain matrix `Bp`, each exterior column `p = i + (sx, sy)` of a row
+# `i` tested in component `t` (`It`) moved as `+1` on `i + (sx, 0)` and `i + (0, sy)` and
+# `−1` on `i`, columns of the same block, exterior to component `c` (`Ic`, `Γc`); any other
+# exterior read is an error.
+function substitute(Ωₕ, It, Ic, Γc, Bp)
+    car = CartesianIndices(Bramble.npoints(Ωₕ, Tuple))
+    lin = LinearIndices(car)
+    B = copy(Bp)
+    for i in findall(It), p in findall(.!(Ic .| Γc))
+
+        a = Bp[i, p]
+        iszero(a) && continue
+        sx, sy = Tuple(car[p] - car[i])
+        @assert abs(sx) == 1 && abs(sy) == 1
+        B[i, p] = 0
+        B[i, lin[car[i] + CartesianIndex(sx, 0)]] += a
+        B[i, lin[car[i] + CartesianIndex(0, sy)]] += a
+        B[i, i] -= a
+    end
+    return B
+end
+
+# The reduced system from the plain space's matrix and load, sharing no closure code: rows
+# and columns of the interior nodes of the marker `L`, the boundary columns times `g` to the
+# load, and each exterior column substituted as in `substitute`.
+function reduced_oracle(Ωₕ, L, f_a, f_l, g)
+    Wp = gridspace(Ωₕ)
+    Ap = Matrix(assemble(form(Wp, Wp, f_a)))
+    Fp = assemble(form(Wp, f_l))
+    I, Γ = marker_labels(Ωₕ, L)
+    car = CartesianIndices(Bramble.npoints(Ωₕ, Tuple))
+    gv = [Γ[k] ? g(Bramble.point(Ωₕ, car[k])) : 0.0 for k in eachindex(I)]
+    B = substitute(Ωₕ, I, I, Γ, Ap)
+    return B[I, I], Fp[I] .- B[I, Γ] * gv[Γ]
+end
+
+# --- Ferreira and Grigorieff oracle harness ---
+#
+# The library's side of test/ghost/polygon_oracle.jl and levelset_oracle.jl, against the
+# Bramble-free test/ghost/FGOracle.jl.
+
+fg_lines(Ωₕ) = (collect(points(Ωₕ(1))), collect(points(Ωₕ(2))))
+
+# The library's labels of the marker `L` in the oracle's encoding.
+function fg_library_classes(Ωₕ, L)
+    xs, ys = fg_lines(Ωₕ)
+    cls = fill(-1, length(xs), length(ys))
+    I, Γ = marker_labels(Ωₕ, L)
+    cls[reshape(I, size(cls))] .= 1
+    cls[reshape(Γ, size(cls))] .= 0
+    return cls
+end
+
+# Exterior diagonal reads of interior nodes, and the nodes read by more than one.
+function fg_exterior_reads(cls)
+    reads = Dict{CartesianIndex{2}, Int}()
+    for k in findall(==(1), cls), s in ((1, 1), (1, -1), (-1, 1), (-1, -1))
+
+        p = k + CartesianIndex(s)
+        cls[p] == -1 && (reads[p] = get(reads, p, 0) + 1)
+    end
+    return sum(values(reads); init = 0), count(>(1), values(reads))
+end
+
+# The library's system on the marker `L`: a and c at the midpoint of the edge behind each
+# node, b, d and q at the nodes; `b === nothing` drops the mixed term, `d` and `q` likewise.
+# The matrix is built by `matrix`, `Matrix` or `SparseMatrixCSC`.
+function fg_library_system(Ωₕ, L, a, b, c, f, g; d = nothing, q = nothing, matrix = Matrix)
+    U, W = polygon_spaces(Ωₕ, L, g)
+    S = Bramble.padded_space(U)
+    xs, ys = fg_lines(Ωₕ)
+    behind(x, j) = (x[max(j - 1, 1)] + x[j]) / 2
+    aₕ, cₕ = element(S), element(S)
+    aₕ .= vec([a((behind(xs, j), ys[l])) for j in eachindex(xs), l in eachindex(ys)])
+    cₕ .= vec([c((xs[j], behind(ys, l))) for j in eachindex(xs), l in eachindex(ys)])
+    bₕ = b === nothing ? nothing : Rₕ(S, b)
+    dₕ = d === nothing ? nothing : Rₕ(S, d)
+    qₕ = q === nothing ? nothing : Rₕ(S, q)
+    function bilinear(w, v)
+        t = inner₊ₓ(aₕ * D₋ₓ(w), D₋ₓ(v)) + inner₊ᵧ(cₕ * D₋ᵧ(w), D₋ᵧ(v))
+        bₕ === nothing || (t += innerₕ(-1.0 * Dcₓ(bₕ * Dcᵧ(w)) - Dcᵧ(bₕ * Dcₓ(w)), v))
+        dₕ === nothing || (t += innerₕ(Dcₓ(dₕ * w), v))
+        qₕ === nothing || (t += innerₕ(qₕ * w, v))
+        return t
+    end
+    fₕ = avgₕ(S, f)
+    A, F = assemble(form(U, W, bilinear), form(W, v -> innerₕ(fₕ, v)))
+    return matrix(A), collect(F)
+end
+
+# The norms on Ω̄ₕ of #879 by hand: the values `v` at the interior nodes `int`, 0 on Γ and
+# outside. The squared L² norm sums the dual-cell areas; the squared H¹ seminorm sums, over
+# the grid edges with both ends in Ω̄ (`cls ≥ 0`), the dual length times the squared
+# difference over the edge length.
+function fg_hand_norms(xs, ys, cls, int, v)
+    V = zeros(length(xs), length(ys))
+    V[int] .= v
+    half(z, j) = ((j < length(z) ? z[j + 1] : z[j]) - (j > 1 ? z[j - 1] : z[j])) / 2
+    s = 0.0
+    for l in eachindex(ys), j in 1:(length(xs) - 1)
+
+        cls[j, l] >= 0 && cls[j + 1, l] >= 0 || continue
+        s += half(ys, l) * (V[j + 1, l] - V[j, l])^2 / (xs[j + 1] - xs[j])
+    end
+    for l in 1:(length(ys) - 1), j in eachindex(xs)
+
+        cls[j, l] >= 0 && cls[j, l + 1] >= 0 || continue
+        s += half(xs, j) * (V[j, l + 1] - V[j, l])^2 / (ys[l + 1] - ys[l])
+    end
+    areas = Base.invokelatest(load_oracle(:FGOracle).dual_areas, xs, ys, int)
+    return sqrt(sum(areas .* v .^ 2)), sqrt(s), maximum(abs, v)
+end
 
 end # module TestUtils
 
