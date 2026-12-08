@@ -18,7 +18,7 @@ using Bramble: D₋ₓ, D₋ᵧ, D₋₂, D₊ₓ, D₊ᵧ, D₊₂, Dcₓ, Dc�
 using LinearAlgebra: Diagonal, norm, transpose, ×
 using SparseArrays: SparseMatrixCSC, sparse, spzeros
 using ForwardDiff: Dual
-using ..TestUtils: WITH_3D_TESTS, _grid_sample
+using ..TestUtils: WITH_3D_TESTS, _grid_sample, alloc, relerr, thrown
 
 isdefined(Main, :GhostOracle1D) ||
     Base.include(Main, joinpath(pkgdir(Bramble), "test", "ghost", "GhostOracle1D.jl"))
@@ -28,12 +28,6 @@ const O1 = Main.GhostOracle1D
 const O = Main.GhostOracleND
 
 const tol = 1e-12
-
-# `@allocated` forces the compile of the whole enclosing top-level thunk, so each
-# measurement lives in a function of its own, taking the testset locals as arguments.
-_bytes(f, args...) = @allocated f(args...)
-
-relerr(A, B) = norm(A - B) / max(norm(B), eps())
 
 # --- References ---------------------------------------------------------------------- #
 
@@ -86,8 +80,7 @@ const READS_MAX = (:D₊, :Dc, :D̃, :D̽, :M₊, :jump, :D̃D₋, :depth4)
 
 assembled(W, op) = Matrix(assemble(form(W, W, (u, v) -> innerₕ(op(u), v))))
 
-const FACETS = (:xmin, :xmax, :ymin, :ymax, :zmin, :zmax)
-facet(d, side) = FACETS[2(d - 1) + (side === :min ? 1 : 2)]
+const FACETS = O.FACETS
 astuple(g::Symbol) = g === :boundary ? FACETS : (g,)
 astuple(g::Tuple) = g
 
@@ -97,7 +90,7 @@ function dof_columns(Ωₕ, ghosts)
     L = O.dof_layout(Ωₕ)
     D = length(L.ns)
     named = astuple(ghosts)
-    keep = [facet(d, s) in named for (d, s, _) in L.ghosts]
+    keep = [O.facet_symbol(d, s) in named for (d, s, _) in L.ghosts]
     return vcat(L.phys, L.ghost[keep]), D
 end
 
@@ -118,8 +111,8 @@ function reference_rows(Ωₕ, ghosts, name, d, P1)
     B = assembled(gridspace(Ωₕ), family(name, d))
     r = name === :depth4 ? 2 : 1    # how far in a node still reads past the end
     for (k, I) in enumerate(CartesianIndices(ns))
-        unghosted = (I[d] <= r && !(facet(d, :min) in named)) ||
-                    (I[d] > ns[d] - r && !(facet(d, :max) in named))
+        unghosted = (I[d] <= r && !(O.facet_symbol(d, :min) in named)) ||
+                    (I[d] > ns[d] - r && !(O.facet_symbol(d, :max) in named))
         unghosted || continue
         R[k, :] .= 0
         R[k, 1:np] = B[k, :]
@@ -153,7 +146,7 @@ end
         perm = vcat(2:(n + 1), 1, n + 2)
         w = vcat(0.0, O1.cell_measures(Ω), 0.0)
         R = (Diagonal(w) * (-O1.operators(Ω).Lap))[perm, perm]
-        @test relerr(A, R) <= tol
+        @test relerr(A, R; floor = eps()) <= tol
         @test A[1, n + 1] != 0 && A[n, n + 2] != 0   # the facet rows read their ghosts
     end
 end
@@ -181,7 +174,7 @@ end
         A = assemble(form(W, W, f))
         Ap = assemble(form(P, P, f))
         @test size(A) == (Bramble.ndofs(W), Bramble.ndofs(W))
-        @test relerr(A, transpose(E) * Ap * E) <= 1e-13
+        @test relerr(A, transpose(E) * Ap * E; floor = eps()) <= 1e-13
     end
 end
 
@@ -223,14 +216,14 @@ end
     A, F = assemble(a, l)
     Ap = assemble(form(P, P, fa))
     Fp = assemble(form(P, fl))
-    @test relerr(A, transpose(E) * Ap * E) <= tol
-    @test relerr(F, transpose(E) * (Fp - Ap * d)) <= tol
+    @test relerr(A, transpose(E) * Ap * E; floor = eps()) <= tol
+    @test relerr(F, transpose(E) * (Fp - Ap * d); floor = eps()) <= tol
     @test norm(transpose(E) * Ap * d) > 1e-3 * norm(F)   # the lift is not negligible
     @test_throws ArgumentError assemble(l)
     @test_throws ArgumentError assemble!(similar(F), l)
     Bramble._assemble_ghost_load!(F, a, l)
-    @test _bytes(Bramble._assemble_ghost_load!, F, a, l) == 0
-    @test relerr(F, transpose(E) * (Fp - Ap * d)) <= tol
+    @test alloc(() -> Bramble._assemble_ghost_load!(F, a, l)) == 0
+    @test relerr(F, transpose(E) * (Fp - Ap * d); floor = eps()) <= tol
 end
 
 @testset "Rectangular forms need one ghost set" begin
@@ -251,10 +244,10 @@ end
     for (Wt, E) in ((W, Ev), (U, Eu))
         A = assemble(form(Wt, V, f))
         @test size(A) == (Bramble.ndofs(V), size(E, 2))
-        @test relerr(A, transpose(Ev) * Ap * E) <= 1e-13
+        @test relerr(A, transpose(Ev) * Ap * E; floor = eps()) <= 1e-13
     end
     B = assemble(form(gridspace(Ω), gridspace(Ω), (u, v) -> innerₕ(u, v)))
-    @test relerr(assemble(form(W, V, (u, v) -> innerₕ(u, v)))[1:35, 1:35], B) <= 1e-13
+    @test relerr(assemble(form(W, V, (u, v) -> innerₕ(u, v)))[1:35, 1:35], B; floor = eps()) <= 1e-13
 end
 
 @testset "Complex form with a real load and a lift" begin
@@ -269,13 +262,13 @@ end
     Ap = assemble(form(P, P, fa))
     Fp = assemble(form(P, fl))
     @test eltype(A) == ComplexF64 && eltype(F) == ComplexF64
-    @test relerr(F, transpose(E) * (Fp - Ap * d)) <= tol
+    @test relerr(F, transpose(E) * (Fp - Ap * d); floor = eps()) <= tol
     @test norm(imag(F)) > 1e-6 * norm(F)   # the complex lift reaches the load
     # the real case still lifts in place
     ar, lr = form(W, W, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v))), form(W, fl)
     _, Fr = assemble(ar, lr)
     Bramble._assemble_ghost_load!(Fr, ar, lr)
-    @test _bytes(Bramble._assemble_ghost_load!, Fr, ar, lr) == 0
+    @test alloc(() -> Bramble._assemble_ghost_load!(Fr, ar, lr)) == 0
 end
 
 # The padded mesh refreshes through a dynamic call (#1127, `_padded`): a form built before
@@ -297,10 +290,10 @@ end
     Bramble.markers!(Ω1, mm)
     Bramble.markers!(Ω2, copy(mm))
     b = assemble(l1)
-    @test relerr(b, assemble(form(gridspace(Ω2; ghosts = (:xmin, :ymax)), fl))) <= tol
-    @test relerr(b, b0) > 1e-3   # the new labels reached the load
+    @test relerr(b, assemble(form(gridspace(Ω2; ghosts = (:xmin, :ymax)), fl)); floor = eps()) <= tol
+    @test relerr(b, b0; floor = eps()) > 1e-3   # the new labels reached the load
     assemble!(b, l1)
-    @test _bytes(assemble!, b, l1) == 0
+    @test alloc(() -> assemble!(b, l1)) == 0
 end
 
 # The trial and test spaces sit on one mesh, so the two meshes share graded points,
@@ -321,9 +314,9 @@ end
     Ev, _ = Bramble.closure(V)
     Eu, _ = Bramble.closure(W)
     @test size(A) == (11, 11)
-    @test relerr(A, transpose(Ev) * Ap * Eu) <= 1e-6
+    @test relerr(A, transpose(Ev) * Ap * Eu; floor = eps()) <= 1e-6
     assemble!(A, a)
-    @test _bytes(assemble!, A, a) == 0
+    @test alloc(() -> assemble!(A, a)) == 0
 end
 
 @testset "Refusals" begin
@@ -338,12 +331,7 @@ end
     # `Wg` keeps its ghosts as unknowns, so the semidiscrete problem refuses it (the mass
     # rows of those ghosts vanish) before it reaches any other check.
     for call in (() -> semidiscretize(a, l), () -> ode_problem(a, l, zeros(Bramble.ndofs(Wg)), (0.0, 1.0)))
-        err = try
-            call()
-            nothing
-        catch e
-            e
-        end
+        err = thrown(call)
         @test err isa ArgumentError
         @test occursin("keeps ghosts as unknowns", sprint(showerror, err))
     end
@@ -366,12 +354,7 @@ end
     eg .= 1.0
     for call in (() -> form(Wg, Wg, (u, v) -> innerₕ(eg * u, v)),
         () -> form(Wg, v -> innerₕ(eg, v)))
-        err = try
-            call()
-            nothing
-        catch e
-            e
-        end
+        err = thrown(call)
         @test err isa ArgumentError
         @test occursin("padded_space", sprint(showerror, err))
     end
@@ -389,9 +372,9 @@ end
         M = assemble(form(Wg, Wg, (u, v) -> innerₕ(u, v)))
         A(θ) = assemble(form(Wg, Wg, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)) + θ * innerₕ(u, v)))
         Ad = A(Dual(0.7, 1.0))
-        @test relerr(map(x -> x.value, Ad), A(0.7)) <= tol
-        @test relerr(map(x -> x.partials[1], Ad), M) <= tol
-        @test relerr(map(x -> x.partials[1], Ad), cdiff(A, 0.7)) <= 1e-7
+        @test relerr(map(x -> x.value, Ad), A(0.7); floor = eps()) <= tol
+        @test relerr(map(x -> x.partials[1], Ad), M; floor = eps()) <= tol
+        @test relerr(map(x -> x.partials[1], Ad), cdiff(A, 0.7); floor = eps()) <= 1e-7
         c = Ref(Dual(1.0, 1.0))
         @test eltype(form(Wg, v -> innerₕ(c * v, v)).F_pad) == typeof(c[])
     end
@@ -412,11 +395,11 @@ end
         (A, F), (Ad, Fd) = sys(1.3), sys(Dual(1.3, 1.0))
         @test A isa SparseMatrixCSC{Float64, Int}
         @test eltype(Ad) <: Dual && eltype(Fd) <: Dual
-        @test relerr(map(x -> x.value, Ad), A) <= tol
-        @test relerr(map(x -> x.value, Fd), F) <= tol
+        @test relerr(map(x -> x.value, Ad), A; floor = eps()) <= tol
+        @test relerr(map(x -> x.value, Fd), F; floor = eps()) <= tol
         dA = map(x -> x.partials[1], Ad)
         @test norm(dA) > 1e-3
-        @test relerr(dA, (sys(2.3)[1] - sys(0.3)[1]) / 2) <= 1e-10
+        @test relerr(dA, (sys(2.3)[1] - sys(0.3)[1]) / 2; floor = eps()) <= 1e-10
         # β enters `E` at the ghost rows only, which the load weighs 0
         @test all(iszero, map(x -> x.partials[1], Fd)) && sys(2.3)[2] ≈ sys(0.3)[2]
     end
@@ -432,10 +415,10 @@ end
         @test K0 isa Bramble.KroneckerLinearOperator && eltype(K0) == Float64
         @test Kd isa Bramble.KroneckerLinearOperator && eltype(Kd) <: Dual
         M = SparseMatrixCSC(Kd)
-        @test relerr(map(x -> x.value, M), A) <= tol
+        @test relerr(map(x -> x.value, M), A; floor = eps()) <= tol
         dK = map(x -> x.partials[1], M)
         @test norm(dK) > 1e-3
-        @test relerr(dK, (SparseMatrixCSC(K(2.3)) - SparseMatrixCSC(K(0.3))) / 2) <= 1e-10
+        @test relerr(dK, (SparseMatrixCSC(K(2.3)) - SparseMatrixCSC(K(0.3))) / 2; floor = eps()) <= 1e-10
     end
     @testset "Scalar relation data" begin
         rels(θ) = u -> (:xmin => u => (x -> θ * x[2]), :xmax => ∂ₙ(u) => 0.0,
@@ -447,13 +430,13 @@ end
         @test eltype(F) == Float64
         @test eltype(Bramble.closure(constrained(Wg, rels(1.3)))[2]) == Float64
         @test eltype(Fd) <: Dual
-        @test relerr(map(x -> x.value, Fd), F) <= tol
+        @test relerr(map(x -> x.value, Fd), F; floor = eps()) <= tol
         dF = map(x -> x.partials[1], Fd)
         @test norm(dF) > 1e-3 * norm(F)       # θ reaches the load
-        @test relerr(dF, cdiff(load, 1.3)) <= 1e-6
+        @test relerr(dF, cdiff(load, 1.3); floor = eps()) <= 1e-6
         Fc = load(1.3 + 0.5im)
         @test eltype(Fc) == ComplexF64
-        @test relerr(Fc, F + 0.5im * dF) <= 1e-12   # the load is affine in θ
+        @test relerr(Fc, F + 0.5im * dF; floor = eps()) <= 1e-12   # the load is affine in θ
         # with data depending on time beside it, the static `Dual` datum widens `d(t)`
         trels(θ) = u -> (:xmin => u => (x -> θ * x[2]), :xmax => ∂ₙ(u) => 0.0,
             :ymin => u => 0.0, :ymax => ∂ₙ(u) => (x, t) -> 1.0 + t * x[1])
@@ -461,9 +444,9 @@ end
             Bramble.lift(C, zeros(Bramble.ndofs(C)), t))
         dd = parent(dt(Dual(1.3, 1.0), 0.4))
         @test eltype(dd) <: Dual
-        @test relerr(map(x -> x.value, dd), parent(dt(1.3, 0.4))) <= tol
+        @test relerr(map(x -> x.value, dd), parent(dt(1.3, 0.4)); floor = eps()) <= tol
         @test relerr(map(x -> x.partials[1], dd),
-            (parent(dt(1.3 + h, 0.4)) - parent(dt(1.3 - h, 0.4))) / 2h) <= 1e-6
+            (parent(dt(1.3 + h, 0.4)) - parent(dt(1.3 - h, 0.4))) / 2h; floor = eps()) <= 1e-6
         @test norm(map(x -> x.partials[1], dd)) > 0
     end
     @testset "Relation data with a rank-one term" begin
@@ -476,13 +459,13 @@ end
         F, Fd = load(1.3), load(Dual(1.3, 1.0))
         @test eltype(F) == Float64
         @test eltype(Fd) <: Dual
-        @test relerr(map(x -> x.value, Fd), F) <= tol
+        @test relerr(map(x -> x.value, Fd), F; floor = eps()) <= tol
         dF = map(x -> x.partials[1], Fd)
         @test norm(dF) > 1e-3 * norm(F)       # θ reaches the load
-        @test relerr(dF, cdiff(load, 1.3)) <= 1e-6
+        @test relerr(dF, cdiff(load, 1.3); floor = eps()) <= 1e-6
         Fc = load(1.3 + 0.5im)
         @test eltype(Fc) == ComplexF64
-        @test relerr(Fc, F + 0.5im * dF) <= 1e-12   # the load is affine in θ
+        @test relerr(Fc, F + 0.5im * dF; floor = eps()) <= 1e-12   # the load is affine in θ
         # the refill holds the widened load, and refuses one it cannot hold
         C = constrained(Wg, rels(Dual(1.3, 1.0)))
         a, l = form(C, C, fa), form(C, fl)
@@ -503,13 +486,13 @@ end
         F, Fd = load(1.3), load(Dual(1.3, 1.0))
         @test eltype(F) == Float64
         @test eltype(Fd) <: Dual
-        @test relerr(map(x -> x.value, Fd), F) <= tol
+        @test relerr(map(x -> x.value, Fd), F; floor = eps()) <= tol
         dF = map(x -> x.partials[1], Fd)
         @test norm(dF) > 1e-3 * norm(F)       # θ reaches the load
-        @test relerr(dF, cdiff(load, 1.3)) <= 1e-6
+        @test relerr(dF, cdiff(load, 1.3); floor = eps()) <= 1e-6
         Fc = load(1.3 + 0.5im)
         @test eltype(Fc) == ComplexF64
-        @test relerr(Fc, F + 0.5im * dF) <= 1e-12   # the load is affine in θ
+        @test relerr(Fc, F + 0.5im * dF; floor = eps()) <= 1e-12   # the load is affine in θ
         # the refill holds the widened load, and refuses one it cannot hold
         C = constrained(Wg × Wg, rels(Dual(1.3, 1.0)))
         a, l = form(C, C, fa), form(C, fl)
@@ -527,25 +510,25 @@ end
             :ymax => ∂ₙ(u) => 0.0, :xmax => α * u + ∂ₙ(u) => 0.0))
         load(α) = (C = sp(α); assemble(form(C, fl)))
         ref(α) = (C = sp(α); transpose(C.E) * assemble(form(Bramble.padded_space(C), fl)))
-        @test eltype(load(2.0)) == Float64 && relerr(load(2.0), ref(2.0)) <= tol
+        @test eltype(load(2.0)) == Float64 && relerr(load(2.0), ref(2.0); floor = eps()) <= tol
         b = load(2.0 + 1.0im)
         @test eltype(b) == ComplexF64
         @test norm(imag(b)) > 1e-3 * norm(b)
-        @test relerr(b, ref(2.0 + 1.0im)) <= tol
+        @test relerr(b, ref(2.0 + 1.0im); floor = eps()) <= tol
         bd = load(Dual(1.3, 1.0))
         @test eltype(bd) <: Dual
-        @test relerr(map(x -> x.value, bd), load(1.3)) <= tol
+        @test relerr(map(x -> x.value, bd), load(1.3); floor = eps()) <= tol
         db = map(x -> x.partials[1], bd)
         @test norm(db) > 1e-3 * norm(load(1.3))
-        @test relerr(db, cdiff(load, 1.3)) <= 1e-6
+        @test relerr(db, cdiff(load, 1.3); floor = eps()) <= 1e-6
         Cc = sp(2.0 + 1.0im)
         n = Bramble.ndofs(Cc)
         bc = assemble(form(Cc × Cc,
             v -> innerₕ(x -> 1.0 + x[1], D₊ₓ(v(1))) + innerₕ(x -> 2.0, v(2))))
         @test eltype(bc) == ComplexF64 && length(bc) == 2n
-        @test relerr(bc[1:n], b) <= tol
+        @test relerr(bc[1:n], b; floor = eps()) <= tol
         b2 = transpose(Cc.E) * assemble(form(Bramble.padded_space(Cc), v -> innerₕ(x -> 2.0, v)))
-        @test relerr(bc[(n + 1):end], b2) <= tol
+        @test relerr(bc[(n + 1):end], b2; floor = eps()) <= tol
     end
     @testset "Real data defined on its own facet only" begin
         bc = x -> sqrt(-x[1])                  # real at x₁ = 0 only
@@ -612,7 +595,7 @@ end
     @test assemble(a, lc)[2] == F
     la = form(Wa, fl)
     assemble!(A, F, a, la)
-    @test _bytes(assemble!, A, F, a, la) == 0
+    @test alloc(() -> assemble!(A, F, a, la)) == 0
     # DECISION (#818): plain spaces keep today's behaviour. Their pair, `assemble(a, l)` in
     # bilinear.jl, assembles each form alone and shares no helper with `_check_pair`, so a
     # load on another mesh, even of another size, is still accepted.
@@ -646,7 +629,7 @@ const COVER_1D = (D₋ = (:random, (:xmin,)), M₋ = (:graded, (:xmin,)),
         named = astuple(ghosts)
         A = assembled(Wg, family(name, 1))
         R = reference_rows(Ω, ghosts, name, 1, P1)
-        @test relerr(A, R) <= tol
+        @test relerr(A, R; floor = eps()) <= tol
         # the facet row reads its ghost, the last DOF column(s)
         g = n + 1
         if :xmin in named
@@ -675,7 +658,7 @@ function nd_rows_testset(D, kinds, ghost_sets)
         Ω = O.make_mesh(kind, 0; dim = D)
         Wg = gridspace(Ω; ghosts = ghosts)
         A = assembled(Wg, family(name, d))
-        @test relerr(A, reference_rows(Ω, ghosts, name, d, axis_operators(Ω, d))) <= tol
+        @test relerr(A, reference_rows(Ω, ghosts, name, d, axis_operators(Ω, d)); floor = eps()) <= tol
     end
     for kind in kinds, ghosts in ghost_sets
 
@@ -685,7 +668,7 @@ function nd_rows_testset(D, kinds, ghost_sets)
         # ghost and truncates along the other axis
         L = u -> sum(d -> D̃_(d)(D₋_(d)(u)), 1:D)
         R = sum(d -> reference_rows(Ω, ghosts, :D̃D₋, d, axis_operators(Ω, d)), 1:D)
-        @test relerr(assembled(Wg, L), R) <= tol
+        @test relerr(assembled(Wg, L), R; floor = eps()) <= tol
     end
 end
 

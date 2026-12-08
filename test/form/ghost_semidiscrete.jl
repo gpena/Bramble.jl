@@ -18,25 +18,18 @@ using FiniteDiff: FiniteDiff
 using SciMLBase: SciMLBase, solve
 using OrdinaryDiffEqBDF: FBDF
 
-using ..TestUtils: ghost_mesh
+using ..TestUtils: alloc, datum_at, ghost_mesh, refusal_message, refuses, relerr, thrown
 
 const TIMES = (0.0, 0.4, 1.3)
 
-alloc(f::F) where {F} = (f(); f(); @allocated f())
-
-# The datum as given (`t === nothing`) or frozen at `t`.
-at(f, ::Nothing) = f
-at(f::Number, t) = f
-at(f, t) = x -> f(x, t)
-
 const gb = (x, t) -> t * x[2]
 const gc = (x, t) -> sin(t) * x[1]
-rel2(t) = u -> (:xmin => ∂ₙ(u) => 0.0, :xmax => u + ∂ₙ(u) => at(gb, t),
-    :ymin => u => at(gc, t), :ymax => ∂ₙ(u) => 1.0)
+rel2(t) = u -> (:xmin => ∂ₙ(u) => 0.0, :xmax => u + ∂ₙ(u) => datum_at(gb, t),
+    :ymin => u => datum_at(gc, t), :ymax => ∂ₙ(u) => 1.0)
 const GHOSTS2 = (:xmin, :xmax, :ymax)
 
 const g1 = (x, t) -> cos(t) + x[1]
-rel1(t) = u -> (:xmin => u => at(g1, t), :xmax => 2.0 * u + ∂ₙ(u) => at(gb1, t))
+rel1(t) = u -> (:xmin => u => datum_at(g1, t), :xmax => 2.0 * u + ∂ₙ(u) => datum_at(gb1, t))
 const gb1 = (x, t) -> exp(-t)
 
 laplacian(u, v) = innerₕ(-Δₕ(u), v)
@@ -44,8 +37,6 @@ source(v) = innerₕ(x -> 1.0 + x[1], v)
 
 # A band function that does nothing, as wide as the load's band: one task spawn.
 noop_band!(args...) = nothing
-
-relerr(a, b) = norm(a - b, Inf) / max(norm(b, Inf), eps(real(eltype(b))))
 
 # The semidiscretization on `W` with time data, and the steady pair at `t` on `W` frozen.
 function build(W, rels; f = laplacian, g = source, kwargs...)
@@ -64,7 +55,7 @@ function residual_matches(sd, C, frozen; tol = 1e-12, times = TIMES)
         A, F = frozen(T(t))
         sd(du, u, nothing, T(t))
         r = F - A * u
-        @test relerr(du, r) <= tol
+        @test relerr(du, r; p = Inf, floor = eps(T)) <= tol
     end
     return u, du
 end
@@ -155,7 +146,7 @@ end
             Ct = constrained(W, rel2(t))
             A, F = assemble(form(Ct, Ct, (u, v) -> innerₕ(-Δₕ(u), v) +
                                                    innerₕ(cr * Δₕ(u), v)), form(Ct, source))
-            @test relerr(du, F - A * u) <= 1e-12
+            @test relerr(du, F - A * u; p = Inf, floor = eps()) <= 1e-12
         end
         @test alloc(() -> sd(du, u, nothing, 0.3)) == 0
     end
@@ -170,22 +161,15 @@ end
         r(t) = sd(zeros(typeof(t), length(u)), u, nothing, t)
         dr = DI.derivative(r, AutoForwardDiff(), t)
         h = 1e-6
-        @test relerr(dr, (r(t + h) - r(t - h)) / 2h) <= 1e-6
+        @test relerr(dr, (r(t + h) - r(t - h)) / 2h; p = Inf, floor = eps()) <= 1e-6
         @test norm(dr) > 0.1
         rd = r(ForwardDiff.Dual(t, 1.0))
         @test ForwardDiff.value.(rd) ≈ r(t) rtol = 1e-14
         # a state held at Float64 cannot follow a Dual time
         sₕ = element(Bramble.padded_space(C))
         sds = semidiscretize(form(C, C, laplacian), form(C, source); state = sₕ)
-        err = try
-            sds(zeros(ForwardDiff.Dual{Nothing, Float64, 1}, length(u)), u, nothing,
-                ForwardDiff.Dual{Nothing}(t, 1.0))
-            nothing
-        catch e
-            e
-        end
-        @test err isa ArgumentError
-        @test occursin("tgrad", sprint(showerror, err))
+        @test refuses(() -> sds(zeros(ForwardDiff.Dual{Nothing, Float64, 1}, length(u)), u, nothing,
+                ForwardDiff.Dual{Nothing}(t, 1.0)), "tgrad")
     end
 
     # A Dual time lifts into a padded buffer and a data buffer of its own type, kept on the
@@ -243,11 +227,11 @@ end
         @test all(==(3.0), parent(sₕ))
         Jfd = FiniteDiff.finite_difference_jacobian(u -> sd(zeros(m), u, nothing, t), u0,
             Val(:central))
-        @test relerr(J, Jfd) <= 1e-6
+        @test relerr(J, Jfd; p = Inf, floor = eps()) <= 1e-6
         sd(zeros(m), u0, nothing, t)
-        @test relerr(J, -Matrix(Bramble.operator_matrix(sd))) > 1e-3
+        @test relerr(J, -Matrix(Bramble.operator_matrix(sd)); p = Inf, floor = eps()) > 1e-3
         rd = sd(zeros(D, m), D.(u0), nothing, t)
-        @test relerr(ForwardDiff.value.(rd), sd(zeros(m), u0, nothing, t)) <= 1e-14
+        @test relerr(ForwardDiff.value.(rd), sd(zeros(m), u0, nothing, t); p = Inf, floor = eps()) <= 1e-14
 
         # built once: a second Jacobian reuses the twin, its matrix and its padded state
         twin = sd.twins[D]
@@ -262,12 +246,7 @@ end
         # `jacobian!` lifts `u` into the user's state: a Dual one is refused, naming `u`
         Jp = Bramble.jacobian_prototype(sd)
         s0 = copy(parent(sₕ))
-        err = try
-            Bramble.jacobian!(Jp, sd, D.(u0), nothing, t)
-            nothing
-        catch e
-            e
-        end
+        err = thrown(() -> Bramble.jacobian!(Jp, sd, D.(u0), nothing, t))
         @test err isa ArgumentError
         msg = sprint(showerror, err)
         @test occursin("a u of element type Dual", msg)
@@ -301,9 +280,9 @@ end
             end
             ref = r(1.0, zeros(m))
             @test norm(ref) > 0.1
-            @test relerr(DI.derivative(θ -> r(θ, u0), AutoForwardDiff(), 2.0), ref) <= 1e-13
+            @test relerr(DI.derivative(θ -> r(θ, u0), AutoForwardDiff(), 2.0), ref; p = Inf, floor = eps()) <= 1e-13
             p, q = r(1.0, u0), r(1.0, zeros(m))
-            @test relerr(r(1.0 + 0.5im, u0), p + 0.5im * q) <= 1e-13
+            @test relerr(r(1.0 + 0.5im, u0), p + 0.5im * q; p = Inf, floor = eps()) <= 1e-13
         end
         # a Float64 state cannot hold complex relation data: the message names the data
         Cz = constrained(W, rt(1.0 + 0.5im))
@@ -312,12 +291,7 @@ end
             state = sₕ)
         mz = Bramble.ndofs(Cz)
         @test_throws ArgumentError sdz(zeros(ComplexF64, mz), ones(mz), nothing, t)
-        err = try
-            sdz(zeros(ComplexF64, mz), ones(mz), nothing, t)
-            nothing
-        catch e
-            sprint(showerror, e)
-        end
+        err = refusal_message(() -> sdz(zeros(ComplexF64, mz), ones(mz), nothing, t))
         @test occursin("relation data of element type Complex", err)
         @test !occursin("ForwardDiff time", err)
         # a state of the data's type receives lift(Cz, u, t)
@@ -325,7 +299,7 @@ end
         sdz = semidiscretize(form(Cz, Cz, laplacian), form(Cz, v -> innerₕ(sₕz, v));
             state = sₕz)
         sdz(zeros(ComplexF64, mz), ones(mz), nothing, t)
-        @test relerr(parent(sₕz), parent(Bramble.lift(Cz, ones(mz), t))) <= 1e-14
+        @test relerr(parent(sₕz), parent(Bramble.lift(Cz, ones(mz), t)); p = Inf, floor = eps()) <= 1e-14
         @test norm(imag(parent(sₕz))) > 0.1
     end
 
@@ -344,8 +318,8 @@ end
             u0)
         Jfd = FiniteDiff.finite_difference_jacobian(u -> sd(zeros(m), u, nothing, t), u0,
             Val(:central))
-        @test relerr(J, Jfd) <= 1e-6
-        @test relerr(J, -Matrix(Bramble.operator_matrix(sd))) > 1e-3
+        @test relerr(J, Jfd; p = Inf, floor = eps()) <= 1e-6
+        @test relerr(J, -Matrix(Bramble.operator_matrix(sd)); p = Inf, floor = eps()) > 1e-3
         twin = only(values(sd.twins))
         @test twin.operator === sd.operator
         @test Bramble.operator_matrix(twin) === Bramble.operator_matrix(sd)
@@ -415,12 +389,8 @@ end
         Wp = gridspace(ghost_mesh(CpuSerial(), (6, 7)))
         @test_throws ArgumentError semidiscretize(form(C, C, laplacian), form(C, source);
             state = element(Wp))
-        err = try
-            semidiscretize(form(C, C, laplacian), form(C, source); state = element(Wp))
-        catch e
-            e
-        end
-        @test occursin("got a ", sprint(showerror, err))
+        @test refuses(() -> semidiscretize(form(C, C, laplacian), form(C, source); state = element(Wp)),
+            "got a ")
     end
 
     # Static data: as `t → ∞` the solution tends to the steady `A u = F`.
@@ -433,7 +403,7 @@ end
         A, F = assemble(a, l)
         prob = ode_problem(a, l, zeros(Bramble.ndofs(C)), (0.0, 80.0))
         sol = solve(prob, FBDF(); reltol = 1e-10, abstol = 1e-12)
-        @test relerr(sol.u[end], A \ F) <= 1e-6
+        @test relerr(sol.u[end], A \ F; p = Inf, floor = eps()) <= 1e-6
     end
 
     # `mass` reaches `semidiscretize` through the ghost pair: the problem's mass matrix is
@@ -466,31 +436,24 @@ end
         W = gridspace(Ω; ghosts = GHOSTS2)
         C = constrained(W, rel2(nothing))
         a, l = form(C, C, laplacian), form(C, source)
-        says(f, s) =
-            try
-                f()
-                false
-            catch e
-                e isa ArgumentError && occursin(s, sprint(showerror, e))
-            end
         @test_throws ArgumentError semidiscretize(a, l; dirichlet = :xmin)
-        @test says(() -> semidiscretize(a, l; dirichlet = :xmin), "u => g(x, t)")
+        @test refuses(() -> semidiscretize(a, l; dirichlet = :xmin), "u => g(x, t)")
         @test_throws ArgumentError semidiscretize(a, l; dirichlet_components = 1)
         # ghosts kept as unknowns
-        @test says(() -> semidiscretize(form(W, W, laplacian), form(W, source)),
+        @test refuses(() -> semidiscretize(form(W, W, laplacian), form(W, source)),
             "relation in constrained")
         @test_throws ArgumentError ode_problem(form(W, W, laplacian), form(W, source),
             zeros(Bramble.ndofs(W)), (0.0, 1.0))
         # a time-dependent operator built by a function
         P = gridspace(Ω)
-        @test says(() -> semidiscretize(t -> (form(C, C, laplacian), t -> nothing), l),
+        @test refuses(() -> semidiscretize(t -> (form(C, C, laplacian), t -> nothing), l),
             "reassemble = true")
         # plain and ghost forms together
         @test_throws ArgumentError semidiscretize(form(P, P, laplacian), l)
         @test_throws ArgumentError semidiscretize(a, form(P, source))
-        @test says(() -> semidiscretize(a, form(P, source)), "l::LinearForm")
+        @test refuses(() -> semidiscretize(a, form(P, source)), "l::LinearForm")
         # a plain-space mass with a ghost operator
-        @test says(() -> semidiscretize(a, l; mass = form(P, P, (u, v) -> innerₕ(u, v))),
+        @test refuses(() -> semidiscretize(a, l; mass = form(P, P, (u, v) -> innerₕ(u, v))),
             "mass::BilinearForm")
         @test_throws "on every side or on none" ode_problem(form(P, P, laplacian), l,
             zeros(Bramble.ndofs(C)), (0.0, 1.0))
@@ -501,9 +464,9 @@ end
         @test_throws ArgumentError semidiscretize(form(C2, C2, laplacian), l)
         # a mass reading the ghosts at :xmax, whose data depend on time
         mΔ = form(C, C, (u, v) -> innerₕ(u, v) + 0.01 * innerₕ(Δₕ(u), v))
-        @test says(() -> semidiscretize(a, l; mass = mΔ), "d′(t)")
+        @test refuses(() -> semidiscretize(a, l; mass = mΔ), "d′(t)")
         sd = semidiscretize(a, l)
-        @test says(() -> Bramble.semidiscretize_rhs(sd), "ode_problem(sd")
+        @test refuses(() -> Bramble.semidiscretize_rhs(sd), "ode_problem(sd")
     end
 
     # Departure 9: `CpuThreaded` spawns its tasks on each band pass; the residual equals
@@ -519,7 +482,7 @@ end
             dus, dut = similar(u), similar(u)
             sds(dus, u, nothing, 0.4)
             sdt(dut, u, nothing, 0.4)
-            @test relerr(dut, dus) <= 1e-13
+            @test relerr(dut, dus; p = Inf, floor = eps()) <= 1e-13
             P = gridspace(ghost_mesh(CpuThreaded(), ns))
             sdp = semidiscretize(form(P, P, laplacian), form(P, source))
             up = ones(Bramble.ndofs(P))
@@ -615,8 +578,8 @@ end
         b = M * rhs(zeros(n), u, nothing, 0.9)
         Rₕ!(αₕ, x -> 1 + 0.9 * x[1])
         r = assemble(l) - assemble(mk(0.9)[1]) * u
-        @test relerr(a, r) <= 1e-12
-        @test relerr(b, r) <= 1e-12
+        @test relerr(a, r; p = Inf, floor = eps()) <= 1e-12
+        @test relerr(b, r; p = Inf, floor = eps()) <= 1e-12
     end
 end
 

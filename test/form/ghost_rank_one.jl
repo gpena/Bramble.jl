@@ -18,9 +18,7 @@ using LinearAlgebra: norm, dot, I, transpose
 using ForwardDiff: Dual, value, partials
 using SparseArrays: SparseMatrixCSC, nonzeros, nnz
 using Random: seed!
-using ..TestUtils: WITH_3D_TESTS, _Const, _x1, _x2, _one_plus_x1
-
-relerr(A, B) = norm(A - B) / max(norm(B), eps(real(eltype(B))))
+using ..TestUtils: TEST_DIMS, _Const, _x1, _x2, _one_plus_x1, alloc, refuses, relerr
 
 lap(u, v) = inner₊(∇ₕ(u), ∇ₕ(v))
 const gt = _one_plus_x1           # trial functional data
@@ -33,14 +31,6 @@ function rmesh(D, T; seed = 780, n = (9, (7, 9), (5, 6, 4))[D])
     Ω = D == 1 ? domain(I1) : D == 2 ? domain(I1 × I1) : domain(I1 × I1 × I1)
     return mesh(Ω, n, D == 1 ? false : ntuple(_ -> false, D))
 end
-
-msg(f) =
-    try
-        f()
-        ""
-    catch err
-        err isa ArgumentError ? sprint(showerror, err) : "not an ArgumentError: $err"
-    end
 
 # The parts of the reference on the padded spaces of the trial space `Cu` and test space `Cv`.
 # The functionals default to `innerₕ(g, u)` and `innerₕ(h, v)`; `tf` and `sf` replace them.
@@ -69,17 +59,6 @@ function poison!(K, F = nothing)
     fill!(K.wt, NaN)
     F === nothing || fill!(F, NaN)
     return K
-end
-
-refill(K, a) = (assemble!(K, a); assemble!(K, a); @allocated assemble!(K, a))
-refill(K, F, a, l) = (assemble!(K, F, a, l); assemble!(K, F, a, l);
-    @allocated assemble!(K, F, a, l))
-# The warm refill under a Dirichlet label, measured outside any testset body.
-refill_dirichlet(K, a, dir) = (assemble!(K, a; dirichlet = dir); @allocated assemble!(K, a; dirichlet = dir))
-
-function refill_rows(K, F, a, l, dir)
-    (assemble!(K, F, a, l; dirichlet = dir, symmetrize = true);
-        @allocated assemble!(K, F, a, l; dirichlet = dir, symmetrize = true))
 end
 
 # The spaces of each case: `(trial, test)`, with relations of every kind and `d ≠ 0`.
@@ -115,10 +94,9 @@ function cases(D, T)
     end
 end
 
-const DIMS = WITH_3D_TESTS ? (1, 2, 3) : (1, 2)
 
 @testset "matrix and load vs padded reference" begin
-    for D in DIMS, T in (Float64, Float32), (name, Cu, Cv) in cases(D, T)
+    for D in TEST_DIMS, T in (Float64, Float32), (name, Cu, Cv) in cases(D, T)
         tol = T == Float64 ? 1e-12 : 2e-5
         σ = T(3) / hₘₐₓ(Bramble.physical_mesh(Bramble.mesh(Cv)))
         ref = reference(Cu, Cv, σ)
@@ -132,23 +110,23 @@ const DIMS = WITH_3D_TESTS ? (1, 2, 3) : (1, 2)
             @test size(K) == size(ref.K)
             @test nnz(K.A) == nnz(assemble(form(Cu, Cv, lap)))   # no dense block
             @test K.σ == σ
-            @test relerr(Matrix(K), ref.K) <= tol
-            @test relerr(Matrix(K.A), ref.A) <= tol
-            @test relerr(K.ws, ref.ws) <= tol
-            @test relerr(K.wt, ref.wt) <= tol
+            @test relerr(Matrix(K), ref.K; floor = eps()) <= tol
+            @test relerr(Matrix(K.A), ref.A; floor = eps()) <= tol
+            @test relerr(K.ws, ref.ws; floor = eps()) <= tol
+            @test relerr(K.wt, ref.wt; floor = eps()) <= tol
             K2, F = assemble(a, l)
             @test Matrix(K2) == Matrix(K)
             @test eltype(F) == T
-            @test relerr(F, ref.F) <= tol
+            @test relerr(F, ref.F; floor = eps()) <= tol
             # the term's lift is the difference from the load without it
-            @test relerr(ref.Fplain - F, σ * dot(ref.wtp, ref.du) * ref.ws) <= 10tol
+            @test relerr(ref.Fplain - F, σ * dot(ref.wtp, ref.du) * ref.ws; floor = eps()) <= 10tol
             poison!(K)
-            @test refill(K, a) == 0
-            @test relerr(Matrix(K), ref.K) <= tol
+            @test alloc(() -> assemble!(K, a)) == 0
+            @test relerr(Matrix(K), ref.K; floor = eps()) <= tol
             poison!(K2, F)
-            @test refill(K2, F, a, l) == 0
-            @test relerr(Matrix(K2), ref.K) <= tol
-            @test relerr(F, ref.F) <= tol
+            @test alloc(() -> assemble!(K2, F, a, l)) == 0
+            @test relerr(Matrix(K2), ref.K; floor = eps()) <= tol
+            @test relerr(F, ref.F; floor = eps()) <= tol
         end
     end
 end
@@ -169,11 +147,11 @@ end
     K, F = assemble(a, l)
     @test size(K) == (Bramble.ndofs(Cv), Bramble.ndofs(Cu))
     @test length(K.ws) == Bramble.ndofs(Cv) && length(K.wt) == Bramble.ndofs(Cu)
-    @test relerr(K.ws, ref.ws) <= 1e-12
-    @test relerr(K.wt, ref.wt) <= 1e-12
-    @test relerr(Matrix(K), ref.K) <= 1e-12
-    @test relerr(F, ref.F) <= 1e-12
-    @test relerr(Matrix(assemble(a)), ref.K) <= 1e-12
+    @test relerr(K.ws, ref.ws; floor = eps()) <= 1e-12
+    @test relerr(K.wt, ref.wt; floor = eps()) <= 1e-12
+    @test relerr(Matrix(K), ref.K; floor = eps()) <= 1e-12
+    @test relerr(F, ref.F; floor = eps()) <= 1e-12
+    @test relerr(Matrix(assemble(a)), ref.K; floor = eps()) <= 1e-12
 end
 
 @testset "term alone, live Ref scale" begin
@@ -183,26 +161,26 @@ end
     ref = reference(C, C, 1.5; f = zero_form)
     a = form(C, C, (u, v) -> 1.5 * innerₕ(gt, u) * innerₕ(hs, v))
     K, F = assemble(a, form(C, v -> innerₕ(fl, v)))
-    @test relerr(Matrix(K), ref.K) <= 1e-12
-    @test relerr(F, ref.F) <= 1e-12
+    @test relerr(Matrix(K), ref.K; floor = eps()) <= 1e-12
+    @test relerr(F, ref.F; floor = eps()) <= 1e-12
     r = Ref(2.0)
     b = form(C, C, (u, v) -> lap(u, v) + r * innerₕ(gt, u) * innerₕ(hs, v))
     Kb = assemble(b)
     r[] = 5.0
-    @test refill(Kb, b) == 0
+    @test alloc(() -> assemble!(Kb, b)) == 0
     @test Kb.σ == 5.0
-    @test relerr(Matrix(Kb), reference(C, C, 5.0).K) <= 1e-12
+    @test relerr(Matrix(Kb), reference(C, C, 5.0).K; floor = eps()) <= 1e-12
     # the pair's refill reads σ too, in the matrix and in the load's lift (`d ≠ 0`)
     lb = form(C, v -> innerₕ(fl, v))
     Kp, Fp = assemble(b, lb)
     r[] = 7.0
     poison!(Kp, Fp)
-    @test refill(Kp, Fp, b, lb) == 0
+    @test alloc(() -> assemble!(Kp, Fp, b, lb)) == 0
     ref7 = reference(C, C, 7.0)
     @test norm(ref7.du) > 0
     @test Kp.σ == 7.0
-    @test relerr(Matrix(Kp), ref7.K) <= 1e-12
-    @test relerr(Fp, ref7.F) <= 1e-12
+    @test relerr(Matrix(Kp), ref7.K; floor = eps()) <= 1e-12
+    @test relerr(Fp, ref7.F; floor = eps()) <= 1e-12
 end
 
 @testset "ghost values never read: sentinel data" begin
@@ -251,29 +229,29 @@ end
     Kd = copy(ref.K)
     Kd[rows, :] .= 0
     Kd[rows, rows] .= Matrix(I, length(rows), length(rows))
-    @test relerr(Matrix(K), Kd) <= 1e-12
+    @test relerr(Matrix(K), Kd; floor = eps()) <= 1e-12
     @test all(iszero, K.ws[rows]) && !any(iszero, K.ws[.!mask])
-    @test relerr(K.wt, ref.wt) <= 1e-12          # columns keep their entries
+    @test relerr(K.wt, ref.wt; floor = eps()) <= 1e-12          # columns keep their entries
     poison!(K)
     assemble!(K, a; dirichlet = :xmax)
-    @test relerr(Matrix(K), Kd) <= 1e-12
-    @test refill_dirichlet(K, a, :xmax) == 0
+    @test relerr(Matrix(K), Kd; floor = eps()) <= 1e-12
+    @test alloc(() -> assemble!(K, a; dirichlet = :xmax)) == 0
     # the pair: the load's Dirichlet rows hold the data, the others the lifted load
     Kp, F = assemble(a, l; dirichlet = :xmax => gD)
-    @test relerr(Matrix(Kp), Kd) <= 1e-12
+    @test relerr(Matrix(Kp), Kd; floor = eps()) <= 1e-12
     @test all(==(3.0), F[rows])
-    @test relerr(F[.!mask], ref.F[.!mask]) <= 1e-12
+    @test relerr(F[.!mask], ref.F[.!mask]; floor = eps()) <= 1e-12
     # symmetrize: the same solution, the Dirichlet columns cleared off their rows
     Ks, Fs = assemble(a, l; dirichlet = :xmax => gD, symmetrize = true)
     Ms = Matrix(Ks)
     @test all(iszero, Ms[.!mask, rows])
     @test Ms[rows, rows] == Matrix(I, length(rows), length(rows))
     @test all(iszero, Ks.wt[rows]) && all(iszero, Ks.ws[rows])
-    @test relerr(Ms \ Fs, Matrix(Kp) \ F) <= 1e-10
+    @test relerr(Ms \ Fs, Matrix(Kp) \ F; floor = eps()) <= 1e-10
     poison!(Ks, Fs)
-    @test refill_rows(Ks, Fs, a, l, :xmax => gD) == 0
-    @test relerr(Matrix(Ks), Ms) <= 1e-12
-    @test relerr(Ms \ Fs, Matrix(Kp) \ F) <= 1e-10
+    @test alloc(() -> assemble!(Ks, Fs, a, l; dirichlet = :xmax => gD, symmetrize = true)) == 0
+    @test relerr(Matrix(Ks), Ms; floor = eps()) <= 1e-12
+    @test relerr(Ms \ Fs, Matrix(Kp) \ F; floor = eps()) <= 1e-10
     # two labels: the columns of both move into the load
     dir2 = (:xmax => gD, :ymin => gD)
     mask2 = mask .| vec([J[2] == 1 for J in CartesianIndices(n)])
@@ -282,12 +260,12 @@ end
     Ks2, Fs2 = assemble(a, l; dirichlet = dir2, symmetrize = true)
     @test iszero(Ks2.wt[rows2]) && iszero(Ks2.ws[rows2])
     @test iszero(Matrix(Ks2)[.!mask2, rows2])
-    @test relerr(Matrix(Ks2) \ Fs2, Matrix(K2) \ F2) <= 1e-10
+    @test relerr(Matrix(Ks2) \ Fs2, Matrix(K2) \ F2; floor = eps()) <= 1e-10
     # by hand, as on a plain space
     Kh, Fh = assemble(a, l; dirichlet = :xmax => gD)
     symmetrize!(Kh, Fh, C, :xmax)
-    @test relerr(Matrix(Kh), Ms) <= 1e-12
-    @test relerr(Fh, Fs) <= 1e-12
+    @test relerr(Matrix(Kh), Ms; floor = eps()) <= 1e-12
+    @test relerr(Fh, Fs; floor = eps()) <= 1e-12
 end
 
 @testset "lift before Dirichlet rows" begin
@@ -311,11 +289,11 @@ end
         mask = vec([J[1] == n[1] for J in CartesianIndices(n)])
         K, F = assemble(a, l; dirichlet = :xmax => _Const(7.0))
         @test all(==(7.0), F[mask])
-        @test relerr(F[.!mask], Fr[.!mask]) <= 1e-12
+        @test relerr(F[.!mask], Fr[.!mask]; floor = eps()) <= 1e-12
         poison!(K, F)
         assemble!(K, F, a, l; dirichlet = :xmax => _Const(7.0))
         @test all(==(7.0), F[mask])
-        @test relerr(F[.!mask], Fr[.!mask]) <= 1e-12
+        @test relerr(F[.!mask], Fr[.!mask]; floor = eps()) <= 1e-12
     end
 end
 
@@ -344,10 +322,10 @@ end
                 outs = F === nothing ? (M, ws, wt) : (M, ws, wt, F)
                 for (k, X) in enumerate(outs)
                     @test eltype(X) <: Dual
-                    @test relerr(value.(X), s0[k]) <= 1e-12
+                    @test relerr(value.(X), s0[k]; floor = eps()) <= 1e-12
                     dX = map(x -> partials(x, 1), X)
                     @test norm(dX) > 1e-7 * norm(s0[k])
-                    @test relerr(dX, dq[k]) <= 1e-5
+                    @test relerr(dX, dq[k]; floor = eps()) <= 1e-5
                 end
             end
             K = assemble(a)
@@ -356,10 +334,10 @@ end
             K2, F = assemble(a, l)
             check(Matrix(K2), K2.ws, K2.wt, F)
             poison!(K)
-            @test refill(K, a) == 0
+            @test alloc(() -> assemble!(K, a)) == 0
             check(Matrix(K), K.ws, K.wt)
             poison!(K2, F)
-            @test refill(K2, F, a, l) == 0
+            @test alloc(() -> assemble!(K2, F, a, l)) == 0
             check(Matrix(K2), K2.ws, K2.wt, F)
         end
         @testset "$(D)D complex" begin
@@ -371,22 +349,22 @@ end
             function check(K, F = nothing)
                 @test eltype(K.ws) === ComplexF64 && eltype(K.wt) === ComplexF64
                 @test K isa RankOneUpdate{ComplexF64}
-                @test relerr(K.ws, ref.ws) <= 1e-12
-                @test relerr(K.wt, ref.wt) <= 1e-12
-                @test relerr(Matrix(K), ref.K) <= 1e-12
+                @test relerr(K.ws, ref.ws; floor = eps()) <= 1e-12
+                @test relerr(K.wt, ref.wt; floor = eps()) <= 1e-12
+                @test relerr(Matrix(K), ref.K; floor = eps()) <= 1e-12
                 F === nothing && return
                 @test eltype(F) === ComplexF64
-                @test relerr(F, ref.F) <= 1e-12
+                @test relerr(F, ref.F; floor = eps()) <= 1e-12
             end
             K = assemble(a)
             check(K)
             K2, F = assemble(a, l)
             check(K2, F)
             poison!(K)
-            @test refill(K, a) == 0
+            @test alloc(() -> assemble!(K, a)) == 0
             check(K)
             poison!(K2, F)
-            @test refill(K2, F, a, l) == 0
+            @test alloc(() -> assemble!(K2, F, a, l)) == 0
             check(K2, F)
         end
     end
@@ -402,11 +380,11 @@ end
         u -> (:xmin => ∂ₙ(u) => 0.0, :xmax => u => 1.0))
     a = rank_form(C, C, 2.0)
     l = form(C, v -> innerₕ(fl, v))
-    @test relerr(Matrix(assemble(a)), reference(Ct, Ct, 2.0).K) <= 1e-12
+    @test relerr(Matrix(assemble(a)), reference(Ct, Ct, 2.0).K; floor = eps()) <= 1e-12
     K = assemble(a)
-    @test occursin("depend on time", msg(() -> assemble(a, l)))
-    @test occursin("depend on time", msg(() -> assemble!(K, zeros(size(K, 1)), a, l)))
-    @test occursin("no semidiscretisation", msg(() -> semidiscretize(a, l)))
+    @test refuses(() -> assemble(a, l), "depend on time")
+    @test refuses(() -> assemble!(K, zeros(size(K, 1)), a, l), "depend on time")
+    @test refuses(() -> semidiscretize(a, l), "no semidiscretisation")
 end
 
 @testset "refusals" begin
@@ -417,24 +395,22 @@ end
     l = form(C, v -> innerₕ(fl, v))
     K, F = assemble(a, l)
     # the load alone still needs the bilinear form when d ≠ 0
-    @test occursin("needs the bilinear form", msg(() -> assemble(l)))
+    @test refuses(() -> assemble(l), "needs the bilinear form")
     target = "assembles into the RankOneUpdate"
-    @test occursin(target, msg(() -> assemble!(copy(K.A), a)))
-    @test occursin(target, msg(() -> assemble!(copy(K.A), copy(F), a, l)))
-    @test occursin(target, msg(() -> assemble!(K, form(C, C, lap))))
-    @test occursin("does not take a form holding a rank-one term",
-        msg(() -> matrix_free_operator(a)))
+    @test refuses(() -> assemble!(copy(K.A), a), target)
+    @test refuses(() -> assemble!(copy(K.A), copy(F), a, l), target)
+    @test refuses(() -> assemble!(K, form(C, C, lap)), target)
+    @test refuses(() -> matrix_free_operator(a), "does not take a form holding a rank-one term")
     # `dirichlet` on a space whose unknowns are not the physical nodes
-    @test occursin("given both ways", msg(() -> assemble(a; dirichlet = :xmax)))
-    @test occursin("given both ways", msg(() -> assemble(a, l; dirichlet = :xmax => _Const(2.0))))
-    @test occursin("given both ways",
-        msg(() -> assemble!(K, F, a, l; dirichlet = :xmax => _Const(2.0))))
-    @test occursin("given both ways", msg(() -> symmetrize!(K, F, C, :xmax)))
-    @test occursin("without", msg(() -> assemble(a, l; symmetrize = true)))
+    @test refuses(() -> assemble(a; dirichlet = :xmax), "given both ways")
+    @test refuses(() -> assemble(a, l; dirichlet = :xmax => _Const(2.0)), "given both ways")
+    @test refuses(() -> assemble!(K, F, a, l; dirichlet = :xmax => _Const(2.0)), "given both ways")
+    @test refuses(() -> symmetrize!(K, F, C, :xmax), "given both ways")
+    @test refuses(() -> assemble(a, l; symmetrize = true), "without")
     # a refill target of another pattern, or a load of a narrower type
     b = form(C, C, (u, v) -> innerₕ(u, v) + 2.0 * innerₕ(gt, u) * innerₕ(hs, v))
-    @test occursin("pattern", msg(() -> assemble!(assemble(b), F, a, l)))
-    @test occursin("element type", msg(() -> assemble!(K, Float32.(F), a, l)))
+    @test refuses(() -> assemble!(assemble(b), F, a, l), "pattern")
+    @test refuses(() -> assemble!(K, Float32.(F), a, l), "element type")
     @test_throws DimensionMismatch assemble!(K, zeros(length(F) + 1), a, l)
     # a load on another space
     C2 = constrained(gridspace(rmesh(2, Float64; seed = 14); ghosts = (:xmin,)),
@@ -443,8 +419,7 @@ end
     # a plain load with a ghost form, and a plain space beside a ghost one
     W = gridspace(Ωₕ)
     @test_throws MethodError assemble(a, form(W, v -> innerₕ(fl, v)))
-    @test occursin("ghost spaces on both sides",
-        msg(() -> form(C, W, (u, v) -> lap(u, v) + innerₕ(1, u) * innerₕ(1, v))))
+    @test refuses(() -> form(C, W, (u, v) -> lap(u, v) + innerₕ(1, u) * innerₕ(1, v)), "ghost spaces on both sides")
 end
 
 end

@@ -17,7 +17,7 @@ import Bramble
 using LinearAlgebra: det, dot, norm, ×
 using SparseArrays: SparseMatrixCSC, nonzeros, rowvals, sparse
 
-using ..TestUtils: WITH_3D_TESTS, robin_pairs
+using ..TestUtils: WITH_3D_TESTS, refuses, relerr, robin_pairs
 
 isdefined(Main, :GhostOracle1D) ||
     Base.include(Main, joinpath(pkgdir(Bramble), "test", "ghost", "GhostOracle1D.jl"))
@@ -31,28 +31,12 @@ const OC = Main.GhostCorners
 
 const tol = 1e-12
 
-relerr(A, B) = norm(A - B) / max(norm(B), eps())
-
 # The padded index of each degree of freedom of the ghost space: its selection closure has
 # one entry per column.
 dof_rows(W) = rowvals(first(Bramble.closure(W)))
 
 # `-Δₕ u = f`, row-scaled by the cell measure, as the oracles' eliminated systems are.
 poisson(C, f) = (form(C, C, (u, v) -> innerₕ(-1.0 * Δₕ(u), v)), form(C, v -> innerₕ(f, v)))
-
-refusal(f) =
-    try
-        f()
-        nothing
-    catch err
-        err
-    end
-
-# Whether `f()` throws an `ArgumentError` whose message holds `words`.
-function refuses(f, words)
-    e = refusal(f)
-    return e isa ArgumentError && occursin(words, sprint(showerror, e))
-end
 
 @testset "1D Robin and Neumann vs oracle" begin
     for kind in (:random, :graded), problem in (:robin_a, :neumann_a)
@@ -63,13 +47,13 @@ end
         @test Bramble.ndofs(C) == length(points(Ω))
         E, d = Bramble.closure(C)
         E0, d0 = O1.ghost_closure(rels, Ω)
-        @test relerr(E, E0) <= tol
-        @test relerr(d, d0) <= tol
+        @test relerr(E, E0; floor = eps()) <= tol
+        @test relerr(d, d0; floor = eps()) <= tol
         a, l = poisson(C, x -> -O1.DEFAULT_EXACT.d2u(x[1]))
         A, F = assemble(a, l)
         A0, F0 = O1.system(problem, Ω)
-        @test relerr(A, A0) <= tol
-        @test relerr(F, F0) <= tol
+        @test relerr(A, A0; floor = eps()) <= tol
+        @test relerr(F, F0; floor = eps()) <= tol
     end
 end
 
@@ -96,8 +80,8 @@ end
             E0[k, :] = -r[2:(n + 1)] / r[k]
             d0[k] = gk / r[k]
         end
-        @test relerr(E, E0) <= tol
-        @test relerr(d, d0) <= tol
+        @test relerr(E, E0; floor = eps()) <= tol
+        @test relerr(d, d0; floor = eps()) <= tol
     end
 end
 
@@ -111,14 +95,14 @@ end
         E, d = Bramble.closure(C)
         E0, d0 = ON.ghost_closure(rels, Ω)
         rows = dof_rows(W)
-        @test relerr(E[rows, :], E0) <= tol
-        @test relerr(d[rows], d0) <= tol
+        @test relerr(E[rows, :], E0; floor = eps()) <= tol
+        @test relerr(d[rows], d0; floor = eps()) <= tol
         @test norm(E[setdiff(axes(E, 1), rows), :]) == 0     # absent points stay empty
         ex = ON.default_exact(2)
         A, F = assemble(poisson(C, x -> -ON.laplacian(ex, x))...)
         A0, F0 = ON.system(problem, Ω)
-        @test relerr(A, A0) <= tol
-        @test relerr(F, F0) <= tol
+        @test relerr(A, A0; floor = eps()) <= tol
+        @test relerr(F, F0; floor = eps()) <= tol
     end
 end
 
@@ -137,9 +121,9 @@ end
     # physical nodes only.
     E0, d0 = ON.ghost_closure(rels, Ω)
     xg = dof_rows(W)[(np + 1):(np + ny)]
-    @test relerr(E[xg, 1:np], E0[(np + 1):(np + ny), :]) <= tol
+    @test relerr(E[xg, 1:np], E0[(np + 1):(np + ny), :]; floor = eps()) <= tol
     @test norm(E[xg, (np + 1):end]) == 0
-    @test relerr(d[xg], d0[(np + 1):(np + ny)]) <= tol
+    @test relerr(d[xg], d0[(np + 1):(np + ny)]; floor = eps()) <= tol
     @test count(!iszero, d) == ny
 end
 
@@ -164,8 +148,8 @@ end
     C = constrained(W, u -> conormal_pairs(u, K))
     E, d = Bramble.closure(C)
     E0, d0 = OC.ghost_closure(Ω; closure = :facet_onesided)
-    @test relerr(E, E0) <= tol
-    @test relerr(d, d0) <= tol
+    @test relerr(E, E0; floor = eps()) <= tol
+    @test relerr(d, d0; floor = eps()) <= tol
     # The 2×2 blocks themselves, unweighted by the facet weight the forms put on each row.
     P = Bramble.padded_space(W)
     G = Bramble.mesh(P)
@@ -182,7 +166,7 @@ end
         cls = [pts[Bramble._ghost_point(G, gx)], pts[Bramble._ghost_point(G, gy)]]
         ω = [ON.facet_weight(Ω, 1, I), ON.facet_weight(Ω, 2, I)]
         B = Matrix(R[rws, cls]) ./ ω
-        @test relerr(B, B0) <= tol
+        @test relerr(B, B0; floor = eps()) <= tol
         hx = abs(x[i == 1 ? 2 : nx] - x[i == 1 ? 1 : nx - 1])
         hy = abs(y[j == 1 ? 2 : ny] - y[j == 1 ? 1 : ny - 1])
         βx, βy = OC.DEFAULT_β[i == 1 ? 1 : 2], OC.DEFAULT_β[j == 1 ? 3 : 4]
@@ -199,8 +183,8 @@ end
     C = constrained(gridspace(Ω; ghosts = :boundary), u -> conormal_pairs(u, K))
     E, d = Bramble.closure(C)
     E0, d0 = OC.ghost_closure(Ω; closure = :facet_onesided, K)
-    @test relerr(E, E0) <= 1e-9
-    @test relerr(d, d0) <= 1e-9
+    @test relerr(E, E0; floor = eps()) <= 1e-9
+    @test relerr(d, d0; floor = eps()) <= 1e-9
     # Float32 cells of aspect 50: accepted, every eliminated ghost finite.
     Ω32 = mesh(domain(interval(0.0f0, 1.0f0) × interval(0.0f0, 1.0f0)), (201, 3), (true, true))
     C32 = constrained(gridspace(Ω32; ghosts = :boundary),
@@ -273,13 +257,13 @@ WITH_3D_TESTS && @testset "3D Robin vs ND oracle" begin
     E, d = Bramble.closure(C)
     E0, d0 = ON.ghost_closure(rels, Ω)
     rows = dof_rows(W)
-    @test relerr(E[rows, :], E0) <= tol
-    @test relerr(d[rows], d0) <= tol
+    @test relerr(E[rows, :], E0; floor = eps()) <= tol
+    @test relerr(d[rows], d0; floor = eps()) <= tol
     ex = ON.default_exact(3)
     A, F = assemble(poisson(C, x -> -ON.laplacian(ex, x))...)
     A0, F0 = ON.system(:robin_a, Ω)
-    @test relerr(A, A0) <= tol
-    @test relerr(F, F0) <= tol
+    @test relerr(A, A0; floor = eps()) <= tol
+    @test relerr(F, F0; floor = eps()) <= tol
 end
 
 end # module FormGhostConstrainedTests

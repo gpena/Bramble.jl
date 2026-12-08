@@ -14,14 +14,13 @@ import Bramble
 using LinearAlgebra: Diagonal, issymmetric, norm
 using SparseArrays: sparse, spdiagm
 import ..TestUtils
+using ..TestUtils: alloc, relerr
 
 isdefined(Main, :TwoSpacesCases) ||
     Base.include(Main, joinpath(@__DIR__, "TwoSpacesCases.jl"))
 using Main.TwoSpacesCases: PROBLEMS, mesh_axes, node_solution, problem_data, random_mesh
 
 const tol = 1e-11
-
-relerr(A, B) = norm(A - B) / max(norm(B), eps())
 
 function build(prob)
     Ω = random_mesh(prob.D, prob.n0, 0)
@@ -72,12 +71,12 @@ function refill!(c, A, F)
     return nothing
 end
 
-# Warm refill in a function, so only the call is measured.
+# Bytes of a warm refill, and whether it leaves the system unchanged.
 function warm_bytes(c)
     A, F = initial_system(c)
     refill!(c, A, F)
     A0, F0 = copy(A), copy(F)
-    bytes = @allocated refill!(c, A, F)
+    bytes = alloc(() -> refill!(c, A, F))
     return bytes, A == A0 && F == F0
 end
 
@@ -126,13 +125,13 @@ end
         @test size(A, 1) == length(c.free) == length(F)
         @test norm(A - A') <= 1e-12 * norm(A)
     end
-    @test relerr(systems[1][1], systems[2][1]) <= tol
-    @test relerr(systems[1][2], systems[2][2]) <= tol
+    @test relerr(systems[1][1], systems[2][1]; floor = eps()) <= tol
+    @test relerr(systems[1][2], systems[2][2]; floor = eps()) <= tol
     if !prob.mixed
         A0, F0 = dense_reference(Ω, cases[1], problem_data(prob.D; mixed = false))
         for (A, F) in systems
-            @test relerr(Matrix(A), A0) <= tol
-            @test relerr(F, F0) <= tol
+            @test relerr(Matrix(A), A0; floor = eps()) <= tol
+            @test relerr(F, F0; floor = eps()) <= tol
         end
     end
 end
@@ -153,8 +152,8 @@ end
         @test F[i] == plain.gfixed[k]
     end
     # the same system, from `symmetrize!` and from the ghost relations
-    @test relerr(A[plain.free, plain.free], reduced_system(ghost)[1]) <= tol
-    @test relerr(F[plain.free], reduced_system(ghost)[2]) <= tol
+    @test relerr(A[plain.free, plain.free], reduced_system(ghost)[1]; floor = eps()) <= tol
+    @test relerr(F[plain.free], reduced_system(ghost)[2]; floor = eps()) <= tol
     # the ghost space leaves no Dirichlet node among its unknowns
     @test Bramble.ndofs(ghost.space) == length(ghost.free)
 end
@@ -172,11 +171,11 @@ end
     Ω, cases = build(prob)
     data = problem_data(prob.D; mixed = prob.mixed)
     sols = map(node_solution, cases)
-    @test relerr(sols[1], sols[2]) <= 1e-9
+    @test relerr(sols[1], sols[2]; floor = eps()) <= 1e-9
     for (c, u) in zip(cases, sols)
         A, F = reduced_system(c)
-        @test relerr(Matrix(A) \ F, u[c.free]) <= 1e-9              # a dense solve
-        @test relerr(u[c.fixed], c.gfixed) <= 1e-13                 # the data sit at the facets
+        @test relerr(Matrix(A) \ F, u[c.free]; floor = eps()) <= 1e-9              # a dense solve
+        @test relerr(u[c.fixed], c.gfixed; floor = eps()) <= 1e-13                 # the data sit at the facets
     end
 end
 
