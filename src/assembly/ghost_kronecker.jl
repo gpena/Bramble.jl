@@ -157,7 +157,7 @@ function _ghost_kron_reads_absent(factors::Tuple, G::GhostMesh)
     ghost_cols = 0
     for d in eachindex(factors)
         F = sparse(factors[d])
-        r, c, v = SparseArrays.findnz(F)
+        r, c, v = SparseArrays.findnz(F::SparseMatrixCSC)
         out(i) = !(i in phys[d])
         ghost_rows += any(k -> !iszero(v[k]) && out(r[k]), eachindex(v))
         ghost_cols += any(k -> !iszero(v[k]) && out(c[k]), eachindex(v))

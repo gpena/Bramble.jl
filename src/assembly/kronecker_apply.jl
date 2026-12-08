@@ -152,7 +152,7 @@ function SparseArrays.SparseMatrixCSC(K::KroneckerLinearOperator{T}) where {T}
     for term in K.terms
         c = _kron_coeff(T, term.scales)
         Aterm = foldl(kron, reverse(map(_kron_as_sparse, term.factors)))
-        i, j, v = SparseArrays.findnz(Aterm)
+        i, j, v = SparseArrays.findnz(Aterm::SparseMatrixCSC)
         append!(I, i)
         append!(J, j)
         append!(V, c .* v)

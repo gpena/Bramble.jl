@@ -506,10 +506,14 @@ end
 ) where {AST_TYPE, T} = _fold_walk_units(
     (t, a) -> _contract_term(space, t, 0, v, a), ast, acc, eltype(space))
 
+# The leaves of a form's composite space. A form never holds a ghost composite (it is
+# wrapped, `ghost_composite.jl`), so every leaf is scalar; the assertion tells inference.
+@inline _form_leaves(space) = leaf_spaces_offsets(space)::Tuple{Vararg{Tuple{ScalarGridSpace, Int}}}
+
 function _contract_linear_core(
         space::CompositeGridSpace{N}, ast::AST_TYPE, v::AbstractVector, acc::T
 ) where {N, AST_TYPE, T}
-    return _route_terms_contract(ast, acc, leaf_spaces_offsets(space), v)
+    return _route_terms_contract(ast, acc, _form_leaves(space), v)
 end
 
 # The counterpart of `_scatter_term!`, functioning as a barrier.
@@ -575,7 +579,7 @@ end
 function _assemble_linear_parallel_core!(
         b::AbstractVector, space::CompositeGridSpace{N}, ast::AST_TYPE, α = true
 ) where {N, AST_TYPE}
-    return _route_terms_parallel!(b, ast, leaf_spaces_offsets(space), α)
+    return _route_terms_parallel!(b, ast, _form_leaves(space), α)
 end
 
 """

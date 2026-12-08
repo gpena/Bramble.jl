@@ -226,7 +226,7 @@ function SparseArrays.SparseMatrixCSC(K::KroneckerBlockOperator{T}) where {T}
     J = Int[]
     V = T[]
     for b in K.blocks
-        i, j, v = SparseArrays.findnz(SparseMatrixCSC(b.op))
+        i, j, v = SparseArrays.findnz(SparseMatrixCSC(b.op)::SparseMatrixCSC)
         append!(I, i .+ (first(b.rows) - 1))
         append!(J, j .+ (first(b.cols) - 1))
         append!(V, v)
