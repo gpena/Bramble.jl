@@ -491,7 +491,7 @@ else
 
     # A refill `assemble!` into a Metal CSR matrix replays the positions its form recorded
     # against the matrix's own host mirror, and never searches (gpena/Bramble.jl#318). Only the
-    # recording fill -- the first `assemble` -- searches `A.mirror`'s `rowptr`/`colval`.
+    # recording fill, the first `assemble`, searches `A.mirror`'s `rowptr`/`colval`.
     #
     # The proof scrubs `A.mirror.colval` to zeros after the recording fill: any search on a
     # refill then misses every entry and throws (`_throw_missing_pattern_entry`'s error), while

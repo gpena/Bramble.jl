@@ -18,8 +18,8 @@ using ..TestUtils: alloc_test, @test_allocs, TEST_DIMS, WITH_3D_TESTS, WITH_SLOW
 # Per the return contract, a mutating function with a single destination returns it, so
 
 # Base names for the 10 directional operator families across spatial dimensions.
-# Deriving the per-dimension list mechanically from this tuple and `_STENCIL_SUFFIXES`
-# ensures complete and uniform test coverage across 1D, 2D, and 3D.
+# The per-dimension list is derived from this tuple and `_STENCIL_SUFFIXES`, so every family
+# is tested the same way in 1D, 2D and 3D.
 const _INPLACE_FAMILIES = (:D₋, :D₊, :diff₋, :diff₊, :M, :M₊, :jump, :Dc, :D̃, :D̽)
 
 # `unit` runs one family per engine in the grid-mismatch sweep (a backward difference, an

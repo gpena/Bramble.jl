@@ -61,9 +61,9 @@ extension is back at the tip.
 ### Left open
 
 This one call took 3 s out of the 350 s that `threadteams_ext.jl` compiles, a file that
-compiles far longer than its Polyester twin. The census in the issue puts most of the gap in `Base` methods specialised on
-structs that carry `CpuThreadTeams`, which a workload call does not obviously reach. I did
-not test other calls.
+compiles far longer than its Polyester twin. The census in the issue puts most of the gap in
+`Base` methods specialised on structs that carry `CpuThreadTeams`, which a workload call does
+not obviously reach. I did not test other calls.
 
 One of the six cold runs of `zero_allocations_threadteams.jl` (the first, before side) failed
 `v_cycle! 2D` with 80 B instead of 0. The other five passed with the same file on the same

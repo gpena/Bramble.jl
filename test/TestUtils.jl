@@ -1922,7 +1922,7 @@ const FIELD_VAL_KW = (; minimum = -100.0, maximum = 100.0, nans = false, infs = 
 
 # The grid, space and a sample element on `[-1, 4]ᴰ` with four non-uniform points per axis.
 function setup_test_grid(::Val{D}) where {D}
-    # Using tuples indexed by D is a clean way to handle dimension-specific settings
+    # Tuples indexed by D hold the dimension-specific settings
     npts_options = ((4,), (4, 4), (4, 4, 4))
     unif_options = ((false,), (false, false), (false, false, false))
 
