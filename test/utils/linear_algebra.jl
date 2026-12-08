@@ -565,7 +565,7 @@ _sw(w) = Bramble.SeparableWeights((w,), (length(w),))
         """
         out = Dict(
             (p = split(l, ' '; limit = 2); p[1] => p[2])
-        for l in split(chomp(child_julia(code; project = pkgdir(Bramble), stderr = devnull).out), '\n')
+        for l in split(chomp(child_julia(code; project = pkgdir(Bramble), stderr = devnull, check = true).out), '\n')
         )
         @test out["POLYESTER_LOADED"] == "false"
         for (name, hook) in (("sweep", "_batch_for!"), ("sweep_cartesian", "_batch_axis_for!"),

@@ -1697,12 +1697,14 @@ _sin_x1(x) = sin(x[1])
 
 # A child process, run under a time limit (gpena/Bramble.jl#1201: a stuck solver in a child
 # blocked the suite for hours, and `read(cmd, String)` has no limit). Returns
-# `(; out, exited, pid)`: what the child printed on standard output, whether it ended
-# within `timeout` seconds, and its pid. The output is read while the child runs, so one
-# that fills the pipe does not block. On expiry the child gets SIGKILL (the stuck one ignored
-# SIGTERM, and a test child has nothing to clean up) and the call returns once it is reaped,
-# with the output printed so far.
-function child_output(cmd::Base.AbstractCmd; timeout::Real)
+# `(; out, exited, pid, success)`: the child's standard output, whether it ended within
+# `timeout` seconds, its pid, and whether it exited with code 0 (never after a timeout).
+# The output is read while the child runs, so a child that fills the pipe does not block.
+# On expiry the child gets SIGKILL, since the stuck one ignored SIGTERM and a test child
+# has nothing to clean up, and the call returns once it is reaped, with the output printed
+# so far. `check = true` makes a timeout or a non-zero exit throw an error carrying the
+# output, as `read(cmd, String)` did.
+function child_output(cmd::Base.AbstractCmd; timeout::Real, check::Bool = false)
     proc = open(cmd, "r")
     pid = getpid(proc)
     buf = IOBuffer()
@@ -1715,7 +1717,10 @@ function child_output(cmd::Base.AbstractCmd; timeout::Real)
     # a grandchild that kept the pipe open must not hold the call
     timedwait(() -> istaskdone(reader), 10.0)
     istaskdone(reader) || close(proc.out)
-    return (; out = String(take!(buf)), exited, pid)
+    out = String(take!(buf))
+    ok = exited && success(proc)
+    check && !ok && error("child process ", exited ? "failed" : "timed out after $timeout s", ", output:\n", out)
+    return (; out, exited, pid, success = ok)
 end
 
 # A logger that drops the warnings whose message matches `pattern` and passes every other
@@ -1864,16 +1869,17 @@ function hand_h1_max_errors(u, xs, ys, inn, Γ, uh)
 end
 
 # A child Julia process running `code` with `args`, under the time limit of `child_output`
-# (the result is its `(; out, exited, pid)`). One thread, no startup file, `project` the
+# (the result is its `(; out, exited, pid, success)`; `check = true` throws on a failed or
+# timed-out child, see `child_output`). One thread, no startup file, `project` the
 # active one by default; `env` are the `"VAR" => value` pairs added to the parent's
 # environment. `stderr = devnull` (or a file) redirects the child's standard error; by
 # default it goes to the parent's. `Base.julia_cmd()` keeps the parent's coverage flag.
 function child_julia(code::AbstractString, args...; project = dirname(something(Base.active_project())),
-        env = (), timeout::Real = 600, stderr = nothing)
+        env = (), timeout::Real = 600, stderr = nothing, check::Bool = false)
     cmd = `$(Base.julia_cmd()) --project=$project --startup-file=no --threads=1 -e $code $args`
     isempty(env) || (cmd = addenv(cmd, env...))
     stderr === nothing || (cmd = pipeline(cmd; stderr = stderr))
-    return child_output(cmd; timeout)
+    return child_output(cmd; timeout, check)
 end
 
 # Loads the oracle module `name` (a file `test/ghost/<name>.jl`) into `Main` once and returns

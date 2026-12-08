@@ -441,16 +441,13 @@ end
             println(s, " ", norm(u - ud) / norm(ud))
         end
         """
-        r = child_julia(code, (WITH_ACCELERATE ? ("accelerate",) : ())...)
+        # a solver that never returns (gpena/Bramble.jl#1201), or a crash, throws with the output
+        r = child_julia(code, (WITH_ACCELERATE ? ("accelerate",) : ())...; check = true)
         lines = split(r.out, '\n'; keepempty = false)
-        if r.exited
-            @test length(lines) == 2 * (WITH_ACCELERATE ? 3 : 2)
-            for line in lines
-                s, e = split(line)
-                @test parse(Float64, e) <= 1.0e-9
-            end
-        else
-            @test r.exited  # a solver never returned (gpena/Bramble.jl#1201)
+        @test length(lines) == 2 * (WITH_ACCELERATE ? 3 : 2)
+        for line in lines
+            s, e = split(line)
+            @test parse(Float64, e) <= 1.0e-9
         end
     end
 end

@@ -724,7 +724,7 @@ end
         """
         out = Dict(
             (p = split(l, ' '; limit = 2); p[1] => p[2])
-        for l in split(chomp(child_julia(code; project = pkgdir(Bramble), stderr = devnull).out), '\n')
+        for l in split(chomp(child_julia(code; project = pkgdir(Bramble), stderr = devnull, check = true).out), '\n')
         )
         @test out["METAL_LOADED"] == "false"
         for name in ("csr", "csc")
@@ -760,7 +760,7 @@ end
         """
         out = Dict(
             (p = split(l, '\t'; limit = 2); p[1] => p[2])
-        for l in split(chomp(child_julia(code; project = pkgdir(Bramble), stderr = devnull).out), '\n')
+        for l in split(chomp(child_julia(code; project = pkgdir(Bramble), stderr = devnull, check = true).out), '\n')
         )
         @test out["KA_LOADED"] == "false"
         @test out["device"] ==
@@ -882,7 +882,7 @@ end
         """
         out = Dict(
             (p = split(l, '\t'; limit = 2); p[1] => p[2])
-        for l in split(chomp(child_julia(code; project = pkgdir(Bramble), stderr = devnull).out), '\n')
+        for l in split(chomp(child_julia(code; project = pkgdir(Bramble), stderr = devnull, check = true).out), '\n')
         )
         @test out["KA_LOADED"] == "false"
         for (name, stub) in (("difference", "_launch_difference_onesided!"),
