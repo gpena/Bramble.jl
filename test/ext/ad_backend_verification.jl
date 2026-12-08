@@ -50,6 +50,16 @@ v_ex2d(x) = sin(2π * x[1]) * sin(2π * x[2])
 f1_2d(x) = 2π^2 * u_ex2d(x) + u_ex2d(x) + u_ex2d(x) * v_ex2d(x)
 f2_2d(x) = 8π^2 * v_ex2d(x) + v_ex2d(x) - u_ex2d(x) * v_ex2d(x)
 
+# The coupled bilinear form, with species coefficients `u_c` and `v_c` frozen in.
+coupled_form(Vₕ, u_c, v_c) = form(
+    Vₕ,
+    Vₕ,
+    (p, q) -> inner₊(∇ₕ(p(1)), ∇ₕ(q(1))) + innerₕ(p(1), q(1)) +
+              innerₕ(v_c * p(1), q(1)) +
+              inner₊(∇ₕ(p(2)), ∇ₕ(q(2))) + innerₕ(p(2), q(2)) -
+              innerₕ(u_c * p(2), q(2))
+)
+
 # The coupled reaction-diffusion residual from docs/src/examples/coupled_reaction_diffusion.jl,
 # at a size small enough for a dense reference Jacobian (5x5 per species, 50 dofs total).
 function _composite_residual_problem(n = 5)
@@ -68,15 +78,7 @@ function _composite_residual_problem(n = 5)
 
     coupled_matrix(wₕ) = begin
         u_c, v_c = components(wₕ)
-        a = form(
-            Vₕ,
-            Vₕ,
-            (p, q) -> inner₊(∇ₕ(p(1)), ∇ₕ(q(1))) + innerₕ(p(1), q(1)) +
-                      innerₕ(v_c * p(1), q(1)) +
-                      inner₊(∇ₕ(p(2)), ∇ₕ(q(2))) + innerₕ(p(2), q(2)) -
-                      innerₕ(u_c * p(2), q(2))
-        )
-        assemble(a; dirichlet = :boundary)
+        assemble(coupled_form(Vₕ, u_c, v_c); dirichlet = :boundary)
     end
 
     residual(w::AbstractVector{T}) where {T} = begin
@@ -87,14 +89,7 @@ function _composite_residual_problem(n = 5)
     end
 
     u_c0, v_c0 = components(Bramble.element(Vₕ, 0.0))
-    a_for_pattern = form(
-        Vₕ,
-        Vₕ,
-        (p, q) -> inner₊(∇ₕ(p(1)), ∇ₕ(q(1))) + innerₕ(p(1), q(1)) +
-                  innerₕ(v_c0 * p(1), q(1)) +
-                  inner₊(∇ₕ(p(2)), ∇ₕ(q(2))) + innerₕ(p(2), q(2)) -
-                  innerₕ(u_c0 * p(2), q(2))
-    )
+    a_for_pattern = coupled_form(Vₕ, u_c0, v_c0)
     return residual, a_for_pattern, ndofs(Vₕ)
 end
 
