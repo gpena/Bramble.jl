@@ -60,8 +60,8 @@ restrict_to((:left, :right), U)
   given by a predicate is not supported: name it as a domain marker instead
   (`domain(S, :name => x -> ...)`) and restrict to `:name`.
 """
-function restrict_to(region::Union{Symbol, Tuple{Vararg{Symbol}}}, op::LazyOp{D}) where {D}
-    return RegionRestriction{D, typeof(region), typeof(op)}(region, op)
+function restrict_to(region::R, op::LazyOp{D}) where {D, R <: Union{Symbol, Tuple{Vararg{Symbol}}}}
+    return RegionRestriction{D, R, typeof(op)}(region, op)
 end
 
 function restrict_to(region, ::LazyOp)

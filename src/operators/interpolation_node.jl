@@ -214,7 +214,7 @@ function πₕ(op::LazyOp{D}; outside = :error) where {D}
     _is_interp_leaf(op) || _throw_interp_inner(op)
     _validate_outside_linear(outside)
     return InterpolationNode{D, Nothing, typeof(op), _interp_side_of(op)}(
-        nothing, op, _outside_policy(outside)
+        nothing, op, _outside_policy(outside::Symbol)
     )
 end
 
