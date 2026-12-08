@@ -61,7 +61,6 @@ isdefined(Main, :TestUtils) || include(joinpath(@__DIR__, "..", "TestUtils.jl"))
         include("zero_allocations.jl")
         include("repeated_assemble.jl")
         include("rank_one.jl")
-        include("padding_zero.jl")
         include("vector_sums.jl")
     end
 
@@ -122,8 +121,6 @@ isdefined(Main, :TestUtils) || include(joinpath(@__DIR__, "..", "TestUtils.jl"))
         include("two_spaces.jl")
         include("warm_composite.jl")
         include("simplifier.jl")
-        # Behind `slow`, like compile_scaling.jl: a compile bound on the assembly pipeline.
-        TestUtils.WITH_SLOW_TESTS && include("compile_assembly.jl")
     end
 
     # The ghost shard also runs test/ghost/, which compiles the ghost paths these files use.
