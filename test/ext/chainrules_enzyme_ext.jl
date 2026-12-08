@@ -113,9 +113,10 @@ Base.size(f::NoAdjointFactorization) = size(f.A)
 Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
 
 @testset "BrambleChainRulesExt + Enzyme" begin
-    @testset "Enzyme forward: pde_solve rule" begin
-        if _have(:Enzyme)
-            @eval import Enzyme
+    if _have(:Enzyme)
+        @eval import Enzyme
+
+        @testset "Enzyme forward: pde_solve rule" begin
             fwd = Enzyme.set_runtime_activity(Enzyme.Forward)
             ext = Base.get_extension(Bramble, :BrambleEnzymeExt)
 
@@ -223,14 +224,9 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
                     Enzyme.BatchDuplicated(copy(q0), ([1.0, 0.0], [0.0, 1.0]))))
                 @test collect(values(batched)) ≈ ref rtol=1e-8
             end
-        else
-            @test_skip "Enzyme not in this environment"
         end
-    end
 
-    @testset "Enzyme: native BrambleEnzymeExt rule" begin
-        if _have(:Enzyme)
-            @eval import Enzyme
+        @testset "Enzyme: native BrambleEnzymeExt rule" begin
 
             Ωₕ = Bramble.mesh(Bramble.domain(Bramble.interval(0.0, 1.0)), 21, true)
             Wₕ = gridspace(Ωₕ)
@@ -619,14 +615,9 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
             loss_rect(θ) = sum(Bramble.pde_solve(sparse([1.0 0.0; 0.0 2.0; 1.0 1.0]),
                 [θ, 2.0, 0.0]))
             @test_throws ArgumentError Enzyme.gradient(mode, Enzyme.Const(loss_rect), 0.3)
-        else
-            @test_skip "Enzyme not in this environment"
         end
-    end
 
-    @testset "Enzyme: sparse rules, primal as shadow" begin
-        if _have(:Enzyme)
-            @eval import Enzyme
+        @testset "Enzyme: sparse rules, primal as shadow" begin
             # Under runtime activity Enzyme can hand a constant argument as `Duplicated` with
             # the primal as its shadow (gpena/Bramble.jl#1237). Both rules must read that as
             # no shadow: the reverse rule must not accumulate into it, which would overwrite
@@ -719,18 +710,13 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
                 Enzyme.Const(Ac), Enzyme.Duplicated(copy(F0), dF), Enzyme.Const(false))
             @test nonzeros(Ac) == nonzeros(A0)
             @test dF ≈ M' \ (2 .* u) rtol=1e-10
-        else
-            @test_skip "Enzyme not in this environment"
         end
-    end
 
-    # A `Float32` matrix and a `Float64` load: `pde_solve` inferred a `Union` of the two
-    # vector types, and Enzyme threw `IllegalTypeAnalysisException` in both modes
-    # (gpena/Bramble.jl#1239). Oracle: the gradient `2 M⁻ᵀ M⁻¹ F` of the dense `Float64`
-    # copy `M` of the matrix, and its product with the tangent.
-    @testset "Enzyme: pde_solve, Float32 A, Float64 F" begin
-        if _have(:Enzyme)
-            @eval import Enzyme
+        # A `Float32` matrix and a `Float64` load: `pde_solve` inferred a `Union` of the two
+        # vector types, and Enzyme threw `IllegalTypeAnalysisException` in both modes
+        # (gpena/Bramble.jl#1239). Oracle: the gradient `2 M⁻ᵀ M⁻¹ F` of the dense `Float64`
+        # copy `M` of the matrix, and its product with the tangent.
+        @testset "Enzyme: pde_solve, Float32 A, Float64 F" begin
             Random.seed!(1239)
             I01 = Bramble.interval(0.0, 1.0)
             W = gridspace(Bramble.mesh(Bramble.domain(I01 × I01), (7, 6), (false, false)))
@@ -751,14 +737,9 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
             d = Enzyme.autodiff(Enzyme.set_runtime_activity(Enzyme.Forward), Enzyme.Const(loss),
                 Enzyme.Const(A32), Enzyme.Duplicated(copy(F0), copy(Ḟ)))[1]
             @test d ≈ dot(g_ref, Ḟ) rtol=1e-8
-        else
-            @test_skip "Enzyme not in this environment"
         end
-    end
 
-    @testset "Enzyme: complex A, real F" begin
-        if _have(:Enzyme)
-            @eval import Enzyme
+        @testset "Enzyme: complex A, real F" begin
             rev = Enzyme.set_runtime_activity(Enzyme.Reverse)
 
             # An absorbing `A` (`A + 0.3im I`) with a real `F`: the cotangent `λ` is complex
@@ -820,14 +801,9 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
             Enzyme.EnzymeRules.reverse(rcfg, ps, RT, aug.tape, Kd, Fd)
             Kdense = Matrix(A) + 0.3 * wsa * transpose(wta)
             @test Fd.dval ≈ real.(Kdense' \ c) rtol=1e-10
-        else
-            @test_skip "Enzyme not in this environment"
         end
-    end
 
-    @testset "Enzyme: kept factorization rules" begin
-        if _have(:Enzyme)
-            @eval import Enzyme
+        @testset "Enzyme: kept factorization rules" begin
             rev = Enzyme.set_runtime_activity(Enzyme.Reverse)
             fwd = Enzyme.set_runtime_activity(Enzyme.Forward)
             sparse_factorize = Bramble.sparse_factorize
@@ -1048,18 +1024,13 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
                     @test DI.gradient(f, ad, p0) ≈ g rtol=1e-8
                 end
             end
-        else
-            @test_skip "Enzyme not in this environment"
         end
-    end
 
-    # `fdm_solve` in its right-hand side (#1167). The form is built inside the differentiated
-    # function, as a user writes it, so the rule sits on `fdm_solve` and not on a call below
-    # it that Enzyme would enter first. Uniform and graded meshes, with and without
-    # `dirichlet`, both modes. A coefficient or mesh that moves is refused by name.
-    @testset "Enzyme: fdm_solve rules" begin
-        if _have(:Enzyme)
-            @eval import Enzyme
+        # `fdm_solve` in its right-hand side (#1167). The form is built inside the differentiated
+        # function, as a user writes it, so the rule sits on `fdm_solve` and not on a call below
+        # it that Enzyme would enter first. Uniform and graded meshes, with and without
+        # `dirichlet`, both modes. A coefficient or mesh that moves is refused by name.
+        @testset "Enzyme: fdm_solve rules" begin
             rev = Enzyme.set_runtime_activity(Enzyme.Reverse)
             fwd = Enzyme.set_runtime_activity(Enzyme.Forward)
             ez(m) = DI.AutoEnzyme(; mode = Enzyme.set_runtime_activity(m),
@@ -1235,14 +1206,9 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
             @test_throws ArgumentError schur_msg Enzyme.autodiff(rev,
                 Enzyme.Const(F -> sum(adv_solve(F))), Enzyme.Active,
                 Enzyme.Duplicated(copy(Fc), zeros(nc)))
-        else
-            @test_skip "Enzyme not in this environment"
         end
-    end
 
-    @testset "Enzyme: pde_solve(::RankOneUpdate) rules" begin
-        if _have(:Enzyme)
-            @eval import Enzyme
+        @testset "Enzyme: pde_solve(::RankOneUpdate) rules" begin
             rev = Enzyme.set_runtime_activity(Enzyme.Reverse)
             fwd = Enzyme.set_runtime_activity(Enzyme.Forward)
             ROU = Bramble.RankOneUpdate
@@ -1537,14 +1503,9 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
             for (got, ref) in zip(gota, refz(true, true, true, true))
                 @test got ≈ ref rtol=1e-10
             end
-        else
-            @test_skip "Enzyme not in this environment"
         end
-    end
 
-    @testset "Enzyme: dense block, real and complex" begin
-        if _have(:Enzyme)
-            @eval import Enzyme
+        @testset "Enzyme: dense block, real and complex" begin
             ER = Enzyme.EnzymeRules
             # `_block_solve` mixes a complex block with real data, or a real block with
             # complex data, on purpose. The reverse rule of `_dense_block_solve` must keep
@@ -1617,14 +1578,9 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
                 @test all(r -> abs(r) > 1e-6, fd)
                 @test g ≈ fd rtol=1e-6
             end
-        else
-            @test_skip "Enzyme not in this environment"
         end
-    end
 
-    @testset "Enzyme: batched refusal names the call" begin
-        if _have(:Enzyme)
-            @eval import Enzyme
+        @testset "Enzyme: batched refusal names the call" begin
             ER = Enzyme.EnzymeRules
             Bramble._seed_mesh1d_rng!(1237)
             Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (9, 9), (false, false))
@@ -1668,9 +1624,9 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
                 @test occursin("rule for `$name` does not support batched", msg)
                 name == "pde_solve" || @test !occursin("pde_solve", msg)
             end
-        else
-            @test_skip "Enzyme not in this environment"
         end
+    else
+        @test_skip "Enzyme not in this environment"
     end
 end
 
