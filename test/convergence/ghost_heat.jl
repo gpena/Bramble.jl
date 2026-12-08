@@ -20,7 +20,7 @@ using ForwardDiff: ForwardDiff
 using SciMLBase: solve, successful_retcode
 using OrdinaryDiffEqBDF: FBDF
 using OrdinaryDiffEqRosenbrock: Rosenbrock23
-using ..TestUtils: _order_header, _order_row, random_mesh
+using ..TestUtils: _order_header, _order_row, loglog_slope, random_mesh
 
 const MIN_ORDER = 1.8
 const T_FINAL = 0.5
@@ -117,19 +117,12 @@ function space_errors(kind, levels; kwargs...)
     return map(Bramble.hₘₐₓ, Ωs), errs
 end
 
-# The least-squares slope of `log err` against `log h`.
-function slope(hs, errs)
-    X, Y = log.(hs), log.(errs)
-    X̄, Ȳ = sum(X) / length(X), sum(Y) / length(Y)
-    return sum((X .- X̄) .* (Y .- Ȳ)) / sum(abs2, X .- X̄)
-end
-
 # One table row per study: `cells` are the variable refined (space or time) and the mesh
 # kind or the stepper; the slope is against `hₘₐₓ` or the step.
 const WIDTHS = (8, 15)
 
 function report(cells, hs, errs)
-    s = slope(hs, errs)
+    s = loglog_slope(hs, errs)
     _order_row(cells, s, errs, WIDTHS; gate = MIN_ORDER)
     return s
 end

@@ -7,14 +7,11 @@ module ConvergenceGhostOraclesTests
 
 using Test
 using Bramble
-using ..TestUtils: _order_header, _order_row
+using ..TestUtils: _order_header, _order_row, load_oracle, loglog_slope
 
-isdefined(Main, :GhostOracle1D) ||
-    Base.include(Main, joinpath(@__DIR__, "..", "ghost", "GhostOracle1D.jl"))
-isdefined(Main, :GhostOracleND) ||
-    Base.include(Main, joinpath(@__DIR__, "..", "ghost", "GhostOracleND.jl"))
-isdefined(Main, :GhostCorners) ||
-    Base.include(Main, joinpath(@__DIR__, "..", "ghost", "GhostCorners.jl"))
+load_oracle(:GhostOracle1D)
+load_oracle(:GhostOracleND)
+load_oracle(:GhostCorners)
 
 @testset "1D oracle" begin
     O = Main.GhostOracle1D
@@ -40,9 +37,7 @@ end
             ("dim", "mesh", "problem"), (5, 9, 11))
         for dim in dims, kind in kinds, p in O.PROBLEMS
             hs, errs = O.observed_errors(p, kind; dim, levels)
-            X, Y = log.(hs), log.(errs)
-            X̄, Ȳ = sum(X) / levels, sum(Y) / levels
-            r = sum((X .- X̄) .* (Y .- Ȳ)) / sum(abs2, X .- X̄)
+            r = loglog_slope(hs, errs)
             _order_row(("$(dim)D", kind, p), r, errs, (5, 9, 11);
                 gate = kind === :random ? nothing : 1.8)
             @test all(errs[2:end] .< 0.5 .* errs[1:(end - 1)])
