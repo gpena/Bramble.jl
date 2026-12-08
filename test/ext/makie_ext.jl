@@ -3,6 +3,7 @@ module ExtMakieExtTests
 using Test
 using Bramble
 using Makie
+using ..TestUtils: FIG1
 
 # BrambleMakieExt's conversion/dispatch, tested directly against `Makie.convert_arguments`/
 # `Makie.expand_dimensions` rather than through a real `lines`/`heatmap` call: no renderer
@@ -98,10 +99,8 @@ const DIM3_MSG = "plotting a 3D grid function directly is not implemented — on
     end
 
     @testset "ghost space: polygon, fixed, data" begin
-        V = [(0.0, 2.0), (2.0, 0.0), (4.0, 0.0), (6.0, 2.0), (6.0, 3.0), (4.0, 3.0),
-            (4.0, 5.0), (2.0, 5.0), (0.0, 3.0)]
         Ωp = Bramble.mesh(
-            domain(interval(0.0, 6.0) × interval(0.0, 5.0), :P => polygon(V)),
+            domain(interval(0.0, 6.0) × interval(0.0, 5.0), :P => polygon(FIG1)),
             (10, 9), (false, false)
         )
         U, _ = Bramble.polygon_spaces(Ωp, :P, x -> 1.0)

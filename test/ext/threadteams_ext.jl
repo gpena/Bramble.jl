@@ -49,7 +49,7 @@ using Polyester: Polyester
 using Random: Random, Xoshiro, randn
 using SparseArrays: SparseMatrixCSC
 using ThreadTeams: ThreadTeams
-using ..TestUtils: WITH_3D_TESTS, _SEEN, _reset_seen!, _threads_seen, alloc_test
+using ..TestUtils: FIG1, OCTAGON, WITH_3D_TESTS, _SEEN, _reset_seen!, _threads_seen, alloc_test, thrown
 
 isdefined(Main, :ZeroAllocationCases) ||
     Base.include(Main, joinpath(@__DIR__, "..", "zero_allocation_cases.jl"))
@@ -120,10 +120,6 @@ _mul_args(op, x) = (mul!, _zeros(op, x), op, x)
 
 # The ghost product on a polygon: the cut walk, with real and complex `x` (a complex `x`
 # takes the closure branch).
-const _FIG1 = [(0.0, 2.0), (2.0, 0.0), (4.0, 0.0), (6.0, 2.0), (6.0, 3.0), (4.0, 3.0),
-    (4.0, 5.0), (2.0, 5.0), (0.0, 3.0)]
-const _OCTAGON = [(1.0, 0.0), (3.0, 0.0), (4.0, 1.0), (4.0, 3.0), (3.0, 4.0), (1.0, 4.0),
-    (0.0, 3.0), (0.0, 1.0)]
 _box(x0, x1, y0, y1) = interval(1.0 * x0, 1.0 * x1) × interval(1.0 * y0, 1.0 * y1)
 _mixed(w) = Dcₓ(Dcᵧ(w)) + Dcᵧ(Dcₓ(w))
 _lapmix(u, v) = innerₕ(-1.0 * Δₕ(u) - 0.4 * _mixed(u), v)
@@ -176,8 +172,8 @@ push!(_EXTRA,
     ("mf unfused, Polyester op, leaves",
         _row(p -> (
             op = _unfused_op(p, CpuPolyester()); _mul_args(op, _mfx(size(op, 2)))))))
-for (nm, shape, box, n) in (("fig1", polygon(_FIG1), _box(0, 6, 0, 5), (10, 9)),
-        ("octagon", polygon(_OCTAGON), _box(-1, 5, -1, 5), (19, 19))),
+for (nm, shape, box, n) in (("fig1", polygon(FIG1), _box(0, 6, 0, 5), (10, 9)),
+        ("octagon", polygon(OCTAGON), _box(-1, 5, -1, 5), (19, 19))),
     T in (Float64, ComplexF64)
 
     push!(_EXTRA, ("ghost $nm, $T",
@@ -350,13 +346,6 @@ end
 # `x[1] > 0.5`, so the caller's type probe at the first grid point cannot fake it. Every
 # recovery check runs under the hold above, so `_threads_seen() >= 2` is real.
 _boom(x) = (x[1] > 0.5 && error("boom"); 0.0)
-_thrown(f) =
-    try
-        f()
-        nothing
-    catch err
-        err
-    end
 _is_boom(err) = err isa ErrorException && err.msg == "boom"
 
 # The restriction kernel and a semidiscrete coefficient refill (`update_coefficients!`, a
@@ -379,7 +368,7 @@ end
     rows = _sweep_rows(CpuThreadTeams())
     for name in (:restriction, :coefficient)
         bad, good = getproperty(rows, name)
-        @test _is_boom(_thrown(bad))
+        @test _is_boom(thrown(bad))
         _reset_seen!()
         good()
         @test _threads_seen() >= 2
@@ -390,7 +379,7 @@ end
     rows = _sweep_rows(CpuThreadTeams())
     errs = Vector{Any}(nothing, _K)
     Threads.@threads for i in 1:_K
-        errs[i] = _thrown(rows.restriction[1])
+        errs[i] = thrown(rows.restriction[1])
     end
     @test all(_is_boom, errs)
     _reset_seen!()
@@ -402,7 +391,7 @@ end
 # sampling runs in a team chunk, so the throw is at build, not at `assemble`.
 @testset "A plain-function source throws at build" begin
     W = case_space(CpuThreadTeams(), 2)
-    @test _is_boom(_thrown(() -> form(W, v -> innerₕ(_boom, v))))
+    @test _is_boom(thrown(() -> form(W, v -> innerₕ(_boom, v))))
     _reset_seen!()
     Bramble.assemble(form(W, v -> innerₕ(f_of_x, v)))
     @test _threads_seen() >= 2
