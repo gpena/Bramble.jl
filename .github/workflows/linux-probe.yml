@@ -1,0 +1,41 @@
+name: Linux avgₕ! allocation probe
+
+# Throwaway. Does the Linux-only avgₕ! allocation flake still fire? Runs the "Allocation
+# scaling" checks of test/space/vector_elements.jl (.github/probe_avg.jl) in 10 fresh Julia
+# processes per leg, under CI.yml's flags, with coverage on and off. Delete the branch after.
+
+permissions:
+  contents: read
+on:
+  push:
+    branches: [probe/linux-alloc-flake]
+
+env:
+  JULIA_NUM_THREADS: 4
+
+jobs:
+  probe:
+    name: ubuntu - coverage ${{ matrix.coverage }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        coverage: ["user", "none"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: "1.13"
+      - name: Instantiate Bramble
+        run: julia --project=. -e 'using Pkg; Pkg.instantiate()'
+      - name: Run the checks in 10 fresh processes
+        run: |
+          fails=0
+          for i in $(seq 10); do
+            echo "--- process $i"
+            julia --project=. -O1 --check-bounds=yes --code-coverage=${{ matrix.coverage }} \
+              .github/probe_avg.jl || fails=$((fails + 1))
+          done
+          echo "$fails of 10 processes failed"
+          [ "$fails" -eq 0 ]
