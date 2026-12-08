@@ -117,13 +117,12 @@ end
 end
 
 # Policy-dispatched entry point (gpena/Bramble.jl#311), the same shape as `_dot`/`_dot_masked`
-# (src/space/dot_kernels.jl): a `CpuPolicy` reaches the host loop above unchanged, whatever
-# its concrete flavour, since `_surface_sum` above does no threading of its own; a `GpuPolicy`
-# reaches the device method below instead of scalar-indexing `u`/`v` and `half_spacings`.
-@inline _surface_sum(::CpuSerial, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
-@inline _surface_sum(::CpuThreaded, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
-@inline _surface_sum(::CpuPolyester, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
-@inline _surface_sum(::CpuThreadTeams, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
+# (src/space/dot_kernels.jl): one method for every `CpuPolicy` reaches the host loop above
+# unchanged, since `_surface_sum` above does no threading of its own and so the four concrete
+# flavours need no method each (`_dot` threads differently per policy, this does not); a
+# `GpuPolicy` reaches the device method below instead of scalar-indexing `u`/`v` and
+# `half_spacings`.
+@inline _surface_sum(::CpuPolicy, Ωₕ, mask, u, v) = _surface_sum(Ωₕ, mask, u, v)
 
 """
     _surface_sum(::GpuPolicy, Ωₕ, mask, u, v) -> Number

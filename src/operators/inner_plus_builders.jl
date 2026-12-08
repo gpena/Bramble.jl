@@ -423,14 +423,7 @@ function inner₊(
 end
 
 function inner₊(
-        l::NTuple{D, Function},
-        r::NTuple{D, LazyOp{D}};
-        markers::NTuple{N, Symbol} = NTuple{0, Symbol}()
-) where {D, N}
-    return _inner_source_tuple(l, r, markers)
-end
-function inner₊(
-        l::NTuple{D, Number},
+        l::Union{NTuple{D, Function}, NTuple{D, Number}},
         r::NTuple{D, LazyOp{D}};
         markers::NTuple{N, Symbol} = NTuple{0, Symbol}()
 ) where {D, N}

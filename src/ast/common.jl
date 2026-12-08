@@ -168,7 +168,7 @@ from a container of `Int`s and the weights from a container of `Float64`s remove
 coefficient scaling the form and for a `VectorElement` coefficient alike, in 1D, 2D and 3D.
 
 The stencil itself is unchanged: `local_stencil` returns what it always did, and the split
-happens where the entries are consumed (`_visit_entries`). That is enough, and the
+happens where the entries are consumed (`_stencil_entries`). That is enough, and the
 narrower change: every `local_stencil` method, the stencil algebra above and the tests that
 compare stencils against literal tuples all stay as they are. Enzyme differentiates
 `local_stencil` and `scale_stencil` themselves correctly at any stencil size measured, up

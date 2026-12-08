@@ -73,9 +73,10 @@ end
 @inline function _normal_face_name(Ωₕ::AbstractMeshType{D}, marker::Symbol) where {D}
     haskey(markers(Ωₕ), marker) || return marker
     mask = _surface_mask(Ωₕ, (marker,), "normal_vector")
-    nfaces = sum(d -> mask[d][1] + mask[d][2], 1:D)
+    dims = (1:D)::UnitRange{Int}
+    nfaces = sum(d -> mask[d][1] + mask[d][2], dims)
     nfaces == 1 || _throw_normal_not_one_face(marker, nfaces)
-    axis = findfirst(d -> mask[d][1] || mask[d][2], 1:D)
+    axis = findfirst(d -> mask[d][1] || mask[d][2], dims)::Int
     return _facet_name(axis, 1 + mask[axis][2])
 end
 

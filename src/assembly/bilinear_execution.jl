@@ -225,6 +225,10 @@ end
     return trs, tes
 end
 
+# The leaf `term` walks among `_summand_leaves`' two, never their `nothing`: the leaf a
+# summand takes is one some summand walks, but inference loses that once `term` is untyped.
+@inline _summand_leaf(term, trs, tes) = something(_walked_leaf(term, trs, tes))
+
 # Whether every summand (split at `OperatorAdd`, as `_has_test_interp` recurses) interpolates
 # on the test side.
 _all_test_interp(op::OperatorAdd) = _all_test_interp(op.left_op) && _all_test_interp(op.right_op)
@@ -269,7 +273,9 @@ _all_test_interp(op) = _has_test_interp(op)
 # `half` is `0`, `1` or `2` as `_PairReplaySink` reads it, and `dr`/`dc` move an entry from
 # the first term's block to the second's.
 @inline _fuses_pairs(_) = true
-@inline _host_walk(walk) = s -> _restrict_walk(host_weights(s), walk)
+# Every walked leaf is a `ScalarGridSpace` (a device leaf's `host_weights` returns one): the
+# assertion keeps an untyped leaf from reaching `host_weights(::SeparableWeights)`.
+@inline _host_walk(walk) = s -> _restrict_walk(host_weights(s::ScalarGridSpace), walk)
 
 # The recording's entry: `f(term, sp, row_offset, col_offset, dr, dc, half)` once per unit.
 function _foreach_unit(f::F, trial_space, test_space, ast) where {F}
@@ -293,14 +299,14 @@ end
 @noinline function _fold_summands(f::F, acc, op::OperatorAdd, trs, tes) where {F}
     return _foldl_pairs(
         (a, t) -> _fold_summands(f, a, t, trs, tes),
-        (a, t1, t2) -> _fold_pair(f, a, t1, t2, _walked_leaf(t1, trs, tes)),
+        (a, t1, t2) -> _fold_pair(f, a, t1, t2, _summand_leaf(t1, trs, tes)),
         acc,
         _summands(op)
     )
 end
 
 @noinline function _fold_summands(f::F, acc, term::TERM, trs, tes) where {F, TERM}
-    return _unit(f, acc, term, _walked_leaf(term, trs, tes), 0, 0)
+    return _unit(f, acc, term, _summand_leaf(term, trs, tes), 0, 0)
 end
 
 @noinline function _fold_pair(f::F, acc, t1, t2, sp) where {F}
@@ -420,7 +426,7 @@ end
 # slower than the search it replaces. A no-op on a host leaf.
 @inline _summand_prep(::_ReplayUnits, walk) = _host_walk(walk)
 # `host_weights` per block: a device leaf's weights cannot be read point by point.
-@inline _block_leaf(::_ReplayUnits, s) = host_weights(s)
+@inline _block_leaf(::_ReplayUnits, s) = host_weights(s::ScalarGridSpace)
 @inline function _unit(r::_ReplayUnits, n::Int, term, sp, ro::Int, co::Int)
     n += 1
     _replay_unit!(r.mode, r.A, term, sp, ro, co, r.segments[n], r.α)

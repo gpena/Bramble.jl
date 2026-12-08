@@ -32,10 +32,7 @@ end
 
 # Whether index `i` survives the mask (every index without one).
 @inline _kept(::Nothing, i::Int) = true
-@inline function _kept(mask, i::Int)
-    word = Bramble._mask_word(mask, ((i - 1) >> 6) + 1)
-    return ((word >> ((i - 1) & 63)) & 0x1) != 0
-end
+@inline _kept(mask, i::Int) = Bramble._mask_bit(mask, i)
 
 @inline _geometry(w::Bramble.SeparableWeights) = CartesianIndices(w.dims)
 

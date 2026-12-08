@@ -265,10 +265,8 @@ end
     return nothing
 end
 
-@inline eltype(::MeshnD{D, BT}) where {D, BT} = eltype(BT)
-@inline eltype(::MeshnDState{D, BT}) where {D, BT} = eltype(BT)
-@inline eltype(::Type{<:MeshnD{D, BT}}) where {D, BT} = eltype(BT)
-@inline eltype(::Type{<:MeshnDState{D, BT}}) where {D, BT} = eltype(BT)
+@inline eltype(::Union{MeshnD{D, BT}, MeshnDState{D, BT}}) where {D, BT} = eltype(BT)
+@inline eltype(::Type{<:Union{MeshnD{D, BT}, MeshnDState{D, BT}}}) where {D, BT} = eltype(BT)
 
 """
     (Ωₕ::MeshnD)(i::Integer) -> Mesh1D
@@ -317,40 +315,21 @@ end
 end
 
 #------------------------------------------------------------------------------------------#
-# Macros for Boilerplate Reduction
+# Per-axis forwards
 #
-# These macros generate functions that apply 1D mesh operations to all submeshes of a
-# multidimensional mesh. They eliminate repetitive code and ensure type-stability.
+# These methods apply a 1D mesh operation to every submesh of a multidimensional mesh, one
+# `ntuple` over `Val(D)` so the result is type-stable.
 #
-# Usage patterns:
-# - `@generate_mesh_ntuple_func`: For functions returning tuples of values (one per dimension)
-#   Example: points(Ωₕ) returns (x_points, y_points, z_points)
+# - `f(Ωₕ)` returns a tuple of values, one per dimension. Example: `points(Ωₕ)` returns
+#   `(x_points, y_points, z_points)`.
 #
-# - `@generate_mesh_ntuple_func_with_idx`: For indexed operations returning tuples
-#   Example: point(Ωₕ, idx) returns (x[idx[1]], y[idx[2]], z[idx[3]])
+# - `f(Ωₕ, idx)` is the indexed form. Example: `point(Ωₕ, idx)` returns
+#   `(x[idx[1]], y[idx[2]], z[idx[3]])`.
 #------------------------------------------------------------------------------------------#
 
-# A macro for functions of the form: func(Ωₕ) -> ntuple(...)
-macro generate_mesh_ntuple_func(fname)
-    return esc(
-        quote
-        @inline $fname(Ωₕ::_MeshnDLike{D}) where {D} = ntuple(i -> $fname(Ωₕ(i)), Val(D))
-    end
-    )
-end
-
-# A macro for functions of the form: func(Ωₕ, idx) -> ntuple(...)
-macro generate_mesh_ntuple_func_with_idx(fname)
-    return esc(
-        quote
-        @inline $fname(Ωₕ::_MeshnDLike{D}, idx) where {D} = ntuple(i -> $fname(Ωₕ(i), idx[i]), Val(D))
-    end,
-    )
-end
-
-@generate_mesh_ntuple_func points
-@generate_mesh_ntuple_func half_points
-@generate_mesh_ntuple_func half_spacings
+@inline points(Ωₕ::_MeshnDLike{D}) where {D} = ntuple(i -> points(Ωₕ(i)), Val(D))
+@inline half_points(Ωₕ::_MeshnDLike{D}) where {D} = ntuple(i -> half_points(Ωₕ(i)), Val(D))
+@inline half_spacings(Ωₕ::_MeshnDLike{D}) where {D} = ntuple(i -> half_spacings(Ωₕ(i)), Val(D))
 
 """
     host_points(Ωₕ::MeshnD{D}) -> NTuple{D, Vector}
@@ -358,7 +337,7 @@ end
 Return the per-axis [`host_points`](@ref)`(Ωₕ(i))` of each submesh, one bulk transfer per
 axis regardless of where that axis's storage lives (gpena/Bramble.jl#308).
 """
-@generate_mesh_ntuple_func host_points
+@inline host_points(Ωₕ::_MeshnDLike{D}) where {D} = ntuple(i -> host_points(Ωₕ(i)), Val(D))
 
 """
     spacings(Ωₕ::MeshnD{D}) -> NTuple{D, AbstractVector}
@@ -368,12 +347,12 @@ Return the per-axis backward spacings as an `NTuple{D}` of vectors, where
 
 See also: [`half_spacings`](@ref), [`cell_measures`](@ref).
 """
-@generate_mesh_ntuple_func spacings
+@inline spacings(Ωₕ::_MeshnDLike{D}) where {D} = ntuple(i -> spacings(Ωₕ(i)), Val(D))
 
-@generate_mesh_ntuple_func_with_idx point
-@generate_mesh_ntuple_func_with_idx half_point
-@generate_mesh_ntuple_func_with_idx spacing
-@generate_mesh_ntuple_func_with_idx forward_spacing
+@inline point(Ωₕ::_MeshnDLike{D}, idx) where {D} = ntuple(i -> point(Ωₕ(i), idx[i]), Val(D))
+@inline half_point(Ωₕ::_MeshnDLike{D}, idx) where {D} = ntuple(i -> half_point(Ωₕ(i), idx[i]), Val(D))
+@inline spacing(Ωₕ::_MeshnDLike{D}, idx) where {D} = ntuple(i -> spacing(Ωₕ(i), idx[i]), Val(D))
+@inline forward_spacing(Ωₕ::_MeshnDLike{D}, idx) where {D} = ntuple(i -> forward_spacing(Ωₕ(i), idx[i]), Val(D))
 
 # Single-axis spacings, queried straight from submesh `dim` instead of building the full
 # `D`-tuple above and discarding the other `D - 1` entries (gpena/Bramble.jl#111).

@@ -4,6 +4,11 @@
 # - `sparse_factorize`: dispatches to the default (CHOLMOD and UMFPACK), AppleAccelerate, or MUMPS
 # - `sparse_refactor!`: recomputes numerical factorization in-place reusing symbolic analysis
 
+# Shared by `sparse_factorize` and the `pde_solve` methods; returns `Union{}` so callers infer as before.
+@noinline function _throw_unknown_solver(solver)
+    throw(ArgumentError("Unknown solver: $solver. Expected :default, :accelerate, or :mumps."))
+end
+
 """
     sparse_factorize(A::SparseMatrixCSC; solver::Symbol = :default, sym = :auto, kwargs...) -> Factorization
     sparse_factorize(a::BilinearForm; solver::Symbol = :default, sym = :auto,
@@ -65,11 +70,7 @@ function sparse_factorize(A::SparseMatrixCSC; solver::Symbol = :default, sym = :
     elseif solver === :mumps
         return mumps_factorize(A; sym = sym, kwargs...)
     else
-        throw(
-            ArgumentError(
-            "Unknown solver: $solver. Expected :default, :accelerate, or :mumps.",
-        ),
-        )
+        _throw_unknown_solver(solver)
     end
 end
 

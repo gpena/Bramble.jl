@@ -52,15 +52,8 @@ end
 
 # The word accessors are `Bramble`'s own (`_mask_word`, `_mask_nwords`, `_mask_length`,
 # utils/marked_indices.jl): `_mask_word` also takes the tuple of word vectors a band here
-# gets, and ORs it unrolled by recursion over the tuple.
-
-# One-based bit test against the word vectors. `MarkedIndicesUnion` has no `getindex` by
-# design (see its docstring), so this also spares collecting it into an indexable mask,
-# which would allocate on every call.
-@inline function _mask_bit(chunks::Tuple, i::Int)
-    word = _mask_word(chunks, ((i - 1) >> 6) + 1)
-    return ((word >> ((i - 1) & 63)) & 0x1) != 0
-end
+# gets, and ORs it unrolled by recursion over the tuple. `_mask_bit`, the one-based bit test
+# over them, is `Bramble`'s too.
 
 # The masked band body: `_dot_masked_band` for a `SeparableWeights` weight
 # (src/space/dot_kernels.jl) over the mask's words rather than the mask, the same walk and

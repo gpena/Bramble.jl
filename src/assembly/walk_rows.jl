@@ -120,6 +120,9 @@ end
         return _NO_STARTS
     return @inbounds w.bands[span]
 end
+# A `_WalkCut` carries no `bands`: it is built only for the band pass and reaches only
+# `_mf_visit_band!`. This method gives the even split so inference sees no field miss.
+@inline _cut_starts(::_WalkCut, ::Int, ::Int) = _NO_STARTS
 const _NO_STARTS = Int[]
 
 # The band axis of a cut walk's replay (`_sweep_bilinear!`): its unit's row reach `span`.

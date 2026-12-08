@@ -1061,7 +1061,7 @@ The forward index shift along the `x` direction, ``(S_+ u)_i = u_{i+1}``.
 
 Alias for `forward_shift(arg, Val(1))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`. The last point along `x` has no forward neighbour and reads 0, so `S₊ₓ(uₕ) - uₕ` equals [`jumpₓ`](@ref)`(uₕ)` everywhere.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `ShiftNode` node that applies it during assembly. The last point along `x` has no forward neighbour and reads 0, so `S₊ₓ(uₕ) - uₕ` equals [`jumpₓ`](@ref)`(uₕ)` everywhere.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
@@ -1093,7 +1093,7 @@ The forward index shift along the `y` direction, ``(S_+ u)_i = u_{i+1}``.
 
 Alias for `forward_shift(arg, Val(2))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`. The last point along `y` has no forward neighbour and reads 0, so `S₊ᵧ(uₕ) - uₕ` equals [`jumpᵧ`](@ref)`(uₕ)` everywhere.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `ShiftNode` node that applies it during assembly. The last point along `y` has no forward neighbour and reads 0, so `S₊ᵧ(uₕ) - uₕ` equals [`jumpᵧ`](@ref)`(uₕ)` everywhere.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
@@ -1125,7 +1125,7 @@ The forward index shift along the `z` direction, ``(S_+ u)_i = u_{i+1}``.
 
 Alias for `forward_shift(arg, Val(3))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`. The last point along `z` has no forward neighbour and reads 0, so `S₊₂(uₕ) - uₕ` equals [`jump₂`](@ref)`(uₕ)` everywhere.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `ShiftNode` node that applies it during assembly. The last point along `z` has no forward neighbour and reads 0, so `S₊₂(uₕ) - uₕ` equals [`jump₂`](@ref)`(uₕ)` everywhere.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
@@ -1157,7 +1157,7 @@ The backward index shift along the `x` direction, ``(S_- u)_i = u_{i-1}``.
 
 Alias for `backward_shift(arg, Val(1))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`. The first point along `x` has no backward neighbour and reads 0; the matrix is the transpose of [`S₊ₓ`](@ref)'s.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `ShiftNode` node that applies it during assembly. The first point along `x` has no backward neighbour and reads 0; the matrix is the transpose of [`S₊ₓ`](@ref)'s.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
@@ -1189,7 +1189,7 @@ The backward index shift along the `y` direction, ``(S_- u)_i = u_{i-1}``.
 
 Alias for `backward_shift(arg, Val(2))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`. The first point along `y` has no backward neighbour and reads 0; the matrix is the transpose of [`S₊ᵧ`](@ref)'s.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `ShiftNode` node that applies it during assembly. The first point along `y` has no backward neighbour and reads 0; the matrix is the transpose of [`S₊ᵧ`](@ref)'s.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
@@ -1221,7 +1221,7 @@ The backward index shift along the `z` direction, ``(S_- u)_i = u_{i-1}``.
 
 Alias for `backward_shift(arg, Val(3))`. `arg` is a mesh, a grid space
 or a [`VectorElement`](@ref): the first two give the operator as a sparse matrix, the
-third applies it and returns a `VectorElement`. The first point along `z` has no backward neighbour and reads 0; the matrix is the transpose of [`S₊₂`](@ref)'s.
+third applies it and returns a `VectorElement`. A symbolic operand of a form, a `LazyOp`, gives the `ShiftNode` node that applies it during assembly. The first point along `z` has no backward neighbour and reads 0; the matrix is the transpose of [`S₊₂`](@ref)'s.
 
 Accepts a grid function of a scalar or of a composite grid space. On a composite one
 the operator is applied to each component in turn, and the result is the composite
@@ -1621,7 +1621,7 @@ a one-tuple.
 
 For a 2D space, `S₊ₕ(uₕ)` is
 `(forward_shift(uₕ, Val(1)), forward_shift(uₕ, Val(2)))`. `arg` is a mesh, a grid
-space or a [`VectorElement`](@ref), as for `forward_shift`.
+space or a [`VectorElement`](@ref), as for `forward_shift`. On a symbolic operand of a form, a `LazyOp`, each entry is a `ShiftNode` node.
 
 Accepts a grid function of a scalar or of a composite grid space, componentwise on
 the latter: each entry of the tuple is then itself a composite grid function.
@@ -1636,7 +1636,7 @@ a one-tuple.
 
 For a 2D space, `S₋ₕ(uₕ)` is
 `(backward_shift(uₕ, Val(1)), backward_shift(uₕ, Val(2)))`. `arg` is a mesh, a grid
-space or a [`VectorElement`](@ref), as for `backward_shift`.
+space or a [`VectorElement`](@ref), as for `backward_shift`. On a symbolic operand of a form, a `LazyOp`, each entry is a `ShiftNode` node.
 
 Accepts a grid function of a scalar or of a composite grid space, componentwise on
 the latter: each entry of the tuple is then itself a composite grid function.

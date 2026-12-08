@@ -121,15 +121,6 @@ end
 
 Base.size(op::GhostMatrixFreeOperator) = (ndofs(op.test_space), ndofs(op.trial_space))
 
-@noinline function _throw_ghost_mf_dimmismatch(op::GhostMatrixFreeOperator, x, y)
-    throw(
-        DimensionMismatch(
-        "the matrix-free operator of size $(size(op)) cannot multiply a vector of length " *
-        "$(length(x)) into one of length $(length(y))",
-    ),
-    )
-end
-
 # The five-argument method only, as for `MatrixFreeOperator`: `LinearAlgebra`'s `mul!` and
 # `*` reach it. Entries of a type the buffers cannot hold (a complex `x` on a real form)
 # take the padded pair of their type (`_ghost_mf_promoted`), any other product the stored
@@ -137,7 +128,7 @@ end
 function mul!(y::AbstractVector, op::GhostMatrixFreeOperator{T}, x::AbstractVector,
         α::Number, β::Number) where {T}
     (length(x) == size(op, 2) && length(y) == size(op, 1)) ||
-        _throw_ghost_mf_dimmismatch(op, x, y)
+        _throw_mul_dimmismatch("the matrix-free operator", op, x, y)
     yd = _mf_data(y)
     xd = _mf_data(x)
     Base.require_one_based_indexing(yd, xd)
@@ -317,7 +308,16 @@ end
     return nothing
 end
 
-function Base.getindex(op::GhostMatrixFreeOperator{T}, i::Int, j::Int) where {T <: Number}
+"""
+    getindex(op::Union{MatrixFreeOperator, GhostMatrixFreeOperator}, i::Int, j::Int) -> Number
+
+The `(i, j)` entry of the matrix a `MatrixFreeOperator` or `GhostMatrixFreeOperator` `op`
+stands for, read off one product with the `j`-th unit vector. For inspection: each call
+walks the whole form.
+"""
+function Base.getindex(
+        op::Union{MatrixFreeOperator{T}, GhostMatrixFreeOperator{T}}, i::Int, j::Int
+) where {T <: Number}
     @boundscheck checkbounds(op, i, j)
     x = zeros(T, size(op, 2))
     x[j] = one(T)

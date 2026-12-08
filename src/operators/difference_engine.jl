@@ -266,7 +266,7 @@ end
 @inline _derivative_spacings(::Forward, sub) = forward_spacings_for_derivative(sub)
 @inline _derivative_spacings(::Backward, sub) = backward_spacings_for_derivative(sub)
 # `D̃` and `Dc` average the raw spacings per point; `D̽ₕ` weights by them.
-@inline _derivative_spacings(::Union{Star, CenteredStencil}, sub) = spacings(sub)
+@inline _derivative_spacings(::Union{Star, CenteredStencil}, sub) = spacings(sub)::AbstractVector
 
 # A centered stencil needs a point on each side; shared by Dc and D̽ₕ, the two families that
 # check it.

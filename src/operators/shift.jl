@@ -218,6 +218,7 @@ See also: [`forward_shift`](@ref), [`S₋ₕ`](@ref).
 
 @operator_family(base=forward_shift,
     stem=S₊,
+    node=ShiftNode,
     apply_fn=_apply_shifted!,
     direction=Forward(),
     opening_sentence="The forward index shift along the `{direction}` direction, "*
@@ -232,6 +233,7 @@ See also: [`forward_shift`](@ref), [`S₋ₕ`](@ref).
 
 @operator_family(base=backward_shift,
     stem=S₋,
+    node=ShiftNode,
     apply_fn=_apply_shifted!,
     direction=Backward(),
     opening_sentence="The backward index shift along the `{direction}` direction, "*
@@ -289,9 +291,8 @@ end
 # The public shifts on a symbolic operand (gpena/Bramble.jl#352): `S₊ₓ(u)` is
 # `forward_shift(u, Val(1))`, the node `shift_op(u, 1, 1)` builds but with the direction read
 # off a `Val`, so the node type is known to the compiler rather than chosen from a runtime
-# `Int`. The entry points `S₊`/`S₋` take the `Val` form only, as every node family's does
-# (`node_family.jl`), and the vectorial `S₊ₕ`/`S₋ₕ` give one node per direction, the node
-# itself in one dimension, as `∇ₕ` does.
+# `Int`. `@operator_family` generates the aliases over these constructors, as for every node
+# family (`node_family.jl`).
 # A direction past `D` is refused here, as `_apply_shifted!` refuses it for a grid function:
 # the node would otherwise assemble as the identity.
 @inline function forward_shift(op::LazyOp{D}, ::Val{Dim}) where {D, Dim}
@@ -302,14 +303,6 @@ end
     _check_stencil_dim(Dim, D)
     return ShiftNode{D, Int(Dim), typeof(op)}(-1, op)
 end
-
-@inline S₊(op::LazyOp, dim_val::Val) = forward_shift(op, dim_val)
-@inline S₋(op::LazyOp, dim_val::Val) = backward_shift(op, dim_val)
-
-@inline S₊ₕ(op::LazyOp{1}) = forward_shift(op, Val(1))
-@inline S₊ₕ(op::LazyOp{D}) where {D} = ntuple(d -> forward_shift(op, Val(d)), Val(D))
-@inline S₋ₕ(op::LazyOp{1}) = backward_shift(op, Val(1))
-@inline S₋ₕ(op::LazyOp{D}) where {D} = ntuple(d -> backward_shift(op, Val(d)), Val(D))
 
 @inline function local_stencil(
         op::ShiftNode{D, Dim}, space, I::CartesianIndex{D}, markers, lin_idx::Int

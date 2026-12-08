@@ -183,7 +183,7 @@ end
 function _padded_axis(Ωd::Mesh1D, p::AbstractVector, padded::Bool)
     padded || return copy(Ωd)
     T = eltype(set(Ωd))
-    Ωp = domain(interval(T(first(p)), T(last(p))))
+    Ωp = domain(interval(T(first(p)), T(last(p))))::Domain{<:CartesianProduct{1}}
     ax = mesh(Ωp, 2, true; backend = backend(Ωd))::Mesh1D
     _check_set_points(ax, p)
     _set_points!(ax, p)

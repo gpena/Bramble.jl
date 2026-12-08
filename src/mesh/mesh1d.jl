@@ -150,8 +150,7 @@ The immutable state the assembly walk reads `Ωₕ` through: a [`Mesh1D`](@ref)'
 [`Mesh1DState`](@ref), or for a [`MeshnD`](@ref) a [`MeshnDState`](@ref) built on demand
 from its submeshes' states. A state is its own walk state.
 """
-@inline _walk_mesh(Ωₕ::Mesh1D) = _st(Ωₕ)
-@inline _walk_mesh(s::Mesh1DState) = s
+@inline _walk_mesh(Ωₕ::_Mesh1DLike) = _st(Ωₕ)
 
 # The walk state type of a `Mesh1D` for the split of a walk argument (`_batch_split`). The
 # method names the mesh's parameters so `Type{Union{}}` cannot reach its `fieldtype`.
@@ -392,14 +391,7 @@ function _locate_uniform(::DeviceLocality, Ωₕ::_Mesh1DLike, x::Real, n::Int)
 end
 
 function _locate_search(Ωₕ::_Mesh1DLike, x::Real, n::Int)
-    pts = host_points(Ωₕ)
-    if x <= pts[1]
-        return 1
-    elseif x >= pts[n]
-        return n - 1
-    end
-    idx = searchsortedlast(pts, x)
-    return clamp(idx, 1, n - 1)
+    return clamp(searchsortedlast(host_points(Ωₕ), x), 1, n - 1)
 end
 
 @inline half_points(Ωₕ::_Mesh1DLike) = _st(Ωₕ).half_pts

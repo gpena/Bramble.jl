@@ -221,11 +221,7 @@ function _solve_promoted(::Type, A::SparseMatrixCSC, F::AbstractVector; solver::
     elseif solver === :mumps
         return mumps_solve(A, F; sym = sym, kwargs...)
     else
-        throw(
-            ArgumentError(
-            "Unknown solver: $solver. Expected :default, :accelerate, or :mumps.",
-        ),
-        )
+        _throw_unknown_solver(solver)
     end
 end
 
@@ -310,11 +306,7 @@ function _primal_factorize(A::SparseMatrixCSC, ::Type{S}, solver::Symbol, sym, k
     elseif solver === :mumps
         return mumps_factorize(A; sym = sym, kwargs...)
     else
-        throw(
-            ArgumentError(
-            "Unknown solver: $solver. Expected :default, :accelerate, or :mumps.",
-        ),
-        )
+        _throw_unknown_solver(solver)
     end
 end
 
@@ -437,11 +429,7 @@ function _bordered_promoted(::Type{S}, ::Type{T}, A, F, r, w, Z, solver, kwargs)
     elseif solver === :mumps
         x = mumps_solve(B, b; sym = bsym, kwargs...)
     else
-        throw(
-            ArgumentError(
-            "Unknown solver: $solver. Expected :default, :accelerate, or :mumps.",
-        ),
-        )
+        _throw_unknown_solver(solver)
     end
     # Copied into a `Vector{S}`: the backends return `Float64` for `Float32` data, and the
     # branches return different types, which would leave the result uninferred.
@@ -467,11 +455,7 @@ function _bordered_factorize(B, bsym, ::Type{T}, ::Type{S}, solver::Symbol, kwar
     elseif solver === :mumps
         return mumps_factorize(B; sym = bsym, kwargs...)
     else
-        throw(
-            ArgumentError(
-            "Unknown solver: $solver. Expected :default, :accelerate, or :mumps.",
-        ),
-        )
+        _throw_unknown_solver(solver)
     end
 end
 

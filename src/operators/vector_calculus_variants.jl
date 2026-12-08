@@ -190,9 +190,7 @@ end
 @doc (@doc curlcₕ)
 function curlcₕ!(vₕ, uₕ)
     _check_host_only(vₕ, :centered, "curlcₕ!")
-    _check_dest_grid(vₕ, first(_field_components(uₕ)))
-    _check_dest_alias(vₕ, _field_components(uₕ))
-    return _curl!(vₕ, uₕ, Centered(), "curlcₕ!")
+    return _curl_entry!(vₕ, uₕ, Centered(), "curlcₕ!")
 end
 
 """
@@ -365,9 +363,7 @@ end
 @doc (@doc curl̃ₕ)
 function curl̃ₕ!(vₕ, uₕ)
     _check_host_only(vₕ, :star, "curl̃ₕ!")
-    _check_dest_grid(vₕ, first(_field_components(uₕ)))
-    _check_dest_alias(vₕ, _field_components(uₕ))
-    return _curl!(vₕ, uₕ, Star(), "curl̃ₕ!")
+    return _curl_entry!(vₕ, uₕ, Star(), "curl̃ₕ!")
 end
 
 # The forward average, in place: `out[I] = (out[I] + out[I + eᵢ]) / 2` along `DIM`, zero on
@@ -573,9 +569,7 @@ end
 @doc (@doc curl̽ₕ)
 function curl̽ₕ!(vₕ, uₕ)
     _check_host_only(vₕ, :centered, "curl̽ₕ!")
-    _check_dest_grid(vₕ, first(_field_components(uₕ)))
-    _check_dest_alias(vₕ, _field_components(uₕ))
-    return _curl!(vₕ, uₕ, CrossWeighted(), "curl̽ₕ!")
+    return _curl_entry!(vₕ, uₕ, CrossWeighted(), "curl̽ₕ!")
 end
 
 """

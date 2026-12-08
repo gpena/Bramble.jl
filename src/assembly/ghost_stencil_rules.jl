@@ -90,7 +90,7 @@ end
 end
 
 @noinline function _onesided_mixed(
-        op::TappedNode{D, Dim}, space, I::CartesianIndex{D}, markers, lin_idx::Int
+        op::TappedNode{D, Dim}, space, I::CartesianIndex{D}, markers
 ) where {D, Dim}
     G = mesh(space)
     terms = _rule_terms(op.inner_op)

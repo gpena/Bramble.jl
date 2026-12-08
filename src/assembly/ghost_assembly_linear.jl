@@ -74,7 +74,8 @@ function assemble(a::_AnyGhostBilinearForm, l::_AnyGhostLinearForm; dirichlet = 
     A = _reduced_matrix(a.A_pad, a)
     T = _ghost_dirichlet_eltype(bcs, l, dirichlet_components, _pair_load_eltype(a, l, A))
     _check_ghost_eltype(T)
-    F = similar(l.F_pad, T, ndofs(l.test_space))
+    # `T` infers as `Type` when the closure data do, and `similar` then infers a `Matrix`.
+    F = similar(l.F_pad, T, ndofs(l.test_space))::AbstractVector
     return _assemble_pair!(A, F, a, l, labels, bcs, dirichlet_components, symmetrize)
 end
 
@@ -117,7 +118,7 @@ end
 # a `Dual` or complex value there widens the load and real data keep the form's type.
 @inline function _pair_load_eltype(a::_AnyGhostBilinearForm, l::_AnyGhostLinearForm,
         A::AbstractMatrix)
-    return promote_type(eltype(l.F_pad), eltype(A), eltype(a.trial_space.d))
+    return promote_type(eltype(l.F_pad), eltype(A), eltype(a.trial_space.d))::Type
 end
 
 # The refusal of a load whose lift depends on time (there is no single `d`).
