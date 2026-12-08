@@ -46,8 +46,8 @@ const TEST_GROUP = get(ENV, "BRAMBLE_TEST_GROUP", "all")
 # 339 s there, against a mean 216 s before, paying the compilation the moved files had
 # paid. That file is in `ghost` now. By runs 46556539540 to 46707027799 rest had grown to
 # about 31 min of tests, against 23.5 for forms-1, 18.6 for forms-2 and 18.3 for ghost, so
-# the utilities, grid space (all but vector_elements.jl, whose `setup_test_grid` the
-# operator tests import) and static allocation tests went to forms-2.
+# the utilities, grid space (all but vector_elements.jl, which stayed in `rest`) and
+# static allocation tests went to forms-2.
 # Runs 46797006249 and 46846039985 measured 22.7 to 26.2 min on forms-1, 19.3 to 21.6 on
 # forms-2, 17.7 to 19.0 on ghost and 24.9 to 26.6 on rest, about 11 min of it
 # space/ad_coverage.jl alone, while the `convergence` leg sat at 8. So `autodiff`, a fifth

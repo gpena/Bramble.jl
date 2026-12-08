@@ -1,8 +1,3 @@
-# `test_operator_matrix_equivalence` comes from difference.jl, which the space group includes
-# first; the guards let this file run alone too (as `verify_subplan.sh` lists it).
-isdefined(Main, :SpaceVectorElementsTests) || include("vector_elements.jl")
-isdefined(Main, :SpaceDifferenceTests) || include("difference.jl")
-
 module SpaceAverageTests
 
 using Test
@@ -11,9 +6,7 @@ using Bramble: Mᵧ, M₂, Mₓ, VectorElement
 import Bramble: forward_average, backward_average, M₊ₓ, M₊ᵧ, M₊₂, M₊ₕ
 using LinearAlgebra: norm
 using SparseArrays: nnz
-using ..SpaceVectorElementsTests: setup_test_grid
-using ..TestUtils: TEST_DIMS
-using ..SpaceDifferenceTests: test_operator_matrix_equivalence
+using ..TestUtils: TEST_DIMS, setup_test_grid, test_operator_matrix_equivalence
 
 @testset "Averaging operators" begin
     # Backward average operators

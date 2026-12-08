@@ -194,7 +194,7 @@ if __bramble_with_unit_tests
             include("mesh/runtests.jl")
         end
 
-        # vector_elements.jl stays in `rest`: the Operators files import its `setup_test_grid`.
+        # vector_elements.jl stays in `rest`; no other file imports from it.
         if TestUtils.in_shard(("forms-2", "rest"))
             @testset "Grid spaces" begin
                 if TestUtils.in_shard("forms-2")
