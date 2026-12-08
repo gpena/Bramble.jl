@@ -145,7 +145,7 @@ println(c1 - c0, " ", a isa Bramble.BilinearForm, " ", c2 - c1, " ", nnz(A), " "
         maximum(abs, B - A) / maximum(abs, A))
 """
 
-@testset "Elasticity first form and assemble bounds (#763)" begin
+@testset "Elasticity form and assemble (#763)" begin
     project = Base.active_project()
     cmd = `$(Base.julia_cmd()) --startup-file=no --threads=1 --project=$project
         -e $ELASTICITY_COUNT`
