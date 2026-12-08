@@ -440,6 +440,16 @@ end
         @test maximum(abs, A * y .- b) < 1.0f-5
     end
 
+    @testset "Integer matrix maps to Float64" begin
+        A = sparse([2 -1 0; -1 2 -1; 0 -1 2])
+        @test eltype(A) == Int
+        b = [1.0, 0.0, 1.0]
+
+        x = mumps_factorize(A) \ b
+        @test eltype(x) == Float64
+        @test x ≈ Matrix{Float64}(A) \ b
+    end
+
     @testset "Dual load: \\ is pde_solve" begin
         n = 12
         A = spdiagm(-1 => -ones(n - 1), 0 => 3.0 .+ (1:n) ./ n, 1 => -ones(n - 1))
