@@ -8,7 +8,7 @@ using Bramble: markers, markers!, index_in_marker, is_uniform, change_points!, s
                point, indices, half_points, spacings, half_spacings, _walk_mesh,
                _marker_words, _marker_id, _marker_stamp, _mesh_version, Mesh1D, Mesh1DState,
                MeshnDState, set_markers!, restrict_to
-using ..TestUtils: alloc_test, WITH_3D_TESTS, @test_allocs
+using ..TestUtils: alloc_test, WITH_3D_TESTS, @test_allocs, thrown
 
 # The immutable mesh state (gpena/Bramble.jl#437): geometry, version, uniformity flag and
 # marker words, held as plain arrays and isbits values; label-set changes rebuild it whole.
@@ -149,12 +149,7 @@ _evaluated(c, Ωₕ) = BitVector(vec([c(point(Ωₕ, i)) for i in indices(Ωₕ)
         c0 = copy(markers(Ωₕ)[:c])
         v0, p0 = _mesh_version(Ωₕ), copy(points(Ωₕ))
         @test c0 == Bool[1, 1, 1, 0, 0, 0, 0]
-        err = try
-            change_points!(Ωₕ, pts)
-            nothing
-        catch e
-            e
-        end
+        err = thrown(() -> change_points!(Ωₕ, pts))
         @test err isa ArgumentError
         @test occursin("change_points!(Ωₕ, markers(Ω), pts)", err.msg)
         @test occursin("(:c,)", err.msg)

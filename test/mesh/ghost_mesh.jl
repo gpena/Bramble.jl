@@ -7,21 +7,11 @@ using Bramble: GhostMesh, nghosts, ghost_index, boundary_node, is_absent, has_gh
                physical_mesh, physical_indices, padded_index, boundary_indices,
                index_in_marker, markers, _surface_mask, _surface_weight, _walk_mesh,
                _mesh_version, change_points!, half_spacing, spacing, forward_spacing
-using ..TestUtils: WITH_3D_TESTS, @test_allocs
+using ..TestUtils: WITH_3D_TESTS, @test_allocs, thrown
 
 # A ghost mesh pads only the facets it names, and maps each ghost to its facet node in
 # O(1). Its padded mesh is a real mesh whose points follow the physical mesh's
 # `change_points!`; the labels and facet queries name the physical nodes.
-
-# The error `f` throws, or `nothing`.
-function thrown(f)
-    try
-        f()
-    catch e
-        return e
-    end
-    return nothing
-end
 
 _unit(::Val{D}, d) where {D} = CartesianIndex(ntuple(e -> Int(e == d), Val(D)))
 

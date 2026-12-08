@@ -3,6 +3,7 @@ module MeshLevelSetClassTests
 using Test
 using LinearAlgebra
 using Bramble
+using ..TestUtils: disk, thrown
 
 # `Bramble._levelset_class(φ, box)` sorts a curve φ = 0 into the closure path (the crossing
 # map T = σₕ∘σᵥ has finite order), the orbit path (T conjugate to an irrational rotation)
@@ -39,19 +40,14 @@ function pathρ(φ, box)
 end
 
 function message(φ, box)
-    try
-        Bramble._levelset_class(φ, box)
-    catch e
-        e isa ArgumentError && return sprint(showerror, e)
-        rethrow()
-    end
-    return ""
+    e = thrown(() -> Bramble._levelset_class(φ, box))
+    e isa ArgumentError && return sprint(showerror, e)
+    return e === nothing ? "" : throw(e)
 end
 
 @testset "Level-set curve classification (#834)" begin
     @testset "Symmetric curves take the closure path" begin
         # One grid-aligned symmetry axis gives T² = id, so ρ = 1/2.
-        disk = p -> hypot(p[1], p[2]) - 1
         @test pathρ(disk, ((-1.25, 1.25), (-1.25, 1.25))) == (path = :closure, ρ = 0.5)
         φ, _ = ellipse(1.0, 0.6, 0.0, (0.2, -0.1))
         @test pathρ(φ, ((-1.0, 1.4), (-0.9, 0.7))) == (path = :closure, ρ = 0.5)
@@ -59,7 +55,6 @@ end
     end
 
     @testset "Box element types are accepted" begin
-        disk = p -> hypot(p[1], p[2]) - 1
         @test pathρ(disk, ((-2, 2), (-1.5f0, 1.5f0))) == (path = :closure, ρ = 0.5)
     end
 
@@ -115,7 +110,6 @@ end
     end
 
     @testset "A swapped box throws" begin
-        disk = p -> hypot(p[1], p[2]) - 1
         @test occursin("must have x₀ < x₁ and y₀ < y₁", message(disk, ((1.25, -1.25), (-1.25, 1.25))))
         @test occursin("must have x₀ < x₁ and y₀ < y₁", message(disk, ((-1.25, 1.25), (1.25, -1.25))))
     end
@@ -127,14 +121,12 @@ end
     end
 
     @testset "The result type is inferred" begin
-        disk = p -> hypot(p[1], p[2]) - 1
         r = @inferred Bramble._levelset_class(disk, ((-1.25, 1.25), (-1.25, 1.25)))
         @test r isa @NamedTuple{path::Symbol, ρ::Float64, c::NTuple{2, Float64}}
         @test r.c == (0.0, 0.0)
     end
 
     @testset "Curves reaching the box throw" begin
-        disk = p -> hypot(p[1], p[2]) - 1
         @test occursin("reaches the side x = -1.0 of the box ((-1.0, 1.0), (-1.5, 1.5))",
             message(disk, ((-1.0, 1.0), (-1.5, 1.5))))
         @test occursin("reaches the side", message(disk, ((-0.8, 1.5), (-1.5, 1.5))))
@@ -170,7 +162,6 @@ end
             @test occursin("reaches the side", message(half, ((-1.5, 1.0), (-1.5, 1.5))))
         end
         # A side 1e-3 from the disk is clear.
-        disk = p -> hypot(p[1], p[2]) - 1
         @test Bramble._levelset_class(disk, ((-1.001, 1.25), (-1.25, 1.25))).path === :closure
     end
 end

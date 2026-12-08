@@ -49,7 +49,7 @@ using Bramble:
 using LinearAlgebra: hypot
 using Random
 using Supposition
-using ..TestUtils: WITH_3D_TESTS, WITH_SLOW_TESTS, _marker_mask, _Const, _x1
+using ..TestUtils: WITH_3D_TESTS, WITH_SLOW_TESTS, _marker_mask, _Const, _stencil_domain, _x1, alloc_test, thrown
 
 # --- Test Suite ---
 @testset "Multi-dimensional meshes" begin
@@ -698,8 +698,7 @@ using ..TestUtils: WITH_3D_TESTS, WITH_SLOW_TESTS, _marker_mask, _Const, _x1
             A3 = assemble(a3)
             @test all(isfinite, A3)
             @test !iszero(A3)
-            _refill(A, a) = (assemble!(A, a); @allocated assemble!(A, a))
-            @test _refill(A3, a3) == 0
+            @test alloc_test(assemble!, A3, a3) == 0
             @test !iszero(assemble(form(W3, W3, (u, v) -> innerₕ(D̽ᵧ(u), v))))
 
             # A composite whose Dcᵧ term names only its full leaf never walks the collapsed
@@ -766,9 +765,7 @@ using ..TestUtils: WITH_3D_TESTS, WITH_SLOW_TESTS, _marker_mask, _Const, _x1
 
             # The check itself allocates nothing, on a scalar and on a composite space.
             gc = (u, v) -> inner₊ᵧ(Dcᵧ(u), Dcᵧ(v)) + innerₕ(D̽ₓ(u), v)
-            _check_bytes(W) = (a = form(W, W, gc);
-                _check_centered_meshes(a.ast, W, W);
-                @allocated _check_centered_meshes(a.ast, W, W))
+            _check_bytes(W) = alloc_test(_check_centered_meshes, form(W, W, gc).ast, W, W)
             @test _check_bytes(Wf) == 0
             @test _check_bytes(Wf × Wf) == 0
         end
@@ -921,11 +918,7 @@ end # Main Testset
         # (40, 5) non-uniform: the 40-point axis grows from 1 to 2 to 3 word rows.
         for (npts, unif) in (((5, 4), true), (WITH_3D_TESTS ? (((3, 4, 5), false),) : ())..., ((40, 5), false))
             D = length(npts)
-            Ω = if D == 2
-                domain(interval(0.0, 1.0) × interval(0.0, 1.0))
-            else
-                domain(box((0.0, 0.0, 0.0), (1.0, 1.0, 1.0)))
-            end
+            Ω = _stencil_domain(D)
             Ωₕ = mesh(Ω, npts, ntuple(_ -> unif, D))
 
             for _ in 1:2
@@ -950,11 +943,7 @@ end # Main Testset
         # untouched, so the result does not match the function it restricted.
         for npts in ((5, 4), (WITH_3D_TESTS ? ((3, 4, 5),) : ())...)
             D = length(npts)
-            Ω = if D == 2
-                domain(interval(0.0, 1.0) × interval(0.0, 1.0))
-            else
-                domain(box((0.0, 0.0, 0.0), (1.0, 1.0, 1.0)))
-            end
+            Ω = _stencil_domain(D)
             Ωₕ = mesh(Ω, npts, ntuple(_ -> true, D))
             iterative_refinement!(Ωₕ)
 
@@ -1015,20 +1004,12 @@ end # Main Testset
         # with no error; gridspace now refuses the inconsistent mesh.
         for npts in ((7, 6), (WITH_3D_TESTS ? ((3, 4, 5),) : ())...)
             D = length(npts)
-            Ω = if D == 2
-                domain(interval(0.0, 1.0) × interval(0.0, 1.0))
-            else
-                domain(box((0.0, 0.0, 0.0), (1.0, 1.0, 1.0)))
-            end
+            Ω = _stencil_domain(D)
             Ωₕ = mesh(Ω, npts, ntuple(_ -> false, D))
             iterative_refinement!(Ωₕ(1))
 
             @test_throws ArgumentError gridspace(Ωₕ)
-            err = try
-                gridspace(Ωₕ)
-            catch e
-                e
-            end
+            err = thrown(() -> gridspace(Ωₕ))
             @test occursin("iterative_refinement!(Ωₕ)", sprint(showerror, err))
 
             # Refining the whole mesh rebuilds the index set from the submeshes, so the
@@ -1061,11 +1042,7 @@ end # Main Testset
         # the (3, 3) mesh is refused at construction (gpena/Bramble.jl#636).
         I_big = interval(Float16(0), Float16(50000))
         Ω = domain(interval(Float16(0), Float16(1)) × I_big)
-        err = try
-            mesh(Ω, (3, 3), (true, true))
-        catch e
-            e
-        end
+        err = thrown(() -> mesh(Ω, (3, 3), (true, true)))
         @test err isa ArgumentError
         @test occursin("half-point overflow", sprint(showerror, err))
         @test occursin("Float16", sprint(showerror, err))
@@ -1077,11 +1054,7 @@ end # Main Testset
             py = copy(points(Ωₕ(2)))
             hy = copy(Bramble.half_points(Ωₕ(2)))
             version_before = Bramble._mesh_version(Ωₕ)
-            err = try
-                refine!(Ωₕ)
-            catch e
-                e
-            end
+            err = thrown(() -> refine!(Ωₕ))
             @test err isa ArgumentError
             @test occursin("half-point overflow", sprint(showerror, err))
             @test npoints(Ωₕ, Tuple) == (3, 2)
