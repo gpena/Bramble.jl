@@ -170,7 +170,68 @@ tip-only helpers are meant to be precompiled is for the owners of those files to
 |---|---|---|
 | 1 bitwise | identical | |
 | 2 counts | not identical: ELASTICITY_FORM_COUNT +2 | S3.2 (`_new_bilinear_form`) |
-| 3 timings | not all neutral: 43 rows faster (S6.1, labelled assemble!), 8 slower | `reaction!` one label S5; `polygon_spaces` S5.5; the rest look like noise |
+| 3 timings | not all neutral: 43 rows faster (S6.1, labelled assemble!), 8 slower | `reaction!` one label and `polygon_spaces` re-measured in section 5; the rest look like noise |
 | 4 census | not equal: 39 base-only, 43 tip-only methods | S4.1, S4.2 and the files above |
 
 Julia timing verdict was `clean`, so no figure above is labelled as under load.
+
+## 5. Re-measure of two rows
+
+`reaction! 1001² one label` and `polygon_spaces 400x360` again, on the same frozen trees,
+the same child trimmed to those rows (plus `reaction!` two labels as a control), 4 threads,
+default `-O`, alone, 10 alternating launches per arm. julia_slot verdict `clean` (load
+1.96, AC power). Base spread is the lowest..highest of the 10 launch medians; bytes are the
+lowest..highest over the launches, base / tip.
+
+| row | policy | base ms (spread) | tip ms | ratio | tip vs spread | bytes base / tip |
+|---|---|---|---:|---:|---|---|
+| reaction! one label | Serial | 4.07 (4.04..4.46) | 5.48 | 1.346 | out | 0 / 0 |
+| reaction! one label | Threaded | 4.83 (4.02..5.55) | 4.08 | 0.846 | in | 0 / 0 |
+| reaction! one label | Polyester | 4.81 (4.02..5.52) | 5.41 | 1.124 | in | 0 / 0 |
+| reaction! one label | ThreadTeams | 4.10 (4.02..5.42) | 5.42 | 1.321 | in | 0 / 0 |
+| reaction! two labels (control) | all four | 5.99 to 6.06 | 5.99 to 6.12 | 0.997 to 1.014 | in | 0 / 0 |
+| polygon_spaces | Serial | 91.6 (59.0..114.0) | 110.7 | 1.208 | in | 433.1..447.9 MB / 430.8..462.6 MB |
+| polygon_spaces | Threaded | 70.6 (62.0..73.9) | 72.9 | 1.032 | in | 430.7..440.5 MB / 430.7..438.1 MB |
+| polygon_spaces | Polyester | 66.8 (59.6..73.6) | 63.6 | 0.951 | in | 430.7..440.5 MB / 430.7..440.6 MB |
+| polygon_spaces | ThreadTeams | 61.0 (60.2..66.8) | 63.8 | 1.046 | in | 430.7..435.6 MB / 430.7..433.2 MB |
+
+`reaction!` one label reproduces in Serial and in no other way. Serial is 4.04..4.46 ms in
+all 10 base launches and 5.42..5.56 ms in all 10 tip launches. The other three policies
+show two modes, about 4.05 and about 5.4 ms, in both arms from launch to launch (Threaded
+base 5 of 10 launches in the high mode, tip 4 of 10). So the 1.33 times slower mode exists
+in the base too; in Serial the base always lands in the fast one and the tip in the slow
+one. The two-label control does not move. This looks like process memory layout, not code
+(#949), but I did not test that directly.
+
+`polygon_spaces` does not reproduce. The launch medians spread over 59 to 128 ms in
+Serial in both arms, and the tip median lies inside the base spread under all four
+policies. The +5 MB in the first run does not either: bytes vary by up to 32 MB from
+launch to launch in both arms.
+
+Changed functions on each path (`git diff 1bb81d18..c3af17b8 -- src ext`, read along the
+call chain, not profiled):
+
+- `reaction!` (`src/postprocessing/reaction.jl`, unchanged): none of its callees changed.
+  `_reaction_residual!`, `_marked_column_sweep!`, `_marker_points`, `_mask_hit` and
+  `leaf_spaces_offsets` are all untouched. The nearest changes are `_mask_bit` added to
+  `src/utils/marked_indices.jl` (S5.3, `3d307129`), which `reaction!` does not call, and the
+  `MeshnD` `eltype` merge (S6.1, `bc7df695`), which compiles to the same body. Nothing on
+  the path points at a subplan.
+- `polygon_spaces` (`src/space/polygon_space.jl`):
+  - `_with_rows`, new in `ghost_gridspace.jl` and called twice in `_polygon_spaces` where
+    two direct `GhostGridSpace` constructor calls were (S5.5, `c3af17b8`). It copies the
+    struct fields, so it adds no allocation of its own.
+  - `_relation_closure(gpts, names, ...)`, `b` typed `AbstractVector` (S2.3, `e89de2ab`).
+  - `_closure_data_eltype`, result asserted `::Type`, and `ndofs(::GhostGridSpace)`, result
+    asserted `::Int` (S3.1, `b2c40b62`).
+  - `_padded_axis` in `ghost_mesh.jl` (S3.1) has a result assertion too, on the padded
+    branch only.
+  - `_set_markers_regions!` (S3.1, same commit) builds the mesh markers, so it runs before
+    the timed call.
+
+  All of these are type annotations or a struct copy; none changes an algorithm.
+
+Verdict for the two rows: `polygon_spaces` is neutral. `reaction!` one label in Serial is
+1.35 times slower on every tip launch with no changed function on its path; it needs the
+user's ruling on whether a layout-dependent mode is acceptable. S5.5 is not implicated by
+either row.
