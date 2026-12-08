@@ -73,6 +73,8 @@ isdefined(Main, :TestUtils) || include(joinpath(@__DIR__, "..", "TestUtils.jl"))
         include("assembled_jacobian_blocks.jl")
         # The threaded refill replays the recorded nzval positions.
         include("threaded_replay.jl")
+        # Code the part 5 file splits left under the Weekly per-file coverage floor.
+        include("split_file_coverage.jl")
     end
 
     if TestUtils.in_shard("forms-2")
