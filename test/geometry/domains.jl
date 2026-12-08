@@ -22,7 +22,7 @@ using Bramble:
                point,
                projection
 using StaticArrays
-using ..TestUtils: alloc_test, @test_allocs
+using ..TestUtils: alloc_test, @test_allocs, thrown
 
 # A callable that is not a `Function`: no marker kind accepts it.
 struct NotAFunctionPredicate end
@@ -137,11 +137,7 @@ struct NotAFunctionPredicate end
         @test_throws ArgumentError Bramble.normal_vector(Val(1), :ymin)
         @test_throws ArgumentError Bramble.normal_vector(Val(2), :zmin)
         @test_throws ArgumentError Bramble.normal_vector(Val(2), :inlet)
-        err = try
-            Bramble.normal_vector(Val(2), :zmin)
-        catch e
-            e
-        end
+        err = thrown(() -> Bramble.normal_vector(Val(2), :zmin))
         @test err isa ArgumentError
         @test occursin(":zmin", err.msg)
         @test !occursin("inner_Γ", err.msg)
@@ -255,12 +251,7 @@ struct NotAFunctionPredicate end
         # that accepts only a 1-tuple is refused at construction, not at `mesh`. This is
         # the one test that pins the scalar probe, since a predicate that throws for any
         # input (markers.jl) would also be refused if the probe were a 1-tuple.
-        err = try
-            domain(interval(0.0, 1.0), :r => ((x::Tuple{Float64}) -> x[1] < 0.5))
-            nothing
-        catch e
-            e
-        end
+        err = thrown(() -> domain(interval(0.0, 1.0), :r => ((x::Tuple{Float64}) -> x[1] < 0.5)))
         @test err isa ArgumentError
         @test occursin("scalar coordinate", sprint(showerror, err))
         Ωₕ1 = mesh(domain(interval(0.0, 1.0), :r => (x -> x < 0.5)), 5, true)

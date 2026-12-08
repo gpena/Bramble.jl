@@ -3,12 +3,7 @@ module GeometryPolygonTests
 using Test
 using Bramble
 using Bramble: Polygon, polygon, signed_distance
-using ..TestUtils: @test_allocs
-
-# The non-convex polygon of Ferreira & Grigorieff (2006), Figure 1: two oblique corners at the
-# bottom, a reflex vertex at (4, 3).
-const FIGURE1 = [(0.0, 2.0), (2.0, 0.0), (4.0, 0.0), (6.0, 2.0), (6.0, 3.0), (4.0, 3.0), (4.0, 5.0), (2.0, 5.0),
-    (0.0, 3.0)]
+using ..TestUtils: @test_allocs, FIG1, refusal_message
 
 function twice_area(V)
     sum(V[k][1] * V[mod1(k + 1, length(V))][2] - V[mod1(k + 1, length(V))][1] * V[k][2] for k in eachindex(V))
@@ -16,17 +11,6 @@ end
 
 # Twice the area computed exactly on the stored floats, so that rounding cannot fake the sign.
 exact_twice_area(V) = twice_area([(Rational{BigInt}(v[1]), Rational{BigInt}(v[2])) for v in V])
-
-# The text of the `ArgumentError` that `f` throws; another exception type is rethrown.
-function polygon_message(f)
-    try
-        f()
-    catch e
-        e isa ArgumentError || rethrow()
-        return sprint(showerror, e)
-    end
-    return "no error"
-end
 
 # Signed distance to the unit square, written from its definition and sharing no code with
 # the library: inside, minus the distance to the nearest side; outside, the norm of the excess.
@@ -52,12 +36,12 @@ end
     #    A collinear vertex in the middle of an edge is kept.
     # 4. `polygon` and `signed_distance` are inferred; `signed_distance` allocates 0 bytes.
     @testset "construction and orientation" begin
-        P = polygon(FIGURE1)
-        Q = polygon(reverse(FIGURE1))
+        P = polygon(FIG1)
+        Q = polygon(reverse(FIG1))
         @test P isa Polygon{Float64}
-        @test P.vertices == FIGURE1
-        @test twice_area(FIGURE1) > 0
-        @test Q.vertices == FIGURE1                     # reversed back to counter-clockwise
+        @test P.vertices == FIG1
+        @test twice_area(FIG1) > 0
+        @test Q.vertices == FIG1                     # reversed back to counter-clockwise
 
         Pi = polygon([(0, 0), (1, 0), (0, 1)])
         @test Pi isa Polygon{Float64}
@@ -86,7 +70,7 @@ end
     end
 
     @testset "signed distance, non-convex polygon" begin
-        for P in (polygon(FIGURE1), polygon(reverse(FIGURE1)))
+        for P in (polygon(FIG1), polygon(reverse(FIG1)))
             sd = x -> signed_distance(P, x)
             @test sd((3.0, 2.0)) ≈ -sqrt(2.0)          # ray along y = 2 passes the vertex (6, 2)
             @test sd((3.5, 2.5)) ≈ -sqrt(0.5)          # nearest point the reflex vertex (4, 3)
@@ -96,8 +80,8 @@ end
             @test sd((-1.0, 2.0)) ≈ 1.0                # ray along y = 2 through (0, 2) and (6, 2)
             @test sd((7.0, 2.0)) ≈ 1.0
             @test sd((3.0, 6.0)) ≈ 1.0
-            for k in eachindex(FIGURE1)
-                a, b = FIGURE1[k], FIGURE1[mod1(k + 1, length(FIGURE1))]
+            for k in eachindex(FIG1)
+                a, b = FIG1[k], FIG1[mod1(k + 1, length(FIG1))]
                 @test abs(sd(a)) <= 1e-15
                 @test abs(sd(((a[1] + b[1]) / 2, (a[2] + b[2]) / 2))) <= 1e-15
             end
@@ -162,36 +146,36 @@ end
         @test all(within_bound, (on, above, below))
         @test float_orient(on) < 0 && float_orient(above) < 0 && iszero(float_orient(below))
         for c in (on, above)
-            @test polygon_message(() -> polygon(notch(c))) ==
+            @test refusal_message(() -> polygon(notch(c))) ==
                   "ArgumentError: Invalid polygon: edges 1 and 3 cross or touch (the polygon is not simple)"
         end
         @test polygon(notch(below)).vertices == reverse(notch(below))
         # The messages name the vertex or edge and the value that failed.
-        @test polygon_message(() -> polygon([(0.0, 0.0), (1.0, 0.0), (NaN, 1.0)])) ==
+        @test refusal_message(() -> polygon([(0.0, 0.0), (1.0, 0.0), (NaN, 1.0)])) ==
               "ArgumentError: Invalid polygon: vertex 3 at (NaN, 1.0) has a coordinate that is not finite"
-        @test polygon_message(() -> polygon([(0.0, 0.0), (Inf, 0.0), (0.0, 1.0)])) ==
+        @test refusal_message(() -> polygon([(0.0, 0.0), (Inf, 0.0), (0.0, 1.0)])) ==
               "ArgumentError: Invalid polygon: vertex 2 at (Inf, 0.0) has a coordinate that is not finite"
         # The coincidence names the input values, not their Rational{BigInt} copies.
-        @test polygon_message(() -> polygon([(0.0, 0.0), (0.1, 0.0), (0.1, 0.0), (0.0, 1.0)])) ==
+        @test refusal_message(() -> polygon([(0.0, 0.0), (0.1, 0.0), (0.1, 0.0), (0.0, 1.0)])) ==
               "ArgumentError: Invalid polygon: vertices 2 and 3 coincide at (0.1, 0.0) (zero-length edge)"
-        @test polygon_message(() -> polygon([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 0.0)])) ==
+        @test refusal_message(() -> polygon([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 0.0)])) ==
               "ArgumentError: Invalid polygon: vertices 4 and 1 coincide at (0.0, 0.0) (zero-length edge)"
         # Zero area gives |2A| and the tolerance 8nεL², here 8 · 3 · eps(Float64) · 2².
-        @test polygon_message(() -> polygon([(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)])) ==
+        @test refusal_message(() -> polygon([(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)])) ==
               "ArgumentError: Invalid polygon: the vertices enclose (nearly) zero area: " *
               "|2A| = 0.0, at most 8nεL² = 2.1316282072803006e-14"
-        @test polygon_message(() -> polygon([(0.0, 0.0), (1.0, 0.0), (2.0, 1.0e-17)])) ==
+        @test refusal_message(() -> polygon([(0.0, 0.0), (1.0, 0.0), (2.0, 1.0e-17)])) ==
               "ArgumentError: Invalid polygon: the vertices enclose (nearly) zero area: " *
               "|2A| = 1.0e-17, at most 8nεL² = 2.1316282072803006e-14"
     end
 
     @testset "inference and allocations" begin
-        P = polygon(FIGURE1)
+        P = polygon(FIG1)
         @test (@inferred signed_distance(P, (3.0, 2.0))) ≈ -sqrt(2.0)
         @test_allocs signed_distance(P, (3.0, 2.0))
         @test (@inferred polygon([(0.0f0, 0.0f0), (1.0f0, 0.0f0), (0.0f0, 1.0f0)])) isa Polygon{Float32}
         @test (@inferred polygon([(0, 0), (1, 0), (0, 1)])) isa Polygon{Float64}
-        @test (@inferred polygon(FIGURE1)) isa Polygon{Float64}
+        @test (@inferred polygon(FIG1)) isa Polygon{Float64}
     end
 end
 

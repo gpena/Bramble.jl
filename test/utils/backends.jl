@@ -27,7 +27,8 @@ using Bramble:
                GpuPolicy
 using SparseArrays
 using LinearAlgebra: diag, I
-using ..TestUtils: alloc_test, @test_allocs, MockDeviceArray, MockDeviceMatrix, MockDeviceVector
+using ..TestUtils: alloc_test, @test_allocs, MockDeviceArray, MockDeviceMatrix, MockDeviceVector, child_julia,
+                   refusal_message, thrown
 
 @testset "Execution policy hierarchy" begin
     # Invariants tested:
@@ -100,15 +101,12 @@ end
     @testset "mismatched Backend is rejected" begin
         # device VT + a CpuPolicy: a host loop cannot scalar-index device memory.
         for cpu_policy in (CpuSerial(), CpuThreaded(), CpuPolyester(), CpuThreadTeams())
-            err = try
-                backend(
+            err = thrown(
+                () -> backend(
                     vector_type = MockDeviceVector{Float32},
                     matrix_type = MockDeviceMatrix{Float32}, policy = cpu_policy
                 )
-                nothing
-            catch e
-                e
-            end
+            )
             @test err isa ArgumentError
             msg = sprint(showerror, err)
             @test occursin("MockDeviceVector", msg) || occursin("MockDeviceArray", msg)
@@ -116,30 +114,24 @@ end
         end
 
         # host VT + GpuKernel(): there is no device for the sweep to schedule against.
-        err_host_gpu = try
-            backend(
+        err_host_gpu = thrown(
+            () -> backend(
                 vector_type = Vector{Float32}, matrix_type = Matrix{Float32},
                 policy = GpuKernel()
             )
-            nothing
-        catch e
-            e
-        end
+        )
         @test err_host_gpu isa ArgumentError
         msg_host_gpu = sprint(showerror, err_host_gpu)
         @test occursin("Vector{Float32}", msg_host_gpu)
         @test occursin("GpuKernel", msg_host_gpu)
 
         # device VT + host MT: a backend must be wholly host or wholly device.
-        err_mixed = try
-            backend(
+        err_mixed = thrown(
+            () -> backend(
                 vector_type = MockDeviceVector{Float32}, matrix_type = Matrix{Float32},
                 policy = GpuKernel()
             )
-            nothing
-        catch e
-            e
-        end
+        )
         @test err_mixed isa ArgumentError
         msg_mixed = sprint(showerror, err_mixed)
         @test occursin("MockDeviceVector", msg_mixed) || occursin("MockDeviceArray", msg_mixed)
@@ -562,12 +554,7 @@ end
                 really_functional = Metal.functional()
                 Bramble._gpu_functional_override[] = false
                 try
-                    err = try
-                        gpu_backend()
-                        nothing
-                    catch e
-                        e
-                    end
+                    err = thrown(gpu_backend)
                     @test err isa ErrorException
                     msg = sprint(showerror, err)
                     @test occursin("functional", msg)
@@ -605,12 +592,7 @@ end
             # Metal genuinely never loaded in this process (e.g. Linux/Windows CI, or a
             # macOS host without the Metal package resolvable): gpu_backend()'s
             # no-extension branch fires for real, no subprocess needed.
-            err = try
-                gpu_backend()
-                nothing
-            catch e
-                e
-            end
+            err = thrown(gpu_backend)
             @test err isa ErrorException
             msg = sprint(showerror, err)
             if Sys.isapple() && Sys.ARCH === :aarch64
@@ -661,12 +643,7 @@ end
     #    on first use, when its vector eltype cannot be represented by the wrapped device
     #    backend's own vector eltype.
     @testset "refuses unrepresentable device eltype" begin
-        err = try
-            backend(Float64; policy = GpuOffload(dev))
-            nothing
-        catch e
-            e
-        end
+        err = thrown(() -> backend(Float64; policy = GpuOffload(dev)))
         @test err isa ArgumentError
         msg = sprint(showerror, err)
         @test occursin("GpuOffload", msg)
@@ -680,12 +657,7 @@ end
     # 1. A host-local device backend is refused when GpuOffload is constructed: every
     #    offloaded call would otherwise fall back to the host without a word.
     @testset "refuses a host-local device backend" begin
-        err = try
-            GpuOffload(backend(Float32))
-            nothing
-        catch e
-            e
-        end
+        err = thrown(() -> GpuOffload(backend(Float32)))
         @test err isa ArgumentError
         msg = sprint(showerror, err)
         @test occursin("GpuOffload", msg)
@@ -699,22 +671,12 @@ end
     # than a MethodError deeper in. The banded constructors were removed with their backend
     # on 2026-09-19, so there is nothing of theirs left to assert here.
     for (fn, pkg) in ((csr_backend, "SparseMatricesCSR"),)
-        err = try
-            fn()
-            nothing
-        catch e
-            e
-        end
+        err = thrown(fn)
         @test err isa ErrorException
         @test occursin(pkg, sprint(showerror, err))
 
         # the policy keyword is still accepted, only the resolution errors
-        err_policy = try
-            fn(Float32; policy = Parallel())
-            nothing
-        catch e
-            e
-        end
+        err_policy = thrown(() -> fn(Float32; policy = Parallel()))
         @test err_policy isa ErrorException
         @test occursin(pkg, sprint(showerror, err_policy))
     end
@@ -760,11 +722,9 @@ end
             end
         end
         """
-        root = pkgdir(Bramble)
-        cmd = `$(Base.julia_cmd()) --project=$root --startup-file=no --threads=1 -e $code`
         out = Dict(
             (p = split(l, ' '; limit = 2); p[1] => p[2])
-        for l in split(readchomp(pipeline(cmd; stderr = devnull)), '\n')
+        for l in split(chomp(child_julia(code; project = pkgdir(Bramble), stderr = devnull).out), '\n')
         )
         @test out["METAL_LOADED"] == "false"
         for name in ("csr", "csc")
@@ -798,11 +758,9 @@ end
             end
         end
         """
-        root = pkgdir(Bramble)
-        cmd = `$(Base.julia_cmd()) --project=$root --startup-file=no --threads=1 -e $code`
         out = Dict(
             (p = split(l, '\t'; limit = 2); p[1] => p[2])
-        for l in split(readchomp(pipeline(cmd; stderr = devnull)), '\n')
+        for l in split(chomp(child_julia(code; project = pkgdir(Bramble), stderr = devnull).out), '\n')
         )
         @test out["KA_LOADED"] == "false"
         @test out["device"] ==
@@ -831,14 +789,7 @@ end
         @test Bramble._check_int32_extent((2^15, 2^16 - 1), "mul!") === nothing
         @test Bramble._check_int32_extent((), "mul!") === nothing
         @test Bramble._check_int32_extent((2^40, 2^40, 0), "mul!") === nothing
-        function msg(x)
-            try
-                Bramble._check_int32_extent(x, "curl")
-                return ""
-            catch e
-                return e isa ArgumentError ? sprint(showerror, e) : repr(e)
-            end
-        end
+        msg(x) = refusal_message(() -> Bramble._check_int32_extent(x, "curl"))
         @test_throws ArgumentError Bramble._check_int32_extent(m + 1, "curl")
         @test occursin("curl on $(m + 1) entries", msg(m + 1))
         @test_throws ArgumentError Bramble._check_int32_extent((2^16, 2^15), "curl")
@@ -873,12 +824,7 @@ end
                 "Kronecker mul!" => () -> E._launch_kron_fused!(o, o, d, (1, 2^16), (), (), 0.0, true)
             )
             for (op, launch) in launches
-                err = try
-                    launch()
-                    nothing
-                catch e
-                    e
-                end
+                err = thrown(launch)
                 @test err isa ArgumentError
                 @test occursin("$op on $(2^31) entries", sprint(showerror, err))
             end
@@ -934,11 +880,9 @@ end
             end
         end
         """
-        root = pkgdir(Bramble)
-        cmd = `$(Base.julia_cmd()) --project=$root --startup-file=no --threads=1 -e $code`
         out = Dict(
             (p = split(l, '\t'; limit = 2); p[1] => p[2])
-        for l in split(readchomp(pipeline(cmd; stderr = devnull)), '\n')
+        for l in split(chomp(child_julia(code; project = pkgdir(Bramble), stderr = devnull).out), '\n')
         )
         @test out["KA_LOADED"] == "false"
         for (name, stub) in (("difference", "_launch_difference_onesided!"),
