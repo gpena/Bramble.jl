@@ -6,7 +6,7 @@ using SparseArrays
 using LinearAlgebra: issymmetric
 using Bramble: D₋ₓ, index_in_marker, inner₊ₓ, set_points!
 using Supposition
-using ..TestUtils: WITH_SLOW_TESTS
+using ..TestUtils: WITH_SLOW_TESTS, POSITIVE_H_KW
 using ..TestUtils: _tri, _nonuniform_points
 
 # Symmetrizing the constrained system.
@@ -420,9 +420,7 @@ end
 # the constraint pair against the matrices Bramble actually produces, on partitions drawn by
 # Supposition.
 WITH_SLOW_TESTS && @testset "Symmetry restoration (Supposition)" begin
-    positive_h = Data.Floats{Float64}(;
-        minimum = 0.01, maximum = 10.0, nans = false, infs = false
-    )
+    positive_h = Data.Floats{Float64}(; POSITIVE_H_KW...)
 
     labels_all = (:bottom, :top, :left, :right)
 
