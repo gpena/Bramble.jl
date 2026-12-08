@@ -17,7 +17,7 @@ using LinearAlgebra: diag, dot, ldiv!, norm
 using LinearSolve: LinearProblem, KrylovJL_CG, solve
 using Random: MersenneTwister
 
-using ..TestUtils: WITH_3D_TESTS
+using ..TestUtils: WITH_3D_TESTS, refusal_message, thrown
 
 # A mesh of `n` points per axis on [0, 1]^D, each interior point moved by up to `±0.3h`
 # (seeded), so its cells stay within a bounded aspect ratio on every level.
@@ -178,12 +178,7 @@ end
         @test jacobi_smoother(op).inv_diagonal ≈ 1 ./ diag(Matrix(assemble(a)))
         @test chebyshev_smoother(op).inv_diagonal ≈ 1 ./ diag(Matrix(assemble(a)))
         @test_throws ArgumentError red_black_gauss_seidel(op)
-        e = try
-            red_black_gauss_seidel(op)
-        catch err
-            err
-        end
-        @test occursin("chebyshev_smoother", sprint(showerror, e))
+        @test occursin("chebyshev_smoother", refusal_message(() -> red_black_gauss_seidel(op)))
     end
 
     # Each smoother built from the ghost form applies as the one built from its operator,
@@ -209,12 +204,7 @@ end
         @test jacobi_smoother(a).op.policy === op.policy
         @test jacobi_preconditioner(a).inv_diagonal ≈ 1 ./ diag(A)
         @test_throws ArgumentError red_black_gauss_seidel(a)
-        e = try
-            red_black_gauss_seidel(a)
-        catch err
-            err
-        end
-        @test occursin("ghost-space operator", sprint(showerror, e))
+        @test occursin("ghost-space operator", refusal_message(() -> red_black_gauss_seidel(a)))
         # `dirichlet` reaches the operator: its rows are identity rows in both. No relation
         # fixes `:xmin`, which `dirichlet` may then name.
         C = constrained(gridspace(Ω; ghosts = (:xmax,)), u -> (:xmax => u + ∂ₙ(u) => 0.0,))
@@ -299,13 +289,11 @@ end
         Ω = jittered(Val(2), 17)
         f = (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)) + innerₕ(u, v)
         rels = kinds(facets(2)).robin[1]
-        message(build; kw...) =
-            try
-                gmg_preconditioner(build, Ω; kw...)
-                ""
-            catch err
-                err isa ArgumentError ? sprint(showerror, err) : rethrow()
-            end
+        function message(build; kw...)
+            e = thrown(() -> gmg_preconditioner(build, Ω; kw...))
+            e === nothing || e isa ArgumentError || throw(e)
+            return e === nothing ? "" : sprint(showerror, e)
+        end
         # ghosts left as unknowns
         kept = W -> (C = gridspace(mesh(W); ghosts = :boundary); form(C, C, f))
         @test_throws ArgumentError gmg_preconditioner(kept, Ω)

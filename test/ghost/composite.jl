@@ -21,24 +21,13 @@ using LinearAlgebra: dot, norm
 using SparseArrays: blockdiag, sparse
 using Random: Xoshiro
 
-using ..TestUtils: WITH_SLOW_TESTS, WITH_3D_TESTS, _Const, _one_plus_x1, _x1, _x2, _x3
+using ..TestUtils: WITH_SLOW_TESTS, WITH_3D_TESTS, _Const, _one_plus_x1, _x1, _x2, _x3, refuses, thrown
 
 isdefined(Main, :GhostOracleND) ||
     Base.include(Main, joinpath(pkgdir(Bramble), "test", "ghost", "GhostOracleND.jl"))
 const O = Main.GhostOracleND
 isdefined(Main, :GhostCoupled) || Base.include(Main, joinpath(@__DIR__, "GhostCoupled.jl"))
 using Main.GhostCoupled: u2, fa_c, fl_c, coupled_solve
-
-# Refused with an `ArgumentError` whose message holds `needle`: the message pins which
-# refusal fired.
-function refuses(f, needle)
-    try
-        f()
-    catch e
-        return e isa ArgumentError && occursin(needle, sprint(showerror, e))
-    end
-    return false
-end
 
 # --- References, from the components alone ------------------------------------------- #
 
@@ -211,12 +200,7 @@ end
     w = element(gridspace(Ωₕ)^3)
     @test_throws DimensionMismatch l(w)
     @test_throws DimensionMismatch Bramble.evaluate!(zeros(ndofs(W)), l, w)
-    err = try
-        l(w)
-        nothing
-    catch e
-        e
-    end
+    err = thrown(() -> l(w))
     @test occursin(
         "a linear form on a composite of ghost spaces with " *
         "$(ndofs(W)) degrees of freedom cannot contract a vector of length " *

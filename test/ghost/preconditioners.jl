@@ -18,7 +18,7 @@ using Kronecker: Kronecker
 using LinearAlgebra: Diagonal, Symmetric, diag, dot, eigen, isposdef, ldiv!, norm
 using Random: MersenneTwister
 
-using ..TestUtils: WITH_3D_TESTS
+using ..TestUtils: GHOST_K, VNOTCH, VNOTCH_BOX, WITH_3D_TESTS, random_mesh, relerr, thrown
 
 # Entry point => status on a ghost-space form; "where separable" means the closure and
 # every term factor into 1D (see `kronecker_operator`), and the form is Laplacian-like.
@@ -39,20 +39,8 @@ const SUPPORT = (
     "fdm_* with dirichlet" => :refuses
 )
 
-function seeded_mesh(ns::NTuple{D, Int}) where {D}
-    Ω = domain(foldl(×, ntuple(d -> interval(0.0, Float64(d)), D)))
-    Bramble._seed_mesh1d_rng!(20261017)
-    try
-        return mesh(Ω, D == 1 ? only(ns) : ns, D == 1 ? false : ntuple(_ -> false, D))
-    finally
-        Bramble._unseed_mesh1d_rng!()
-    end
-end
-
 nonuniform(Ωₕ) = all(d -> !allequal(round.(diff(Bramble.points(Ωₕ(d))); digits = 12)),
     1:Bramble.dim(Ωₕ))
-
-relerr(x, y) = norm(x - y) / norm(y)
 
 # `-Δₕ` reads the ghosts, so the relations shape the reduced matrix; it is not separable
 # into Kronecker factors (`laplacian` serves the refusal). `separable` is, and reads the
@@ -61,8 +49,6 @@ laplacian(u, v) = innerₕ(-1.0 * Δₕ(u), v) + innerₕ(u, v)
 stiffness(u, v) = innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v))
 separable(u, v) = stiffness(u, v) + innerₕ(D₋ₓ(u), v)
 source(C) = form(C, v -> innerₕ(x -> 1.0 + x[1]^2, v))
-
-const K = [2.0 1.0; 1.0 2.0]
 
 CASES_1D = (
     "Neumann" => ((15,), :boundary, u -> (:xmin => ∂ₙ(u) => 1.0, :xmax => ∂ₙ(u) => 0.5)),
@@ -92,7 +78,7 @@ CASES_3D = (
 )
 
 function space(ns, ghosts, rel)
-    Ωₕ = seeded_mesh(ns)
+    Ωₕ = random_mesh(ns; seed = 20261017, lengths = ntuple(float, length(ns)))
     @test nonuniform(Ωₕ)
     return constrained(gridspace(Ωₕ; ghosts), rel)
 end
@@ -245,12 +231,7 @@ function check_fdm_refuses(a, fix; kwargs...)
     calls = (() -> fdm_solve(a, F; kwargs...), () -> fdm_factorize(a; kwargs...),
         () -> fdm_preconditioner(a; kwargs...))
     for call in calls
-        err = try
-            call()
-            nothing
-        catch e
-            e
-        end
+        err = thrown(call)
         @test err isa ArgumentError
         err isa ArgumentError && @test occursin(fix, err.msg)
     end
@@ -279,6 +260,7 @@ end
     end
 
     @testset "refuses: fdm_* without separable factors" begin
+        K = GHOST_K
         conormal = u -> (:xmin => ∂ₙ(u; K) => 1.0, :xmax => u + ∂ₙ(u; K) => 0.0,
             :ymin => ∂ₙ(u; K) => 0.0, :ymax => 2.0 * u + ∂ₙ(u; K) => 1.0)
         C = space((13, 11), :boundary, conormal)
@@ -312,9 +294,7 @@ end
         f(u, v) = innerₕ(-1.0 * Δₕ(u), v) + innerₕ(0.5 * Dcₓ(u), v)
         _, (ns, ghosts, rel) = CASES_2D[2]
         C = space((41, 37), ghosts, rel)
-        VN = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0), (0.0, 3.0), (1.0, 2.0), (0.0, 1.0)]
-        Ωv = mesh(domain(interval(0.0, 4.0) × interval(0.0, 4.0), :P => polygon(VN)), (33, 31),
-            (false, false))
+        Ωv = mesh(domain(VNOTCH_BOX, :P => polygon(VNOTCH)), (33, 31), (false, false))
         Ωd = mesh(
             domain(interval(-1.5, 1.5) × interval(-1.5, 1.5),
                 :D => levelset(p -> hypot(p[1], p[2]) - 1)), (30, 30), (false, false))
