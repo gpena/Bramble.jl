@@ -48,6 +48,8 @@ refactors that keep behaviour do not.
 
 ### Fixed
 
+- `export_vtk(filename, Wₕ, "u" => uₕ)` with a space in place of the mesh writes the snapshot
+  instead of failing with a `FieldError` (#1472).
 - `pde_solve` takes a complex load of the other precision on a real symmetric matrix, and a
   `ComplexF64` load on a `Float16` matrix (#1467, #1474).
 - `ldiv!` on a kept CHOLMOD factorization takes `Float32`, `Int`, complex and strided loads

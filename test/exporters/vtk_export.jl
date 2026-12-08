@@ -44,6 +44,34 @@ using ..TestUtils: WITH_3D_TESTS
         end
     end
 
+    @testset "Space in place of the mesh" begin
+        Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (5, 4), (true, true))
+        Wₕ = gridspace(Ωₕ)
+        uₕ = Rₕ(Wₕ, x -> sin(x[1]) * x[2])
+        vₕ = Rₕ(Wₕ, x -> x[1] + x[2])
+
+        mktempdir() do dir
+            # The same file as the mesh call, byte for byte, and not a FieldError from the
+            # solution method, which would read `sol.t` off the pair (#1472).
+            fs = only(export_vtk(joinpath(dir, "s"), Wₕ, "u" => uₕ))
+            fm = only(export_vtk(joinpath(dir, "m"), Ωₕ, "u" => uₕ))
+            @test read(fs, String) == read(fm, String)
+            @test occursin("WholeExtent=\"0 4 0 3 0 0\"", read(fs, String))
+
+            # Every pair is written, not only the first.
+            two = only(export_vtk(joinpath(dir, "two"), Wₕ, "u" => uₕ, "w" => vₕ))
+            xml = read(two, String)
+            @test occursin(r"Name=\"u\"[^>]*NumberOfComponents=\"1\"", xml)
+            @test occursin(r"Name=\"w\"[^>]*NumberOfComponents=\"1\"", xml)
+            twom = only(export_vtk(joinpath(dir, "twom"), Ωₕ, "u" => uₕ, "w" => vₕ))
+            @test xml == read(twom, String)
+
+            # A solution still goes to the solution method, not to this one.
+            sol = (t = [0.0, 1.0], u = [copy(parent(uₕ)), copy(parent(vₕ))])
+            @test length(export_vtk(joinpath(dir, "sol"), Wₕ, sol)) == 3   # two steps and the .pvd
+        end
+    end
+
     @testset "2D export" begin
         Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (5, 4), (true, true))
         Wₕ = gridspace(Ωₕ)
