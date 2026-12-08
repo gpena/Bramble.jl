@@ -95,6 +95,7 @@ using ThreadTeams: ThreadTeams
                 # masked-index iterator. None is public, and none should be.
                 :MarkedIndicesUnion,
                 :_band_range,
+                :_mask_bit,
                 :_mask_word,
                 :_mask_nwords,
                 :_mask_length,
@@ -777,6 +778,7 @@ using ThreadTeams: ThreadTeams
                 :_launch_cut_band_colour!,
                 :_levelset_box_bounds,
                 :_levelset_grid,
+                :_mask_bit,
                 :_mask_word,
                 :_mf_apply_parts!,
                 :_mf_plan,
