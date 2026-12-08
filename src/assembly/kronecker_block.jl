@@ -170,15 +170,6 @@ Base.size(K::KroneckerBlockOperator) = (K.nrows, K.ncols)
     return _kron_blocks_apply!(loc, y, Base.tail(bs), x, α, β)
 end
 
-@noinline function _throw_kron_block_dimmismatch(K::KroneckerBlockOperator, x, y)
-    throw(
-        DimensionMismatch(
-        "KroneckerBlockOperator of size $(size(K)) cannot multiply a vector of length " *
-        "$(length(x)) into one of length $(length(y))",
-    ),
-    )
-end
-
 # `y = α * K * x + β * y` with `LinearAlgebra`'s semantics. Rows no block reaches are scaled
 # by `β` here; the first block on a test leaf's rows applies `β` to them and every later one
 # accumulates. The locality is `y`'s, passed down because each block sees a view
@@ -192,7 +183,7 @@ function mul!(
     _kron_check_fresh(K)
     # Each block views `y` and `x` from 1.
     Base.require_one_based_indexing(y, x)
-    (length(x) == K.ncols && length(y) == K.nrows) || _throw_kron_block_dimmismatch(K, x, y)
+    (length(x) == K.ncols && length(y) == K.nrows) || _throw_mul_dimmismatch("KroneckerBlockOperator", K, x, y)
     for r in K.idle
         _scale_only!(view(y, r), β)
     end

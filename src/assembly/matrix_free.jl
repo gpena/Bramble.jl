@@ -326,22 +326,13 @@ Base.size(op::MatrixFreeOperator) = (op.nrows, op.ncols)
 @inline _mf_data(x::VectorElement) = parent(x)
 @inline _mf_data(x::AbstractVector) = x
 
-@noinline function _throw_matrix_free_dimmismatch(op::MatrixFreeOperator, x, y)
-    throw(
-        DimensionMismatch(
-        "MatrixFreeOperator of size $(size(op)) cannot multiply a vector of length " *
-        "$(length(x)) into one of length $(length(y))",
-    ),
-    )
-end
-
 # Only the five-argument method: `LinearAlgebra`'s three-argument `mul!` and `*` both reach
 # it (with `α = true, β = false`). `β == 0` overwrites `y`, so a `NaN` in it does not survive.
 function mul!(
         y::AbstractVector, op::MatrixFreeOperator, x::AbstractVector, α::Number, β::Number
 )
     (length(x) == op.ncols && length(y) == op.nrows) ||
-        _throw_matrix_free_dimmismatch(op, x, y)
+        _throw_mul_dimmismatch("MatrixFreeOperator", op, x, y)
     yd = _mf_data(y)
     xd = _mf_data(x)
     Base.require_one_based_indexing(yd, xd)
@@ -394,7 +385,7 @@ _mf_walked_mul!(y, op::MatrixFreeOperator, x, ::Nothing) = mul!(y, op, x, true, 
 function _mf_walked_mul!(y, op::MatrixFreeOperator, x, walk::_WalkRows)
     walk.whole && return mul!(y, op, x, true, false)
     (length(x) == op.ncols && length(y) == op.nrows) ||
-        _throw_matrix_free_dimmismatch(op, x, y)
+        _throw_mul_dimmismatch("MatrixFreeOperator", op, x, y)
     fill!(y, zero(eltype(y)))
     mask = _mf_mask(op)
     a = op.form
@@ -431,21 +422,6 @@ function Base.:*(op::MatrixFreeOperator{T}, uₕ::VectorElement) where {T}
     y = similar(xd, promote_type(T, eltype(xd)), op.nrows)
     mul!(y, op, xd, true, false)
     return VectorElement(y, test_space(op.form))
-end
-
-"""
-    getindex(op::MatrixFreeOperator, i::Int, j::Int) -> Number
-
-The `(i, j)` entry of the matrix `op` stands for, read off one product with the `j`-th unit
-vector. For inspection: each call walks the whole form.
-"""
-function Base.getindex(op::MatrixFreeOperator{T}, i::Int, j::Int) where {T <: Number}
-    @boundscheck checkbounds(op, i, j)
-    x = zeros(T, op.ncols)
-    x[j] = one(T)
-    y = zeros(T, op.nrows)
-    mul!(y, op, x, true, false)
-    return y[i]
 end
 
 # A one-line summary in both forms: the `AbstractMatrix` printers read every shown entry
