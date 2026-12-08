@@ -28,7 +28,7 @@ end
 # (mutation is `_pc_mesh_mutation`). One method per dimension, so the mesh type and the
 # index tuple of the `_pc_indexed` calls stay correlated; `_pc_mesh_queries` takes the rest.
 function _pc_mesh_session(Ω::Domain{<:CartesianProduct{1}}, npts::Int, unif::Bool, be::Backend, label::Symbol)
-    Ωₕ = mesh(Ω, npts, unif; backend = be)
+    Ωₕ = mesh(Ω, npts, unif; backend = be)::Mesh1D
     idx = first(indices(Ωₕ))
     _pc_indexed(Ωₕ, Tuple(idx))
     _pc_indexed(_walk_mesh(Ωₕ), Tuple(idx))
@@ -36,9 +36,9 @@ function _pc_mesh_session(Ω::Domain{<:CartesianProduct{1}}, npts::Int, unif::Bo
 end
 
 function _pc_mesh_session(
-        Ω::Domain{<:CartesianProduct{D}}, npts::NTuple{D, Int}, unif::NTuple{D, Bool}, be::Backend, label::Symbol
-) where {D}
-    Ωₕ = mesh(Ω, npts, unif; backend = be)
+        Ω::Domain{<:CartesianProduct{2}}, npts::NTuple{2, Int}, unif::NTuple{2, Bool}, be::Backend, label::Symbol
+)
+    Ωₕ = mesh(Ω, npts, unif; backend = be)::MeshnD{2}
     idx = first(indices(Ωₕ))
     _pc_indexed(Ωₕ, Tuple(idx))
     _pc_indexed(_walk_mesh(Ωₕ), Tuple(idx))
@@ -117,7 +117,9 @@ end
 # Mesh mutation is a separate pass so the queries above stay on a pristine mesh. One method
 # per mesh kind with the same body, so `Ωₕ` and `points(Ωₕ)` stay correlated: a 1D mesh
 # takes a vector of points, an nD mesh a tuple.
-function _pc_mesh_mutation(Ωₕ::Mesh1D{<:Any, <:Any, <:Any, Float64}, dm::DomainMarkers)
+function _pc_mesh_mutation(
+        Ωₕ::Mesh1D{<:Backend, <:CartesianIndices{1}, <:AbstractVector, Float64}, dm::DomainMarkers
+)
     # The one-argument path is for a mesh with no custom labels to begin with; every
     # `Ωₕ` reaching this function carries `dm`'s own, so calling it directly would throw
     # (correctly) rather than drop them on precompilation. Rebuild the mesh from scratch
@@ -140,7 +142,9 @@ function _pc_mesh_mutation(Ωₕ::Mesh1D{<:Any, <:Any, <:Any, Float64}, dm::Doma
     return nothing
 end
 
-function _pc_mesh_mutation(Ωₕ::MeshnD{2, <:Any, <:Any, <:Any, Float64}, dm::DomainMarkers)
+function _pc_mesh_mutation(
+        Ωₕ::MeshnD{2, <:Backend, <:CartesianIndices{2}, <:Tuple, Float64}, dm::DomainMarkers
+)
     bare = mesh(
         set(Ωₕ),
         npoints(Ωₕ, Tuple),
