@@ -15,7 +15,6 @@
 module GhostPolyesterTests
 
 using Test
-using Random
 using Bramble
 using Bramble: CpuPolyester, CpuSerial, Dcₓ, Dcᵧ, D̃ₓ, D₋ₓ, D̃ᵧ, D₋ᵧ,
                matrix_free_operator, polygon, polygon_spaces, levelset
@@ -23,22 +22,11 @@ using LinearAlgebra: diag, mul!, norm
 using SparseArrays: SparseArrays, SparseMatrixCSC, nonzeros, rowvals
 using Polyester
 
-using ..TestUtils: WITH_3D_TESTS
+using ..TestUtils: CURVES, ThreadMarks, WITH_3D_TESTS, alloc, curve_by, ghost_conormal2, ghost_mesh, ghost_robin1,
+                   marked_form, nthreads_seen
 
 const POLICIES = (CpuSerial(), CpuPolyester())
 const K = [2.0 0.5; 0.5 1.0]
-
-# A seeded non-uniform mesh on [0, 1] × [0, 2] × [0, 3] (its first `D` axes) under `pol`.
-function ghost_mesh(pol, ns::NTuple{D, Int}; T = Float64, seed = 11) where {D}
-    Bramble._seed_mesh1d_rng!(seed)
-    be = backend(vector_type = Vector{T}, matrix_type = SparseMatrixCSC{T, Int},
-        policy = pol)
-    Ωd = domain(foldl(×, ntuple(d -> interval(T(0), T(d)), D)))
-    Ω = mesh(Ωd, D == 1 ? only(ns) : ns, D == 1 ? false : ntuple(_ -> false, D);
-        backend = be)
-    Bramble._unseed_mesh1d_rng!()
-    return Ω
-end
 
 # `assemble(a, l)` on the space `space(Ω)` under each policy, serial first.
 function pair_by_policy(ns, space, f, g; kwargs...)
@@ -57,9 +45,6 @@ source(v) = innerₕ(x -> 1.0 + x[1], v)
 complex32_laplacian(u, v) = (1.0f0 + 0.5f0im) * innerₕ(-Δₕ(u), v)
 wide_laplacian(u, v) = innerₕ(-2.0 * Δₕ(u), v)
 complex32_source(v) = innerₕ(x -> ComplexF32(1 + x[1], 1), v)
-
-# The bytes of the third call of `f`, the first two compiling and warming it.
-alloc(f::F) where {F} = (f(); f(); @allocated f())
 
 # One data value on all four sides of the box. Each function holds one closure type, so
 # testsets that call it share one `constrained` type and one ghost pipeline per policy.
@@ -97,101 +82,6 @@ function warm_rows(pol, ns)
             symmetrize = true)),
         dirichlet_bc = alloc(() -> dirichlet_bc!(A, C, :xmin)),
         symmetrize = alloc(() -> symmetrize!(A, F, C, :xmin)))
-end
-
-# A vector that marks, per thread, every task that reads or writes it: a band function that
-# runs on more than one thread marks more than one, a path left serial marks one.
-struct ThreadMarks{T, V <: AbstractVector{T}} <: AbstractVector{T}
-    data::V
-    seen::Vector{Bool}
-end
-ThreadMarks(v::AbstractVector) = ThreadMarks(v, fill(false, Threads.maxthreadid()))
-Base.size(r::ThreadMarks) = size(r.data)
-Base.IndexStyle(::Type{<:ThreadMarks}) = IndexLinear()
-@inline function Base.getindex(r::ThreadMarks, i::Int)
-    @inbounds r.seen[Threads.threadid()] = true
-    return r.data[i]
-end
-@inline function Base.setindex!(r::ThreadMarks, x, i::Int)
-    @inbounds r.seen[Threads.threadid()] = true
-    return setindex!(r.data, x, i)
-end
-nthreads_seen(r::ThreadMarks) = count(r.seen)
-
-# The form `a` with its map's arrays marked, so that each path's band function reads one.
-function marked_form(a)
-    marks = (k, v) -> v isa AbstractVector && k !== :A_pad ? ThreadMarks(v) : v
-    fields = map(k -> marks(k, getfield(a, k)), fieldnames(typeof(a)))
-    return Bramble.GhostBilinearForm(fields...)
-end
-
-# Polygon and level-set spaces (#878): `polygon_spaces` on a mesh built with a backend of
-# policy `pol`, the way `ghost_mesh` builds its meshes. Builders copied from
-# test/ghost/polygon_support.jl, polygon_oracle.jl and levelset_spaces.jl.
-const FIG1 = [(0.0, 2.0), (2.0, 0.0), (4.0, 0.0), (6.0, 2.0), (6.0, 3.0), (4.0, 3.0),
-    (4.0, 5.0), (2.0, 5.0), (0.0, 3.0)]
-const VNOTCH = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0), (0.0, 3.0), (1.0, 2.0),
-    (0.0, 1.0)]
-const OCTAGON = [(1.0, 0.0), (3.0, 0.0), (4.0, 1.0), (4.0, 3.0), (3.0, 4.0), (1.0, 4.0),
-    (0.0, 3.0), (0.0, 1.0)]
-
-disk(p) = hypot(p[1], p[2]) - 1
-
-policy_backend(pol) = backend(vector_type = Vector{Float64},
-    matrix_type = SparseMatrixCSC{Float64, Int}, policy = pol)
-
-box(x0, x1, y0, y1) = interval(1.0 * x0, 1.0 * x1) × interval(1.0 * y0, 1.0 * y1)
-
-# The jittered mesh of `box` with the curve `:P => shape` (a polygon or a level set).
-function curve_mesh(pol, shape, box, n, seed)
-    Random.seed!(seed)
-    return mesh(domain(box, :P => shape), n, (false, false); backend = policy_backend(pol))
-end
-
-# (name, conflict nodes expected, matrix-free form, mesh builder of the policy): the
-# jittered Figure 1, the V-notch, whose exterior node (0, 2) is read by two interior nodes
-# (a conflict node, which a matrix-free mixed form refuses), the convex octagon and a
-# level-set disk.
-const CURVES = (
-    (name = "Figure 1", conflict = false, f_free = :mixed,
-        build = pol -> curve_mesh(pol, polygon(FIG1), box(0, 6, 0, 5), (10, 9), 2)),
-    (name = "V-notch", conflict = true, f_free = :laplacian,
-        build = pol -> curve_mesh(pol, polygon(VNOTCH), box(0, 4, 0, 4), (6, 7), 7)),
-    (name = "octagon", conflict = false, f_free = :mixed,
-        build = pol -> curve_mesh(pol, polygon(OCTAGON), box(-1, 5, -1, 5), (19, 19), 2)),
-    (name = "level-set disk", conflict = false, f_free = :mixed,
-        build = pol -> curve_mesh(pol, levelset(disk), box(-1.25, 1.25, -1.25, 1.25),
-            (20, 20), 2)))
-
-mixed(w) = Dcₓ(Dcᵧ(w)) + Dcᵧ(Dcₓ(w))
-laplacian_mixed(u, v) = innerₕ(-1.0 * Δₕ(u) - 0.4 * mixed(u), v)
-boundary_data(x) = 1 + x[1] - 2x[2] + x[1] * x[2]
-
-# Matrix, load, refilled matrix, refilled pair, solution, its lift and the matrix-free
-# product of the form with `f_free` on one mesh, under `pol`.
-function curve_by(build, pol, f_free)
-    Ω = build(pol)
-    U, W = polygon_spaces(Ω, :P, boundary_data)
-    a, l = form(U, W, laplacian_mixed), form(W, source)
-    A, F = assemble(a, l)
-    A2 = copy(A)
-    fill!(nonzeros(A2), 0.0)
-    assemble!(A2, a)
-    A3, F3 = copy(A), copy(F)
-    fill!(nonzeros(A3), 0.0)
-    fill!(F3, 0.0)
-    assemble!(A3, F3, a, l)
-    u = pde_solve(A, F)
-    af = form(U, W, f_free === :mixed ? laplacian_mixed : laplacian)
-    op = matrix_free_operator(af)
-    x = collect(range(-1.0, 2.0; length = size(op, 2)))
-    z = zeros(size(op, 1))
-    mul!(z, op, x)
-    bytes = (matrix = alloc(() -> assemble!(A2, a)),
-        pair = alloc(() -> assemble!(A3, F3, a, l)), mul = alloc(() -> mul!(z, op, x)))
-    return (A = A, F = F, A2 = A2, A3 = A3, F3 = F3, u = u, U = Bramble.lift(U, u).data,
-        z = z, zA = assemble(af) * x, conflicts = count(U.rows.conflict), bytes = bytes,
-        policy = Bramble.execution_policy(Ω), A_pad = a.A_pad, whole = a.walk.whole)
 end
 
 @testset "Ghost forms on CpuPolyester (#785)" begin
@@ -280,11 +170,8 @@ end
     # The reduction, the load and `lift` run in `@batch` bands that each own whole output
     # entries, so they give the serial values bit for bit, and a repeated run the same bits.
     @testset "Bands give the serial values bitwise" begin
-        Kc = [2.0 1.0; 1.0 2.0]
         cases = (
-            ((9, 11), :boundary,
-                u -> (:xmin => ∂ₙ(u; K = Kc) => 1.0, :xmax => u + ∂ₙ(u; K = Kc) => x -> x[2],
-                    :ymin => ∂ₙ(u; K = Kc) => 0.0, :ymax => 2.0 * u + ∂ₙ(u; K = Kc) => 1.0)),
+            ((9, 11), :boundary, ghost_conormal2),
             ((9, 11), (:xmin, :xmax, :ymax),
                 u -> (:xmin => ∂ₙ(u) => 1.0, :xmax => ∂ₙₙ(u) => x -> x[1],
                     :ymin => u => x -> x[1], :ymax => ∂ₙ(u) => 1.0)),
@@ -374,12 +261,11 @@ end
     @testset "Warm calls allocate nothing" begin
         robin = u -> (:xmin => ∂ₙ(u) => 1.0, :xmax => u + ∂ₙ(u) => x -> x[2],
             :ymin => ∂ₙ(u) => 0.0, :ymax => 2.0 * u + ∂ₙ(u) => 1.0)
-        rel1 = u -> (:xmin => u + ∂ₙ(u) => 2.0, :xmax => ∂ₙ(u) => x -> x[1])
         # The last two on a Float32 mesh, form and load types widening each other.
         cases = (((9, 11), :boundary, robin, laplacian, source, Float64),
             ((30, 33), :boundary, robin, laplacian, source, Float64),
             ((9, 11), :boundary, robin, complex_laplacian, source, Float64),
-            ((17,), :boundary, rel1, laplacian, source, Float64),
+            ((17,), :boundary, ghost_robin1, laplacian, source, Float64),
             ((9, 11), :boundary, robin, complex32_laplacian, source, Float32),
             ((9, 11), :boundary, robin, wide_laplacian, complex32_source, Float32))
         for (ns, ghosts, rel, f, g, T) in cases
@@ -424,8 +310,8 @@ end
     # (#884), so `A_pad` stores the serial walk's rows: a band walking its whole slab would
     # write entries it does not store.
     @testset "$(c.name): polygon_spaces under CpuPolyester" for c in CURVES
-        r0 = curve_by(c.build, CpuSerial(), c.f_free)
-        r1 = curve_by(c.build, CpuPolyester(), c.f_free)
+        r0 = curve_by(c.build, CpuSerial(), c.f_free; bytes = true)
+        r1 = curve_by(c.build, CpuPolyester(), c.f_free; bytes = true)
         @test r0.policy isa CpuSerial
         @test r1.policy isa CpuPolyester
         @test !r0.whole && !r1.whole
