@@ -130,7 +130,7 @@ _mul_seconds(y, b, x) = @elapsed mul!(y, matrix_free_operator(b), x)
     end
 
     @testset "Offsets and weights split apart (#249)" begin
-        # `_visit_entries` (assembly/bilinear_traversal.jl) reads a stencil entry's offsets and
+        # `_stencil_entries` (assembly/bilinear_traversal.jl) reads a stencil entry's offsets and
         # its weight from these two containers rather than from the entry's own mixed
         # `Int`/`Float64` tuple, which is what lets Enzyme differentiate assembly with
         # respect to an operator's coefficient. `test/ext/chainrules_enzyme_ext.jl` checks

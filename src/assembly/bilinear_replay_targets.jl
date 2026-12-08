@@ -81,7 +81,7 @@ The per-point step of the threaded replay, which a threaded sweep
 calls once per point of its band or colour. Correct in any visit order and from any thread,
 since the recording is addressed by `lin_indices[I]`, and race-free under the caller's
 colouring, which keeps two concurrently-replayed points off the same entry. The guarded
-entry walk (`_visit_entries`) keeps exactly the entries the recording pass kept, interior
+entry walk (`_stencil_entries`) keeps exactly the entries the recording pass kept, interior
 points included.
 
 See also: [`_ReplayTarget`](@ref), [`_batch_bilinear_band_replay!`](@ref).
@@ -103,7 +103,9 @@ See also: [`_ReplayTarget`](@ref), [`_batch_bilinear_band_replay!`](@ref).
         end
         stencil = local_stencil(term, sp, I, mesh_markers, lin_idx)
         slot = _sink_point!(sink, lin_idx, I)
-        _visit_entries(sink, stencil, lin_indices, I, row_offset, col_offset, slot)
+        _stencil_entries(
+            sink, stencil, (), lin_indices, I, row_offset, col_offset, slot, Val(true)
+        )
     end
     return nothing
 end
@@ -122,11 +124,15 @@ end
             rel = Tuple(I) .- Tuple(first(t.interior)) .+ 1
             n = LinearIndices(size(t.interior))[rel...] - 1
             sink = _StrideReplaySink{V, P, S}(t.nzval, t.base, t.stride, n, t.α)
-            _visit_entries(sink, stencil, lin_indices, I, row_offset, col_offset, 0)
+            _stencil_entries(
+                sink, stencil, (), lin_indices, I, row_offset, col_offset, 0, Val(true)
+            )
         else
             shell = ReplaySink{V, P, S}(t.nzval, t.point_ptr, t.positions, t.α)
             slot = _sink_point!(shell, lin_idx, I)
-            _visit_entries(shell, stencil, lin_indices, I, row_offset, col_offset, slot)
+            _stencil_entries(
+                shell, stencil, (), lin_indices, I, row_offset, col_offset, slot, Val(true)
+            )
         end
     end
     return nothing

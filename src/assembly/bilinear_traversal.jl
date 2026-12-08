@@ -214,60 +214,11 @@ Base.@propagate_inbounds function _step_entry_unguarded!(
     return nothing
 end
 
-# One point's entries.
-#
-# The offsets and the weights are read from two separate containers ([`entry_offsets`](@ref)
-# /[`entry_weights`](@ref), ast/common.jl) rather than from the stencil's own mixed
-# `Int`/`Float64` tuples. That is what lets `Enzyme` differentiate assembly with respect to
-# an operator's own coefficient (gpena/Bramble.jl#249): this function reads both halves of
-# every entry and is inlined into `_visit_guarded_region!` rather than into whatever closure
-# is being differentiated, which is exactly the combination Enzyme's type analysis cannot
-# handle on the entries as they come out of `local_stencil`.
-#
-# Both loops now index by `k`, where the value-sink branch used to iterate the stencil tuple
-# directly: indexing a *heterogeneous* tuple by a loop variable cost 8% on the stiffness
-# replay and 17% on the mass one (measured, gpena/Bramble.jl#50), because it defeats the
-# unrolling direct iteration gets. `entry_offsets`/`entry_weights` are homogeneous, which is
-# what makes indexing them affordable -- re-measured on the same replay benchmarks, not
-# assumed.
-Base.@propagate_inbounds function _visit_entries(
-        sink::SINK, stencil, lin_indices, I, row_offset::Int, col_offset::Int, slot::Int
-) where {SINK}
-    offs = entry_offsets(stencil)
-    wts = entry_weights(stencil)
-    for k in eachindex(wts)
-        off_u, off_v = offs[k]
-        _step_entry!(
-            sink, lin_indices, I, off_u, off_v, wts[k], row_offset, col_offset, slot
-        ) && (slot += 1)
-    end
-    return nothing
-end
-
-# The interior-core counterpart of `_visit_entries`: every entry survives, so `slot`
-# advances unconditionally instead of on `_step_entry_unguarded!`'s answer -- it has none to
-# give. Kept as its own loop rather than branching inside `_visit_entries` per entry, which
-# would reintroduce exactly the per-entry branch peeling exists to remove.
-Base.@propagate_inbounds function _visit_entries_unguarded(
-        sink::SINK, stencil, lin_indices, I, row_offset::Int, col_offset::Int, slot::Int
-) where {SINK}
-    offs = entry_offsets(stencil)
-    wts = entry_weights(stencil)
-    for k in eachindex(wts)
-        off_u, off_v = offs[k]
-        _step_entry_unguarded!(
-            sink, lin_indices, I, off_u, off_v, wts[k], row_offset, col_offset, slot
-        )
-        slot += 1
-    end
-    return nothing
-end
-
 # --- products walked factor by factor (gpena/Bramble.jl#765) ----------------------- #
 #
 # A product's stencil is the outer product of its two factor stencils. `local_stencil`
 # (operators/inner.jl) builds every `(off_u, off_v, l * r * vol)` entry into one tuple, which
-# `_visit_entries` then splits into offsets and weights and walks by index. For two factors
+# `_stencil_entries` then splits into offsets and weights and walks by index. For two factors
 # of 8 entries (the 3D `inner₊(divₘₕ(u), divₘₕ(v))` blocks) that tuple has 64 entries, built
 # and stored at every grid point before one of them is added. Walking the two factors in a
 # double loop forms each entry where it is added and stores nothing. The entries are the
@@ -435,8 +386,27 @@ const _MIN_LOOPED_FACTOR = 3
     return isconcretetype(T) && isbitstype(T)
 end
 
-# A product's own stencil under `scales`, entry by entry as `_visit_entries` and
-# `_visit_entries_unguarded` walk it, answering the next slot.
+# A stencil's entries under `scales` (`()` for none), answering the next slot. Every bilinear
+# entry visit goes through here: guarded (`Val(true)`) a surviving entry advances `slot` on
+# `_step_entry!`'s answer; unguarded (`Val(false)`, the interior core) every entry survives
+# and `slot` advances unconditionally, as `_step_entry_unguarded!` has no answer to give.
+# Two instances rather than a branch per entry, which would reintroduce exactly the
+# per-entry branch peeling exists to remove.
+#
+# The offsets and the weights are read from two separate containers ([`entry_offsets`](@ref)
+# /[`entry_weights`](@ref), ast/common.jl) rather than from the stencil's own mixed
+# `Int`/`Float64` tuples. That is what lets `Enzyme` differentiate assembly with respect to
+# an operator's own coefficient (gpena/Bramble.jl#249): this function reads both halves of
+# every entry and is inlined into `_visit_guarded_region!` rather than into whatever closure
+# is being differentiated, which is exactly the combination Enzyme's type analysis cannot
+# handle on the entries as they come out of `local_stencil`.
+#
+# The loop indexes by `k`, where the value-sink branch used to iterate the stencil tuple
+# directly: indexing a *heterogeneous* tuple by a loop variable cost 8% on the stiffness
+# replay and 17% on the mass one (measured, gpena/Bramble.jl#50), because it defeats the
+# unrolling direct iteration gets. `entry_offsets`/`entry_weights` are homogeneous, which is
+# what makes indexing them affordable -- re-measured on the same replay benchmarks, not
+# assumed.
 Base.@propagate_inbounds function _stencil_entries(
         sink, stencil, scales::Tuple, lin_indices, I, row_offset::Int, col_offset::Int,
         slot::Int, ::Val{G}
@@ -463,9 +433,9 @@ end
 @inline _apply_scales(w, ::Tuple{}) = w
 @inline _apply_scales(w, scales::Tuple) = _apply_scales(w * first(scales), Base.tail(scales))
 
-# The double loop over two factor stencils, guarded (`Val(true)`, as `_visit_entries`) or
-# not (`Val(false)`, as `_visit_entries_unguarded`). Offsets and weights read apart, for
-# Enzyme's sake as there. A guarded entry survives when its column and its row both land
+# The double loop over two factor stencils, guarded (`Val(true)`) or not
+# (`Val(false)`), as `_stencil_entries`. Offsets and weights read apart, for Enzyme's sake
+# as there. A guarded entry survives when its column and its row both land
 # (`_step_entry!`); a sink that reads no coordinates asks each factor entry once, a left
 # one per row of the loop and the right ones before it, not both per entry.
 Base.@propagate_inbounds function _product_entries(
@@ -618,7 +588,9 @@ end
         lin_idx = lin_indices[I]
         stencil = local_stencil(term, sp, I, mesh_markers, lin_idx)
         slot = _sink_point!(sink, lin_idx, I)
-        _visit_entries(sink, stencil, lin_indices, I, row_offset, col_offset, slot)
+        _stencil_entries(
+            sink, stencil, (), lin_indices, I, row_offset, col_offset, slot, Val(true)
+        )
     end
     return nothing
 end
@@ -649,8 +621,8 @@ end
         lin_idx = lin_indices[I]
         stencil = local_stencil(term, sp, I, mesh_markers, lin_idx)
         slot = _sink_point!(sink, lin_idx, I)
-        _visit_entries_unguarded(
-            sink, stencil, lin_indices, I, row_offset, col_offset, slot
+        _stencil_entries(
+            sink, stencil, (), lin_indices, I, row_offset, col_offset, slot, Val(false)
         )
     end
     return nothing
@@ -761,7 +733,7 @@ Base.@nospecializeinfer @inline _walk_space(sp, @nospecialize(T::Type)) = _walk_
 
     # `@inbounds` here (and inside `_visit_guarded_region!`/`_visit_interior!`) is what the
     # hand-written sweeps had wrapping their whole nested loop. It does not cross a function
-    # call on its own, so `_visit_entries`, `_visit_entries_unguarded`, `_step_entry!` and
+    # call on its own, so `_stencil_entries`, `_step_entry!` and
     # `_trial_column` are `Base.@propagate_inbounds` to inherit it -- without that, the bounds
     # checks come back and the replay path costs 8-17% more.
     if _peelable(ax, margins)

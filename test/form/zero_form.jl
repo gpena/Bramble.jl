@@ -10,7 +10,7 @@ using ..TestUtils: alloc_test, WITH_3D_TESTS
 # `0 * a`, or a runtime integer `k = 0`, collapses the AST to a bare `ZeroOperator`. Its
 # stencil used to be the one linear-form entry `((offset, 0),)`, which the bilinear walk
 # destructures as `(off_u, off_v, weight)`: `allocate_system_matrix` died with a
-# `BoundsError` in `_visit_entries`. The answer is a zero matrix of the right size, on the
+# `BoundsError` in `_stencil_entries`. The answer is a zero matrix of the right size, on the
 # serial and threaded paths alike, and refilling it in place stays allocation-free.
 
 function _check_zero(a, nrows, ncols)

@@ -57,7 +57,7 @@ whatever the region holds. Each weight carries a two-bit mask (`_Padded{T}`, two
 fields): *absent* (mask 0) where the reference answered `()`, *present and dead* (mask 1)
 where it stored a zero (a shifted tap outside the region, a tap zeroed by `_zero_entries`
 or by the off-grid clamp of `_fixed_shift`), *live* (mask 3) otherwise. Products and
-scales keep the mask (`a * b` is live only where both are). The walk (`_visit_entries`)
+scales keep the mask (`a * b` is live only where both are). The walk (`_stencil_entries`)
 skips an absent entry without advancing the slot, as it skips an off-grid one, and adds
 nothing for a dead one. So the coordinate walk and the replays drop the same entries, the
 stored pattern is the reference's, and a dead slot is never multiplied into the matrix.
@@ -97,8 +97,8 @@ Seven files, `git diff 6bf0ea71 af13c791 --shortstat`: +181 −14 (the scope rul
   restrictions or more (`_restriction_count`), and no product is padded that carries a
   non-bits weight (`_bits_weights`) or a grid function scale over a restricted sum
   (`_scaled_restricted_sum`): those keep the reference's split.
-- `src/assembly/bilinear_traversal.jl`: `_visit_entries` and `_visit_entries_unguarded`
-  skip absent entries and add `_value(w)`.
+- `src/assembly/bilinear_traversal.jl`: `_stencil_entries`
+  skips absent entries and adds `_value(w)`.
 - `src/assembly/matrix_free.jl`: `_mf_point_weights` strips the masks (compiles; values not
   checked, see below).
 
