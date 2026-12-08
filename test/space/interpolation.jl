@@ -5,7 +5,7 @@ using Bramble
 using Bramble: D₋ₓ, Mₓ, interpolation_matrix, change_points!
 using SparseArrays: sparse
 using LinearAlgebra: Diagonal, issymmetric
-using ..TestUtils: TEST_DIMS
+using ..TestUtils: @test_allocs, TEST_DIMS
 using ForwardDiff
 using Bramble: form, assemble, weights, Innerh, CompositeGridSpace, TrialFunction,
                TestFunction, IndexedTrialFunction, IndexedTestFunction, InterpolationNode,
@@ -172,11 +172,7 @@ using Bramble: form, assemble, weights, Innerh, CompositeGridSpace, TrialFunctio
         end
 
         @testset "Zero allocations" begin
-            function _bytes(dest, P, src)
-                πₕ!(dest, P, src)
-                return @allocated πₕ!(dest, P, src)
-            end
-            @test _bytes(dest2, P2, src2) == 0
+            @test_allocs πₕ!(dest2, P2, src2)
         end
 
         @testset "A mismatched P throws DimensionMismatch" begin

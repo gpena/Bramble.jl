@@ -6,7 +6,7 @@ using SparseArrays: nnz, nonzeros
 using Bramble
 using Bramble: GhostGridSpace, padded_space, closure, physical_indices, is_absent, nghosts,
                change_points!, weights, Innerh, Innerplus, element, D₋ₓ, inner₊ₓ
-using ..TestUtils: WITH_3D_TESTS
+using ..TestUtils: WITH_3D_TESTS, refusal_message, thrown
 
 # A ghost space weighs only the physical nodes, cells and facets. The oracle of every check
 # is the space without ghosts, `gridspace(Ωₕ)`, which shares no ghost code: the padded
@@ -135,11 +135,7 @@ mass(u, v) = innerₕ(u, v)
         y = collect(points(Ωₕ(2)))
         change_points!(Ωₕ, (x .^ 2, y))
         @test_throws ArgumentError weights(P)
-        msg = sprint(showerror, try
-            weights(P)
-        catch e
-            e
-        end)
+        msg = refusal_message(() -> weights(P))
         @test occursin("ghosts = ...", msg)
         xg = collect(points(mesh(Wg)(1)))
         @test xg[2:(end - 1)] == x .^ 2
@@ -208,12 +204,7 @@ mass(u, v) = innerₕ(u, v)
             (:avgₕ!, () -> avgₕ!(uₕ, f, Val(3))),
             (:avgₕ!, () -> avgₕ!(uₕ, f; markers = (:boundary,)))
         )
-            e = try
-                call()
-                nothing
-            catch err
-                err
-            end
+            e = thrown(call)
             @test e isa ArgumentError
             msg = e isa ArgumentError ? sprint(showerror, e) : ""
             @test occursin(string(op), msg)

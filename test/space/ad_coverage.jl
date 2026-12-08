@@ -14,8 +14,8 @@ using Random
 using SparseArrays: nonzeros, sparse
 using SparseConnectivityTracer: TracerSparsityDetector
 using SparseMatrixColorings: GreedyColoringAlgorithm
-using ..TestUtils: _fd, _have, ghost_mesh, AD_COVERAGE_SHARDS, AD_COVERAGE_B_GROUPS, TEST_FILE,
-                   TEST_SHARD, WITH_3D_TESTS
+using ..TestUtils: _fd, _have, ghost_mesh, thrown, with_mesh_seed, AD_COVERAGE_SHARDS,
+                   AD_COVERAGE_B_GROUPS, TEST_FILE, TEST_SHARD, WITH_3D_TESTS
 
 # The AD coverage matrix of docs/notes/internals/ad_coverage.md: each public feature's
 # smallest differentiable call, through DifferentiationInterface with ForwardDiff and with
@@ -48,35 +48,25 @@ _start() = [0.5 + 0.3 * sin(k) for k in 1:NP]
 
 # A mesh of `dims` nodes on `[0, b] x [0, 1]`, uniform or seeded non-uniform, under `policy`.
 function _mesh(policy, kind::Symbol, dims::NTuple{2, Int} = DIMS, b = 1.0)
-    Bramble._seed_mesh1d_rng!(SEED)
-    try
-        return mesh(domain(interval(0.0, b) × interval(0.0, 1.0)), dims,
+    with_mesh_seed(SEED) do
+        mesh(domain(interval(0.0, b) × interval(0.0, 1.0)), dims,
             kind === :uniform ? (true, true) : (false, false);
             backend = backend(policy = policy))
-    finally
-        Bramble._unseed_mesh1d_rng!()
     end
 end
 
 function _mesh1d(policy, kind::Symbol, n = 17)
-    Bramble._seed_mesh1d_rng!(SEED)
-    try
-        return mesh(domain(interval(0.0, 1.0)), n, kind === :uniform;
-            backend = backend(policy = policy))
-    finally
-        Bramble._unseed_mesh1d_rng!()
+    with_mesh_seed(SEED) do
+        mesh(domain(interval(0.0, 1.0)), n, kind === :uniform; backend = backend(policy = policy))
     end
 end
 
 # A 5 x 5 x 5 mesh on the unit cube (#1128), uniform or seeded non-uniform, under `policy`.
 function _mesh3d(policy, kind::Symbol)
-    Bramble._seed_mesh1d_rng!(SEED)
-    try
-        return mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0) × interval(0.0, 1.0)),
+    with_mesh_seed(SEED) do
+        mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0) × interval(0.0, 1.0)),
             (5, 5, 5), kind === :uniform ? (true, true, true) : (false, false, false);
             backend = backend(policy = policy))
-    finally
-        Bramble._unseed_mesh1d_rng!()
     end
 end
 
@@ -509,12 +499,9 @@ end
 # A 12 x 12 mesh of `box` carrying the marker `pair`, uniform or seeded non-uniform, under
 # `policy`: the grid-fitted mesh of a polygon or a level set.
 function _marker_mesh(policy, kind::Symbol, box, pair::Pair)
-    Bramble._seed_mesh1d_rng!(SEED)
-    try
-        return mesh(domain(box, pair), (12, 12), kind === :uniform ? (true, true) : (false, false);
+    with_mesh_seed(SEED) do
+        mesh(domain(box, pair), (12, 12), kind === :uniform ? (true, true) : (false, false);
             backend = backend(policy = policy))
-    finally
-        Bramble._unseed_mesh1d_rng!()
     end
 end
 
@@ -1343,12 +1330,7 @@ if CHILD == "" && in_this_shard(:CpuSerial, :a)
             pname === :CpuSerial || THREADED || continue
             @testset "$(c.name), $pname, $kind, throws" begin
                 f, x = c.build(policy, kind)
-                err = try
-                    DifferentiationInterface.gradient(f, AutoForwardDiff(), x)
-                    nothing
-                catch e
-                    e
-                end
+                err = thrown(() -> DifferentiationInterface.gradient(f, AutoForwardDiff(), x))
                 @test err isa Exception && occursin(c.fd_err, sprint(showerror, err))
                 # The oracle is the same system: the primal values agree.
                 c.oracle === nothing ||

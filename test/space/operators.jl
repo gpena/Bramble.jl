@@ -8,7 +8,7 @@ using Bramble: Dcᵧ, Dc₂, Dcₓ, D̃ᵧ, D̃₂, D̃ₓ, D̽ᵧ, D̽₂, D̽�
 using Bramble: index_in_marker, jumpᵧ, jump₂, jumpₓ
 using SparseArrays: SparseMatrixCSC, nnz
 using LinearAlgebra: Diagonal
-using ..TestUtils: MockDeviceArray, TEST_DIMS, WITH_3D_TESTS
+using ..TestUtils: MockDeviceArray, TEST_DIMS, WITH_3D_TESTS, thrown
 using ..TestUtils: _Const, _x1, _x1_plus_x2, _sin_x1_times_x2, _x1_times_x2
 using Bramble: components, restrict_to
 # Internal: defined and documented, not exported.
@@ -434,12 +434,7 @@ end
 
         # An unmasked fill needs the device kernel, which only the KernelAbstractions
         # extension provides: refused by name, not by a scalar-indexing failure.
-        msg = try
-            Rₕ!(element(Wₕ), _x1)
-            ""
-        catch e
-            sprint(showerror, e)
-        end
+        msg = sprint(showerror, thrown(() -> Rₕ!(element(Wₕ), _x1)))
         @test occursin("KernelAbstractions", msg)
     end
 

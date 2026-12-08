@@ -5,6 +5,7 @@ using Bramble
 using Bramble: D₋ₓ, M₊ₓ, εₕ
 using ForwardDiff
 using DifferentiationInterface
+using ..TestUtils: with_mesh_seed
 
 # Which differentiation backends can differentiate through Bramble, and through one API.
 #
@@ -92,14 +93,7 @@ _ad_total(x::AbstractArray{<:Number}) = sum(abs2, x)
 _ad_total(x::Union{Tuple, AbstractArray}) = sum(_ad_total, x)
 _ad_total(x) = _ad_total(parent(x))
 
-function _ad_seeded(build)
-    Bramble._seed_mesh1d_rng!(343)
-    try
-        return build()
-    finally
-        Bramble._unseed_mesh1d_rng!()
-    end
-end
+_ad_seeded(build) = with_mesh_seed(build, 343)
 
 @testset "AD: mesh coordinates" begin
     mesh1 = b -> _ad_seeded(() -> mesh(domain(interval(0.0, b)), 9, false))
