@@ -5,6 +5,12 @@
 #
 #   julia --project=test -e 'using Bramble, Test; include("test/TestUtils.jl");
 #     include("test/ext/polyester_ext.jl")'
+# test/runtests.jl includes test/ext/SolverContracts.jl first, but the grids group includes
+# this file without it.
+if !isdefined(Main, :ExtSolverContracts)
+    include(joinpath(@__DIR__, "SolverContracts.jl"))
+end
+
 module TestPolyesterExt
 
 using Test
@@ -18,6 +24,7 @@ using SparseArrays
 using SparseArrays: getcolptr
 using LinearAlgebra: issymmetric, mul!, ldiv!
 using Random
+using ..ExtSolverContracts: poisson_forms
 using ..TestUtils: alloc_test, _BROADCAST_SIZES, _check_untouched_ends, _broadcast_space, _check_broadcast_equal,
                    _check_stencils,
                    _fillnz!, _grid, _grid_sample, _mg_jitter_mesh, _mg_spd, _mg_transfer_meshes, _reset_seen!,
@@ -37,15 +44,9 @@ function _poisson_pair(dim::Val{D}, n::Integer; source = _sine_source(dim)) wher
     Ωs = _grid(dim, Ωd, n; backend = backend(policy = Serial()))
     Wp, Wb, Ws = gridspace(Ωp), gridspace(Ωb), gridspace(Ωs)
 
-    build = (W) -> begin
-        fₕ = Rₕ(W, source)
-        a = form(W, W, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
-        l = form(W, v -> innerₕ(fₕ, v))
-        return a, l
-    end
-    ap, lp = build(Wp)
-    ab, lb = build(Wb)
-    as, ls = build(Ws)
+    ap, lp = poisson_forms(Wp, source)
+    ab, lb = poisson_forms(Wb, source)
+    as, ls = poisson_forms(Ws, source)
     return (; Wp = Wp, Wb = Wb, Ws = Ws, ap = ap, lp = lp, ab = ab, lb = lb, as = as, ls = ls)
 end
 
@@ -73,20 +74,10 @@ using Random: Xoshiro, randn
 using SparseArrays: nonzeros, spdiagm
 using ForwardDiff: ForwardDiff
 
-function _pa_jitter(n, policy; seed = 4321)
-    rng = Xoshiro(seed)
-    X = interval(0.0, 1.0) × interval(0.0, 1.0)
-    Ω = mesh(domain(X, :dir => boundary_symbols(X)), (n, n), (true, true);
-        backend = backend(policy = policy))
-    h = 1 / (n - 1)
-    function pts()
-        x = collect(range(0.0, 1.0; length = n)) .+ 0.3h .* (2 .* rand(rng, n) .- 1)
-        x[1], x[end] = 0.0, 1.0
-        return sort!(x)
-    end
-    change_points!(Ω, (pts(), pts()))
-    return Ω
-end
+using ..TestUtils: _mg_jitter_mesh
+
+_pa_jitter(n, policy; seed = 4321) = _mg_jitter_mesh(2, n; bk = backend(policy = policy), seed,
+    markers = X -> (:dir => boundary_symbols(X),))
 _pa_space(n, policy) = gridspace(_pa_jitter(n, policy))
 _pa_leaf(n, policy) = gridspace(_pa_jitter(n, policy; seed = n))
 
@@ -469,6 +460,9 @@ function _pa_paths_src()
     return src[start:stop]
 end
 
+# The child process loads the shared test helpers the block above imports.
+const _PA_TESTUTILS = repr(joinpath(@__DIR__, "..", "TestUtils.jl"))
+
 # The two grids: the warm bytes of every path must be the same on both.
 const _PA_SMALL = 17
 const _PA_LARGE = 129
@@ -483,6 +477,7 @@ const _PA_LARGE = 129
 function _pa_threads_hits()
     code = """
     using Bramble, Polyester
+    include($(_PA_TESTUTILS))
     const HITS = Ref(0)
     @eval Bramble @noinline function _mf_run_bands!(::CpuThreaded, s, a, plan, nbands::Int,
             walk = nothing)
