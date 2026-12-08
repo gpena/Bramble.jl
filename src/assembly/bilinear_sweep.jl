@@ -226,7 +226,7 @@ two of them however wide the stencil is. Point colouring strides every axis and 
 grid too short to band (a small grid, or a stencil reaching most of the last axis) is point
 coloured, which has no width requirement.
 """
-function _sweep_coloured!(policy, point::P, grid_inds, strides) where {P}
+function _sweep_coloured!(policy, point::P, grid_inds::CartesianIndices, strides) where {P}
     inds = grid_inds.indices
     D = length(strides)
     ax = inds[D]
