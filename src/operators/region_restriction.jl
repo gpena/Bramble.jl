@@ -132,7 +132,6 @@ end
 # the operand's type (`_reaches_probed`), so the branch folds away at compile time. A chain
 # broken by any other node (a shift, a sum, a difference) is not followed.
 const _ProbedRestriction{D} = RegionRestriction{D, <:Any, <:Any, <:Tuple}
-const _ChainLink{D} = Union{_ProbedRestriction{D}, OperatorScale{D}, GridFunctionScale{D}}
 
 # Whether `op` reaches a probed restriction through scales and probed restrictions only.
 @inline _reaches_probed(::_ProbedRestriction) = true
@@ -170,19 +169,10 @@ end
     return (scale_stencil(s, _scale_value(op, lin_idx)), outside)
 end
 
-# A scale over a link of a chain: the `Ref` method only resolves the ambiguity with
-# `local_stencil(::OperatorScale{D, <:Base.RefValue})` (assembly/stencil_eval.jl).
+# A scale, over a chain link or not: `_chain_stencil` scales the inner stencil by
+# `_scale_value`, which reads a `Ref` or a grid function per point.
 @inline local_stencil(
-    op::OperatorScale{D, <:Any, <:_ChainLink{D}}, space, I::CartesianIndex{D}, markers,
-    lin_idx::Int
-) where {D} = _chain_stencil(op, space, I, markers, lin_idx)
-@inline local_stencil(
-    op::OperatorScale{D, <:Base.RefValue, <:_ChainLink{D}}, space, I::CartesianIndex{D},
-    markers, lin_idx::Int
-) where {D} = _chain_stencil(op, space, I, markers, lin_idx)
-@inline local_stencil(
-    op::GridFunctionScale{D, <:Any, <:_ChainLink{D}}, space, I::CartesianIndex{D},
-    markers, lin_idx::Int
+    op::_Scale, space, I::CartesianIndex{D}, markers, lin_idx::Int
 ) where {D} = _chain_stencil(op, space, I, markers, lin_idx)
 
 # With no table a tuple region is still a union (see `_is_marked`): it holds the whole grid
