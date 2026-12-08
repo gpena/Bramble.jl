@@ -13,14 +13,16 @@
 module TestUtils
 
 using Test
-using SparseArrays: SparseMatrixCSC, nonzeros, spdiagm
+using LinearAlgebra: kron, norm
+using SparseArrays: SparseMatrixCSC, nonzeros, spdiagm, spzeros
 using DifferentiationInterface: AutoForwardDiff, derivative
 using ForwardDiff
 using Printf: @sprintf
 using Random: Random, Xoshiro
 import Bramble
-using Bramble: ×, Rₕ, Serial, VectorElement, backend, box, change_points!, components, domain, element, form,
-               gridspace, inner₊, innerₕ, interval, iterative_refinement!, mesh, npoints, space, ∇ₕ
+using Bramble: ×, Rₕ, Rₕ!, Serial, VectorElement, assemble, backend, box, change_points!, components, domain,
+               element, form, gridspace, inner₊, innerₕ, interval, iterative_refinement!, mesh, npoints, space,
+               ∇ₕ
 using Bramble: indices, point
 
 # The test group, read once here rather than in each entry point, so that a subsystem's own
@@ -1042,10 +1044,11 @@ _tri(m) = spdiagm(0 => fill(4.0, m), 1 => fill(-1.0, m - 1), -1 => fill(-1.0, m 
 # `assemble` and `allocate_system_matrix` infer a union that includes a dense `Matrix`, which
 # has no `nonzeros`; the matrices filled here are always `SparseMatrixCSC`, so the assertion
 # narrows the type for JET.
-function _fillnz!(A, v)
+function refill_nonzeros!(A, v)
     @assert A isa SparseMatrixCSC
     return fill!(nonzeros(A), v)
 end
+const _fillnz! = refill_nonzeros!
 
 # A grid function with standard normal entries, from the global RNG.
 _random_element(Wₕ) = (uₕ = element(Wₕ); parent(uₕ) .= Random.randn(length(parent(uₕ))); uₕ)
@@ -1259,18 +1262,22 @@ function _mg_transfer_meshes(bk = backend())
 end
 
 # Uniform points jittered by up to ±0.3h along each axis: non-uniform everywhere, with
-# bounded cell aspect ratio.
-function _mg_jitter_mesh(D, n; bk = backend(), seed = MG_SEED)
+# bounded cell aspect ratio. `markers` are the pairs `domain` takes after the box, or a
+# function of the box that returns them. In 1D `change_points!` takes the vector, not a tuple
+# of one.
+function _mg_jitter_mesh(D, n; bk = backend(), seed = MG_SEED, markers = ())
     rng = Xoshiro(seed)
-    Ω = mesh(domain(reduce(×, ntuple(_ -> interval(0.0, 1.0), D))), ntuple(_ -> n, D),
-        ntuple(_ -> true, D); backend = bk)
+    X = reduce(×, ntuple(_ -> interval(0.0, 1.0), D))
+    pairs = markers isa Function ? markers(X) : markers
+    Ω = mesh(domain(X, pairs...), D == 1 ? n : ntuple(_ -> n, D),
+        D == 1 ? true : ntuple(_ -> true, D); backend = bk)
     h = 1 / (n - 1)
     function pts()
         x = collect(range(0.0, 1.0; length = n)) .+ 0.3h .* (2 .* rand(rng, n) .- 1)
         x[1], x[end] = 0.0, 1.0
         return sort!(x)
     end
-    change_points!(Ω, ntuple(_ -> pts(), D))
+    change_points!(Ω, D == 1 ? pts() : ntuple(_ -> pts(), D))
     return Ω
 end
 
@@ -1556,18 +1563,20 @@ function random_mesh(ns::NTuple{D, Int}; seed = 11, lengths = ntuple(_ -> 1.0, D
 end
 
 """
-    seeded_mesh(ns; seed, T = Float64)
+    seeded_mesh(ns; seed, T = Float64, uniform = false, lengths = ones, policy = Serial())
 
-A random non-uniform mesh of `ns` points per axis on the unit cube, with intervals of type
-`T` and `backend(T)`. It seeds the global RNG with `seed` and draws from it, so what a test
-draws next from the global stream is fixed too. `random_mesh` draws from the package RNG.
+A random mesh of `ns` points per axis on the box `[0, lengths[d]]ᴰ` (the unit cube by
+default), with intervals of type `T` and `backend(T; policy)`. `uniform` is a Bool or one
+Bool per axis; the default is non-uniform. It seeds the global RNG with `seed` once and draws
+from it, so what a test draws next from the global stream is fixed too. `random_mesh` draws
+from the package RNG.
 """
-function seeded_mesh(ns::NTuple{D, Int}; seed, T = Float64) where {D}
+function seeded_mesh(ns::NTuple{D, Int}; seed, T = Float64, uniform = false,
+        lengths = ntuple(_ -> 1, D), policy = Serial()) where {D}
     Random.seed!(seed)
-    I = interval(zero(T), one(T))
-    Ω = D == 1 ? domain(I) : domain(foldl(×, ntuple(_ -> I, D)))
-    return mesh(Ω, D == 1 ? ns[1] : ns, D == 1 ? false : ntuple(_ -> false, D);
-        backend = backend(T))
+    Ω = domain(foldl(×, ntuple(d -> interval(zero(T), T(lengths[d])), D)))
+    unif = uniform isa Bool ? ntuple(_ -> uniform, D) : uniform
+    return mesh(Ω, D == 1 ? ns[1] : ns, D == 1 ? only(unif) : unif; backend = backend(T; policy = policy))
 end
 
 # The ends of axis `d` an accumulating difference leaves alone: the slice a one-sided
@@ -1662,7 +1671,7 @@ _sin_x1(x) = sin(x[1])
 # that fills the pipe does not block. On expiry the child gets SIGKILL (the stuck one ignored
 # SIGTERM, and a test child has nothing to clean up) and the call returns once it is reaped,
 # with the output printed so far.
-function child_output(cmd::Cmd; timeout::Real)
+function child_output(cmd::Base.AbstractCmd; timeout::Real)
     proc = open(cmd, "r")
     pid = getpid(proc)
     buf = IOBuffer()
@@ -1707,6 +1716,221 @@ function drop_warnings(pattern::Regex)
     previous = Base.CoreLogging.global_logger()
     Base.CoreLogging.global_logger(_DropWarnings(previous, pattern))
     return previous
+end
+
+# --- Helpers the test files used to copy ------------------------------------------------- #
+#
+# Each was defined, verbatim or nearly, in several files (#1324, #1325, #1433). Not exported:
+# a file imports what it uses with `using ..TestUtils: name`.
+
+# The error `f()` throws, or `nothing`. `@noinline` with `f` unspecialised: an inlined `try`
+# that returns a value built after the `catch` miscompiles on some Julia versions
+# (JuliaLang/julia#64996).
+@noinline function thrown(@nospecialize f)
+    try
+        f()
+    catch e
+        return e
+    end
+    return nothing
+end
+
+# Whether `f()` throws an `ArgumentError` whose message holds every needle.
+function refuses(@nospecialize(f), needles...)
+    e = thrown(f)
+    e isa ArgumentError || return false
+    msg = sprint(showerror, e)
+    return all(n -> occursin(n, msg), needles)
+end
+
+# The message of the `ArgumentError` `f()` throws, `"no error"` when it throws nothing and
+# `"wrong error T"` when it throws a `T` that is not one, so a refusal test names its cause.
+@noinline function refusal_message(@nospecialize f)
+    e = thrown(f)
+    e === nothing && return "no error"
+    e isa ArgumentError || return "wrong error $(typeof(e))"
+    return sprint(showerror, e)
+end
+
+# Whether `f()` throws an `ArgumentError` whose message contains `needle`: the stale-operator
+# error by default (gpena/Bramble.jl#442), or a stale space's with its remedy as `needle`.
+@noinline function kron_stale(@nospecialize(f), needle = "KroneckerLinearOperator's factors")
+    try
+        f()
+        return false
+    catch e
+        msg = sprint(showerror, e)
+        return e isa ArgumentError && occursin("change_points!", msg) && occursin(needle, msg)
+    end
+end
+
+# Bytes allocated by a warm call of `f`: two warm-ups, then one measured call. `alloc_test`
+# warms once.
+alloc(f::F) where {F} = (f(); f(); @allocated f())
+
+# The relative error `‖x - ref‖ₚ / max(‖ref‖ₚ, floor)`. Each call site states its norm and its
+# floor, so a floored group and an unfloored one never share a definition: `p = Inf` is
+# `maximum(abs, x - ref)`, and `floor = eps()` or `floatmin(Float64)` guards a zero `ref`.
+relerr(x, ref; p = 2, floor = 0) = norm(x - ref, p) / max(norm(ref, p), floor)
+
+# The datum `f` as given (`t === nothing`) or frozen at `t`, a function of the point.
+datum_at(f, ::Nothing) = f
+datum_at(f::Number, t) = f
+datum_at(f, t) = x -> f(x, t)
+
+# Runs `f()` with the package's mesh RNG seeded, and disarms it again after, throwing or not:
+# a random mesh built inside `f` is the same each time.
+function with_mesh_seed(f::F, seed) where {F}
+    Bramble._seed_mesh1d_rng!(seed)
+    try
+        return f()
+    finally
+        Bramble._unseed_mesh1d_rng!()
+    end
+end
+
+# A 2D mesh on [0, 1] × [0, 2] with the points `x^1.5` along the first axis and their double
+# along the second.
+function graded_mesh_2d(n)
+    Ω = mesh(domain(interval(0.0, 1.0) × interval(0.0, 2.0)), n, (true, true))
+    Bramble.change_points!(Ω, (collect(range(0.0, 1.0; length = n[1])) .^ 1.5,
+        2 .* collect(range(0.0, 1.0; length = n[2])) .^ 1.5))
+    return Ω
+end
+
+# The least-squares slope of `log errs` against `log hs`.
+function loglog_slope(hs, errs)
+    X, Y = log.(hs), log.(errs)
+    X̄, Ȳ = sum(X) / length(X), sum(Y) / length(Y)
+    return sum((X .- X̄) .* (Y .- Ȳ)) / sum(abs2, X .- X̄)
+end
+
+# The geometric mean of `v`.
+gmean(v) = exp(sum(log, v) / length(v))
+
+# The discrete H¹ error over the edges with both ends in the closure Ω̄ (the interior `inn`
+# and the boundary `Γ`, bit vectors over the grid `xs × ys`) and the max error over the
+# interior nodes, of the grid function `uh` against the exact solution `u`, a function of the
+# point. Returns `(h1, max)`.
+function hand_h1_max_errors(u, xs, ys, inn, Γ, uh)
+    nx, ny = length(xs), length(ys)
+    E = reshape(uh, nx, ny) .- [u((x, y)) for x in xs, y in ys]
+    In = reshape(inn, nx, ny)
+    Ω̄ = In .| reshape(Γ, nx, ny)
+    half(z, j) = ((j < length(z) ? z[j + 1] : z[j]) - (j > 1 ? z[j - 1] : z[j])) / 2
+    s = 0.0
+    for l in 1:ny, j in 1:(nx - 1)
+
+        Ω̄[j, l] && Ω̄[j + 1, l] || continue
+        s += half(ys, l) * (E[j + 1, l] - E[j, l])^2 / (xs[j + 1] - xs[j])
+    end
+    for l in 1:(ny - 1), j in 1:nx
+
+        Ω̄[j, l] && Ω̄[j, l + 1] || continue
+        s += half(xs, j) * (E[j, l + 1] - E[j, l])^2 / (ys[l + 1] - ys[l])
+    end
+    return sqrt(s), maximum(abs, E[In])
+end
+
+# A child Julia process running `code` with `args`, under the time limit of `child_output`
+# (the result is its `(; out, exited, pid)`). One thread, no startup file, `project` the
+# active one by default; `env` are the `"VAR" => value` pairs added to the parent's
+# environment. `stderr = devnull` (or a file) redirects the child's standard error; by
+# default it goes to the parent's. `Base.julia_cmd()` keeps the parent's coverage flag.
+function child_julia(code::AbstractString, args...; project = dirname(something(Base.active_project())),
+        env = (), timeout::Real = 600, stderr = nothing)
+    cmd = `$(Base.julia_cmd()) --project=$project --startup-file=no --threads=1 -e $code $args`
+    isempty(env) || (cmd = addenv(cmd, env...))
+    stderr === nothing || (cmd = pipeline(cmd; stderr = stderr))
+    return child_output(cmd; timeout)
+end
+
+# Loads the oracle module `name` (a file `test/ghost/<name>.jl`) into `Main` once and returns
+# it. `Base.include(Main, …)`: the oracle modules must not depend on Bramble or on a test
+# module, and a second load would define a second, unequal copy of every type.
+function load_oracle(name::Symbol)
+    isdefined(Main, name) || Base.include(Main, joinpath(@__DIR__, "ghost", string(name, ".jl")))
+    return Base.invokelatest(getfield, Main, name)
+end
+
+# The Poisson problem `-Δu = src` on `Ωₕ` with Dirichlet data `sol` on the whole boundary,
+# solved on a plain grid space. Returns `(Wₕ, a, l, uₕ)`: the space, its two forms and the
+# solution. It never seeds an RNG: a random `Ωₕ` is built by the caller.
+function poisson_dirichlet(Ωₕ, src, sol)
+    Wₕ = gridspace(Ωₕ)
+    a = form(Wₕ, Wₕ, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
+    l = form(Wₕ, v -> innerₕ(Rₕ(Wₕ, src), v))
+    A, F = assemble(a, l; dirichlet = :boundary => sol)
+    uₕ = element(Wₕ)
+    uₕ .= A \ F
+    return Wₕ, a, l, uₕ
+end
+
+# The coefficient-weighted sum of every leaf's Kronecker products of the form `a`, or
+# `nothing` when some leaf is refused (`Bramble._kron_project`, gpena/Bramble.jl#427).
+function kron_project_sum(a)
+    Ωₕ = mesh(Bramble.trial_space(a))
+    n = Bramble.ndofs(Bramble.trial_space(a))
+    B = spzeros(eltype(assemble(a)), n, n)
+    for (scales, term) in Bramble._kron_leaves(Bramble.resolve_form_ast(a), ())
+        P = Bramble._kron_project(term, Ωₕ)
+        P === nothing && return nothing
+        for (live, factors) in P
+            @assert all(F -> F isa SparseMatrixCSC, factors)
+            B += Bramble._kron_coeff((scales..., live...)) * foldl(kron, reverse(factors))
+        end
+    end
+    return B
+end
+
+# The keywords of the Supposition generators the property tests share, for
+# `Data.Floats{Float64}(; POSITIVE_H_KW...)`: a step size and a field value. Keywords rather
+# than the generators, so that TestUtils loads no Supposition.
+const POSITIVE_H_KW = (; minimum = 0.01, maximum = 10.0, nans = false, infs = false)
+const FIELD_VAL_KW = (; minimum = -100.0, maximum = 100.0, nans = false, infs = false)
+
+# The grid, space and a sample element on `[-1, 4]ᴰ` with four non-uniform points per axis.
+function setup_test_grid(::Val{D}) where {D}
+    # Using tuples indexed by D is a clean way to handle dimension-specific settings
+    npts_options = ((4,), (4, 4), (4, 4, 4))
+    unif_options = ((false,), (false, false), (false, false, false))
+
+    dims = npts_options[D]
+    unif = unif_options[D]
+
+    intervals = ntuple(_ -> interval(-1.0, 4.0), Val(D))
+    Ω = domain(reduce(×, intervals))
+
+    Ωₕ = mesh(Ω, dims, unif)
+    Wₕ = gridspace(Ωₕ)
+    uₕ = element(Wₕ, 1)
+
+    return dims, Wₕ, uₕ
+end
+
+# The index ranges of the points an operator along axis `i` defines: all but the first of
+# axis `i`, every point of the others.
+function valid_interior_range(i::Int, dims::NTuple{D}) where {D}
+    return ntuple(k -> k == i ? (2:dims[k]) : (1:dims[k]), Val(D))
+end
+
+# Compares operator application to explicit matrix-vector multiplication
+function test_operator_matrix_equivalence(op_generator)
+    for D in TEST_DIMS
+        @testset "$(D)D" begin
+            _, W, U = setup_test_grid(Val(D))
+            Rₕ!(U, x -> exp(-sum(x)))
+
+            u₁ₕ = similar(U.data)
+            u₂ₕ = similar(u₁ₕ)
+
+            for op in unique(op_generator(Val(D)))
+                u₁ₕ .= op(U).data
+                u₂ₕ .= op(W) * U.data
+                @test u₁ₕ ≈ u₂ₕ
+            end
+        end
+    end
 end
 
 # The Kronecker construction of the operator matrices, compiled once here for the seven test
