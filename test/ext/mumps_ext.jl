@@ -26,17 +26,8 @@ using MUMPS
 # and the icntl/cntl control options.
 using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system,
                             poisson_solve_contract, refactor_contract,
-                            unsymmetric_refactor_contract, validation_contract
-
-# A `MethodError` that names the offending keyword, not any other failure.
-function throws_unknown_kw(f, kw::Symbol)
-    try
-        f()
-    catch e
-        return e isa MethodError && occursin(string(kw), sprint(showerror, e))
-    end
-    return false
-end
+                            unsymmetric_refactor_contract, validation_contract,
+                            throws_unknown_kw
 
 # The MUMPS instance of a factorization no caller can reach once this returns; built in a
 # function of its own so no frame of the testset roots it.

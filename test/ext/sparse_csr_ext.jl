@@ -44,7 +44,7 @@ end
 # `solve`/`solve_form` closures would still only ever see the CSC systems `poisson_system`
 # builds), so the 1D/2D/3D unified-dispatcher checks it would otherwise cover are written out
 # by hand against CSR-built systems instead.
-using ..ExtSolverContracts: refactor_contract
+using ..ExtSolverContracts: poisson_forms, refactor_contract
 using ..TestUtils: _grid, _sine_source, _unit_cube
 
 const ZERO_BC = :dir => (x -> 0.0)
@@ -66,14 +66,8 @@ function _poisson_pair(dim::Val{D}, n::Integer; source = _sine_source(dim)) wher
     Ωr = _grid(dim, Ωd, n; backend = csr_backend())
     Wc, Wr = gridspace(Ωc), gridspace(Ωr)
 
-    build = (W) -> begin
-        fₕ = Rₕ(W, source)
-        a = form(W, W, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
-        l = form(W, v -> innerₕ(fₕ, v))
-        return a, l
-    end
-    ac, lc = build(Wc)
-    ar, lr = build(Wr)
+    ac, lc = poisson_forms(Wc, source)
+    ar, lr = poisson_forms(Wr, source)
     return (; Wc = Wc, Wr = Wr, ac = ac, lc = lc, ar = ar, lr = lr)
 end
 
