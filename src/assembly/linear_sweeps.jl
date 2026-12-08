@@ -171,5 +171,5 @@ end
 function _assemble_linear_core!(
         b::AbstractVector, space::CompositeGridSpace{N}, ast::AST_TYPE, α = true
 ) where {N, AST_TYPE}
-    return _route_terms!(b, ast, leaf_spaces_offsets(space), α)
+    return _route_terms!(b, ast, _form_leaves(space), α)
 end

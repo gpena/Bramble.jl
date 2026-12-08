@@ -237,6 +237,25 @@ using Bramble:
         @test_throws ArgumentError inner₊((), ())
     end
 
+    @testset "Tuple source against a gradient" begin
+        # A tuple of functions or of numbers on the left pairs entry d with the d-th
+        # difference of the gradient, so it assembles to the directional products added by
+        # hand. Graded 2D mesh, linear form.
+        Ωg = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (6, 7), (false, false))
+        Bramble.change_points!(Ωg, ([0.0, 0.1, 0.35, 0.5, 0.8, 1.0], [0.0, 0.2, 0.25, 0.5, 0.6, 0.9, 1.0]))
+        Wg = gridspace(Ωg)
+        f1 = x -> 1 + x[1] * x[2]
+        f2 = x -> 2 + x[1]^2 + x[2]
+        for (label, src) in (("functions", (f1, f2)), ("numbers", (1.5, -0.75)))
+            @testset "$label" begin
+                a = assemble(form(Wg, v -> inner₊(src, ∇ₕ(v))))
+                b = assemble(form(Wg, v -> inner₊ₓ(src[1], D₋ₓ(v)) + inner₊ᵧ(src[2], D₋ᵧ(v))))
+                @test !iszero(a)
+                @test isapprox(a, b; rtol = 1e-13, atol = 1e-14)
+            end
+        end
+    end
+
     @testset "Scaled gradient infers (#708)" begin
         # `κ * ∇ₕ(u)` is a tuple of differences in different directions, so its entries
         # differ in type; the sum must still infer, with weight `InnerPlus{d}` on term `d`,

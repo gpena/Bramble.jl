@@ -25,12 +25,27 @@ function _pc_indexed(Ωₕ::AbstractMeshType, idx_tup)
 end
 
 # One full pass over the mesh interface: construction, queries, iteration and display
-# (mutation is `_pc_mesh_mutation`).
-function _pc_mesh_session(Ω, npts, unif, be, label::Symbol)
-    Ωₕ = mesh(Ω, npts, unif; backend = be)
-
+# (mutation is `_pc_mesh_mutation`). One method per dimension, so the mesh type and the
+# index tuple of the `_pc_indexed` calls stay correlated; `_pc_mesh_queries` takes the rest.
+function _pc_mesh_session(Ω::Domain{<:CartesianProduct{1}}, npts::Int, unif::Bool, be::Backend, label::Symbol)
+    Ωₕ = mesh(Ω, npts, unif; backend = be)::Mesh1D
     idx = first(indices(Ωₕ))
     _pc_indexed(Ωₕ, Tuple(idx))
+    _pc_indexed(_walk_mesh(Ωₕ), Tuple(idx))
+    return _pc_mesh_queries(Ωₕ, idx, label)
+end
+
+function _pc_mesh_session(
+        Ω::Domain{<:CartesianProduct{2}}, npts::NTuple{2, Int}, unif::NTuple{2, Bool}, be::Backend, label::Symbol
+)
+    Ωₕ = mesh(Ω, npts, unif; backend = be)::MeshnD{2}
+    idx = first(indices(Ωₕ))
+    _pc_indexed(Ωₕ, Tuple(idx))
+    _pc_indexed(_walk_mesh(Ωₕ), Tuple(idx))
+    return _pc_mesh_queries(Ωₕ, idx, label)
+end
+
+function _pc_mesh_queries(Ωₕ::AbstractMeshType{D}, idx::CartesianIndex{D}, label::Symbol) where {D}
     point(Ωₕ, idx)
     spacing(Ωₕ, idx)
     forward_spacing(Ωₕ, idx)
@@ -67,7 +82,6 @@ function _pc_mesh_session(Ω, npts, unif, be, label::Symbol)
     # The immutable state the assembly walk reads (gpena/Bramble.jl#437), and the same
     # queries through it.
     s = _walk_mesh(Ωₕ)
-    _pc_indexed(s, Tuple(idx))
     points(s)
     spacings(s)
     half_spacings(s)
@@ -100,8 +114,12 @@ function _pc_mesh_session(Ω, npts, unif, be, label::Symbol)
     return Ωₕ
 end
 
-# Mesh mutation is a separate pass so the queries above stay on a pristine mesh.
-function _pc_mesh_mutation(Ωₕ::AbstractMeshType, dm)
+# Mesh mutation is a separate pass so the queries above stay on a pristine mesh. One method
+# per mesh kind with the same body, so `Ωₕ` and `points(Ωₕ)` stay correlated: a 1D mesh
+# takes a vector of points, an nD mesh a tuple.
+function _pc_mesh_mutation(
+        Ωₕ::Mesh1D{<:Backend, <:CartesianIndices{1}, <:AbstractVector, Float64}, dm::DomainMarkers
+)
     # The one-argument path is for a mesh with no custom labels to begin with; every
     # `Ωₕ` reaching this function carries `dm`'s own, so calling it directly would throw
     # (correctly) rather than drop them on precompilation. Rebuild the mesh from scratch
@@ -109,11 +127,28 @@ function _pc_mesh_mutation(Ωₕ::AbstractMeshType, dm)
     # uniformity: `mesh(X::CartesianProduct, ...)` provisions only the default
     # `:boundary`/`:interior` markers, so this exercises the intended no-custom-labels
     # case; the two-argument call right below already exercises the marked-mesh path.
-    D = dim(Ωₕ)
     bare = mesh(
         set(Ωₕ),
         npoints(Ωₕ, Tuple),
-        ntuple(i -> is_uniform(Ωₕ(i)), D);
+        ntuple(i -> is_uniform(Ωₕ(i)), Val(1));
+        backend = backend(Ωₕ)
+    )
+    iterative_refinement!(bare)
+    iterative_refinement!(deepcopy(Ωₕ), dm)
+    pts = points(Ωₕ)
+    change_points!(deepcopy(bare), points(bare))
+    change_points!(deepcopy(Ωₕ), dm, pts)
+    markers!(deepcopy(Ωₕ), copy(markers(Ωₕ)))
+    return nothing
+end
+
+function _pc_mesh_mutation(
+        Ωₕ::MeshnD{2, <:Backend, <:CartesianIndices{2}, <:Tuple, Float64}, dm::DomainMarkers
+)
+    bare = mesh(
+        set(Ωₕ),
+        npoints(Ωₕ, Tuple),
+        ntuple(i -> is_uniform(Ωₕ(i)), Val(2));
         backend = backend(Ωₕ)
     )
     iterative_refinement!(bare)

@@ -261,10 +261,10 @@ end
     _dot_masked(::GpuPolicy, u, w::SeparableWeights, v, mask::MarkedIndicesUnion) -> Number
 
 The multi-marker counterpart: `mask` is walked once, on the host, into a plain `BitVector`,
-then handled exactly as the `BitVector` method above.
+then passed to the `BitVector` method above.
 """
 @noinline function _dot_masked(
-        ::GpuPolicy, u::AbstractVector, w::SeparableWeights{D},
+        policy::GpuPolicy, u::AbstractVector, w::SeparableWeights{D},
         v::AbstractVector, mask::MarkedIndicesUnion
 ) where {D}
     n = length(w)
@@ -274,11 +274,7 @@ then handled exactly as the `BitVector` method above.
     @inbounds for i in mask
         hostmask[i] = true
     end
-    dims = w.dims
-    wfull = _separable_weights_full(w)
-    md = similar(u, Bool)
-    copyto!(md, Vector{Bool}(hostmask))
-    return sum(conj.(reshape(u, dims)) .* reshape(v, dims) .* wfull .* reshape(md, dims))
+    return _dot_masked(policy, u, w, v, hostmask)
 end
 
 @noinline function _throw_dot_dim_error(lu::Integer, lv::Integer, lw::Integer)

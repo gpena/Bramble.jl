@@ -109,6 +109,13 @@ function GhostGridSpace(P::ScalarGridSpace, E::AbstractMatrix, d::AbstractVector
         _dofs_are_grid_function(G, Et, d, td), nothing, physical)
 end
 
+# `G` with its rows and its trial polygon swapped, every other field kept: `polygon_spaces`
+# builds one closure and gives its trial and test spaces their own rows.
+function _with_rows(G::GhostGridSpace, rows::_RowsDirichlet, polygon)
+    return GhostGridSpace(G.padded, G.E, G.d, G.Et, rows, G.td, G.gu, G.grid_function,
+        polygon, G.physical)
+end
+
 # The plain space of the physical mesh of `G`, for a space built without the weights
 # `_ghost_spaces` computes.
 function _physical_space(G::GhostMesh)
@@ -370,7 +377,7 @@ end
 # The element type of the affine part of a closure on a space of element type `T` whose
 # relations' data have type `S`: real data keep the space's precision, complex
 # data its complex type, and any other type, such as a `ForwardDiff.Dual`, widens it.
-@inline _closure_data_eltype(::Type{T}, ::Type{S}) where {T, S} = promote_type(T, S)
+@inline _closure_data_eltype(::Type{T}, ::Type{S}) where {T, S} = promote_type(T, S)::Type
 @inline _closure_data_eltype(::Type{T}, ::Type{<:Union{AbstractFloat, Integer}}) where {T} = T
 @inline function _closure_data_eltype(::Type{T},
         ::Type{<:Complex{<:Union{AbstractFloat, Integer}}}) where {T}
@@ -496,7 +503,7 @@ const _GhostCompositeSpace = CompositeGridSpace{<:Any,
 @inline dim(::Type{<:GhostGridSpace{D}}) where {D} = D
 @inline eltype(::GhostGridSpace{D, T}) where {D, T} = T
 @inline eltype(::Type{<:GhostGridSpace{D, T}}) where {D, T} = T
-@inline ndofs(Wₕ::GhostGridSpace) = size(Wₕ.E, 2)
+@inline ndofs(Wₕ::GhostGridSpace) = size(Wₕ.E, 2)::Int
 
 function Base.show(io::IO, Wₕ::GhostGridSpace{D, T}) where {D, T}
     print(io, "GhostGridSpace{$(D)D, $T, ", ndofs(Wₕ), " dofs}")

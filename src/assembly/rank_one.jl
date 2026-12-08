@@ -246,9 +246,9 @@ end
 # linear path assembles its vector.
 _as_test(::TrialFunction{D, N}) where {D, N} = TestFunction{D, N}()
 _as_test(::IndexedTrialFunction{D, C}) where {D, C} = IndexedTestFunction{D, C}()
-function _as_test(op::LinearProduct{D, W, L}) where {D, W, L}
+function _as_test(op::LinearProduct{D, W}) where {D, W}
     r = _as_test(op.right_op)
-    return LinearProduct{D, W, L, typeof(r)}(op.inner, op.left_op, r)
+    return LinearProduct{D, W}(op.inner, op.left_op, r)
 end
 _as_test(op::OperatorAdd) = OperatorAdd(_as_test(op.left_op), _as_test(op.right_op))
 _as_test(op::UnaryWrapper) = _rewrap_inner(op, _as_test(op.inner_op))

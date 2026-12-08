@@ -674,7 +674,7 @@ end
     # whose recorded positions come out as a constant per-tap stride, which
     # `_try_diagonal_segment` repackages so `DiagonalReplaySink` can walk the interior
     # by arithmetic instead of reading a position list. The entry loops both replay shapes share
-    # (`_visit_entries`/`_visit_entries_unguarded`, form/bilinear_traversal.jl).
+    # (`_stencil_entries`, assembly/bilinear_traversal.jl).
     #
     # The assertion on `is_diagonal` is what makes this test about that path rather
     # than a fourth copy of the flat one: a stencil-margin or peeling change that

@@ -67,7 +67,7 @@ node's reach and its stencil cannot disagree -- they used to be spelled out twic
     # The corner rule of a ghost mesh (`_needs_onesided`, ghost_stencil_rules.jl); `false`
     # off a ghost mesh.
     _needs_onesided(op, mesh(space), I) &&
-        return @noinline _onesided_mixed(op, space, I, markers, lin_idx)
+        return @noinline _onesided_mixed(op, space, I, markers)
     return _tapped_stencil(op, space, I, markers, lin_idx)
 end
 
@@ -412,27 +412,6 @@ end
 
 @noinline _split_long_summands(ts::Tuple) = (ntuple(k -> ts[k], Val(_INLINED_ENTRIES)),
     ntuple(k -> ts[k + _INLINED_ENTRIES], Val(length(ts) - _INLINED_ENTRIES)))
-
-@inline function local_stencil(
-        op::OperatorScale, space, I::CartesianIndex{D}, markers, lin_idx::Int
-) where {D}
-    inner = local_stencil(op.inner_op, space, I, markers, lin_idx)
-    return scale_stencil(inner, op.scalar)
-end
-
-@inline function local_stencil(
-        op::OperatorScale{D, <:Base.RefValue}, space, I::CartesianIndex{D}, markers, lin_idx::Int
-) where {D}
-    inner = local_stencil(op.inner_op, space, I, markers, lin_idx)
-    return scale_stencil(inner, op.scalar[])
-end
-
-@inline function local_stencil(
-        op::GridFunctionScale, space, I::CartesianIndex{D}, markers, lin_idx::Int
-) where {D}
-    inner = local_stencil(op.inner_op, space, I, markers, lin_idx)
-    return scale_stencil(inner, _grid_function_value(op.grid_function, lin_idx))
-end
 
 @inline local_stencil(
     op::IdentityOperator{D}, space, I::CartesianIndex{D}, markers, lin_idx::Int

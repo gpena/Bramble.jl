@@ -434,16 +434,20 @@ end
 
 @doc (@doc curlₕ)
 function curlₕ!(vₕ, uₕ)
-    _check_dest_grid(vₕ, first(_field_components(uₕ)))
-    _check_dest_alias(vₕ, _field_components(uₕ))
-    return _curl!(vₕ, uₕ, Backward(), "curlₕ!")
+    return _curl_entry!(vₕ, uₕ, Backward(), "curlₕ!")
 end
 
 @doc (@doc curl₊ₕ)
 function curl₊ₕ!(vₕ, uₕ)
+    return _curl_entry!(vₕ, uₕ, Forward(), "curl₊ₕ!")
+end
+
+# The checks every `curl*!` runs before it writes, then the curl itself. `op` is the public
+# bang name, so an arity error names the function the caller reached.
+function _curl_entry!(vₕ, uₕ, dir, op::String)
     _check_dest_grid(vₕ, first(_field_components(uₕ)))
     _check_dest_alias(vₕ, _field_components(uₕ))
-    return _curl!(vₕ, uₕ, Forward(), "curl₊ₕ!")
+    return _curl!(vₕ, uₕ, dir, op)
 end
 
 function _curl!(vₕ::VectorElement, uₕ, dir, op::String)

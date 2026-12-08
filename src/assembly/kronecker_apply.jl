@@ -11,10 +11,11 @@
 @inline _kron_scalar(::Type{T}, c::AbstractFloat) where {T <: AbstractFloat} = convert(T, c)
 @inline _kron_scalar(::Type, c) = c
 
-@noinline function _throw_kron_dimmismatch(K::KroneckerLinearOperator, x, y)
+# Shared by the Kronecker and matrix-free operators; `what` names the operator in the message.
+@noinline function _throw_mul_dimmismatch(what::AbstractString, op, x, y)
     throw(
         DimensionMismatch(
-        "KroneckerLinearOperator of size $(size(K)) cannot multiply a vector of length " *
+        "$what of size $(size(op)) cannot multiply a vector of length " *
         "$(length(x)) into one of length $(length(y))",
     ),
     )
@@ -43,7 +44,7 @@ function mul!(
     _kron_check_fresh(K)
     Base.require_one_based_indexing(y, x)
     n = K.n
-    (length(x) == n && length(y) == n) || _throw_kron_dimmismatch(K, x, y)
+    (length(x) == n && length(y) == n) || _throw_mul_dimmismatch("KroneckerLinearOperator", K, x, y)
     return _kron_apply!(locality(typeof(y)), y, K, x, α, β)
 end
 
@@ -152,7 +153,7 @@ function SparseArrays.SparseMatrixCSC(K::KroneckerLinearOperator{T}) where {T}
     for term in K.terms
         c = _kron_coeff(T, term.scales)
         Aterm = foldl(kron, reverse(map(_kron_as_sparse, term.factors)))
-        i, j, v = SparseArrays.findnz(Aterm)
+        i, j, v = SparseArrays.findnz(Aterm::SparseMatrixCSC)
         append!(I, i)
         append!(J, j)
         append!(V, c .* v)

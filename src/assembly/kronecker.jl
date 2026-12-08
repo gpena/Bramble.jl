@@ -368,7 +368,7 @@ end
 # stale-weights error `assemble(a)` throws for them, before any factor is built.
 function _kron_check_spaces(a::BilinearForm)
     for W in (trial_space(a), test_space(a))
-        foreach(l -> weights(first(l)), leaf_spaces_offsets(W))
+        foreach(l -> weights(first(l)), _form_leaves(W))
     end
     return nothing
 end

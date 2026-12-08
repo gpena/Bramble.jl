@@ -40,24 +40,15 @@ Return all boundary facets of a `CartesianIndices` domain or mesh `Ωₕ` as a t
 
 Unlike [`is_boundary_index`](@ref), a length-1 axis is not skipped: its two facets are the whole axis, so each facet covers every point along it.
 """
-@inline function boundary_indices(idxs::CartesianIndices{1})
-    N = length(idxs)
-    return (idxs[1:1], idxs[N:N])
-end
-function boundary_indices(indices::CartesianIndices{2})
-    N, M = size(indices)
-    return (indices[1:1, 1:M], indices[N:N, 1:M], indices[1:N, 1:1], indices[1:N, M:M])
-end
-function boundary_indices(indices::CartesianIndices{3})
-    N, M, K = size(indices)
-    return (
-        indices[1:1, 1:M, 1:K],
-        indices[N:N, 1:M, 1:K],
-        indices[1:N, 1:1, 1:K],
-        indices[1:N, M:M, 1:K],
-        indices[1:N, 1:M, 1:1],
-        indices[1:N, 1:M, K:K]
-    )
+@inline function boundary_indices(idxs::CartesianIndices{D}) where {D}
+    sz = size(idxs)
+    return ntuple(Val(2 * D)) do k
+        axis = (k + 1) >> 1
+        ranges = ntuple(Val(D)) do d
+            d == axis ? (isodd(k) ? (1:1) : (sz[d]:sz[d])) : (1:sz[d])
+        end
+        idxs[ranges...]
+    end
 end
 
 """

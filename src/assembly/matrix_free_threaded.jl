@@ -146,6 +146,8 @@ function _mf_collect!(acc::_MFCollected, offsets, sp)
     return nothing
 end
 
+# The collect branch takes `_unwalk(sp)`, the identity on the plain leaf a collect pass walks:
+# `p.mode` is a run-time value, so inference keeps the branch live in a band pass on a cut leaf.
 @inline function _mf_visit!(p::_MFPass, s, term::TERM, sp, ro::Int, co::Int) where {TERM}
     if _has_test_interp(term)
         p.mode == _MF_SERIAL && visit_bilinear_stencil(s, term, sp, ro, co)
@@ -153,7 +155,7 @@ end
     elseif p.mode == _MF_BAND
         _mf_visit_band!(p, s, term, sp, ro, co)
     elseif p.mode == _MF_COLLECT
-        _mf_collect!(p.acc, stencil_offsets(term), sp)
+        _mf_collect!(p.acc, stencil_offsets(term), _unwalk(sp))
     end
     return nothing
 end
@@ -167,7 +169,7 @@ end
     elseif p.mode == _MF_BAND
         _mf_visit_band!(p, s, p1, sp, ro, co)
     elseif p.mode == _MF_COLLECT
-        _mf_collect!(p.acc, union(stencil_offsets(p1), stencil_offsets(p2)), sp)
+        _mf_collect!(p.acc, union(stencil_offsets(p1), stencil_offsets(p2)), _unwalk(sp))
     end
     return nothing
 end
@@ -404,7 +406,7 @@ function _mf_host_bind(op::OperatorAdd{D}, trs, tes) where {D}
     left, right = _mf_host_bind(op.left_op, trs, tes), _mf_host_bind(op.right_op, trs, tes)
     return OperatorAdd{D, typeof(left), typeof(right)}(left, right)
 end
-_mf_host_bind(term, trs, tes) = first(_bind_walk(term, _walked_leaf(term, trs, tes)))
+_mf_host_bind(term, trs, tes) = first(_bind_walk(term, _summand_leaf(term, trs, tes)))
 
 # A region `_mf_host_ast` bound on the host: its marker ids, in a type nothing else makes,
 # so a walk entry tells it from a bare id. `restrict_to(1, u)` is refused at construction,

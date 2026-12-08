@@ -285,15 +285,15 @@ end
     return @inbounds Array(view(pts, i:i))[1]
 end
 
-# `points` on a 1D mesh reached through the `MeshnD{D}` ntuple wrapper (`@generate_mesh_ntuple_func
-# points` in `mesh/meshnd.jl`) comes back as a 1-tuple, `(points(Ωₕ(1)),)`, rather than the bare
+# `points` on a 1D mesh reached through the `MeshnD{D}` ntuple method (`points(::_MeshnDLike{D})`
+# in `mesh/meshnd.jl`) comes back as a 1-tuple, `(points(Ωₕ(1)),)`, rather than the bare
 # vector `points(::Mesh1D)` returns directly -- the two shapes JET's union split on `points(Ωₕ)`
 # flags for `AbstractMeshType{1}`. Both name the same single coordinate vector, so unwrap and
 # re-dispatch instead of duplicating the `Array`/`AbstractVector` cases above.
 @inline _probe_point_value(pts::Tuple, Ωₕ, idx) = _probe_point_value(only(pts), Ωₕ, idx)
 
 # `MeshnD` (`D >= 2`): `point(Ωₕ, idx)` (src/mesh/meshnd.jl) combines each axis's own
-# scalar read via `@generate_mesh_ntuple_func_with_idx point`, one `getindex` per axis on
+# scalar read via the ntuple method `point(::_MeshnDLike{D}, idx)`, one `getindex` per axis on
 # that axis's own coordinate vector -- the identical failure the method above fixes for a
 # 1D mesh. Rather than a second array-copy implementation, this probes each submesh (a
 # `Mesh1D`, so `Ωₕ(d)` reaches the very method above) with its own share of `idx`. Coexists

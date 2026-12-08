@@ -104,7 +104,7 @@ module BramblePolyesterExt
 
 using Bramble
 using Bramble: MarkedIndicesUnion, SeparableWeights, _throw_dot_dim_error,
-               _mask_word, _mask_nwords, _mask_length,
+               _mask_word, _mask_bit, _mask_nwords, _mask_length,
                _write_components!, _band_range, _scatter_linear_point!,
                CpuPolyester, _ReplayTarget, _ActionTarget, _replay_point!,
                _broadcast_band!, _kron_line_init!,

@@ -387,9 +387,13 @@ Base.@constprop :aggressive function _bilinear_form(Wₕ, Vₕ, raw_ast)
     _check_space_components(ast, Wₕ, trial_component_or_nothing, "trial")
     _check_space_components(ast, Vₕ, test_component_or_nothing, "test")
     _check_form_meshes(ast, Wₕ, Vₕ)  # form_checks.jl (gpena/Bramble.jl#629, #685)
-    return BilinearForm{D, typeof(Wₕ), typeof(Vₕ), typeof(ast)}(
-        Wₕ, Vₕ, ast, _AssemblyCache{D}(ast)
-    )
+    return _new_bilinear_form(Val(D), Wₕ, Vₕ, ast)
+end
+
+# Function barrier: `AST` is bound by dispatch, so a union-typed `ast` (an unfolded ghost
+# flag in a facet weight) cannot decorrelate from `typeof(ast)` (gpena/Bramble.jl#1365).
+function _new_bilinear_form(::Val{D}, Wₕ::W, Vₕ::V, ast::AST) where {D, W, V, AST}
+    return BilinearForm{D, W, V, AST}(Wₕ, Vₕ, ast, _AssemblyCache{D}(ast))
 end
 
 # A non-composite side has one component, so a term re-indexing its leaf past it

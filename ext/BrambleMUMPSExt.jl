@@ -88,7 +88,6 @@ for T in (:ConcreteMUMPSFactorization,)
 end
 
 _mumps_val_type(::Type{T}) where {T <: Union{Float32, Float64, ComplexF32, ComplexF64}} = T
-_mumps_val_type(::Type{<:Integer}) = Float64
 _mumps_val_type(::Type{<:Real}) = Float64
 _mumps_val_type(::Type{<:Complex}) = ComplexF64
 

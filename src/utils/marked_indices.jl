@@ -103,6 +103,14 @@ end
 @inline _mask_word(mask::BitVector, w::Int) = @inbounds mask.chunks[w]
 @inline _mask_word(mask::MarkedIndicesUnion, w::Int) = _mask_word(mask.chunks, w)
 
+# One-based bit test of index `i` against any of those masks. `MarkedIndicesUnion` has no
+# `getindex` by design (see its docstring), so this also spares collecting it into an
+# indexable mask, which would allocate on every call.
+@inline function _mask_bit(mask, i::Int)
+    word = _mask_word(mask, ((i - 1) >> 6) + 1)
+    return ((word >> ((i - 1) & 63)) & 0x1) != 0
+end
+
 @inline _mask_nwords(mask::BitVector) = length(mask.chunks)
 @inline _mask_nwords(mask::MarkedIndicesUnion) = length(mask.chunks[1])
 

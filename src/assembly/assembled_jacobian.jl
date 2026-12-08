@@ -93,14 +93,14 @@ _jf_coefficient(k::Int, x) = _throw_jf_declaration(k, x)
 # reached, and one refill per `GridFunctionScale` reading one of them. Build-time only:
 # `refills` is a `Vector{Any}` because each refill has its own type, and `jacobian_form`
 # turns it into a `Tuple` before anything runs it.
-struct _JFWalk{C, S}
+struct _JFWalk{C <: Tuple, S}
     coefficients::C
     space::S
     reached::Vector{Bool}
     refills::Vector{Any}
 end
 
-_registered(x, coefficients) = findfirst(c -> c.values === x, coefficients)
+_registered(x, coefficients::Tuple) = findfirst(c -> c.values === x, coefficients)
 
 # --- Whether a value holds a declared coefficient -------------------------------------- #
 

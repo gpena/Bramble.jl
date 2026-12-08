@@ -275,7 +275,7 @@ end
 # With `sources = (w, order)` it also returns `L`, `d = L g` for the sources `g` of
 # `_time_data`: column `k` of `L` is the solve for `b = w[k] e_k`, column `m + q` the solve
 # for `b = −R[:, p]` plus the 1 at `p = order[q]`; otherwise `L` is `nothing`.
-function _relation_closure(G::GhostMesh, R::SparseMatrixCSC, b, ghosts, keep,
+function _relation_closure(G::GhostMesh, R::SparseMatrixCSC, b::AbstractVector, ghosts::AbstractVector, keep,
         fixed::BitVector, g::AbstractVector, sources = nothing)
     plin = LinearIndices(npoints(G, Tuple))
     gpts = Int[plin[_ghost_point(G, k)] for k in ghosts]
@@ -290,7 +290,7 @@ end
 # normal derivative it does not read), so only each block as a whole must be nonsingular.
 # A scalar space's row must read its own ghost.
 function _relation_closure(gpts::Vector{Int}, names::Vector{Symbol}, R::SparseMatrixCSC,
-        b, keep, fixed::BitVector, g::AbstractVector, sources = nothing;
+        b::AbstractVector, keep, fixed::BitVector, g::AbstractVector, sources = nothing;
         comps::Union{Nothing, Vector{Int}} = nothing)
     Npad = size(R, 2)
     m, n = length(gpts), length(keep)

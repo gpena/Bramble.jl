@@ -343,7 +343,7 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
             # (gpena/Bramble.jl#249). Both used to raise `EnzymeNoTypeError`: the assembly
             # traversal read a stencil entry's offsets and its weight out of the same mixed
             # `Int`/`Float64` tuple, which Enzyme cannot type in a function reading both
-            # halves that is not inlined into the differentiated one. `_visit_entries`
+            # halves that is not inlined into the differentiated one. `_stencil_entries`
             # (form/bilinear_traversal.jl) reads them from `entry_offsets`/`entry_weights`
             # instead. A 1D stiffness term is *not* a regression test for this: it is small
             # enough that the guarded walk it selects compiled either way -- the failures
