@@ -5,8 +5,9 @@ against tip, for the v4.4.1 cleanups (#1362, #1365, #1074, #1076, #1322). Hot pa
 bilinear assembly (S1.1, S1.2), the bilinear traversal (S4.1), the stencil `_Scale` (S4.2),
 `_mask_bit` and the Polyester extensions (S5.3), `_locate_search` (S6.1).
 
-Bitwise, counts and the census are not identical. The timings are neutral except for rows
-that are consistently faster. Section "Verdicts" lists what needs a ruling.
+Bitwise results are identical. Counts and the census differ. Timings are neutral except for
+some rows that are consistently faster or slower. Section "Verdicts" lists what needs a
+ruling.
 
 ## Conditions
 
@@ -109,8 +110,8 @@ Reading:
   equal on both sides in those rows.
 - The first run (old base, old tip, 5 base launches, partly rebased) showed 11 slower rows
   and none of the eight above. No row was slower out of spread in both runs, so the
-  slowdowns look like placement noise (#949), not code. That is evidence, not proof: no
-  bisect was done.
+  slowdowns look like placement noise (#949), not code. No bisect was done, so this is
+  not proven.
 - Two slower rows stand out for a ruling. `reaction! 1001² one label` Serial went
   4.06 to 5.45 ms in this run (the first run showed it flipped to a smaller ratio, and all
   four policies sit at 1.18 to 1.35 here); it points at the S5 reaction work. `polygon_spaces`
