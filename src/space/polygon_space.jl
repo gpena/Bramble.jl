@@ -129,16 +129,14 @@ function _polygon_spaces(Ωₕ, P::ScalarGridSpace{2, T}, physical, label::Symbo
         _closure_data(be, _closure_data_eltype(S, eltype(d)), d), nothing, physical)
     rows = _RowsDirichlet(false, U0.rows.facets, true, true, ext .& .!extended, extended,
         conflict)
-    U = GhostGridSpace(U0.padded, U0.E, U0.d, U0.Et, rows, U0.td, U0.gu, U0.grid_function,
-        _PolygonTrial(keep), U0.physical)
+    U = _with_rows(U0, rows, _PolygonTrial(keep))
 
     Ev = sparse(keep, 1:length(keep), fill(one(T), length(keep)), N, length(keep))
     V0 = GhostGridSpace(P, _closure_matrix(be, T, Ev), _closure_data(be, T, zeros(T, N)),
         nothing, physical)
     # As a trial side, `V` gives every exterior node 0: the reach guard refuses any read.
     vrows = _RowsDirichlet(false, V0.rows.facets, true, false, ext, falses(N), falses(N))
-    V = GhostGridSpace(V0.padded, V0.E, V0.d, V0.Et, vrows, V0.td, V0.gu, V0.grid_function,
-        nothing, V0.physical)
+    V = _with_rows(V0, vrows, nothing)
     return U, V
 end
 

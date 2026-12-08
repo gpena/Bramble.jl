@@ -109,6 +109,13 @@ function GhostGridSpace(P::ScalarGridSpace, E::AbstractMatrix, d::AbstractVector
         _dofs_are_grid_function(G, Et, d, td), nothing, physical)
 end
 
+# `G` with its rows and its trial polygon swapped, every other field kept: `polygon_spaces`
+# builds one closure and gives its trial and test spaces their own rows.
+function _with_rows(G::GhostGridSpace, rows::_RowsDirichlet, polygon)
+    return GhostGridSpace(G.padded, G.E, G.d, G.Et, rows, G.td, G.gu, G.grid_function,
+        polygon, G.physical)
+end
+
 # The plain space of the physical mesh of `G`, for a space built without the weights
 # `_ghost_spaces` computes.
 function _physical_space(G::GhostMesh)
