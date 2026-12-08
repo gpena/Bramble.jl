@@ -332,3 +332,20 @@ lines = [
     { method = "_require_macos()", text = 'Sys.isapple() || throw(ArgumentError("AppleAccelerate is only supported on macOS (darwin)."))' },
 ]
 reason = "os-specific: runs only off macOS, behind the !Sys.isapple() guard; every coverage leg runs macOS-latest"
+
+[[exempt_function]]
+path = "src/operators/interpolation_node.jl"
+methods = [
+    "_is_source_only(::InterpolationNode)",
+    "_all_interpolated(::_InterpSide, ::LazyOp)",
+    "_all_interpolated(::_InterpSide, ::SourceFunction)",
+    "_all_interpolated(::_InterpSide, ::SourceVector)",
+    "_all_interpolated(::_InterpSide, ::SourceConstant)",
+    "_all_interpolated(::_InterpSide, ::DiracSource)",
+    "_all_interpolated(::TrialSide, ::Union{TestFunction",
+    "_all_interpolated(::TestSide, ::Union{TrialFunction",
+    "_all_interpolated(::_InterpSide, ::LinearProduct)",
+    "_has_interp(::_InterpSide, ::LazyOp)",
+    "_has_interp(::_InterpSide, ::LinearProduct)",
+]
+reason = "uncounted: Julia's line table has no counter for a one-line inlined method returning a constant; the interpolation forms reach each (test/form/interpolation_operator.jl), and test/form/split_file_coverage.jl calls the fallbacks out of line"

@@ -99,14 +99,6 @@ struct ConstrainedCompositeSpace{N, S <: CompositeGridSpace{N}, P <: CompositeGr
     facets::FT
 end
 
-function ConstrainedCompositeSpace(space::CompositeGridSpace{N},
-        padded::CompositeGridSpace{N}, E::SparseMatrixCSC, d::AbstractVector,
-        Et::SparseMatrixCSC, facets::Tuple) where {N}
-    S, P = typeof(space), typeof(padded)
-    return ConstrainedCompositeSpace{N, S, P, typeof(E), typeof(d), typeof(facets)}(
-        space, padded, E, d, Et, facets)
-end
-
 @inline mesh(Vₕ::ConstrainedCompositeSpace) = mesh(Vₕ.padded)
 @inline mesh_type(::Type{<:ConstrainedCompositeSpace{N, S, P}}) where {N, S, P} = mesh_type(P)
 # Its elements are stored as its padded composite's, whose backend it reports.
