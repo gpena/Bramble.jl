@@ -14,6 +14,7 @@ using SparseArrays: sparse, nnz, nonzeros, rowvals, SparseMatrixCSC
 using Random
 using Supposition
 using ..TestUtils: WITH_SLOW_TESTS, TEST_DIMS, @test_allocs, _grid_sample, _graded_mesh
+using ..TestUtils: POSITIVE_H_KW, alloc, alloc_test
 using ..TestUtils: _nonuniform_points, _Const, _x1, _x1_lt_half, _sin_x1
 using Bramble:
                BilinearForm,
@@ -69,6 +70,43 @@ const Hx = Matrix(Diagonal(collect(weights(Wₕ, Innerplus(), 1))))
 const Dx = Matrix(D₋ₓ(Wₕ))
 const Mx = Matrix(Mₓ(Wₕ))
 const Idm = Matrix(1.0I, n, n)
+
+# Two uniform 1D spaces of different sizes: the leaves the asymmetric block tests lay out
+# in reversed order, so a row/column offset mix-up lands on the wrong number.
+const NA1, NA2 = 5, 7
+const WA1 = gridspace(mesh(domain(interval(0.0, 1.0)), NA1, true))   # leaf size NA1
+const WA2 = gridspace(mesh(domain(interval(0.0, 1.0)), NA2, true))   # leaf size NA2
+
+# Bytes of a refill after two warm-up calls.
+_loop_bytes(A, a) = alloc(() -> assemble!(A, a))
+
+# The form AST `f` builds on the space `S`, as `form(S, S, f)` resolves and simplifies it.
+_built(S, f) = Bramble.simplify_ast(Bramble._resolve_surfaces_for_space(
+    resolve_ast(f(Bramble.trial_function(S), Bramble.test_function(S))), S, S))
+
+# A 2D form over `S` that keeps `ast` whole, without the split `form` applies.
+_unsplit(S, ast) = Bramble.BilinearForm{2, typeof(S), typeof(S), typeof(ast)}(
+    S, S, ast, Bramble._AssemblyCache{2}(ast))
+
+# The space, a grid function and a `Ref` the restricted-sum testsets share: the unit box
+# in `D` dimensions with the `:l`, `:r` and `:c` markers on `T`, drawn from the package
+# RNG seeded with 20261017.
+function _restricted_setup(T, D)
+    Iv = interval(zero(T), one(T))
+    Bramble._seed_mesh1d_rng!(20261017)
+    W = try
+        Ω = domain(foldl(×, ntuple(_ -> Iv, D)), :l => :left, :r => :right,
+            :c => _x1_lt_half)
+        gridspace(D == 1 ? mesh(Ω, 11, false; backend = backend(T)) :
+                  mesh(Ω, (7, 9, 5)[1:D], ntuple(_ -> false, D);
+            backend = backend(T)))
+    finally
+        Bramble._unseed_mesh1d_rng!()
+    end
+    g = element(W)
+    g .= 1 .+ (1:length(g)) ./ 7
+    return W, g, Ref(T(0.1))
+end
 
 @testset "Matrix expression equivalence" begin
     @test Matrix(assemble(form(Wₕ, Wₕ, (u, v) -> innerₕ(u, v)))) ≈ H
@@ -195,7 +233,6 @@ end
         k(u, v) = innerₕ(u, v) + inner₊ₓ(D₋ₓ(u), D₋ₓ(v))
         # Assembled on the scalar leaves: trial `Wu`, test `Wv`, the block's own mesh.
         ref(f, Wu, Wv) = Matrix(assemble(form(Wu, Wv, f)))
-        _alloc(A, a) = (assemble!(A, a); @allocated assemble!(A, a))
         terms(op::Bramble.OperatorAdd) = (terms(op.left_op)..., terms(op.right_op)...)
         terms(op) = (op,)
 
@@ -250,7 +287,7 @@ end
                 @test isapprox(mblk(A, i, j), get(want, (i, j), zeros(m, m)); rtol = 1e-6)
             end
             @test any(!iszero, A)
-            @test _alloc(A, a) == 0
+            @test_allocs assemble!(A, a)
         end
     end
 end
@@ -304,9 +341,7 @@ end
     # different: built from leaves of different sizes, in reversed order, so pinning
     # against the wrong space's offsets lands on different rows entirely rather than
     # merely fewer or more of the same ones.
-    n1, n2 = 5, 7
-    W1 = gridspace(mesh(domain(interval(0.0, 1.0)), n1, true))   # leaf size n1
-    W2 = gridspace(mesh(domain(interval(0.0, 1.0)), n2, true))   # leaf size n2
+    n1, n2, W1, W2 = NA1, NA2, WA1, WA2
 
     trial = W1 × W2   # leaf 1 has size n1 (offset 0), leaf 2 size n2 (offset n1)
     test = W2 × W1   # leaf 1 has size n2 (offset 0), leaf 2 size n1 (offset n2)
@@ -511,9 +546,7 @@ end
     # matrix's numbers. Asymmetric leaf sizes and reversed order, as in the test
     # above, so a row/column offset mix-up lands on the wrong number rather than the same
     # one by coincidence.
-    n1, n2 = 5, 7
-    W1 = gridspace(mesh(domain(interval(0.0, 1.0)), n1, true))
-    W2 = gridspace(mesh(domain(interval(0.0, 1.0)), n2, true))
+    n1, n2, W1, W2 = NA1, NA2, WA1, WA2
 
     trial = W1 × W2   # leaf 1 is W1 at offset 0, leaf 2 is W2 at offset n1
     test = W2 × W1    # leaf 1 is W2 at offset 0, leaf 2 is W1 at offset n2
@@ -549,11 +582,8 @@ end
     @testset "Zero allocations" begin
         _named() = blocks(innerₕ(u1(1), v1(2)), trial_leaves, test_leaves)
         _diag() = blocks(innerₕ(u1, v1), trial_leaves, test_leaves)
-        _named()
-        _diag()
-        _bytes(f) = @allocated f()
-        @test _bytes(_named) == 0
-        @test _bytes(_diag) == 0
+        @test_allocs _named()
+        @test_allocs _diag()
     end
 end
 
@@ -670,11 +700,6 @@ end
     # summands into a tuple with a non-concrete element, boxed at every grid point: 864 B
     # on the 1D grid and 6720 B on the 2D one, where the unrestricted form allocated
     # nothing. The refill must also match the two terms assembled apart.
-    function _loop_bytes(A, a)
-        assemble!(A, a)
-        assemble!(A, a)
-        return @allocated assemble!(A, a)
-    end
     # Not specialised on the closure: `form` then compiles inside the clock, as the bounds
     # below expect (the first form's compile is what they were written to catch).
     _form_timed(@nospecialize(args...)) = @timed form(args...)
@@ -995,8 +1020,6 @@ end
     # stays Float32, a Float64 literal stays Float64, an Int past 2^53 converts as
     # `Int * Float64` does): each form keeps the unsplit one's element type and values,
     # and refills with 0 B (9072 B on the Float32 mesh when left mixed).
-    _built(S, f) = Bramble.simplify_ast(Bramble._resolve_surfaces_for_space(
-        resolve_ast(f(Bramble.trial_function(S), Bramble.test_function(S))), S, S))
     _scale_types(op::Bramble.OperatorAdd) = (
         _scale_types(op.left_op)..., _scale_types(op.right_op)...)
     _scale_types(op::Bramble.OperatorScale) = (typeof(op.scalar),)
@@ -1037,8 +1060,7 @@ end
             end
             a = form(S, S, f)
             A = assemble(a)
-            U = assemble(Bramble.BilinearForm{2, typeof(S), typeof(S), typeof(ast)}(
-                S, S, ast, Bramble._AssemblyCache{2}(ast)))
+            U = assemble(_unsplit(S, ast))
             @test eltype(A) === eltype(U) === T
             @test _loop_bytes(A, a) == 0
             @test exact ? Matrix(A) == Matrix(U) :
@@ -1172,11 +1194,7 @@ end
         f = (u, v) -> innerₕ(u, c * R(:l, v) + 3 * D₋ₓ(v) + R(:r, v) + R(:b, v))
         a = form(W32, W32, f)
         A = assemble(a)
-        ast = Bramble.simplify_ast(Bramble._resolve_surfaces_for_space(
-            resolve_ast(f(Bramble.trial_function(W32), Bramble.test_function(W32))),
-            W32, W32))
-        unsplit = Bramble.BilinearForm{2, typeof(W32), typeof(W32), typeof(ast)}(
-            W32, W32, ast, Bramble._AssemblyCache{2}(ast))
+        unsplit = _unsplit(W32, _built(W32, f))
         U = assemble(unsplit)
         parts = sum(assemble(form(W32, W32, t)) for t in terms)
         @test eltype(A) === eltype(U) === T
@@ -1193,10 +1211,7 @@ end
     f = (u, v) -> innerₕ(u, 2 * R(:l, v) + (1 // 2) * R(:r, v) + R(:b, v))
     a = form(W, W, f)
     A = assemble(a)
-    ast = Bramble.simplify_ast(Bramble._resolve_surfaces_for_space(
-        resolve_ast(f(Bramble.trial_function(W), Bramble.test_function(W))), W, W))
-    unsplit = Bramble.BilinearForm{2, typeof(W), typeof(W), typeof(ast)}(
-        W, W, ast, Bramble._AssemblyCache{2}(ast))
+    unsplit = _unsplit(W, _built(W, f))
     U = assemble(unsplit)
     @test _loop_bytes(A, a) == 0
     @test Matrix(A) == Matrix(U)
@@ -1221,8 +1236,7 @@ end
     # took `form` about 3 s.
     f = (u, v) -> innerₕ(u, g * R(:l, v) + g * R(:r, v) + g * R(:b, v) + g * R(:t, v) +
                             g * R(:c, v))
-    ast = Bramble.simplify_ast(Bramble._resolve_surfaces_for_space(
-        resolve_ast(f(Bramble.trial_function(W), Bramble.test_function(W))), W, W))
+    ast = _built(W, f)
     rt = Base.return_types(Bramble._split_restricted_products, (typeof(ast), Type{Float64}))
     @test length(rt) == 1 && isconcretetype(only(rt))
 
@@ -1233,10 +1247,7 @@ end
     side(w) = foldl(+, (R(regions[i], ops[i](w)) for i in 1:6))
     f = (u, v) -> innerₕ(u + side(u), v + side(v))
     a = form(W, W, f)
-    ast = Bramble.simplify_ast(Bramble._resolve_surfaces_for_space(
-        resolve_ast(f(Bramble.trial_function(W), Bramble.test_function(W))), W, W))
-    unsplit = Bramble.BilinearForm{2, typeof(W), typeof(W), typeof(ast)}(
-        W, W, ast, Bramble._AssemblyCache{2}(ast))
+    unsplit = _unsplit(W, _built(W, f))
     A = assemble(a)
     U = assemble(unsplit)
     @test Matrix(A) ≈ Matrix(U)
@@ -1257,7 +1268,6 @@ end
     # on a Float32 one it is a few eps, since a term once computed in Float32 is now
     # computed in Float64.
     R = restrict_to
-    bytes(A, a) = (assemble!(A, a); assemble!(A, a); @allocated assemble!(A, a))
     function refilled(a)
         A = assemble(a)
         fill!(nonzeros(A), NaN)
@@ -1269,19 +1279,7 @@ end
         WITH_SLOW_TESTS || (T === Float64 && D == 1) || continue
 
         Iv = interval(zero(T), one(T))
-        Bramble._seed_mesh1d_rng!(20261017)
-        W = try
-            Ω = domain(foldl(×, ntuple(_ -> Iv, D)), :l => :left, :r => :right,
-                :c => _x1_lt_half)
-            gridspace(D == 1 ? mesh(Ω, 11, false; backend = backend(T)) :
-                      mesh(Ω, (7, 9, 5)[1:D], ntuple(_ -> false, D);
-                backend = backend(T)))
-        finally
-            Bramble._unseed_mesh1d_rng!()
-        end
-        g = element(W)
-        g .= 1 .+ (1:length(g)) ./ 7
-        r = Ref(T(0.1))
+        W, g, r = _restricted_setup(T, D)
         L(w) = R(:l, w)
         Rr(w) = R(:r, w)
         RR(w) = L(w) + Rr(w)
@@ -1340,9 +1338,7 @@ end
             "Weights of several types $(T) $(D)D", forms, f -> f[1] in cover, 2)
         for (n, whole, parts) in picked
             @testset "$(T) $(D)D $n" begin
-                ast = Bramble.simplify_ast(Bramble._resolve_surfaces_for_space(
-                    resolve_ast(whole(Bramble.trial_function(W),
-                        Bramble.test_function(W))), W, W))
+                ast = _built(W, whole)
                 @inferred Bramble._split_restricted_products(ast, T)
                 a = form(W, W, whole)
                 pieces = [assemble(form(W, W, p)) for p in parts]
@@ -1351,7 +1347,7 @@ end
                 @test eltype(A) === mapreduce(eltype, promote_type, pieces)
                 @test count(!iszero, want) > 0
                 @test isapprox(A, want; rtol = tol)
-                @test bytes(assemble(a), a) == 0
+                @test _loop_bytes(assemble(a), a) == 0
             end
         end
         a = form(W, W, (u, v) -> innerₕ(u, r * v + 0.5 * D₋ₓ(v)))
@@ -1402,7 +1398,7 @@ end
                     (u, v) -> innerₕ(u, R(:c, 2.0 * D₋ₓ(Rr(v))))), 0))
                 a = form(Wb, Wb, f)
                 A = assemble(a)
-                @test bytes(A, a) <= cap
+                @test _loop_bytes(A, a) <= cap
                 want = sum(p -> Matrix(assemble(form(Wb, Wb, p))), parts)
                 @test count(!iszero, want) > 0
                 @test isapprox(refilled(a), want; rtol = tol)
@@ -1421,25 +1417,11 @@ end
     # so the reference never meets the scale it checks.
     R = restrict_to
     J = Bramble.jumpₓ
-    bytes(A, a) = (assemble!(A, a); assemble!(A, a); @allocated assemble!(A, a))
     for T in (Float32, Float64), D in TEST_DIMS
 
         WITH_SLOW_TESTS || (T === Float64 && D == 1) || continue
 
-        Iv = interval(zero(T), one(T))
-        Bramble._seed_mesh1d_rng!(20261017)
-        W = try
-            Ω = domain(foldl(×, ntuple(_ -> Iv, D)), :l => :left, :r => :right,
-                :c => _x1_lt_half)
-            gridspace(D == 1 ? mesh(Ω, 11, false; backend = backend(T)) :
-                      mesh(Ω, (7, 9, 5)[1:D], ntuple(_ -> false, D);
-                backend = backend(T)))
-        finally
-            Bramble._unseed_mesh1d_rng!()
-        end
-        g = element(W)
-        g .= 1 .+ (1:length(g)) ./ 7
-        r = Ref(T(0.1))
+        W, g, r = _restricted_setup(T, D)
         L(w) = R(:l, w)
         Rr(w) = R(:r, w)
         RR(w) = L(w) + Rr(w)
@@ -1513,7 +1495,7 @@ end
                 fill!(nonzeros(A), NaN)
                 assemble!(A, a)
                 @test isapprox(Matrix(A), want; rtol = tol)
-                @test bytes(A, a) == 0
+                @test _loop_bytes(A, a) == 0
             end
         end
     end
@@ -1546,7 +1528,7 @@ end
                Matrix(assemble(form(W, W, (u, v) -> innerₕ(u, R(:c, v))))) / 3
         A = assemble(a)
         @test isapprox(Matrix(A), want; rtol = tol)
-        @test bytes(A, a) <= (T === Float64 ? 45888 : 44160) + 8000
+        @test _loop_bytes(A, a) <= (T === Float64 ? 45888 : 44160) + 8000
         # A `Ref` to a `BigFloat` is not distributed under a node (102912 B against
         # 40704 B whole, 447648 B against 118176 B under an average).
         if T === Float64
@@ -1563,7 +1545,7 @@ end
                 a = form(W, W, f)
                 A = assemble(a)
                 @test isapprox(Matrix(A), want; rtol = tol)
-                @test bytes(A, a) <= cap + 8000
+                @test _loop_bytes(A, a) <= cap + 8000
             end
         end
         # A sum under a `BigFloat` scale is still made one type (78144 B left mixed).
@@ -1573,7 +1555,7 @@ end
                6 * Matrix(assemble(form(W, W, (u, v) -> innerₕ(u, M₊ᵧ(R(:r, v))))))
         A = assemble(a)
         @test isapprox(Matrix(A), want; rtol = tol)
-        @test bytes(A, a) <= 42864 + 8000
+        @test _loop_bytes(A, a) <= 42864 + 8000
         gw = element(W)
         gw .= 1 .+ (1:length(gw)) ./ 7
         gb = big.(Vector(gw))
@@ -1584,7 +1566,7 @@ end
         Q in (w -> R(:l, w), w -> R(:r, w)))
         A = assemble(a)
         @test isapprox(Matrix(A), want; rtol = tol)
-        T === Float64 && @test bytes(A, a) <= 557808 + 60000
+        T === Float64 && @test _loop_bytes(A, a) <= 557808 + 60000
     end
 
     # Forms that boxed before these changes refill at most what they did then
@@ -1667,7 +1649,7 @@ end
                 fill!(nonzeros(A), NaN)
                 assemble!(A, a)
                 @test isapprox(Matrix(A), want; rtol = 1.0e-12, atol = 1.0e-12)
-                @test bytes(A, a) <= caps[D]
+                @test _loop_bytes(A, a) <= caps[D]
             end
         end
     end
@@ -2159,9 +2141,7 @@ end
 # with no relation between the directions -- the case where a term picking up the wrong
 # metric weight cannot cancel against another term's.
 WITH_SLOW_TESTS && @testset "Assembly linearity (Supposition)" begin
-    positive_h = Data.Floats{Float64}(;
-        minimum = 0.01, maximum = 10.0, nans = false, infs = false
-    )
+    positive_h = Data.Floats{Float64}(; POSITIVE_H_KW...)
     scalar = Data.Floats{Float64}(;
         minimum = -5.0, maximum = 5.0, nans = false, infs = false
     )
@@ -2272,14 +2252,13 @@ end
     one_term = Matrix(assemble(form(W, W, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))))
     sum_form(::Val{N}) where {N} = form(W, W,
         (u, v) -> foldl(+, ntuple(k -> (k + 0.5) * inner₊(∇ₕ(u), ∇ₕ(v)), Val(N))))
-    warm_bytes(A, a) = (assemble!(A, a); assemble!(A, a); @allocated assemble!(A, a))
     for N in (32, 40)
         a = sum_form(Val(N))
         @test length(Bramble._summands(a.ast)) == N
         A = assemble(a)
         # Σₖ (k + 0.5) over k = 1:N is N(N + 2)/2.
         @test Matrix(A) ≈ (N * (N + 2) / 2) * one_term
-        @test warm_bytes(A, a) == 0
+        @test _loop_bytes(A, a) == 0
     end
 end
 
