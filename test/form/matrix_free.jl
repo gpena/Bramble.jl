@@ -8,7 +8,7 @@ using LinearAlgebra: mul!, norm, dot
 using ForwardDiff
 using Polyester
 using Random
-using ..TestUtils: WITH_3D_TESTS, WITH_SLOW_TESTS, _graded_mesh, _grid_sample
+using ..TestUtils: alloc_test, WITH_3D_TESTS, WITH_SLOW_TESTS, _graded_mesh, _grid_sample
 
 # `matrix_free_operator` applies a bilinear form through the walk the
 # assembly replays, so every check compares it against `assemble(a; dirichlet)` on the same
@@ -18,11 +18,6 @@ using ..TestUtils: WITH_3D_TESTS, WITH_SLOW_TESTS, _graded_mesh, _grid_sample
 const MF_SEED = 3261
 
 _mf_agree(a, b) = isapprox(a, b; rtol = 1e-12, atol = 1e-12 * max(1.0, norm(b, Inf)))
-
-# Inside functions so `@allocated` measures the call alone, not global-scope boxing.
-_mf_alloc3(y, op, x) = (mul!(y, op, x); @allocated mul!(y, op, x))
-_mf_alloc5(y, op, x) = (mul!(y, op, x, 0.5, 2.0); @allocated mul!(y, op, x, 0.5, 2.0))
-_mf_alloc_times(op, x) = (op * x; @allocated op * x)
 
 # Seeded on every call, so two backends draw the same non-uniform meshes. The 3D space is
 # built only where 3D meshes may be (`WITH_3D_TESTS`): callers index `[1]` and `[2]`.
@@ -149,15 +144,15 @@ _mf_mat(a, dl) = dl === nothing ? assemble(a) : assemble(a; dirichlet = dl)
                 op = _mf_op(a, dl)
                 x = randn(size(op, 2))
                 y = randn(size(op, 1))
-                @test _mf_alloc3(y, op, x) == 0
-                @test _mf_alloc5(y, op, x) == 0
+                @test alloc_test(mul!, y, op, x) == 0
+                @test alloc_test(mul!, y, op, x, 0.5, 2.0) == 0
                 # `op * x` allocates its result only, never a matrix read entry by entry.
-                @test _mf_alloc_times(op, x) <= sizeof(y) + 256
+                @test alloc_test(*, op, x) <= sizeof(y) + 256
                 uₕ = element(trial_space(a))
                 parent(uₕ) .= x
                 wₕ = element(test_space(a))
-                @test _mf_alloc3(wₕ, op, uₕ) == 0
-                @test _mf_alloc5(wₕ, op, uₕ) == 0
+                @test alloc_test(mul!, wₕ, op, uₕ) == 0
+                @test alloc_test(mul!, wₕ, op, uₕ, 0.5, 2.0) == 0
             end
         end
     end
@@ -225,7 +220,7 @@ _mf_mat(a, dl) = dl === nothing ? assemble(a) : assemble(a; dirichlet = dl)
                 form(Wn, Wn, (u, v) -> innerₕ(u, v) + inner₊(κ * ∇ₕ(u), ∇ₕ(v))); dirichlet = :boundary)
             xn = randn(size(op, 2))
             y = similar(xn)
-            return minimum(_mf_alloc3(y, op, xn) for _ in 1:5)
+            return minimum(alloc_test(mul!, y, op, xn) for _ in 1:5)
         end
         @test bytes[1] == bytes[2]
     end
@@ -334,7 +329,7 @@ _mf_mat(a, dl) = dl === nothing ? assemble(a) : assemble(a; dirichlet = dl)
                 form(Wn, Wn, (u, v) -> innerₕ(u, v) + inner₊(κn * ∇ₕ(u), ∇ₕ(v))); policy = Parallel())
             xn = randn(size(op, 2))
             y = similar(xn)
-            return minimum(_mf_alloc3(y, op, xn) for _ in 1:5)
+            return minimum(alloc_test(mul!, y, op, xn) for _ in 1:5)
         end
         @test bytes[1] == bytes[2]
     end
@@ -369,7 +364,7 @@ _mf_mat(a, dl) = dl === nothing ? assemble(a) : assemble(a; dirichlet = dl)
                 y = copy(y0)
                 mul!(y, op, x, 0.5, 2.0)
                 @test _mf_agree(y, 0.5 * (A * x) + 2.0 * y0)
-                p isa Bramble.CpuSerial && @test _mf_alloc5(y, op, x) == 0
+                p isa Bramble.CpuSerial && @test alloc_test(mul!, y, op, x, 0.5, 2.0) == 0
             end
         end
     end
@@ -438,7 +433,7 @@ _mf_mat(a, dl) = dl === nothing ? assemble(a) : assemble(a; dirichlet = dl)
                 y = copy(y0)
                 mul!(y, op, x, 0.5, 2.0)
                 @test _mf_agree(y, 0.5 * (A * x) + 2.0 * y0)
-                name == "sum under product" || @test _mf_alloc5(y, op, x) == 0
+                name == "sum under product" || @test alloc_test(mul!, y, op, x, 0.5, 2.0) == 0
             end
         end
         # The fused threaded product of each case, as the serial one above. Unit keeps the 1D
@@ -504,8 +499,8 @@ _mf_mat(a, dl) = dl === nothing ? assemble(a) : assemble(a; dirichlet = dl)
                     y = copy(y0)
                     mul!(y, op, x, 0.5, 2.0)
                     @test _mf_agree(y, 0.5 * (A * x) + 2.0 * y0)
-                    @test _mf_alloc3(y, op, x) == 0
-                    @test _mf_alloc5(y, op, x) == 0
+                    @test alloc_test(mul!, y, op, x) == 0
+                    @test alloc_test(mul!, y, op, x, 0.5, 2.0) == 0
                 end
             end
         end
@@ -523,7 +518,7 @@ _mf_mat(a, dl) = dl === nothing ? assemble(a) : assemble(a; dirichlet = dl)
         y = randn(size(op, 1))
         @test _mf_agree(op * x, assemble(a) * x)
         mul!(y, op, x)
-        @test _mf_alloc3(y, op, x) == 0
+        @test alloc_test(mul!, y, op, x) == 0
     end
 
     # The form call `a(u, v)` sums `vᴴ A u` through the same walk, storing neither `A` nor
@@ -690,15 +685,15 @@ _mf_mat(a, dl) = dl === nothing ? assemble(a) : assemble(a; dirichlet = dl)
                 x = randn(2m)
                 op = matrix_free_operator(a)
                 @test agree32(op * x, R * x)
-                @test _mf_alloc3(zeros(2m), op, x) == 0
-                @test _mf_alloc5(zeros(2m), op, x) == 0
+                @test alloc_test(mul!, zeros(2m), op, x) == 0
+                @test alloc_test(mul!, zeros(2m), op, x, 0.5, 2.0) == 0
 
                 opd = matrix_free_operator(a; dirichlet = :boundary, dirichlet_components = 2)
                 y = opd * x
                 free = setdiff(1:(2m), pinned)
                 @test agree32(y[free], (R * x)[free])
                 @test all(r -> y[r] == x[r], pinned)
-                @test _mf_alloc3(zeros(2m), opd, x) == 0
+                @test alloc_test(mul!, zeros(2m), opd, x) == 0
             end
         end
     end

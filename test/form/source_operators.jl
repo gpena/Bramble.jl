@@ -2,7 +2,7 @@ module FormSourceOperatorsTests
 
 using Test
 using Bramble
-using ..TestUtils: WITH_3D_TESTS, _Const, _x2, _x1_plus_x2, _x1_squared
+using ..TestUtils: alloc_test, WITH_3D_TESTS, _Const, _x2, _x1_plus_x2, _x1_squared
 # Internal since v3.0 (gpena/Bramble.jl#211): defined and documented, not exported.
 import Bramble: D₊ₓ, D₊ᵧ, M₊ₓ, M₊ᵧ
 using ForwardDiff: ForwardDiff
@@ -56,10 +56,6 @@ using Bramble:
 # implementation of the same arithmetic: `assemble(innerₕ(Op(f), v))` must equal
 # `parent(Op(Rₕ(Wₕ, f))) .* weights`. Each is paired with a negative control, because a zero
 # vector satisfies `isfinite`, `isa` and `≈ 0` alike: that is exactly how this went unnoticed.
-
-# `@allocated` forces the compile of the whole enclosing top-level thunk, so each
-# measurement lives in a function of its own, taking the testset locals as arguments.
-_bytes(f, args...) = @allocated f(args...)
 
 @testset "Source operators" begin
     @testset "1D numeric equivalence" begin
@@ -313,8 +309,7 @@ _bytes(f, args...) = @allocated f(args...)
         # refilling allocates nothing
         l = form(Wₕ, v -> innerₕ(shift_op(rg, 1, 1), v))
         bl = assemble(l)
-        assemble!(bl, l)                            # warm up
-        @test _bytes(assemble!, bl, l) == 0
+        @test alloc_test(assemble!, bl, l) == 0
     end
 
     @testset "Restricted source keeps one type (#639)" begin
@@ -363,8 +358,7 @@ _bytes(f, args...) = @allocated f(args...)
             function refill_bytes(src)
                 l = form(Wₕ, v -> innerₕ(src, v))
                 b = assemble(l)
-                assemble!(b, l)                   # warm up
-                return @allocated assemble!(b, l)
+                return alloc_test(assemble!, b, l)
             end
             @test refill_bytes(ri(sf) + rb(sf) + rh(sf)) == 0
             # the closure is the source whose allocation is pinned: it stays
@@ -710,8 +704,7 @@ _bytes(f, args...) = @allocated f(args...)
             Wₕ = gridspace(Ωₕ)
             l = form(Wₕ, build(Wₕ))
             b = assemble(l)
-            assemble!(b, l)                       # warm up
-            return @allocated assemble!(b, l)
+            return alloc_test(assemble!, b, l)
         end
 
         f = x -> x[1]^2 + x[2]
@@ -942,11 +935,8 @@ _bytes(f, args...) = @allocated f(args...)
         left(f, u) = f * u
         right(u, f) = u * f
         project(W, f) = Rₕ(W, f)
-        left(cond, uₕ)
-        right(uₕ, cond)
-        project(Wₕ, cond)
-        @test _bytes(left, cond, uₕ) <= _bytes(project, Wₕ, cond)
-        @test _bytes(right, uₕ, cond) <= _bytes(project, Wₕ, cond)
+        @test alloc_test(left, cond, uₕ) <= alloc_test(project, Wₕ, cond)
+        @test alloc_test(right, uₕ, cond) <= alloc_test(project, Wₕ, cond)
     end
 end
 
