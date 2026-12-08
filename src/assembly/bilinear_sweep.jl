@@ -466,7 +466,7 @@ function _sweep_bilinear!(
         A, rsp::_RowRestricted, term::TERM, strides, row_offset::Int, col_offset::Int
 ) where {TERM}
     sp = rsp.space
-    grid_inds = indices(mesh(sp))
+    grid_inds = indices(mesh(sp))::CartesianIndices
     ax = last(grid_inds.indices)
     nbands = _band_count(length(ax), last(strides), Threads.nthreads())
     if nbands == 0
