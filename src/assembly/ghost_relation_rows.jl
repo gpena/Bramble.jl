@@ -62,8 +62,8 @@ end
 # `c`, that a relation of `keys` eliminates. A loop over the tuple of components stops
 # Enzyme's reverse mode with "Illegal address space propagation" (#1180), so this walks
 # them by recursion, and `_one_sided_corners!` the same way.
-_relation_ghosts!(ghosts, rel, ::Tuple{}, keys, c::Int) = nothing
-function _relation_ghosts!(ghosts, rel, comps::Tuple, keys, c::Int)
+_relation_ghosts!(ghosts, rel, ::Tuple{}, keys::Tuple, c::Int) = nothing
+function _relation_ghosts!(ghosts, rel, comps::Tuple, keys::Tuple, c::Int)
     G, _ = first(comps)
     for g in 1:nghosts(G)
         _, d, side = boundary_node(G, g)
