@@ -67,7 +67,7 @@ node's reach and its stencil cannot disagree -- they used to be spelled out twic
     # The corner rule of a ghost mesh (`_needs_onesided`, ghost_stencil_rules.jl); `false`
     # off a ghost mesh.
     _needs_onesided(op, mesh(space), I) &&
-        return @noinline _onesided_mixed(op, space, I, markers, lin_idx)
+        return @noinline _onesided_mixed(op, space, I, markers)
     return _tapped_stencil(op, space, I, markers, lin_idx)
 end
 
