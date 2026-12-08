@@ -161,7 +161,7 @@ Base.@constprop :aggressive function semidiscretize(
     # the load steps at Float32. A non-plain load or relation datum (`_pair_load_eltype`),
     # a `Dual` or a complex number, widens it as `_closure_data_eltype` widens `d`.
     F = similar(l.F_pad, _closure_data_eltype(eltype(A), _pair_load_eltype(a, l, A)),
-        ndofs(Cₕ))
+        ndofs(Cₕ))::AbstractVector
     constraints = GhostConstraints(similar(Cₕ.d), _affine_buffer(Cₕ), Dict{Type, Any}())
 
     return Semidiscretization(

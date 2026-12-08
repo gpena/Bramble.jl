@@ -122,7 +122,10 @@ function _pc_form_blocks(Vₕ, ::Val{D}) where {D}
 end
 
 # The constraints, and applying them. Every path: matrix and vector, scalar and composite.
-function _pc_form_dirichlet(Ωₕ::AbstractMeshType, Wₕ, Vₕ, be, label::Symbol, f, ft, I_time)
+function _pc_form_dirichlet(
+        Ωₕ::AbstractMeshType{1}, Wₕ::ScalarGridSpace, Vₕ::CompositeGridSpace,
+        be::Backend, label::Symbol, f, ft, I_time
+)
     bcs = dirichlet_constraints(Ωₕ, label => f)
     dirichlet_constraints(Wₕ, label => f)
     dirichlet_constraints(Vₕ, label => f)
@@ -132,8 +135,8 @@ function _pc_form_dirichlet(Ωₕ::AbstractMeshType, Wₕ, Vₕ, be, label::Symb
     conditions(bcs)
 
     n, nv = ndofs(Wₕ), ndofs(Vₕ)
-    A = backend_eye(be, n)
-    Av = backend_eye(be, nv)
+    A = backend_eye(be, n)::AbstractMatrix
+    Av = backend_eye(be, nv)::AbstractMatrix
     F, Fv = ones(n), ones(nv)
 
     dirichlet_bc!(A, Ωₕ, label)
@@ -246,7 +249,7 @@ function _pc_assemble_composite(Vₕ, g, b)
 end
 
 function _pc_form_assembly(
-        Ωₕ::AbstractMeshType, Wₕ, Vₕ, label::Symbol, f, ::Val{D}
+        Ωₕ::AbstractMeshType, Wₕ::ScalarGridSpace, Vₕ::CompositeGridSpace, label::Symbol, f, ::Val{D}
 ) where {D}
     uₕ = Rₕ(Wₕ, f)
     b = zeros(eltype(Wₕ), ndofs(Wₕ))
@@ -394,7 +397,7 @@ function _pc_form_reaction(::Val{2})
 end
 
 function _pc_form_session(
-        Ωₕ::AbstractMeshType, be, label::Symbol, f, ft, I_time, dim_val::Val{1}
+        Ωₕ::AbstractMeshType{1}, be::Backend, label::Symbol, f, ft, I_time, dim_val::Val{1}
 )
     Wₕ = gridspace(Ωₕ)
     Vₕ = gridspace(Ωₕ, Val(2))

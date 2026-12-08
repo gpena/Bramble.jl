@@ -30,7 +30,8 @@ function _set_markers_regions!(mesh_markers::MeshMarkers, regions, fitted::Tuple
     isempty(regions) && return nothing
     length(fitted) == length(regions) || throw(DimensionMismatch("one fitted polygon per region"))
     pts = host_points(Ωₕ)
-    for (marker, fit) in zip(regions, fitted)
+    # `map` over the two tuples unrolls, keeping each region with its own fitted polygon.
+    map(regions, fitted) do marker, fit
         Li, Lb, Le = _region_marker_labels(marker)
         inside, on, outside = mesh_markers[Li], mesh_markers[Lb], mesh_markers[Le]
         _label_region!(inside, on, outside, identifier(marker), fit, Ωₕ, pts, label(marker))

@@ -18,7 +18,7 @@
 # Left to first use: `v_cycle!` on a Parallel()-backed 2D `gmg_preconditioner`, the
 # "threaded `v_cycle!`" row of #1435. Its first call takes 359 ms, plus three `_static_bands!`
 # closures at 34, 54 and 22 ms. Caching it here added 4.2 s to the core precompile.
-function _pc_parallel_policy_session(Ω1, npts::Int)
+function _pc_parallel_policy_session(Ω1::Domain{<:CartesianProduct{1}}, npts::Int)
     be_par = backend(; policy = Parallel())
     Wₕ = gridspace(mesh(Ω1, npts, true; backend = be_par))
 
