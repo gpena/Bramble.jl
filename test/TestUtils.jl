@@ -230,7 +230,7 @@ end
 # skips device kernels on a CI runner), then remove this switch once milestone 38 closes.
 #   whole files, group `gpu`, ext/metal_ext.jl (which now also holds the "Metal GPU
 #     backend" testset that used to sit inline in utils/backends.jl),
-#     ext/metal_fullstack.jl, ext/metal_assembly_replay.jl, ext/metal_form_assembly.jl.
+#     ext/metal_fullstack.jl, ext/metal_form_assembly.jl.
 const WITH_GPU_TESTS = get(ENV, "BRAMBLE_TEST_GPU", "false") == "true"
 
 # Per-file trace, active only under CI (which sets `CI=true`) or `BRAMBLE_TEST_TRACE=1`,

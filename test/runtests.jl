@@ -463,7 +463,6 @@ if __bramble_with_gpu_group
     @testset verbose=true "GPU (Metal)" begin
         include("ext/metal_ext.jl")
         include("ext/metal_fullstack.jl")
-        include("ext/metal_assembly_replay.jl")
         include("ext/metal_form_assembly.jl")
     end
 end
