@@ -11,11 +11,16 @@
 #
 # The unmasked `_dot` walks the grid one axis-1 line at a time. The outer loop runs over
 # `CartesianIndices(w.dims[2:D])`; for each line it forms the scalar
-# `c = ∏_{d ≥ 2} factors[d][I_d]` once, and the inner `@inbounds @simd` loop walks the
-# line's contiguous `dims[1]` entries, accumulating `conj(u[k]) * v[k] * factors[1][i₁]` with
-# a `muladd` per entry. The line sum is then folded in as
-# `s = muladd(c, line_sum, s)`. For D = 1 there is one line and `c = one(T)`. Nothing is
-# allocated and the weight tensor is never formed.
+# `c = ∏_{d ≥ 2} factors[d][I_d]` once, then sums the line's contiguous `dims[1]` terms
+# `conj(u[k]) * v[k] * factors[1][i₁]` in the fixed order of `_fixed_order_sum`, as the
+# threaded bands do (gpena/Bramble.jl#942). Each term, and then `c` times the line sum, is
+# added with `_dot_fma`: `fma` for a real `T`, rounded once at every optimisation level, and
+# `_band_madd` for a complex one. The `@simd` loop with `muladd` it replaces rounded
+# differently at `-O2 --check-bounds=yes`, so plain and ghost `normₕ` differed in the last
+# bit on 19 of 600 meshes (gpena/Bramble.jl#1486). On a non-uniform 1000² grid at one
+# thread the fixed order took 1.18x (`normₕ`) and 1.19x (`innerₕ`) the old loop's time.
+# For D = 1 there is one line and `c = one(T)`. Nothing is allocated and the weight tensor
+# is never formed.
 #
 # The masked methods only visit marked indices, so they convert each linear index to a
 # `CartesianIndex` and read `w` through its `CartesianIndex` `getindex`, which multiplies
@@ -36,19 +41,17 @@
     s = zero(T)
     f₁ = first(w.factors)
     n₁ = first(w.dims)
-    offset = 0
-    @inbounds for J in CartesianIndices(Base.tail(w.dims))
+    @inbounds for (line, J) in enumerate(CartesianIndices(Base.tail(w.dims)))
         c = one(T)
         for d in 2:D
             c *= T(w.factors[d][J[d - 1]])
         end
-        line_sum = zero(T)
-        @simd for i₁ in 1:n₁
+        offset = (line - 1) * n₁
+        line_sum = _fixed_order_sum(1:n₁, T) do t, i₁
             k = offset + i₁
-            line_sum = muladd(conj(T(u[k])) * T(v[k]), T(f₁[i₁]), line_sum)
+            return @inbounds _dot_fma(conj(T(u[k])) * T(v[k]), T(f₁[i₁]), t)
         end
-        s = muladd(c, line_sum, s)
-        offset += n₁
+        s = _dot_fma(c, line_sum, s)
     end
     return s
 end
@@ -293,14 +296,14 @@ end
     )
 end
 # The bands' sum (`_separable_line_band` and `_separable_block_band` in
-# src/space/dot_kernels.jl). `step(s, i)` adds the `i`-th term
-# to `s` through `_band_madd`. Eight running sums take every eighth index, the leftover
-# indices go on the first in turn, and the eight are combined as a fixed tree. There is no
-# `@simd` and no `muladd`. LLVM reassociates a `@simd` sum when it vectorizes it, at `-O2`
-# and not at `-O1`, and a `muladd` may fuse at one level and not another, so the same band
-# gave different last bits from package images built at different levels
-# (gpena/Bramble.jl#942). LLVM may still pack the eight sums into vector lanes, which keeps
-# the order. `step` reads its arrays under its own `@inbounds`, which does not reach
+# src/space/dot_kernels.jl) and the serial `_dot`'s line sum. `step(s, i)` adds the `i`-th
+# term to `s` through `_band_madd` (`_dot_fma` in `_dot`). Eight running sums take every
+# eighth index, the leftover indices go on the first in turn, and the eight are combined as
+# a fixed tree. There is no `@simd` and no `muladd`. LLVM reassociates a `@simd` sum when it
+# vectorizes it, at `-O2` and not at `-O1`, and a `muladd` may fuse at one level and not
+# another, so the same band gave different last bits from package images built at different
+# levels (gpena/Bramble.jl#942). LLVM may still pack the eight sums into vector lanes, which
+# keeps the order. `step` reads its arrays under its own `@inbounds`, which does not reach
 # through this call.
 @inline function _fixed_order_sum(step::F, rng::AbstractUnitRange, ::Type{T}) where {F, T}
     s₁ = s₂ = s₃ = s₄ = s₅ = s₆ = s₇ = s₈ = zero(T)
@@ -327,6 +330,12 @@ end
 # `s + a * b` for the bands above, rounded the same at every optimisation level: a plain
 # multiply and add.
 @inline _band_madd(s, a, b) = s + a * b
+
+# `fma(a, b, s)` for the serial `SeparableWeights` `_dot` above: always fused and rounded
+# once, so alike at every optimisation level. Base has no complex `fma`, so a complex `T`
+# takes `_band_madd`.
+@inline _dot_fma(a::Real, b::Real, s::Real) = fma(a, b, s)
+@inline _dot_fma(a, b, s) = _band_madd(s, a, b)
 
 # --- Execution-policy-dispatched reduction entries (gpena/Bramble.jl#190, #301) #
 #
