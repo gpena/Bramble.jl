@@ -131,7 +131,7 @@ function EnzymeRules.forward(config::FwdConfig, func::Const{_RunBands}, ::Type{R
         f::Annotation{_DifferenceKernel}, nbands::Annotation,
         out::Annotation{<:AbstractVector}, in_ref::Annotation, h::Annotation,
         dims::Annotation, dir::Annotation, dim_val::Annotation) where {RT}
-    _entered!(:_batch_difference_engine!)
+    _entered!(:_batch_run_bands_difference)
     func.val(f.val, nbands.val, out.val, in_ref.val, h.val, dims.val, dir.val, dim_val.val)
     W = Val(EnzymeRules.width(config))
     d_outs = _lanes(out, W)
@@ -145,7 +145,7 @@ function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_RunBands},
         ::Type{RT}, f::Annotation{_DifferenceKernel}, nbands::Annotation,
         out::Annotation{<:AbstractVector}, in_ref::Annotation, h::Annotation,
         dims::Annotation, dir::Annotation, dim_val::Annotation) where {RT}
-    _entered!(:_batch_difference_engine!)
+    _entered!(:_batch_run_bands_difference)
     func.val(f.val, nbands.val, out.val, in_ref.val, h.val, dims.val, dir.val, dim_val.val)
     # `overwritten` counts `func` first, then `f`, `nbands` and `out`: `in_ref` is entry 5,
     # `h` entry 6. `in_ref`'s values are read back only for the spacing cotangent. The flag

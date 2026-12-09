@@ -636,10 +636,10 @@ end
         @testset "Views changed between calls" begin
             data = _view_data()
             for (hk, xk) in _VIEW_KINDS
-                n = EnzymePolicyCases._rule_entries("_batch_difference_engine!")
+                n = EnzymePolicyCases._rule_entries("_batch_run_bands_difference")
                 case = (q, pol) -> _view_case(q, pol, hk, xk, data)
                 @test all(<=(TOL), _gradients(case, [0.3, -0.2, 0.7]))
-                @test EnzymePolicyCases._rule_entries("_batch_difference_engine!") > n
+                @test EnzymePolicyCases._rule_entries("_batch_run_bands_difference") > n
             end
         end
 
@@ -652,10 +652,10 @@ end
                 f = (y, pol) -> _points_case(y, pol, dir, Val(D), data)
                 grad(pol) = Enzyme.gradient(set_runtime_activity(Enzyme.Reverse),
                     Const(y -> f(y, pol)), x)[1]
-                n = EnzymePolicyCases._rule_entries("_batch_difference_engine!")
+                n = EnzymePolicyCases._rule_entries("_batch_run_bands_difference")
                 m = EnzymePolicyCases._rule_entries("_batch_run_bands!")
                 got = grad(CpuPolyester())
-                @test EnzymePolicyCases._rule_entries("_batch_difference_engine!") > n
+                @test EnzymePolicyCases._rule_entries("_batch_run_bands_difference") > n
                 @test EnzymePolicyCases._rule_entries("_batch_run_bands!") > m
                 ref = grad(CpuSerial())
                 @test _relerr(got, ref) <= TOL
@@ -669,10 +669,10 @@ end
                 grad(W) = Enzyme.gradient(set_runtime_activity(Enzyme.Reverse),
                     Const(q -> _divergence_case(q, W, op)), p)[1]
                 Ws = _divergence_space(CpuSerial())
-                n = EnzymePolicyCases._rule_entries("_batch_difference_engine!")
+                n = EnzymePolicyCases._rule_entries("_batch_run_bands_difference")
                 m = EnzymePolicyCases._rule_entries("_batch_run_bands!")
                 got = grad(_divergence_space(CpuPolyester()))
-                @test EnzymePolicyCases._rule_entries("_batch_difference_engine!") == n
+                @test EnzymePolicyCases._rule_entries("_batch_run_bands_difference") == n
                 @test EnzymePolicyCases._rule_entries("_batch_run_bands!") > m
                 ref = grad(Ws)
                 @test _relerr(got, ref) <= TOL

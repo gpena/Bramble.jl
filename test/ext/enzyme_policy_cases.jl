@@ -219,7 +219,7 @@ function _build_linear_colour(policy)
 end
 
 # The difference engine (a fixed-kernel method of the `_batch_run_bands!` rule, counted
-# under `_batch_difference_engine!`), through `D₋ₓ`.
+# under `_batch_run_bands_difference`), through `D₋ₓ`.
 function _build_difference(policy)
     W = gridspace(_mesh(policy))
     B = _basis(W)
@@ -227,7 +227,7 @@ function _build_difference(policy)
     return f, _start()
 end
 
-# The average engine (counted under `_batch_average_engine!`), through `Mₓ` and `Mᵧ`: the
+# The average engine (counted under `_batch_run_bands_average`), through `Mₓ` and `Mᵧ`: the
 # averaged axis across the bands and along them (the last axis, which the bands cut), whose
 # adjoints differ.
 function _build_average(policy)
@@ -240,7 +240,7 @@ function _build_average(policy)
     return f, _start()
 end
 
-# The centered average engine (counted under `_batch_centered_average_engine!`), through
+# The centered average engine (counted under `_batch_run_bands_centered`), through
 # `Mcₓ` and `Mcᵧ`, both axes as above.
 function _build_centered(policy)
     W = gridspace(_mesh(policy))
@@ -317,7 +317,8 @@ function _build_csr(policy)
     return f, _start()
 end
 
-# The `_batch_*` hooks, each with the builder that reaches it under `CpuPolyester`.
+# The `_batch_*` hooks, each with the builder that reaches it under `CpuPolyester`. The
+# engine entries keep their old hook names and name the counter key of their rule in `rule`.
 const CASES = (
     (hook = "_batch_dot", kind = "fixed", build = _build_dot),
     (hook = "_batch_dot_masked", kind = "fixed", build = _build_dot_masked),
@@ -328,9 +329,12 @@ const CASES = (
     (hook = "_batch_bilinear_colour_replay!", kind = "closure", build = _build_colour),
     (hook = "_batch_linear_colour_sweep!", kind = "closure", build = _build_linear_colour),
     (hook = "_batch_linear_band_sweep!", kind = "closure", build = _build_linear),
-    (hook = "_batch_difference_engine!", kind = "fixed", build = _build_difference),
-    (hook = "_batch_average_engine!", kind = "fixed", build = _build_average),
-    (hook = "_batch_centered_average_engine!", kind = "fixed", build = _build_centered),
+    (hook = "_batch_difference_engine!", kind = "fixed", build = _build_difference,
+        rule = "_batch_run_bands_difference"),
+    (hook = "_batch_average_engine!", kind = "fixed", build = _build_average,
+        rule = "_batch_run_bands_average"),
+    (hook = "_batch_centered_average_engine!", kind = "fixed", build = _build_centered,
+        rule = "_batch_run_bands_centered"),
     (hook = "_batch_run_bands!", kind = "closure", build = _build_run_bands),
     (hook = "_batch_mf_bands!", kind = "fixed", build = _build_mf),
     (hook = "_batch_broadcast!", kind = "fixed", build = _build_broadcast),

@@ -117,7 +117,7 @@ function EnzymeRules.forward(config::FwdConfig, func::Const{_RunBands}, ::Type{R
         f::Annotation{_AverageKernel}, nbands::Annotation,
         out::Annotation{<:AbstractVector}, in_ref::Annotation, dims::Annotation,
         dir::Annotation, dim_val::Annotation) where {RT}
-    _entered!(:_batch_average_engine!)
+    _entered!(:_batch_run_bands_average)
     func.val(f.val, nbands.val, out.val, in_ref.val, dims.val, dir.val, dim_val.val)
     W = Val(EnzymeRules.width(config))
     d_outs = _lanes(out, W)
@@ -131,7 +131,7 @@ function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_RunBands},
         ::Type{RT}, f::Annotation{_AverageKernel}, nbands::Annotation,
         out::Annotation{<:AbstractVector}, in_ref::Annotation, dims::Annotation,
         dir::Annotation, dim_val::Annotation) where {RT}
-    _entered!(:_batch_average_engine!)
+    _entered!(:_batch_run_bands_average)
     func.val(f.val, nbands.val, out.val, in_ref.val, dims.val, dir.val, dim_val.val)
     return AugmentedReturn(nothing, nothing, nothing)
 end
@@ -151,7 +151,7 @@ function EnzymeRules.forward(config::FwdConfig, func::Const{_RunBands}, ::Type{R
         f::Annotation{_CenteredKernel}, nbands::Annotation,
         out::Annotation{<:AbstractVector}, in_ref::Annotation, dims::Annotation,
         dim_val::Annotation) where {RT}
-    _entered!(:_batch_centered_average_engine!)
+    _entered!(:_batch_run_bands_centered)
     func.val(f.val, nbands.val, out.val, in_ref.val, dims.val, dim_val.val)
     W = Val(EnzymeRules.width(config))
     d_outs = _lanes(out, W)
@@ -165,7 +165,7 @@ function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_RunBands},
         ::Type{RT}, f::Annotation{_CenteredKernel}, nbands::Annotation,
         out::Annotation{<:AbstractVector}, in_ref::Annotation, dims::Annotation,
         dim_val::Annotation) where {RT}
-    _entered!(:_batch_centered_average_engine!)
+    _entered!(:_batch_run_bands_centered)
     func.val(f.val, nbands.val, out.val, in_ref.val, dims.val, dim_val.val)
     return AugmentedReturn(nothing, nothing, nothing)
 end

@@ -45,14 +45,19 @@ const ENZYME_UUID = "7da242da-08ed-463a-9acd-ee780be4f1d9"
 const VERSIONED = ("Julia", "Enzyme", "Polyester", "ForwardDiff", "DifferentiationInterface",
     "Kronecker", "Bramble")
 
-# The `_batch_*_engine!` entries are counter keys, not functions: the fixed-kernel
-# methods of the `_batch_run_bands!` rule count under the key of the hook they replaced.
+# The `_batch_*_engine!` entries are hook names of past censuses, not functions: their
+# fixed-kernel rules are methods of the `_batch_run_bands!` rule, counted under the keys of
+# `RULE_KEYS`. The census keeps the old names so its history stays keyed by hook.
 const HOOKS = (
     "_batch_dot", "_batch_dot_masked", "_batch_for!", "_batch_axis_for!",
     "_batch_scatter_for!", "_batch_bilinear_band_replay!", "_batch_bilinear_colour_replay!",
     "_batch_linear_colour_sweep!", "_batch_linear_band_sweep!", "_batch_difference_engine!",
     "_batch_average_engine!", "_batch_centered_average_engine!", "_batch_run_bands!",
     "_batch_mf_bands!", "_batch_broadcast!", "_batch_kron_lines!", "_batch_csr_spmv!")
+const RULE_KEYS = Dict(
+    "_batch_difference_engine!" => "_batch_run_bands_difference",
+    "_batch_average_engine!" => "_batch_run_bands_average",
+    "_batch_centered_average_engine!" => "_batch_run_bands_centered")
 
 # The planning reproducers. Each is a plain-Julia program: the temporary environment holds
 # Enzyme only, and the macro is the one construct the entry is about.
@@ -93,7 +98,7 @@ end
 # Enzyme extensions' counters (`_rule_entries`). A reach pass takes the delta across one call.
 function rule_entries_now(mod)
     ec = getfield(mod, :EnzymePolicyCases)
-    return Dict{String, Int}(h => ec._rule_entries(h) for h in HOOKS)
+    return Dict{String, Int}(h => ec._rule_entries(get(RULE_KEYS, h, h)) for h in HOOKS)
 end
 
 clean(text) = first(filter(isprint, text), ERROR_CHARS)

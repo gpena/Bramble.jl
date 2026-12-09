@@ -61,10 +61,15 @@ call. The three modes of a hook fail with the same message, so one column carrie
 | `_batch_kron_lines!` | `mul!` with a `kronecker_operator` | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_batch_kron_lines!` |
 | `_batch_csr_spmv!` | `semidiscretize_rhs(sd)(du, u, nothing, 0.0)` | true (rule) | throws | throws | throws | ok | IllegalTypeAnalysisException, in `_batch_csr_spmv!` |
 
+The three `_engine!` rows keep the hook names of the census. Their functions are gone since
+v4.4.0: the rules are methods of `_batch_run_bands!`, and the counter that `reaches` reads
+sits under `_batch_run_bands_difference`, `_batch_run_bands_average` and
+`_batch_run_bands_centered`. The first-failure text of those rows is the census's own record.
+
 `reaches` is a measured count, not an assertion. Two details of the table:
 
 - A case's first failure is not always in its own hook. The bilinear cases build the
-  diffusion coefficient with `Mₕ(uₕ)`, which enters `_batch_average_engine!` and
+  diffusion coefficient with `Mₕ(uₕ)`, which enters the `_batch_run_bands_average` rule and
   `_batch_broadcast!` before the replay (`also_reaches` in the TOML), and Enzyme reports the
   first failure it compiles. Likewise `_batch_for!` and `_batch_axis_for!` failed in
   `_slabs_run!`, `_batch_scatter_for!` in `_scatter_cover_run!`, and the linear sweeps in
