@@ -4,6 +4,7 @@ using Test
 using LinearAlgebra
 using Random
 using Bramble
+using ..TestUtils: disk, egg, ellipse, thrown
 
 # `Bramble._levelset_grid(φ, xs, ys)` fits grid lines to φ = 0 and returns them with the
 # inscribed polygon (#834): periodic orbits of the crossing map closed by least squares on the
@@ -15,22 +16,6 @@ using Bramble
 function seeds(rng, lo, hi, n)
     return sort([lo; [lo + (i + 0.6 * (rand(rng) - 0.5)) * (hi - lo) / (n + 1) for i in 1:n]; hi])
 end
-
-function ellipse(θ)
-    c, s = cos(θ), sin(θ)
-    return p -> (c * p[1] + s * p[2])^2 + ((-s * p[1] + c * p[2]) / 0.6)^2 - 1
-end
-
-function egg(θ)
-    c, s = cos(θ), sin(θ)
-    return function (p)
-        x, y = p[1] - 0.1, p[2] + 0.05
-        u, v = c * x + s * y, -s * x + c * y
-        return u^2 + v^2 * (1 + 0.4u) / 0.36 - 1
-    end
-end
-
-disk(p) = hypot(p[1], p[2]) - 1
 
 # |φ| / |∇φ| at p, the gradient by central differences in Float64.
 function distance(φ, p)
@@ -65,13 +50,9 @@ function check(φ, X, Y, P)
 end
 
 function message(f)
-    try
-        f()
-    catch e
-        e isa ArgumentError && return sprint(showerror, e)
-        rethrow()
-    end
-    return ""
+    e = thrown(f)
+    e isa ArgumentError && return sprint(showerror, e)
+    return e === nothing ? "" : throw(e)
 end
 
 @testset "Orbit path: rotated ellipse" begin

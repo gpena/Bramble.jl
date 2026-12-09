@@ -4,7 +4,7 @@ using Test
 using Bramble
 using Random: Random
 using ..TestUtils: alloc_test, WITH_3D_TESTS, @test_allocs, _half_spacing_oracle, _Const,
-                   _x1_lt_half
+                   _x1_lt_half, thrown
 
 # `:boundary`/`:interior` are reserved markers every mesh now carries automatically,
 # computed from the mesh's own shape (see `_ensure_geometric_markers!`
@@ -363,12 +363,7 @@ end
     S2 = interval(0.0, 1.0) × interval(0.0, 2.0)
 
     @testset "1D predicate taking neither is refused" begin
-        err = try
-            Bramble.markers(S1, :broken => x -> error("no"))
-            nothing
-        catch e
-            e
-        end
+        err = thrown(() -> Bramble.markers(S1, :broken => x -> error("no")))
         @test err isa ArgumentError
         msg = sprint(showerror, err)
         @test occursin("label :broken", msg)
@@ -376,12 +371,7 @@ end
     end
 
     @testset "2D predicate, wrong arity, is refused" begin
-        err = try
-            Bramble.markers(S2, :broken => x -> x[3] > 0.0)
-            nothing
-        catch e
-            e
-        end
+        err = thrown(() -> Bramble.markers(S2, :broken => x -> x[3] > 0.0))
         @test err isa ArgumentError
         msg = sprint(showerror, err)
         @test occursin("label :broken", msg)
@@ -394,31 +384,16 @@ end
         @test length(Bramble.conditions(dm)) == 2
 
         # A spatial-only predicate has no t to evaluate at, so the time form refuses it.
-        err_arity = try
-            Bramble.markers(S2, T, :still => x -> x[2] < 1.0)
-            nothing
-        catch e
-            e
-        end
+        err_arity = thrown(() -> Bramble.markers(S2, T, :still => x -> x[2] < 1.0))
         @test err_arity isa ArgumentError
         @test occursin("marker :still", sprint(showerror, err_arity))
         @test occursin("(x, t)", sprint(showerror, err_arity))
 
-        err_call = try
-            Bramble.markers(S2, T, :broken => (x, t) -> x[3] < t)
-            nothing
-        catch e
-            e
-        end
+        err_call = thrown(() -> Bramble.markers(S2, T, :broken => (x, t) -> x[3] < t))
         @test err_call isa ArgumentError
         @test occursin("label :broken", sprint(showerror, err_call))
 
-        err_bool = try
-            Bramble.markers(S2, T, :num => (x, t) -> x[1] * t)
-            nothing
-        catch e
-            e
-        end
+        err_bool = thrown(() -> Bramble.markers(S2, T, :num => (x, t) -> x[1] * t))
         @test err_bool isa ArgumentError
         @test occursin("label :num", sprint(showerror, err_bool))
         @test occursin("Float64", sprint(showerror, err_bool))

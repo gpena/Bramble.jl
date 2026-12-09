@@ -13,7 +13,7 @@ import Bramble
 using LinearAlgebra: Diagonal, dot, norm, ×
 using SparseArrays: nnz, sparse
 
-using ..TestUtils: WITH_3D_TESTS
+using ..TestUtils: WITH_3D_TESTS, random_mesh
 
 isdefined(Main, :GhostOracleND) ||
     Base.include(Main, joinpath(@__DIR__, "GhostOracleND.jl"))
@@ -21,16 +21,6 @@ const O = Main.GhostOracleND
 const O1 = Main.GhostOracle1D
 
 const tol = 1e-12
-
-function random_mesh(ns; seed = 11)
-    Ω = domain(foldl(×, ntuple(_ -> interval(0.0, 1.0), length(ns))))
-    Bramble._seed_mesh1d_rng!(seed)
-    try
-        return mesh(Ω, ns, ntuple(_ -> false, length(ns)))
-    finally
-        Bramble._unseed_mesh1d_rng!()
-    end
-end
 
 const Ω2 = random_mesh((6, 7))
 # The 3D mesh is built only where the group allows it (`unit` builds none, #650).

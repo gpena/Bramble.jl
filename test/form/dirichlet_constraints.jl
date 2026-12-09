@@ -20,7 +20,7 @@ import Bramble:
                 indices
 using Bramble: set
 using Supposition
-using ..TestUtils: WITH_SLOW_TESTS, alloc_test
+using ..TestUtils: WITH_SLOW_TESTS, alloc_test, FIELD_VAL_KW
 using ..TestUtils: _tri, _sd_problem, _Const, _x1
 
 # An untyped (x) beside an (x, t) typed on `x` (#1186): its `t` cannot be read.
@@ -245,6 +245,21 @@ struct _MockDeviceCSR{M} <: AbstractMatrix{Float64}
 end
 Base.size(A::_MockDeviceCSR) = (length(A.rowPtr) - 1, length(A.rowPtr) - 1)
 
+# Each row of `rows` in `A` is a pinned identity row (one stored entry, the diagonal) when
+# `pinned[r]`, and the row `A0` holds otherwise. A row of `_tri` has off-diagonals, so the
+# two cases differ.
+function _check_pinned(A, A0, rows, pinned)
+    for r in rows
+        if pinned[r]
+            @test A[r, r] == 1.0
+            @test count(!=(0.0), A[r, :]) == 1
+        else
+            @test A[r, :] == A0[r, :]
+        end
+    end
+    return nothing
+end
+
 # Imposing the constraints, on scalar and on composite spaces.
 #
 # The composite case is the one worth pinning: it flattens a possibly nested space into
@@ -299,16 +314,7 @@ Base.size(A::_MockDeviceCSR) = (length(A.rowPtr) - 1, length(A.rowPtr) - 1)
         # a composite space is the scalar one repeated per component: the marked rows are
         # the marked scalar rows shifted by each component's offset. A row of `_tri` has
         # off-diagonals, so a pinned row is told from an untouched one.
-        for c in 0:2, i in 1:nW
-
-            row = c * nW + i
-            if marked[i]
-                @test A[row, row] == 1.0
-                @test count(!=(0.0), A[row, :]) == 1
-            else
-                @test A[row, :] == _tri(nV)[row, :]
-            end
-        end
+        _check_pinned(A, _tri(nV), 1:nV, repeat(marked, 3))
         @test nV == 3nW
     end
 
@@ -324,14 +330,7 @@ Base.size(A::_MockDeviceCSR) = (length(A.rowPtr) - 1, length(A.rowPtr) - 1)
         @test size(A) == (9, 18)
         boundary = index_in_marker(mesh(W1), :boundary)
         @test count(boundary) == 2
-        for i in 1:9
-            if boundary[i]
-                @test A[i, i] == 1.0
-                @test count(!=(0.0), A[i, :]) == 1
-            else
-                @test A[i, :] == A0[i, :]
-            end
-        end
+        _check_pinned(A, A0, 1:9, boundary)
     end
 
     # The reverse shape: fewer columns than rows. A marked row past the last column has no
@@ -499,14 +498,7 @@ Base.size(A::_MockDeviceCSR) = (length(A.rowPtr) - 1, length(A.rowPtr) - 1)
             n, nc = length(both), ndofs(W) ÷ length(both)
             rows = [both[mod1(r, n)] for r in 1:ndofs(W)]
             @test count(rows) == nc * count(both)
-            for r in 1:ndofs(W)
-                if rows[r]
-                    @test A[r, r] == 1.0
-                    @test count(!=(0.0), A[r, :]) == 1
-                else
-                    @test A[r, :] == A0[r, :]
-                end
-            end
+            _check_pinned(A, A0, 1:ndofs(W), rows)
             S = assemble(a)
             dirichlet_bc!(S, W, :l)
             dirichlet_bc!(S, W, :b)
@@ -538,34 +530,15 @@ Base.size(A::_MockDeviceCSR) = (length(A.rowPtr) - 1, length(A.rowPtr) - 1)
         @testset "Matrix (single leaf)" begin
             A = _tri(nV)
             @test dirichlet_bc!(A, Vₕ, :bottom; components = 1) === A
-            for c in 0:2, i in 1:nW
-
-                row = c * nW + i
-                if c == 0 && marked[i]
-                    @test A[row, row] == 1.0
-                    @test count(!=(0.0), A[row, :]) == 1
-                else
-                    # every other row, whether in leaf 1 or in leaves 2 and 3 (c = 1, 2),
-                    # keeps its off-diagonals
-                    @test A[row, :] == _tri(nV)[row, :]
-                end
-            end
+            # every other row, whether in leaf 1 or in leaves 2 and 3, keeps its off-diagonals
+            _check_pinned(A, _tri(nV), 1:nV, vcat(marked, falses(2nW)))
         end
 
         @testset "Matrix (multiple leaves)" begin
             A = _tri(nV)
             @test dirichlet_bc!(A, Vₕ, :bottom; components = (1, 3)) === A
-            for c in 0:2, i in 1:nW
-
-                row = c * nW + i
-                if c in (0, 2) && marked[i]
-                    @test A[row, row] == 1.0
-                    @test count(!=(0.0), A[row, :]) == 1
-                else
-                    # an unmarked row of a selected leaf keeps its off-diagonals too
-                    @test A[row, :] == _tri(nV)[row, :]
-                end
-            end
+            # an unmarked row of a selected leaf keeps its off-diagonals too
+            _check_pinned(A, _tri(nV), 1:nV, vcat(marked, falses(nW), marked))
             # leaf 2 (c = 1) never touched, whatever :bottom marks
             @test A[(nW + 1):(2nW), :] == _tri(nV)[(nW + 1):(2nW), :]
             # the dense path agrees, so the row checks above cover it too
@@ -659,15 +632,8 @@ Base.size(A::_MockDeviceCSR) = (length(A.rowPtr) - 1, length(A.rowPtr) - 1)
 
             A = _tri(nVn)
             @test dirichlet_bc!(A, Vn, :bottom; components = 3) === A
-            for i in 1:nW
-                row = 2nW + i          # leaf 3's offset, per leaf_spaces_offsets
-                if marked[i]
-                    @test A[row, row] == 1.0
-                    @test count(!=(0.0), A[row, :]) == 1
-                else
-                    @test A[row, :] == _tri(nVn)[row, :]   # unmarked rows keep theirs
-                end
-            end
+            # leaf 3 starts at 2nW + 1, per leaf_spaces_offsets; its unmarked rows keep theirs
+            _check_pinned(A, _tri(nVn), (2nW + 1):(3nW), vcat(falses(2nW), marked))
             @test A[1:(2nW), :] == _tri(nVn)[1:(2nW), :]   # leaves 1, 2 untouched
 
             un = element(Vn, 0.0)
@@ -690,14 +656,7 @@ Base.size(A::_MockDeviceCSR) = (length(A.rowPtr) - 1, length(A.rowPtr) - 1)
         A = _tri(nW)
         @test dirichlet_bc!(A, Wₕ, :bottom, :top) === A
         both = index_in_marker(Ωₕ, :bottom) .| index_in_marker(Ωₕ, :top)
-        for i in 1:nW
-            if both[i]
-                @test A[i, i] == 1.0
-                @test count(!=(0.0), A[i, :]) == 1
-            else
-                @test A[i, :] == _tri(nW)[i, :]
-            end
-        end
+        _check_pinned(A, _tri(nW), 1:nW, both)
         @test count(both) > count(marked)     # :top really adds rows
     end
 
@@ -801,13 +760,6 @@ Base.size(A::_MockDeviceCSR) = (length(A.rowPtr) - 1, length(A.rowPtr) - 1)
         # digs out the underlying `CartesianProduct` itself. For a composite space that
         # means its first leaf: the constraint is over the domain, and every leaf of a
         # composite space shares it.
-        Ωₕ = mesh(
-            domain(interval(0.0, 1.0) × interval(0.0, 1.0), :bottom => :bottom),
-            (6, 6),
-            (true, true)
-        )
-        Wₕ = gridspace(Ωₕ)
-        Vₕ = gridspace(Ωₕ, Val(3))
         g = _Const(7.0)
 
         from_set = dirichlet_constraints(Ωₕ, :bottom => g)
@@ -835,13 +787,7 @@ Base.size(A::_MockDeviceCSR) = (length(A.rowPtr) - 1, length(A.rowPtr) - 1)
         # A `CompositeGridSpace` may hold composite spaces, so the leaves form a tree
         # rather than a list. The traversal flattens it depth first, and the offsets have
         # to keep running across the nesting rather than restarting inside each branch.
-        Ωₕ = mesh(
-            domain(interval(0.0, 1.0) × interval(0.0, 1.0), :bottom => :bottom),
-            (5, 5),
-            (true, true)
-        )
-        Wₕ = gridspace(Ωₕ)
-        n = ndofs(Wₕ)
+        n = nW
         inner = gridspace(Ωₕ, Val(2))
         nested = Bramble.CompositeGridSpace((Wₕ, inner, Wₕ))
 
@@ -920,15 +866,9 @@ Base.size(A::_MockDeviceCSR) = (length(A.rowPtr) - 1, length(A.rowPtr) - 1)
         # The traversal the composite paths walk is itself free, and type stable. Measured
         # inside a function: read from a non-const global instead, the space boxes at the
         # call boundary and the reading is of that box, not of the traversal.
-        Ωt = mesh(
-            domain(interval(0.0, 1.0) × interval(0.0, 1.0), :bottom => :bottom),
-            (8, 8),
-            (true, true)
-        )
-        Vt = gridspace(Ωt, Val(3))
-        @test @inferred(Bramble.leaf_spaces_offsets(Vt)) isa Tuple
-        @test isconcretetype(typeof(Bramble.leaf_spaces_offsets(Vt)))
-        @test alloc_test(Bramble.leaf_spaces_offsets, Vt) == 0
+        @test @inferred(Bramble.leaf_spaces_offsets(Vₕ)) isa Tuple
+        @test isconcretetype(typeof(Bramble.leaf_spaces_offsets(Vₕ)))
+        @test alloc_test(Bramble.leaf_spaces_offsets, Vₕ) == 0
     end
 
     @testset "Marker reads allocate nothing (#99)" begin
@@ -966,9 +906,7 @@ Base.size(A::_MockDeviceCSR) = (length(A.rowPtr) - 1, length(A.rowPtr) - 1)
     end
 
     WITH_SLOW_TESTS && @testset "Arbitrary fields (Supposition)" begin
-        field_val = Data.Floats{Float64}(;
-            minimum = -100.0, maximum = 100.0, nans = false, infs = false
-        )
+        field_val = Data.Floats{Float64}(; FIELD_VAL_KW...)
 
         @check function check_dirichlet_invariance_2d(
                 nx = Data.Integers(4, 10),

@@ -21,75 +21,29 @@ using Bramble
 import Bramble
 using Bramble: lift, polygon, polygon_spaces, set_markers!, Dcₓ, Dcᵧ
 
-const BOX_DISK = interval(-1.25, 1.25) × interval(-1.25, 1.25)
-const BOX_EGG = interval(-1.35, 1.35) × interval(-1.35, 1.35)
+using ..TestUtils: BOX_DENTED, BOX_DISK, disk, dented_egg, ghost_bvar, ghost_mixed, ghost_uq, levelset_mesh,
+                   marker_labels, reduced_oracle
 
-disk(p) = hypot(p[1], p[2]) - 1
-
-# r = 1 + 0.12 cos θ + 0.05 cos 2θ − 0.06 exp(−(Δθ/0.25)²), Δθ the angle to the
-# diagonal direction 3π/4 (wrapped), the whole curve rotated by 10°.
-function dented_egg(p)
-    θ = atan(p[2], p[1]) - deg2rad(10)
-    Δ = mod(θ - 3π / 4 + π, 2π) - π
-    return hypot(p[1], p[2]) - (1 + 0.12 * cos(θ) + 0.05 * cos(2θ) - 0.06 * exp(-(Δ / 0.25)^2))
-end
-
-function levelset_mesh(φ, box, n, seed)
-    Random.seed!(seed)
-    return mesh(domain(box, :D => levelset(φ)), (n, n), (false, false))
-end
+# The shared oracle (`reduced_oracle`, `substitute`) is a hand-written loop independent of
+# Bramble's closure, so a bug in it would pass all four polygon and level-set files.
 
 # (name, mesh): the closure path and the orbit path.
 const MESHES = (("disk", levelset_mesh(disk, BOX_DISK, 20, 2)),
-    ("dented egg", levelset_mesh(dented_egg, BOX_EGG, 40, 3)))
-
-# Separable-additive (u_xy = 0), so (3.2) is exact, with −Δu = −4.
-uq(x) = x[1]^2 + x[2]^2 + x[1] + 2x[2]
-mixed(w) = Dcₓ(Dcᵧ(w)) + Dcᵧ(Dcₓ(w))
-bvar(x) = 0.3 + 0.1 * x[1] * x[2]
-
-labels(Ωₕ) = (Bramble.index_in_marker(Ωₕ, :D), Bramble.index_in_marker(Ωₕ, :D_boundary))
-
-# The reduced system from the plain space's matrix and load, sharing no closure code: rows
-# and columns of the interior nodes, the boundary columns times `g` to the load, and each
-# exterior column `p = i + (sx, sy)` of row `i` as `+1` on `i + (sx, 0)` and `i + (0, sy)`
-# and `−1` on `i`; any other exterior read is an error.
-function oracle(Ωₕ, f_a, f_l, g)
-    Wp = gridspace(Ωₕ)
-    Ap = Matrix(assemble(form(Wp, Wp, f_a)))
-    Fp = assemble(form(Wp, f_l))
-    I, Γ = labels(Ωₕ)
-    car = CartesianIndices(Bramble.npoints(Ωₕ, Tuple))
-    lin = LinearIndices(car)
-    gv = [Γ[k] ? g(Bramble.point(Ωₕ, car[k])) : 0.0 for k in eachindex(I)]
-    B = copy(Ap)
-    for i in findall(I), p in findall(.!(I .| Γ))
-
-        a = Ap[i, p]
-        iszero(a) && continue
-        sx, sy = Tuple(car[p] - car[i])
-        @assert abs(sx) == 1 && abs(sy) == 1
-        B[i, p] = 0
-        B[i, lin[car[i] + CartesianIndex(sx, 0)]] += a
-        B[i, lin[car[i] + CartesianIndex(0, sy)]] += a
-        B[i, i] -= a
-    end
-    return B[I, I], Fp[I] .- B[I, Γ] * gv[Γ]
-end
+    ("dented egg", levelset_mesh(dented_egg(deg2rad(10)), BOX_DENTED, 40, 3)))
 
 @testset "Level-set spaces (#834)" begin
     @testset "$name: exact for quadratics" for (name, Ωₕ) in MESHES
-        U, W = polygon_spaces(Ωₕ, :D, uq)
-        I, Γ = labels(Ωₕ)
+        U, W = polygon_spaces(Ωₕ, :D, ghost_uq)
+        I, Γ = marker_labels(Ωₕ, :D)
         @test count(I) > 100
         # The nodes the scheme extends are where the polygon's oblique edges cut cells.
         @test count(U.rows.extended) > 0
         @test count(U.rows.conflict) == 0
-        f_a = (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.4 * mixed(w), v)
+        f_a = (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.4 * ghost_mixed(w), v)
         A, F = assemble(form(U, W, f_a), form(W, v -> innerₕ(x -> -4.0, v)))
         @test size(A) == (count(I), count(I))
         uh = lift(U, A \ F).data
-        uex = Rₕ(gridspace(Ωₕ), uq).data
+        uex = Rₕ(gridspace(Ωₕ), ghost_uq).data
         @test maximum(abs, uh[I] .- uex[I]) < 1e-8
         @test uh[Γ] == uex[Γ]
         X = .!(I .| Γ)
@@ -98,9 +52,9 @@ end
     end
 
     @testset "$name: (3.2) at every extended node" for (name, Ωₕ) in MESHES
-        U, _ = polygon_spaces(Ωₕ, :D, uq)
-        I, Γ = labels(Ωₕ)
-        uex = Rₕ(gridspace(Ωₕ), uq).data
+        U, _ = polygon_spaces(Ωₕ, :D, ghost_uq)
+        I, Γ = marker_labels(Ωₕ, :D)
+        uex = Rₕ(gridspace(Ωₕ), ghost_uq).data
         z = rand(Xoshiro(1), count(I))
         uz = lift(U, z).data
         car = CartesianIndices(Bramble.npoints(Ωₕ, Tuple))
@@ -128,20 +82,20 @@ end
         # Δₕ, the mixed term and a variable coefficient b read exterior nodes.
         g(x) = 1 + x[1] - 2x[2] + x[1] * x[2]
         U, W = polygon_spaces(Ωₕ, :D, g)
-        bₕ = Rₕ(Bramble.padded_space(U), bvar)
-        bp = Rₕ(gridspace(Ωₕ), bvar)
+        bₕ = Rₕ(Bramble.padded_space(U), ghost_bvar)
+        bp = Rₕ(gridspace(Ωₕ), ghost_bvar)
         f_a = (w, v) -> innerₕ(-1.0 * Δₕ(w) - Dcₓ(bₕ * Dcᵧ(w)) - Dcᵧ(bₕ * Dcₓ(w)), v)
         f_p = (w, v) -> innerₕ(-1.0 * Δₕ(w) - Dcₓ(bp * Dcᵧ(w)) - Dcᵧ(bp * Dcₓ(w)), v)
         f_l = v -> innerₕ(x -> sin(x[1]) + x[2], v)
         A, F = assemble(form(U, W, f_a), form(W, f_l))
-        Aoracle, Foracle = oracle(Ωₕ, f_p, f_l, g)
+        Aoracle, Foracle = reduced_oracle(Ωₕ, :D, f_p, f_l, g)
         @test maximum(abs, Matrix(A) .- Aoracle) < 1e-12 * maximum(abs, Aoracle)
         @test maximum(abs, F .- Foracle) < 1e-12 * maximum(abs, Foracle)
     end
 
     @testset "$name: warm assemble! allocates nothing" for (name, Ωₕ) in MESHES
-        U, W = polygon_spaces(Ωₕ, :D, uq)
-        bₕ = Rₕ(Bramble.padded_space(U), bvar)
+        U, W = polygon_spaces(Ωₕ, :D, ghost_uq)
+        bₕ = Rₕ(Bramble.padded_space(U), ghost_bvar)
         a = form(U, W,
             (w, v) -> innerₕ(-1.0 * Δₕ(w) - Dcₓ(bₕ * Dcᵧ(w)) - Dcᵧ(bₕ * Dcₓ(w)), v))
         l = form(W, v -> innerₕ(x -> -4.0, v))
@@ -152,8 +106,8 @@ end
 
     @testset "$name: matrix-free, contract" for (name, Ωₕ) in MESHES
         rng = Xoshiro(13)
-        U, W = polygon_spaces(Ωₕ, :D, uq)
-        a = form(U, W, (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.4 * mixed(w), v))
+        U, W = polygon_spaces(Ωₕ, :D, ghost_uq)
+        a = form(U, W, (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.4 * ghost_mixed(w), v))
         l = form(W, v -> innerₕ(x -> -4.0, v))
         A = assemble(a)
         x, y = rand(rng, size(A, 2)), rand(rng, size(A, 1))
@@ -165,9 +119,9 @@ end
     end
 
     @testset "$name: a composite equals its blocks" for (name, Ωₕ) in MESHES
-        U, W = polygon_spaces(Ωₕ, :D, uq)
+        U, W = polygon_spaces(Ωₕ, :D, ghost_uq)
         n = Bramble.ndofs(U)
-        f21 = (w, v) -> innerₕ(mixed(w), v)
+        f21 = (w, v) -> innerₕ(ghost_mixed(w), v)
         f22 = (w, v) -> innerₕ(-1.0 * Δₕ(w), v)
         A = assemble(form(U × U, W × W, (w, v) -> f21(w[1], v[2]) + f22(w[2], v[2])))
         @test A[(n + 1):end, 1:n] == assemble(form(U, W, f21))
@@ -176,22 +130,22 @@ end
     end
 
     @testset "$name: refusals" for (name, Ωₕ) in MESHES
-        U, W = polygon_spaces(Ωₕ, :D, uq)
+        U, W = polygon_spaces(Ωₕ, :D, ghost_uq)
         l = form(W, v -> innerₕ(x -> -4.0, v))
-        f_a = (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.5 * mixed(w), v)
+        f_a = (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.5 * ghost_mixed(w), v)
         # The trial space is no test space: the extended rows would join the interior ones.
         @test_throws ArgumentError form(U, U, f_a)
         @test_throws ArgumentError form(U, v -> innerₕ(x -> -4.0, v))
         # Dcₓ(Dcₓ(u)) reads two nodes along x, beyond the scheme's stencil.
         @test_throws ArgumentError form(U, W, (w, v) -> innerₕ(Dcₓ(Dcₓ(w)), v))
         @test_throws ArgumentError assemble(form(U, W, (w, v) -> innerₕ(-1.0 * Δₕ(w), v)),
-            l; dirichlet = (:D_boundary => uq,))
+            l; dirichlet = (:D_boundary => ghost_uq,))
         @test_throws ArgumentError form(U, W,
             (w, v) -> innerₕ(w, v) + 2.0 * innerₕ(x -> 1.0, w) * innerₕ(x -> 1.0, v))
-        @test_throws ArgumentError polygon_spaces(Ωₕ, :Q, uq)
+        @test_throws ArgumentError polygon_spaces(Ωₕ, :Q, ghost_uq)
         # Composites of level-set spaces: the trial space is no test space, and a polygon
         # space pairs with polygon spaces alone.
-        fc = (w, v) -> innerₕ(-1.0 * Δₕ(w[1]) - 0.5 * mixed(w[1]), v[1]) + innerₕ(w[2], v[2])
+        fc = (w, v) -> innerₕ(-1.0 * Δₕ(w[1]) - 0.5 * ghost_mixed(w[1]), v[1]) + innerₕ(w[2], v[2])
         @test_throws ArgumentError form(U × U, U × U, fc)
         @test_throws ArgumentError form(U × U, v -> innerₕ(x -> 1.0, v[1]))
         G = gridspace(Ωₕ; ghosts = :boundary)

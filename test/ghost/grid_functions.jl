@@ -13,7 +13,7 @@ using Bramble
 import Bramble
 using Bramble: change_points!, VectorElement, CpuThreaded
 using SparseArrays: SparseMatrixCSC
-using ..TestUtils: WITH_3D_TESTS, MockDeviceArray
+using ..TestUtils: WITH_3D_TESTS, MockDeviceArray, refusal_message, refuses
 
 isdefined(Main, :GhostOracle1D) ||
     Base.include(Main, joinpath(pkgdir(Bramble), "test", "ghost", "GhostOracle1D.jl"))
@@ -35,19 +35,6 @@ function sentinel_pair(Wg, W, vals)
     up .= vals
     return ug, up
 end
-
-function message(f)
-    e = try
-        f()
-        nothing
-    catch err
-        err
-    end
-    return e isa ArgumentError ? sprint(showerror, e) : nothing
-end
-
-# `f` throws an `ArgumentError` whose message names `lift`.
-refuses_naming_lift(f) = (msg = message(f); msg !== nothing && occursin("lift", msg))
 
 # Seeded points of the unit cube strictly inside, and one cell's width from each facet.
 function query_points(rng, D, m)
@@ -184,8 +171,8 @@ end
         for (name, C) in (("data", Cd), ("fixed nodes", Cf), ("both", Cb), ("time", Ct))
             u = element(C)
             u .= 1.0
-            @test refuses_naming_lift(() -> normₕ(u))
-            @test refuses_naming_lift(() -> interpolate_at(u, x))
+            @test refuses(() -> normₕ(u), "lift")
+            @test refuses(() -> interpolate_at(u, x), "lift")
             @test_throws ArgumentError normₕ(u)
             @test_throws ArgumentError interpolate_at(u, x)
         end
@@ -194,7 +181,7 @@ end
             u -> (:xmin => ∂ₙ(u) => 0.0, :xmax => u => 0.0))
         ul = element(Cl)
         ul .= 1.0
-        @test refuses_naming_lift(() -> normₕ(ul))
+        @test refuses(() -> normₕ(ul), "lift")
         lifted = Bramble.lift(Cl, parent(ul))
         @test isfinite(normₕ(lifted))
         # the restriction and the cell average keep refusing
@@ -299,7 +286,7 @@ end
         ud = element(Cd)
         ud .= 1.0
         for f in (norminf, snorm₁ₕ, norm₁ₕ)
-            @test refuses_naming_lift(() -> f(ud))
+            @test refuses(() -> f(ud), "lift")
             @test_throws ArgumentError f(ud)
         end
         lifted = Bramble.lift(Cd, parent(ud))
@@ -403,7 +390,7 @@ end
         Wg = gridspace(Ωₕ; ghosts = :boundary)
         ud = VectorElement(MockDeviceArray(fill(1.0, ndofs(Wg))), Wg)
         @test_throws ArgumentError normₕ(ud)
-        @test occursin("host", message(() -> normₕ(ud)))
+        @test occursin("host", refusal_message(() -> normₕ(ud)))
         @test normₕ(element(Wg, 1.0)) > 0   # the host element of the same space has a norm
     end
 
@@ -415,8 +402,7 @@ end
             u -> (:xmin => ∂ₙ(u) => 1.0im, :xmax => ∂ₙ(u) => 0.0))
         v = GhostVector(C, zeros(9))
         @test_throws ArgumentError update_ghosts!(v, C)
-        msg = message(() -> update_ghosts!(v, C))
-        @test msg !== nothing && occursin("ComplexF64", msg) && occursin("Float64", msg)
+        @test refuses(() -> update_ghosts!(v, C), "ComplexF64", "Float64")
         # a complex vector holds them
         w = GhostVector(C, zeros(ComplexF64, 9))
         @test update_ghosts!(w, C) === w

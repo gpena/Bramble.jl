@@ -17,19 +17,9 @@ using ForwardDiff: ForwardDiff
 using DifferentiationInterface: AutoForwardDiff
 import DifferentiationInterface as DI
 
-using ..TestUtils: WITH_3D_TESTS, ghost_mesh
+using ..TestUtils: GHOST_K, WITH_3D_TESTS, alloc, datum_at, ghost_mesh, refuses, relerr
 
-const K = [2.0 1.0; 1.0 2.0]
 const TIMES = (0.0, 0.3, 1.7)
-
-alloc(f::F) where {F} = (f(); f(); @allocated f())
-
-# The datum `f` as given (`t === nothing`) or frozen at `t`, a function of the point.
-at(f, ::Nothing) = f
-at(f::Number, t) = f
-at(f, t) = x -> f(x, t)
-
-relerr(a, b) = norm(a - b, Inf) / max(norm(b, Inf), eps(real(eltype(b))))
 
 # `rels(t)` builds the relations with the data as given (`nothing`) or frozen at `t`: the
 # space with time data and its frozen references, on the ghost space `W`.
@@ -48,10 +38,10 @@ function matches_frozen(C, Cfix; tol = 1e-13, times = TIMES)
         Et, dt = Bramble.closure(Ct)
         @test Bramble.ndofs(Ct) == n
         @test Bramble.closure(C)[1] == Et
-        @test relerr(Bramble._lift_affine!(d, C, t), dt) <= tol
+        @test relerr(Bramble._lift_affine!(d, C, t), dt; p = Inf, floor = eps()) <= tol
         Ut = parent(Bramble.lift(Ct, u))
         U = parent(Bramble.lift(C, u, t))
-        @test relerr(U, Ut) <= tol
+        @test relerr(U, Ut; p = Inf, floor = eps()) <= tol
         @test parent(Bramble.lift!(uₕ, C, u, t)) == U
     end
     @test any(t -> norm(Bramble.closure(Cfix(t))[2] - Bramble.closure(Cfix(0.0))[2]) > 0.1,
@@ -60,9 +50,9 @@ function matches_frozen(C, Cfix; tol = 1e-13, times = TIMES)
 end
 
 function rels2d(t)
-    u -> (:xmin => ∂ₙ(u) => at((x, s) -> sin(s) + x[2] * cos(s), t),
-        :xmax => u + 0.5 * ∂ₙ(u) => at((x, s) -> s * x[2], t),
-        :ymin => u => at((x, s) -> exp(-s) * x[1], t),
+    u -> (:xmin => ∂ₙ(u) => datum_at((x, s) -> sin(s) + x[2] * cos(s), t),
+        :xmax => u + 0.5 * ∂ₙ(u) => datum_at((x, s) -> s * x[2], t),
+        :ymin => u => datum_at((x, s) -> exp(-s) * x[1], t),
         :ymax => ∂ₙₙ(u) => 1.0)
 end
 
@@ -70,27 +60,27 @@ end
     W = gridspace(ghost_mesh(CpuSerial(), (6, 7)); ghosts = (:xmin, :xmax, :ymax))
     C, Cfix = spaces(W, rels2d)
     @test C.td isa Bramble._TimeData
-    @test relerr(Bramble.closure(C)[2], Bramble.closure(Cfix(0.0))[2]) <= 1e-13
+    @test relerr(Bramble.closure(C)[2], Bramble.closure(Cfix(0.0))[2]; p = Inf, floor = eps()) <= 1e-13
     matches_frozen(C, Cfix)
 end
 
 @testset "1D Neumann and Robin in time" begin
     W = gridspace(ghost_mesh(CpuSerial(), (9,)); ghosts = :boundary)
-    rels(t) = u -> (:xmin => ∂ₙ(u) => at((x, s) -> cos(3s) + x[1], t),
-        :xmax => 2.0 * u + ∂ₙ(u) => at((x, s) -> s^2 - x[1], t))
+    rels(t) = u -> (:xmin => ∂ₙ(u) => datum_at((x, s) -> cos(3s) + x[1], t),
+        :xmax => 2.0 * u + ∂ₙ(u) => datum_at((x, s) -> s^2 - x[1], t))
     matches_frozen(spaces(W, rels)...)
     # One datum in time, the other static, and a Dirichlet relation in time.
     W1 = gridspace(ghost_mesh(CpuSerial(), (9,)); ghosts = (:xmax,))
-    rels1(t) = u -> (:xmin => u => at((x, s) -> 1 + s, t), :xmax => ∂ₙ(u) => x -> x[1])
+    rels1(t) = u -> (:xmin => u => datum_at((x, s) -> 1 + s, t), :xmax => ∂ₙ(u) => x -> x[1])
     matches_frozen(spaces(W1, rels1)...)
 end
 
 @testset "Conormal corner blocks in time" begin
     W = gridspace(ghost_mesh(CpuSerial(), (7, 6)); ghosts = :boundary)
-    rels(t) = u -> (:xmin => ∂ₙ(u; K) => at((x, s) -> sin(s) * x[2], t),
-        :xmax => u + ∂ₙ(u; K) => at((x, s) -> cos(s) + x[2], t),
-        :ymin => ∂ₙ(u; K) => 0.5,
-        :ymax => 2.0 * u + ∂ₙ(u; K) => at((x, s) -> s * x[1]^2, t))
+    rels(t) = u -> (:xmin => ∂ₙ(u; K = GHOST_K) => datum_at((x, s) -> sin(s) * x[2], t),
+        :xmax => u + ∂ₙ(u; K = GHOST_K) => datum_at((x, s) -> cos(s) + x[2], t),
+        :ymin => ∂ₙ(u; K = GHOST_K) => 0.5,
+        :ymax => 2.0 * u + ∂ₙ(u; K = GHOST_K) => datum_at((x, s) -> s * x[1]^2, t))
     C, Cfix = spaces(W, rels)
     matches_frozen(C, Cfix; tol = 1e-12)
 end
@@ -100,10 +90,10 @@ end
     # xmax and ymax read the fixed nodes of xmin and ymin, and xmin carries ghosts that
     # its own ghost relation solves for, reading the fixed nodes it is beside.
     W = gridspace(ghost_mesh(CpuSerial(), (6, 7)); ghosts = (:xmin, :xmax, :ymax))
-    rels(t) = u -> (:xmin => u => at((x, s) -> s + x[2]^2, t),
-        :ymin => u => at((x, s) -> s + x[1], t),
-        :xmin => ∂ₙ(u) => at((x, s) -> s * x[2], t),
-        :xmax => ∂ₙ(u) => at((x, s) -> exp(s) * x[2], t),
+    rels(t) = u -> (:xmin => u => datum_at((x, s) -> s + x[2]^2, t),
+        :ymin => u => datum_at((x, s) -> s + x[1], t),
+        :xmin => ∂ₙ(u) => datum_at((x, s) -> s * x[2], t),
+        :xmax => ∂ₙ(u) => datum_at((x, s) -> exp(s) * x[2], t),
         :ymax => u + ∂ₙ(u) => 1.0)
     matches_frozen(spaces(W, rels)...)
 end
@@ -126,17 +116,7 @@ end
     C, Cfix = spaces(W, rels2d)
     u = ones(Bramble.ndofs(C))
     # The message names the call made, `lift(Cₕ, u, t)` and `semidiscretize`.
-    names_fix(e, call) = e isa ArgumentError &&
-                         startswith(sprint(showerror, e), "ArgumentError: $call has no") &&
-                         occursin("lift(Cₕ, u, t)", sprint(showerror, e)) &&
-                         occursin("semidiscretize", sprint(showerror, e))
-    refused(f, call) =
-        try
-            f()
-            false
-        catch e
-            names_fix(e, call)
-        end
+    refused(f, call) = refuses(f, "ArgumentError: $call has no", "lift(Cₕ, u, t)", "semidiscretize")
     @test refused(() -> Bramble.lift(C), "lift(Wₕ)")
     @test refused(() -> Bramble.lift(C, u), "lift(Wₕ, u)")
     @test refused(() -> Bramble.lift!(Bramble.lift(C, u, 0.0), C, u), "lift!(uₕ, Wₕ, u)")
@@ -159,9 +139,9 @@ end
     # Data that vanish at t = 0 leave `d(0) = 0` on their facets; the form's `A_pad d` map
     # must still cover every column `d(t)` can touch, or the load at a later `t` drops it.
     W = gridspace(ghost_mesh(CpuSerial(), (6, 7)); ghosts = (:xmin, :xmax, :ymax))
-    rels(t) = u -> (:xmin => ∂ₙ(u) => at((x, s) -> s * (1 + x[2]), t),
-        :xmax => u + ∂ₙ(u) => at((x, s) -> sin(s), t),
-        :ymin => u => at((x, s) -> s * x[1], t),
+    rels(t) = u -> (:xmin => ∂ₙ(u) => datum_at((x, s) -> s * (1 + x[2]), t),
+        :xmax => u + ∂ₙ(u) => datum_at((x, s) -> sin(s), t),
+        :ymin => u => datum_at((x, s) -> s * x[1], t),
         :ymax => ∂ₙ(u) => 0.0)
     C, Cfix = spaces(W, rels)
     @test iszero(Bramble.closure(C)[2])
@@ -176,7 +156,7 @@ end
         Bramble._lift_affine!(C.d, C, t)          # what a load at `t` lifts with
         F = zeros(Bramble.ndofs(C))
         Bramble._assemble_ghost_load!(F, a, l)
-        @test relerr(F, Ft) <= 1e-12
+        @test relerr(F, Ft; p = Inf, floor = eps()) <= 1e-12
     end
 end
 
@@ -184,11 +164,11 @@ end
 wave(ω) = (x, s) -> cos(ω * s) + x[2]
 
 @testset "Threaded d(t) equals serial" begin
-    rels(t) = u -> (:xmin => ∂ₙ(u; K) => at((x, s) -> sin(s) * x[2], t),
-        :xmax => u + ∂ₙ(u; K) => at(wave(2.0), t),
-        :ymin => ∂ₙ(u; K) => 0.5,
-        :ymax => u => at((x, s) -> s * x[1], t),
-        :ymax => ∂ₙ(u; K) => at((x, s) -> s - x[1], t))
+    rels(t) = u -> (:xmin => ∂ₙ(u; K = GHOST_K) => datum_at((x, s) -> sin(s) * x[2], t),
+        :xmax => u + ∂ₙ(u; K = GHOST_K) => datum_at(wave(2.0), t),
+        :ymin => ∂ₙ(u; K = GHOST_K) => 0.5,
+        :ymax => u => datum_at((x, s) -> s * x[1], t),
+        :ymax => ∂ₙ(u; K = GHOST_K) => datum_at((x, s) -> s - x[1], t))
     C0 = constrained(gridspace(ghost_mesh(CpuSerial(), (9, 11)); ghosts = :boundary),
         rels(nothing))
     C1 = constrained(gridspace(ghost_mesh(CpuThreaded(), (9, 11)); ghosts = :boundary),
@@ -203,9 +183,9 @@ wave(ω) = (x, s) -> cos(ω * s) + x[2]
 end
 
 @testset "Float32 space with time data" begin
-    rels(t) = u -> (:xmin => ∂ₙ(u) => at((x, s) -> sin(s) + x[2] * cos(s), t),
-        :xmax => u + 0.5f0 * ∂ₙ(u) => at((x, s) -> s * x[2], t),
-        :ymin => u => at((x, s) -> exp(-s) * x[1], t),
+    rels(t) = u -> (:xmin => ∂ₙ(u) => datum_at((x, s) -> sin(s) + x[2] * cos(s), t),
+        :xmax => u + 0.5f0 * ∂ₙ(u) => datum_at((x, s) -> s * x[2], t),
+        :ymin => u => datum_at((x, s) -> exp(-s) * x[1], t),
         :ymax => ∂ₙₙ(u) => 1.0f0)
     W = gridspace(ghost_mesh(CpuSerial(), (6, 7); T = Float32);
         ghosts = (:xmin, :xmax, :ymax))
@@ -246,13 +226,13 @@ end
         x -> 2t0 * x[2], x -> -exp(-t0) * x[1])))[2]
     u = collect(range(-1.0, 1.0; length = Bramble.ndofs(C)))
     dlift = DI.derivative(t -> parent(Bramble.lift(C, u, t)), AutoForwardDiff(), t0)
-    @test relerr(dlift, ref) <= 1e-12
+    @test relerr(dlift, ref; p = Inf, floor = eps()) <= 1e-12
     daff = DI.derivative(t -> Bramble._lift_affine!(similar(C.d, typeof(t)), C, t),
         AutoForwardDiff(), t0)
-    @test relerr(daff, ref) <= 1e-12
+    @test relerr(daff, ref; p = Inf, floor = eps()) <= 1e-12
     # The stored buffer still serves a plain time afterwards.
     @test relerr(Bramble._lift_affine!(similar(C.d), C, t0),
-        parent(Bramble.lift(C, zeros(Bramble.ndofs(C)), t0))) == 0
+        parent(Bramble.lift(C, zeros(Bramble.ndofs(C)), t0)); p = Inf, floor = eps()) == 0
 end
 
 # Data in time carrying a `Dual` or a complex number widen the stored `d` and data buffer
@@ -270,13 +250,13 @@ end
     end
     ref = d(1.0)
     @test norm(ref) > 0.1
-    @test relerr(DI.derivative(d, AutoForwardDiff(), 3.0), ref) <= 1e-13
+    @test relerr(DI.derivative(d, AutoForwardDiff(), 3.0), ref; p = Inf, floor = eps()) <= 1e-13
     Cz = constrained(W, rels(1.0 + 0.5im))
     @test eltype(Cz.d) === ComplexF64 && eltype(Cz.td.g) === ComplexF64
-    @test relerr(Bramble._lift_affine!(similar(Cz.d), Cz, t), (1.0 + 0.5im) * ref) <= 1e-13
+    @test relerr(Bramble._lift_affine!(similar(Cz.d), Cz, t), (1.0 + 0.5im) * ref; p = Inf, floor = eps()) <= 1e-13
     u = collect(range(-1.0, 1.0; length = Bramble.ndofs(Cz)))
     @test relerr(parent(Bramble.lift(Cz, u, t)),
-        parent(Bramble.lift(constrained(W, rels(1.0)), u, t)) + 0.5im * ref) <= 1e-13
+        parent(Bramble.lift(constrained(W, rels(1.0)), u, t)) + 0.5im * ref; p = Inf, floor = eps()) <= 1e-13
     # A datum `0.0` at the first point or at t = 0 and a `Dual` or complex number elsewhere:
     # its inferred type, not its value there, widens the buffer. Linear in θ, as above.
     ramps = (θ -> (x, s) -> s < 0.5 ? 0.0 : θ * (s - 0.5),
@@ -290,8 +270,8 @@ end
         end
         rref = dr(1.0)
         @test norm(rref) > 0.1
-        @test relerr(DI.derivative(dr, AutoForwardDiff(), 3.0), rref) <= 1e-13
-        @test relerr(dr(0.5im), 0.5im * rref) <= 1e-13
+        @test relerr(DI.derivative(dr, AutoForwardDiff(), 3.0), rref; p = Inf, floor = eps()) <= 1e-13
+        @test relerr(dr(0.5im), 0.5im * rref; p = Inf, floor = eps()) <= 1e-13
     end
     # Float32 data in time on a Float32 space keep its type
     W32 = gridspace(ghost_mesh(CpuSerial(), (6, 7); seed = 4, T = Float32);
@@ -329,42 +309,32 @@ end
 @testset "Data not finite at t = 0" begin
     W = gridspace(ghost_mesh(CpuSerial(), (6, 7)); ghosts = (:xmin, :xmax, :ymax))
     # The same datum on two facets meeting at a corner agrees there, `Inf` at `t = 0` too.
-    rels(t) = u -> (:xmin => u => at((x, s) -> 1 / s, t),
-        :ymin => u => at((x, s) -> 1 / s, t),
+    rels(t) = u -> (:xmin => u => datum_at((x, s) -> 1 / s, t),
+        :ymin => u => datum_at((x, s) -> 1 / s, t),
         :xmin => ∂ₙ(u) => 0.0, :xmax => ∂ₙ(u) => 0.0, :ymax => ∂ₙ(u) => 0.0)
     C, Cfix = spaces(W, rels)
     u = ones(Bramble.ndofs(C))
     U, Ut = parent(Bramble.lift(C, u, 1.5)), parent(Bramble.lift(Cfix(1.5), u))
-    @test relerr(U, Ut) <= 1e-13
+    @test relerr(U, Ut; p = Inf, floor = eps()) <= 1e-13
     # A datum not finite where it meets a finite one is named, not called a disagreement.
-    msg = try
-        constrained(W,
+    @test refuses(
+        () -> constrained(W,
             u -> (:xmin => u => (x, s) -> 1 / s, :ymin => u => (x, s) -> s,
-                :xmin => ∂ₙ(u) => 0.0, :xmax => ∂ₙ(u) => 0.0, :ymax => ∂ₙ(u) => 0.0))
-        ""
-    catch e
-        e isa ArgumentError ? sprint(showerror, e) : "other"
-    end
-    @test occursin("on :xmin is not finite at t = 0", msg)
+                :xmin => ∂ₙ(u) => 0.0, :xmax => ∂ₙ(u) => 0.0, :ymax => ∂ₙ(u) => 0.0)),
+        "on :xmin is not finite at t = 0")
     # A datum of the wrong kind names the forms data take, `(x, t)` among them.
-    msg = try
-        constrained(W, u -> (:xmin => ∂ₙ(u) => "g",))
-        ""
-    catch e
-        e isa ArgumentError ? sprint(showerror, e) : "other"
-    end
-    @test occursin("(x, t) ->", msg)
+    @test refuses(() -> constrained(W, u -> (:xmin => ∂ₙ(u) => "g",)), "(x, t) ->")
 end
 
 # 3D, nightly.
 WITH_3D_TESTS && @testset "3D Neumann, Robin, Dirichlet" begin
     W = gridspace(ghost_mesh(CpuSerial(), (4, 5, 4)); ghosts = (:xmin, :xmax, :ymax, :zmax))
-    rels(t) = u -> (:xmin => ∂ₙ(u) => at((x, s) -> sin(s) + x[2] * x[3], t),
-        :xmax => u + ∂ₙ(u) => at((x, s) -> s * x[3], t),
-        :ymin => u => at((x, s) -> s + x[1], t),
-        :zmin => u => at((x, s) -> s + x[1], t),
+    rels(t) = u -> (:xmin => ∂ₙ(u) => datum_at((x, s) -> sin(s) + x[2] * x[3], t),
+        :xmax => u + ∂ₙ(u) => datum_at((x, s) -> s * x[3], t),
+        :ymin => u => datum_at((x, s) -> s + x[1], t),
+        :zmin => u => datum_at((x, s) -> s + x[1], t),
         :ymax => ∂ₙ(u) => 0.25,
-        :zmax => ∂ₙₙ(u) => at((x, s) -> cos(s) * x[2], t))
+        :zmax => ∂ₙₙ(u) => datum_at((x, s) -> cos(s) * x[2], t))
     matches_frozen(spaces(W, rels)...; tol = 1e-12)
 end
 

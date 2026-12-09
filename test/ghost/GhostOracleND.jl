@@ -541,10 +541,7 @@ the slope only, never the size of the errors.
 """
 function observed_order(problem::Symbol, meshkind::Symbol; kwargs...)
     hs, errs = observed_errors(problem, meshkind; kwargs...)
-    X = log.(hs)
-    Y = log.(errs)
-    X̄, Ȳ = sum(X) / length(X), sum(Y) / length(Y)
-    return sum((X .- X̄) .* (Y .- Ȳ)) / sum(abs2, X .- X̄)
+    return Main.TestUtils.loglog_slope(hs, errs)
 end
 
 end # module GhostOracleND

@@ -1,6 +1,3 @@
-# The guard lets this file run alone too (as `verify_subplan.sh` lists it).
-isdefined(Main, :SpaceVectorElementsTests) || include("vector_elements.jl")
-
 module SpaceInnerProductTests
 
 using Test
@@ -15,7 +12,7 @@ using ForwardDiff
 using ..TestUtils: WITH_SLOW_TESTS, WITH_3D_TESTS, TEST_DIMS, @test_allocs, _nonuniform_points
 using ..TestUtils: _backward_spacing_oracle, _half_spacing_oracle, bits_eq
 using ..TestUtils: _Const, _x1, _x2, _x3, _one_plus_x1, _x1_plus_x2, _sin_x1_times_x2
-using ..SpaceVectorElementsTests: setup_test_grid, valid_interior_range
+using ..TestUtils: FIELD_VAL_KW, POSITIVE_H_KW, refuses, setup_test_grid, thrown, valid_interior_range
 
 @testset "Inner products & norms" begin
     for D in TEST_DIMS
@@ -364,24 +361,14 @@ end
             expected = Bramble._dot(u, w, v)
             @test Bramble._dot(Bramble.CpuSerial(), u, w, v) == expected
             @test Bramble._dot(Bramble.CpuThreaded(), u, w, v) == expected
-            err = try
-                Bramble._dot(Bramble.CpuPolyester(), u, w, v)
-                nothing
-            catch e
-                e
-            end
+            err = thrown(() -> Bramble._dot(Bramble.CpuPolyester(), u, w, v))
             @test err isa ArgumentError
             @test occursin("Polyester", err.msg)
 
             expected_m = Bramble._dot_masked(u, w, v, mask)
             @test Bramble._dot_masked(Bramble.CpuSerial(), u, w, v, mask) == expected_m
             @test Bramble._dot_masked(Bramble.CpuThreaded(), u, w, v, mask) == expected_m
-            err_m = try
-                Bramble._dot_masked(Bramble.CpuPolyester(), u, w, v, mask)
-                nothing
-            catch e
-                e
-            end
+            err_m = thrown(() -> Bramble._dot_masked(Bramble.CpuPolyester(), u, w, v, mask))
             @test err_m isa ArgumentError
             @test occursin("Polyester", err_m.msg)
         end
@@ -589,12 +576,7 @@ end
                     end
                     # each refusal names its operation, the length and the dof count
                     for f in (ghost ? (normₕ, norm₁ₕ, norminf) : (normₕ, norm₁ₕ))
-                        e = try
-                            f(v)
-                            nothing
-                        catch err
-                            err
-                        end
+                        e = thrown(() -> f(v))
                         @test e isa DimensionMismatch
                         @test e.msg ==
                               "$(nameof(f)) got a coefficient vector of length " *
@@ -645,11 +627,7 @@ end
         @test_throws ArgumentError inner₊(1.0, 2.0)
         @test_throws DimensionMismatch inner₊(u1, u2)
 
-        err = try
-            inner₊(u1, u2)
-        catch e
-            e
-        end
+        err = thrown(() -> inner₊(u1, u2))
         @test occursin("1", err.msg) && occursin("2", err.msg)
 
         # Two tuples of different lengths are refused in either order and result form.
@@ -663,11 +641,7 @@ end
         @test_throws DimensionMismatch form(W2, W2, (a, b) -> inner₊((D₋ₓ(a),), ∇ₕ(b)))
         @test_throws DimensionMismatch form(W2, b -> inner₊((v2, v2, v2), ∇ₕ(b)))
 
-        err = try
-            inner₊((u2, v2), (u2, v2, u2))
-        catch e
-            e
-        end
+        err = thrown(() -> inner₊((u2, v2), (u2, v2, u2)))
         @test occursin("2", err.msg) && occursin("3", err.msg)
     end
 
@@ -718,12 +692,8 @@ end
     end
 
     WITH_SLOW_TESTS && @testset "Random grids (Supposition)" begin
-        positive_h = Data.Floats{Float64}(;
-            minimum = 0.01, maximum = 10.0, nans = false, infs = false
-        )
-        field_val = Data.Floats{Float64}(;
-            minimum = -100.0, maximum = 100.0, nans = false, infs = false
-        )
+        positive_h = Data.Floats{Float64}(; POSITIVE_H_KW...)
+        field_val = Data.Floats{Float64}(; FIELD_VAL_KW...)
 
         @check function check_sobolev_identities_2d(
                 hx = Data.Vectors(positive_h; min_size = 3, max_size = 8),
@@ -918,11 +888,7 @@ end
     end
     # one mismatched entry in a tuple is enough
     @test_throws ArgumentError inner₊((a, a), (a, c))
-    err = try
-        innerₕ(a, c)
-    catch e
-        e
-    end
+    err = thrown(() -> innerₕ(a, c))
     @test occursin("same shape", sprint(showerror, err))
 
     # a composite is checked leaf by leaf
@@ -1272,13 +1238,7 @@ end
             @test ig(Wn, :left) ≈ 2.0
 
             # a face plus half of another, an empty and an interior marker
-            whole(W, l) =
-                try
-                    ig(W, l)
-                    false
-                catch e
-                    e isa ArgumentError && occursin("whole boundary faces", sprint(showerror, e))
-                end
+            whole(W, l) = refuses(() -> ig(W, l), "whole boundary faces")
             Wc = mk(:c => x -> x[1] == 0 || (x[2] == 0 && x[1] <= 0.5))
             @test_throws ArgumentError ig(Wc, :c)
             @test whole(Wc, :c)

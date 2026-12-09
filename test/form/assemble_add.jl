@@ -139,17 +139,15 @@ using ..TestUtils: _fillnz!, alloc_test, WITH_3D_TESTS
 
         # The matrix of one form, taken for another: a mass matrix cannot hold a stiffness
         # form's off-diagonal entries, so the scaled call raises as well.
-        mass = form(Wₕ, Wₕ, (u, v) -> innerₕ(u, v))
-        stiffness = form(Wₕ, Wₕ, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
-        @test_throws ArgumentError assemble_add!(allocate_system_matrix(mass), stiffness, 0.5)
+        @test_throws ArgumentError assemble_add!(allocate_system_matrix(narrow_form), wide_form, 0.5)
     end
 
     # Correct and deterministic under Parallel() execution.
     @testset "Bilinear: Parallel() is deterministic" begin
         S = interval(0.0, 1.0) × interval(0.0, 1.0)
-        Ωₕ = mesh(domain(S, :walls => boundary_symbols(S)), (9, 11), (true, true))
+        Ωₕ = mesh(domain(S), (9, 11), (true, true))
         Ω_par = mesh(
-            domain(S, :walls => boundary_symbols(S)),
+            domain(S),
             (9, 11),
             (true, true);
             backend = backend(policy = Parallel())
@@ -197,10 +195,7 @@ using ..TestUtils: _fillnz!, alloc_test, WITH_3D_TESTS
             ),
             (
                 "2D",
-                domain(
-                    interval(0.0, 1.0) × interval(0.0, 1.0),
-                    :walls => boundary_symbols(interval(0.0, 1.0) × interval(0.0, 1.0))
-                ),
+                domain(interval(0.0, 1.0) × interval(0.0, 1.0)),
                 (9, 8),
                 (false, false)
             ),
@@ -208,10 +203,7 @@ using ..TestUtils: _fillnz!, alloc_test, WITH_3D_TESTS
              (
                 (
                 "3D",
-                domain(
-                    box((0.0, 0.0, 0.0), (1.0, 1.0, 1.0)),
-                    :walls => boundary_symbols(box((0.0, 0.0, 0.0), (1.0, 1.0, 1.0)))
-                ),
+                domain(box((0.0, 0.0, 0.0), (1.0, 1.0, 1.0))),
                 (7, 6, 5),
                 (false, false, false)
             ),

@@ -6,12 +6,10 @@ using Bramble: Dcₕ
 using Bramble: Dcᵧ, Dc₂, Dcₓ, D₋ₓ, VectorElement, set_points!
 # Internal since v3.0 (gpena/Bramble.jl#211): defined and documented, not exported.
 import Bramble: D₊ₓ
-using Random
 using Supposition
-using ..TestUtils: WITH_SLOW_TESTS, WITH_3D_TESTS
+using ..TestUtils: FIELD_VAL_KW, POSITIVE_H_KW, WITH_SLOW_TESTS, WITH_3D_TESTS
 using Bramble: components
-using ..TestUtils: alloc_test, _nonuniform_points, _zero_boundary!
-using ..SpaceDifferenceTests: test_operator_matrix_equivalence
+using ..TestUtils: alloc_test, _nonuniform_points, _zero_boundary!, seeded_mesh, test_operator_matrix_equivalence
 
 # The centered difference.
 #
@@ -29,7 +27,7 @@ using ..SpaceDifferenceTests: test_operator_matrix_equivalence
 # u_{i+1} - u_{i-1} against v_i. That cancellation is the reason to divide by this
 # denominator rather than by the two spacings separately.
 
-# The operators as matrices, for `test_operator_matrix_equivalence` (test/space/difference.jl).
+# The operators as matrices, for `test_operator_matrix_equivalence` (test/TestUtils.jl).
 centered_ops(::Val{1}) = (Dcₓ,)
 centered_ops(::Val{2}) = (Dcₓ, Dcᵧ)
 centered_ops(::Val{3}) = (Dcₓ, Dcᵧ, Dc₂)
@@ -38,8 +36,7 @@ centered_ops(::Val{3}) = (Dcₓ, Dcᵧ, Dc₂)
     @testset "Definition match" begin
         for (lbl, unif) in (("uniform", true), ("random", false))
             @testset "$lbl" begin
-                Random.seed!(20260830)
-                Ωₕ = mesh(domain(interval(0.0, 1.0)), 11, unif)
+                Ωₕ = seeded_mesh((11,); seed = 20260830, uniform = unif)
                 Wₕ = gridspace(Ωₕ)
                 n = npoints(Ωₕ)
                 uₕ = Rₕ(Wₕ, x -> x^2 + sin(x))
@@ -66,8 +63,7 @@ centered_ops(::Val{3}) = (Dcₓ, Dcᵧ, Dc₂)
     @testset "Truncation at ends" begin
         # Unlike the one-sided families, which lose one slice, this loses two: neither
         # the first nor the last point has a neighbour on both sides.
-        Random.seed!(20260830)
-        Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (6, 7), (true, false))
+        Ωₕ = seeded_mesh((6, 7); seed = 20260830, uniform = (true, false))
         Wₕ = gridspace(Ωₕ)
         n = npoints(Ωₕ, Tuple)
         uₕ = Rₕ(Wₕ, x -> exp(x[1]) * (x[2] + 1))
@@ -89,12 +85,7 @@ centered_ops(::Val{3}) = (Dcₓ, Dcᵧ, Dc₂)
         # ones, which is what makes the operator worth having in this form.
         for (lbl, unif) in (("uniform", true), ("random", false))
             @testset "$lbl" begin
-                Random.seed!(20260830)
-                Ωₕ = mesh(
-                    domain(box((0.0, 0.0, 0.0), (1.0, 1.0, 1.0))),
-                    (5, 6, 4),
-                    (unif, unif, unif)
-                )
+                Ωₕ = seeded_mesh((5, 6, 4); seed = 20260830, uniform = unif)
                 Wₕ = gridspace(Ωₕ)
                 n = npoints(Ωₕ, Tuple)
 
@@ -119,8 +110,7 @@ centered_ops(::Val{3}) = (Dcₓ, Dcᵧ, Dc₂)
         # the plain mean of the two, which is the familiar form.
         for (lbl, unif) in (("uniform", true), ("random", false))
             @testset "$lbl" begin
-                Random.seed!(20260830)
-                Ωₕ = mesh(domain(interval(0.0, 1.0)), 17, unif)
+                Ωₕ = seeded_mesh((17,); seed = 20260830, uniform = unif)
                 Wₕ = gridspace(Ωₕ)
                 n = npoints(Ωₕ)
                 uₕ = Rₕ(Wₕ, x -> sin(3x))
@@ -140,8 +130,7 @@ centered_ops(::Val{3}) = (Dcₓ, Dcᵧ, Dc₂)
     end
 
     @testset "Directional family" begin
-        Random.seed!(20260830)
-        Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (5, 6), (true, false))
+        Ωₕ = seeded_mesh((5, 6); seed = 20260830, uniform = (true, false))
         Wₕ = gridspace(Ωₕ)
         Vₕ = gridspace(Ωₕ, Val(2))
 
@@ -182,8 +171,7 @@ centered_ops(::Val{3}) = (Dcₓ, Dcᵧ, Dc₂)
         @testset "1D" begin
             for (lbl, unif) in (("uniform", true), ("random", false)), n in (11, 51, 201)
 
-                Random.seed!(20260830)
-                Ωₕ = mesh(domain(interval(0.0, 1.0)), n, unif)
+                Ωₕ = seeded_mesh((n,); seed = 20260830, uniform = unif)
                 Wₕ = gridspace(Ωₕ)
                 uₕ = Rₕ(Wₕ, x -> sin(pi * x))
                 vₕ = Rₕ(Wₕ, x -> sin(2pi * x) * x * (1 - x))
@@ -197,8 +185,7 @@ centered_ops(::Val{3}) = (Dcₓ, Dcᵧ, Dc₂)
         end
 
         @testset "Vanishing boundary" begin
-            Random.seed!(20260830)
-            Ωₕ = mesh(domain(interval(0.0, 1.0)), 41, false)
+            Ωₕ = seeded_mesh((41,); seed = 20260830)
             Wₕ = gridspace(Ωₕ)
             zero_bdry = Rₕ(Wₕ, x -> sin(pi * x))
             nonzero = Rₕ(Wₕ, x -> cos(x) + 0.7)
@@ -216,10 +203,7 @@ centered_ops(::Val{3}) = (Dcₓ, Dcᵧ, Dc₂)
             g3 = x -> sin(2pi * x[1]) * sin(pi * x[2]) * sin(pi * x[3]) * x[2]
 
             for unif in (true, false)
-                Random.seed!(20260830)
-                Ω2 = mesh(
-                    domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (21, 19), (unif, unif)
-                )
+                Ω2 = seeded_mesh((21, 19); seed = 20260830, uniform = unif)
                 W2 = gridspace(Ω2)
                 a, b = Rₕ(W2, f2), Rₕ(W2, g2)
                 for op in (Dcₓ, Dcᵧ)
@@ -247,12 +231,8 @@ centered_ops(::Val{3}) = (Dcₓ, Dcᵧ, Dc₂)
         end
 
         WITH_SLOW_TESTS && @testset "Random grids (Supposition)" begin
-            positive_h = Data.Floats{Float64}(;
-                minimum = 0.01, maximum = 10.0, nans = false, infs = false
-            )
-            field_val = Data.Floats{Float64}(;
-                minimum = -100.0, maximum = 100.0, nans = false, infs = false
-            )
+            positive_h = Data.Floats{Float64}(; POSITIVE_H_KW...)
+            field_val = Data.Floats{Float64}(; FIELD_VAL_KW...)
 
             # 1D: arbitrary non-uniform mesh with both fields vanishing on the boundary
             @check function check_dc_skew_1d(

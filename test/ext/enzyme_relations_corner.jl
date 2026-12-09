@@ -26,12 +26,9 @@ using ..TestUtils: _have, ghost_mesh, TEST_FILE
 const RUN_ENZYME = _have(:Enzyme) && TEST_FILE == "ext/enzyme_relations_corner.jl"
 RUN_ENZYME && @eval using Enzyme
 
+include(joinpath(@__DIR__, "enzyme_relations_helpers.jl"))
+
 const TOL = 1e-8
-
-_relerr(g, ref) = maximum(abs, g .- ref) / maximum(abs, ref)
-
-_auto(mode) = DI.AutoEnzyme(; mode = Enzyme.set_runtime_activity(mode),
-    function_annotation = Enzyme.Const)
 
 # The loss of tractions on `:xmin` and `:ymin` of `W × W`, the other facets clamped, so
 # their corner is one-sided (`Bramble._corner_entry`). `p = [λ, β, g]` holds `λ` in the
@@ -41,11 +38,6 @@ _auto(mode) = DI.AutoEnzyme(; mode = Enzyme.set_runtime_activity(mode),
 # parameter, which gets a tangent of its own. Every case is a seed of a pushforward of this
 # one loss, so Enzyme compiles it once per width; one compile per case passed the 10 GB
 # that julia_slot allows a process.
-_kt(i, j, λ) = [λ * (i == d) * (j == e) + 0.5 * ((i == j) * (d == e) + (i == e) * (j == d))
-                for d in 1:2, e in 1:2]
-_trac(u, i, λ) = ∂ₙ(u(1); K = _kt(i, 1, λ)) + ∂ₙ(u(2); K = _kt(i, 2, λ))
-_clamped(F, u) = (F => u(1) => 0.0, F => u(2) => 0.0, F => ∂ₙₙ(u(1)) => 0.0,
-    F => ∂ₙₙ(u(2)) => 0.0)
 function _corner_loss(W)
     function f(p)
         λ, β, g = p[1], p[2], p[3]

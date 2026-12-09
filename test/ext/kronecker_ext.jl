@@ -12,7 +12,7 @@ using Random
 using ForwardDiff: ForwardDiff
 # `CpuPolyester` meshes below; test/ext/polyester_ext.jl, next in the ext group, loads it too.
 using Polyester
-using ..TestUtils: ZeroBasedVector, _graded_mesh
+using ..TestUtils: ZeroBasedVector, _graded_mesh, refusal_message, thrown
 using Bramble: CpuPolyester, Serial, execution_policy
 
 # `Kronecker.jl` interop and fast diagonalisation for a separable `BilinearForm`
@@ -492,13 +492,6 @@ const _LOGGER = drop_warnings(r"grid-function coefficient was read once")
 
     # Every other form throws, naming the reason, and is never solved wrongly.
     @testset "fdm_solve: refusals name the reason" begin
-        refusal(f) =
-            try
-                f()
-                "no error"
-            catch e
-                e isa ArgumentError ? sprint(showerror, e) : "wrong error $(typeof(e))"
-            end
         Wₕ = gridspace(_graded_mesh((9, 7)))
         fx = Rₕ(Wₕ, x -> 1 + x[1])
         fy = Rₕ(Wₕ, x -> 2 + x[2]^2)
@@ -530,14 +523,14 @@ const _LOGGER = drop_warnings(r"grid-function coefficient was read once")
             a = form(Wₕ, Wₕ, f)
             @test is_separable(a)
             K = kronecker_operator(a)
-            for m in (refusal(() -> fdm_solve(a, F)), refusal(() -> fdm_solve(K, F)))
+            for m in (refusal_message(() -> fdm_solve(a, F)), refusal_message(() -> fdm_solve(K, F)))
                 @test occursin("fdm_solve does not support this form", m)
                 @test occursin(why, m)
                 @test occursin("kronecker_operator(a)", m)
             end
         end
         a = form(Wₕ, Wₕ, (u, v) -> innerₕ(fxy * u, v) + L(u, v))
-        m = refusal(() -> fdm_solve(a, F))
+        m = refusal_message(() -> fdm_solve(a, F))
         @test occursin(r"does not support this form: it is not separable", m)
         @test !occursin("kronecker_operator(a)", m)  # it would throw too
 
@@ -546,8 +539,8 @@ const _LOGGER = drop_warnings(r"grid-function coefficient was read once")
                                    L(u(1), v(1)) + L(u(2), v(2)))
         G = rand(2 * ndofs(Wₕ))
         @test occursin(r"does not support this form: it is posed on a composite space",
-            refusal(() -> fdm_solve(b, G)))
-        @test occursin("composite space", refusal(() -> fdm_solve(kronecker_operator(b), G)))
+            refusal_message(() -> fdm_solve(b, G)))
+        @test occursin("composite space", refusal_message(() -> fdm_solve(kronecker_operator(b), G)))
 
         # The `# Throws` claims for a wrong-length F and a bad dirichlet, on fdm_solve itself.
         solvable = form(Wₕ, Wₕ, (u, v) -> innerₕ(u, v) + L(u, v))
@@ -647,13 +640,6 @@ const _LOGGER = drop_warnings(r"grid-function coefficient was read once")
     @testset "fdm_solve: ForwardDiff in F" begin
         L(c) = (u, v) -> innerₕ(u, v) + c * inner₊(∇ₕ(u), ∇ₕ(v))
         Lns(c) = (u, v) -> L(c)(u, v) + innerₕ(D₋ₓ(u), v)
-        refused(f) =
-            try
-                f()
-                "returned a value"
-            catch e
-                e isa ArgumentError ? sprint(showerror, e) : "not an ArgumentError: $e"
-            end
         asked(msg, want) = occursin("fdm_solve", msg) && occursin("Dual", msg) &&
                            occursin(want, msg)
         rng = MersenneTwister(KRON_EXT_SEED + 11)
@@ -695,8 +681,8 @@ const _LOGGER = drop_warnings(r"grid-function coefficient was read once")
                      "pde_solve(assemble(a; dirichlet = :boundary), F)"
             for (call, want) in ((q -> fdm_solve(ca(q), F; dirichlet = dir), advice),
                 (q -> fdm_solve(kronecker_operator(ca(q)), F), "pde_solve(assemble(a), F)"))
-                msg = refused(() -> ForwardDiff.derivative(q -> sum(call(q)), 1.3))
-                @test asked(msg, want)
+                err = thrown(() -> ForwardDiff.derivative(q -> sum(call(q)), 1.3))
+                @test err isa ArgumentError && asked(sprint(showerror, err), want)
             end
         end
     end
@@ -862,13 +848,6 @@ const _LOGGER = drop_warnings(r"grid-function coefficient was read once")
     # itself; a form whose terms all differ from the masses on two axes or none has no
     # Laplacian-like part.
     @testset "fdm_preconditioner: refusals" begin
-        refusal(f) =
-            try
-                f()
-                "no error"
-            catch e
-                e isa ArgumentError ? sprint(showerror, e) : "wrong error $(typeof(e))"
-            end
         Wₕ = gridspace(_graded_mesh((9, 7)))
         L(u, v) = inner₊(∇ₕ(u), ∇ₕ(v))
         fxy = Rₕ(Wₕ, x -> (1 + x[1]) * (2 + x[2]^2))
@@ -882,7 +861,7 @@ const _LOGGER = drop_warnings(r"grid-function coefficient was read once")
             "not separable" => ((u, v) -> innerₕ(fxy * u, v) + L(u, v), r"it is not separable")
         ]
         for (name, (f, why)) in refused
-            m = refusal(() -> fdm_preconditioner(form(Wₕ, Wₕ, f)))
+            m = refusal_message(() -> fdm_preconditioner(form(Wₕ, Wₕ, f)))
             @test occursin("fdm_preconditioner does not support this form", m)
             @test occursin(why, m)
             @test occursin("jacobi_preconditioner(a)", m)
@@ -893,7 +872,7 @@ const _LOGGER = drop_warnings(r"grid-function coefficient was read once")
         b = form(Vₕ, Vₕ, (u, v) -> innerₕ(u(1), v(1)) + innerₕ(u(2), v(2)) +
                                    L(u(1), v(1)) + L(u(2), v(2)))
         @test occursin(r"fdm_preconditioner does not support this form: it is posed on a composite",
-            refusal(() -> fdm_preconditioner(b)))
+            refusal_message(() -> fdm_preconditioner(b)))
     end
 
     # Well conditioned in Float32 (eigenvalue ratio about 8e3): the singularity test must

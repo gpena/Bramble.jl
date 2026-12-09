@@ -2,16 +2,15 @@ module PolygonMarkersTests
 
 using Test
 using Bramble
-using ..TestUtils: @test_allocs
+using ..TestUtils: @test_allocs, FIG1, FIG1_BOX, refuses
 
 # A marker `:L => polygon(V)` splits the nodes of a 2D mesh into `L` (inside the polygon),
 # `L_boundary` and `L_exterior`. Every classification here is checked node by node against
 # an exact oracle in rational arithmetic, on points that are exact binary fractions, so a
 # node on an edge is on it exactly and no tolerance enters the oracle.
 
-const V = [(0.0, 2.0), (2.0, 0.0), (4.0, 0.0), (6.0, 2.0), (6.0, 3.0), (4.0, 3.0), (4.0, 5.0),
-    (2.0, 5.0), (0.0, 3.0)]
-const X = interval(0.0, 6.0) × interval(0.0, 5.0)
+const V = FIG1
+const X = FIG1_BOX
 
 # Exact class of point `p` for the closed vertex chain `W`: -1 inside, 0 on, 1 outside.
 function exact_class(W, p)
@@ -236,15 +235,6 @@ end
 @testset "Polygon marker validation" begin
     P = Bramble.polygon(V)
     # Each refusal names its own reason, so a throw for another cause does not pass.
-    function refuses(f, reason)
-        err = try
-            f()
-            nothing
-        catch e
-            e
-        end
-        return err isa ArgumentError && occursin(reason, err.msg)
-    end
     @test refuses(() -> domain(interval(0.0, 6.0), :P => P), "set is 1D")
     Y = interval(0.0, 6.0) × interval(0.0, 5.0) × interval(0.0, 1.0)
     @test refuses(() -> domain(Y, :P => P), "set is 3D")

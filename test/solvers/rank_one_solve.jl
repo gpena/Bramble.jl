@@ -19,16 +19,7 @@ using Bramble: RankOneUpdate
 using LinearAlgebra: norm, dot, lu, I
 using SparseArrays: SparseMatrixCSC, sparse, spzeros, spdiagm
 using Random: Random
-using ..TestUtils: WITH_3D_TESTS, WITH_SLOW_TESTS, WITH_ACCELERATE
-
-function random_mesh(seed, ranges, n)
-    Bramble._seed_mesh1d_rng!(seed)
-    try
-        return mesh(domain(foldl(×, ranges)), n, ntuple(_ -> false, length(n)))
-    finally
-        Bramble._unseed_mesh1d_rng!()
-    end
-end
+using ..TestUtils: WITH_3D_TESTS, WITH_SLOW_TESTS, WITH_ACCELERATE, child_julia, random_mesh, relerr
 
 const ∇form = (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v))
 
@@ -42,8 +33,6 @@ function neumann_system(Ω)
     return W, A, w, F, F .- sum(F) / length(F)
 end
 
-relerr(a, b) = norm(a - b) / norm(b)
-
 # With Accelerate loaded, `:default` factors a symmetric system there, on vecLib's threads,
 # and two identical factorisations differ in the last bits: 200 repeats of one solve read
 # up to 1.2e-14 relative (2.2e-14 for `mean_zero`), and none with
@@ -52,8 +41,8 @@ const ACCELERATE = Base.get_extension(Bramble, :BrambleAppleAccelerateExt) !== n
 same_solve(a, b) = ACCELERATE ? relerr(a, b) <= 1.0e-13 : a == b
 
 const MESHES = [
-    (1, random_mesh(1, (interval(0.0, 1.0),), (40,))),
-    (2, random_mesh(2, (interval(0.0, 1.0), interval(0.0, 2.0)), (17, 19)))
+    (1, random_mesh((40,); seed = 1)),
+    (2, random_mesh((17, 19); seed = 2, lengths = (1.0, 2.0)))
 ]
 
 @testset "Rank-one solve: dense and mean_zero" begin
@@ -251,8 +240,8 @@ end
 zerosum(n) = (z = collect(range(-1.0, 1.0; length = n)); z .- sum(z) / n)
 
 @testset "Rank-one solve: check tolerance" begin
-    for Ω in (random_mesh(4, (interval(0.0, 1.0),), (2000,)),
-        random_mesh(5, (interval(0.0, 1.0), interval(0.0, 2.0)), (120, 130)))
+    for Ω in (random_mesh((2000,); seed = 4),
+        random_mesh((120, 130); seed = 5, lengths = (1.0, 2.0)))
         _, A, w, F, _ = neumann_system(Ω)
         z = zerosum(size(A, 1))
         @test_throws ArgumentError pde_solve(RankOneUpdate(A, 1.0, w, z), F)
@@ -322,7 +311,7 @@ end
 end
 
 @testset "Rank-one solve: with a gauge" begin
-    Ω = random_mesh(11, (interval(0.0, 1.0), interval(0.0, 2.0)), (6, 7))
+    Ω = random_mesh((6, 7); seed = 11, lengths = (1.0, 2.0))
     Wg = gridspace(Ω; ghosts = :boundary)
     Ag = assemble(form(Wg, Wg, (u, v) -> innerₕ(Δₕ(u), Δₕ(v)) + innerₕ(u, v)))
     Z = Bramble.ghost_kernel(Ag, Wg)
@@ -396,7 +385,7 @@ end
 
 # The dense matrix is 25 MB here; the solve stays within the bordered system's size.
 @testset "Rank-one solve: sparse memory" begin
-    Ω = random_mesh(6, (interval(0.0, 1.0), interval(0.0, 1.0)), (41, 43))
+    Ω = random_mesh((41, 43); seed = 6)
     W, A, w, F, Fc = neumann_system(Ω)
     K = assemble(form(W, W, (u, v) -> ∇form(u, v) + innerₕ(1, u) * innerₕ(1, v)))
     pde_solve(K, Fc)
@@ -452,10 +441,9 @@ end
             println(s, " ", norm(u - ud) / norm(ud))
         end
         """
-        project = dirname(something(Base.active_project()))
-        args = WITH_ACCELERATE ? ["accelerate"] : String[]
-        cmd = `$(Base.julia_cmd()) --project=$project --startup-file=no --threads=1 -e $code $args`
-        lines = split(read(cmd, String), '\n'; keepempty = false)
+        # a solver that never returns (gpena/Bramble.jl#1201), or a crash, throws with the output
+        r = child_julia(code, (WITH_ACCELERATE ? ("accelerate",) : ())...; check = true)
+        lines = split(r.out, '\n'; keepempty = false)
         @test length(lines) == 2 * (WITH_ACCELERATE ? 3 : 2)
         for line in lines
             s, e = split(line)
@@ -468,7 +456,7 @@ end
 # `LDLᵀ` 1.01e-9 to 1.05e-9 over 200 repeats, hence 2e-9 there; other γ read 3.6e-11 at
 # most and keep 1e-9, which a σ off by 2e-9 relative exceeds at γ = 1.
 WITH_3D_TESTS && @testset "Rank-one solve: 3D" begin
-    Ω = random_mesh(3, (interval(0.0, 1.0), interval(0.0, 2.0), interval(0.0, 1.5)), (5, 6, 7))
+    Ω = random_mesh((5, 6, 7); seed = 3, lengths = (1.0, 2.0, 1.5))
     W, A, w, F, Fc = neumann_system(Ω)
     um = pde_solve(A, Fc; mean_zero = w)
     for γ in (1.0e-2, 1.0, 1.0e3, 1.0e6)

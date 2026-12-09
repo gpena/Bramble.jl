@@ -35,17 +35,14 @@ const HAVE_ENZYME = _have(:Enzyme)
 const RUN_ENZYME = HAVE_ENZYME && Threads.nthreads() >= 2
 HAVE_ENZYME && @eval using Enzyme
 
+include(joinpath(@__DIR__, "enzyme_relations_helpers.jl"))
+
 const TOL = 1e-12
 const NP = 4
 const X0 = [0.5 + 0.3 * sin(k) for k in 1:NP]
 # Set in a child to the policy it runs.
 const POLICY_ENV = "BRAMBLE_1124_POLICY"
 const ENZYME_TOML = "[deps]\nEnzyme = \"7da242da-08ed-463a-9acd-ee780be4f1d9\"\n"
-
-_relerr(g, ref) = maximum(abs, g .- ref) / max(maximum(abs, ref), floatmin(Float64))
-
-_auto(mode) = DI.AutoEnzyme(; mode = Enzyme.set_runtime_activity(mode),
-    function_annotation = Enzyme.Const)
 
 # The form #1124 broke: a constant-scaled summand last of three.
 _diffusion(κ, u, v) = inner₊(2.0 * Mₕ(κ) * ∇ₕ(u), ∇ₕ(v)) + innerₕ(κ * u, 0.5 * D₋ᵧ(v))

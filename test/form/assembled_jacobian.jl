@@ -13,7 +13,7 @@ using Bramble: D₊ₓ, D₊ᵧ, D₋ₓ, Mₓ!, Mᵧ!, jumpₓ, jumpₙ, η, re
                InnerGammaFacet,
                jacobian_form, jacobian_prototype, jacobian!, MissingJacobianRule,
                allocate_system_matrix, CpuSerial, CpuThreaded, CpuPolyester
-using ..TestUtils: alloc_ok, alloc_test
+using ..TestUtils: alloc_ok, alloc_test, thrown
 
 # `jacobian_form` (#1141): the exact Jacobian of `R(u) = A(u) u` as one form `a + ∂a`. The
 # oracle is a dense `ForwardDiff.jacobian` of the residual with every coefficient computed
@@ -275,15 +275,6 @@ struct _Holder{D, P, O <: LazyOp{D}} <: LazyOp{D}
     inner_op::O
 end
 
-function _refusal(f)
-    try
-        f()
-    catch e
-        return e
-    end
-    return nothing
-end
-
 @testset "jacobian_form: refusals" begin
     W = _space()
     c, e = element(W, 1.0), element(W, 1.0)
@@ -294,7 +285,7 @@ end
     for (b, under) in (((U, V) -> inner₊(∇ₕ(U)[1], D₋ₓ(c * V)), "BackwardDifference"),
         ((U, V) -> inner₊(∇ₕ(U)[1], 2.0 * D₋ₓ(c * ∇ₕ(V)[1])), "BackwardDifference"),
         ((U, V) -> inner_Γ(U, jumpₙ(c * V); markers = :boundary), "JumpNode"))
-        err = _refusal(() -> jacobian_form(form(W, W, b), dec))
+        err = thrown(() -> jacobian_form(form(W, W, b), dec))
         @test err isa MissingJacobianRule
         @test err.node === :BilinearProduct
         @test occursin("test side, under $under", sprint(showerror, err))
@@ -305,7 +296,7 @@ end
     w() = Bramble._JFWalk((Bramble._JFCoefficient(c, U -> U, _r),), W, [false], Any[])
     U = TrialFunction{2}()
     for payload in ((; k = c * U), Any[1, c], () -> sum(c))
-        err = _refusal(() -> Bramble._dterm(_Holder(payload, U), w()))
+        err = thrown(() -> Bramble._dterm(_Holder(payload, U), w()))
         @test err isa MissingJacobianRule
         @test err.node === :_Holder
     end
@@ -314,12 +305,12 @@ end
     unread = form(W, W, (U, V) -> innerₕ(e * U, V))
     @test_throws ArgumentError jacobian_form(unread, dec)
     @test occursin("matched by identity, `===`",
-        sprint(showerror, _refusal(() -> jacobian_form(unread, dec))))
+        sprint(showerror, thrown(() -> jacobian_form(unread, dec))))
     @test_throws ArgumentError jacobian_form(form(W, W, (U, V) -> innerₕ(c * U, V)), c => _r)
     @test_throws ArgumentError jacobian_form(form(W, W, (U, V) -> innerₕ(c * U, V)), dec, dec)
     @test occursin("declare each grid function once",
         sprint(showerror,
-            _refusal(() -> jacobian_form(form(W, W, (U, V) -> innerₕ(c * U, V)), dec, dec))))
+            thrown(() -> jacobian_form(form(W, W, (U, V) -> innerₕ(c * U, V)), dec, dec))))
     @test_throws ArgumentError jacobian_form(
         form(W, W, (U, V) -> innerₕ(c * U, V)), c => (U -> Mₕ(U), _r))
 end
@@ -337,7 +328,7 @@ end
     # asks for ForwardDiff, which is loaded here.
     uc = complex.(_state(W), 0.1)
     @test_throws ArgumentError jacobian!(J, jf, uc)
-    msg = sprint(showerror, _refusal(() -> jacobian!(J, jf, uc)))
+    msg = sprint(showerror, thrown(() -> jacobian!(J, jf, uc)))
     @test occursin("u must not be complex, got eltype ComplexF64", msg)
     @test !occursin("using ForwardDiff", msg)
     # Real values in an abstract container are not refused: the Jacobian is `Float64.(u)`'s.

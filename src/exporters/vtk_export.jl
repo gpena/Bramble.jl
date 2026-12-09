@@ -1,5 +1,6 @@
 """
     export_vtk(filename::AbstractString, Ωₕ::AbstractMeshType, fields::Pair...) -> Vector{String}
+    export_vtk(filename::AbstractString, Wₕ::AbstractSpaceType, field::Pair, fields::Pair...) -> Vector{String}
     export_vtk(filename::AbstractString, uₕ::VectorElement, name::AbstractString = "u") -> Vector{String}
 
 Write `Ωₕ`, and any number of named fields over it, to a VTK rectilinear grid file
@@ -11,7 +12,9 @@ a flat vector of one value per mesh point in the mesh's own order.
 A field, or a composite's component, whose size is not the mesh's throws an
 `ArgumentError`, as does a composite whose components live on different meshes. Export
 each component against its own mesh.
-The second method is a shorthand for a single field, named `"u"` unless told otherwise.
+The second method takes the grid space `Wₕ` in place of the mesh and writes the same file as
+`mesh(Wₕ)` would. The third is a shorthand for a single field, named `"u"` unless told
+otherwise.
 
 A 1D mesh gets a degenerate second axis rather than being refused: VTK has no dedicated 1D
 grid type, but a rectilinear grid one point deep in `y` opens and renders correctly.
@@ -36,6 +39,10 @@ See also `export_vtk(f::Function, filename)` below, for a time series of these.
 """
 function export_vtk(filename::AbstractString, Ωₕ::AbstractMeshType, fields::Pair...)
     return _export_vtk(filename, Ωₕ, fields...)
+end
+
+function export_vtk(filename::AbstractString, Wₕ::AbstractSpaceType, field::Pair, fields::Pair...)
+    return export_vtk(filename, mesh(Wₕ), field, fields...)
 end
 
 function export_vtk(filename::AbstractString, uₕ::VectorElement, name::AbstractString = "u")

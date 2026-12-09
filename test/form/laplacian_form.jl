@@ -11,11 +11,9 @@ using Test
 using Bramble
 import Bramble
 using LinearAlgebra: Diagonal, norm, ×
-using ..TestUtils: WITH_3D_TESTS
+using ..TestUtils: WITH_3D_TESTS, relerr
 
 const tol = 1e-12
-
-relerr(A, B) = norm(A - B) / norm(B)
 
 function random_mesh(ns; seed = 7)
     D = length(ns)

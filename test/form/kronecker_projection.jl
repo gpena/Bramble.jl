@@ -4,8 +4,8 @@ using Test
 using Bramble
 using Bramble: D₊ₓ, D₋ₓ, D₋ᵧ, D₊ᵧ, Dc, Mₓ, M₊ᵧ, Mcₓ, jumpₓ, jumpᵧ, S₊ₓ, S₋ᵧ, inner₊ₓ,
                inner₊ᵧ, restrict_to
-using SparseArrays: SparseMatrixCSC, nnz, nonzeros, spzeros
-using ..TestUtils: WITH_3D_TESTS, _graded_mesh
+using SparseArrays: nnz, nonzeros
+using ..TestUtils: WITH_3D_TESTS, _graded_mesh, kron_project_sum
 
 # `_kron_project` (gpena/Bramble.jl#427): one addend of a resolved form, projected onto
 # each axis of a tensor mesh, gives 1D factors whose summed `kron`s are what `assemble`
@@ -15,26 +15,9 @@ using ..TestUtils: WITH_3D_TESTS, _graded_mesh
 
 _proj_leaves(a) = Bramble._kron_leaves(Bramble.resolve_form_ast(a), ())
 
-# The coefficient-weighted sum of every leaf's Kronecker products, or `nothing` when some
-# leaf is refused.
-function _proj_sum(a)
-    Ωₕ = mesh(Bramble.trial_space(a))
-    n = Bramble.ndofs(Bramble.trial_space(a))
-    B = spzeros(n, n)
-    for (scales, term) in _proj_leaves(a)
-        P = Bramble._kron_project(term, Ωₕ)
-        P === nothing && return nothing
-        for (live, factors) in P
-            @assert all(F -> F isa SparseMatrixCSC, factors)
-            B += Bramble._kron_coeff((scales..., live...)) * foldl(kron, reverse(factors))
-        end
-    end
-    return B
-end
-
 function _proj_matches(a)
     A = assemble(a)
-    B = _proj_sum(a)
+    B = kron_project_sum(a)
     B === nothing && return false
     return maximum(abs, B - A; init = 0.0) <= 1e-13 * max(maximum(abs, nonzeros(A)), 1.0)
 end

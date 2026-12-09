@@ -5,7 +5,7 @@ using Bramble
 using Bramble: D₋ₓ!, VectorElement
 using Random
 using ..TestUtils: alloc_test, @test_allocs, TEST_DIMS, WITH_3D_TESTS, WITH_SLOW_TESTS,
-                   _stencil_op!, _STENCIL_FAMILIES
+                   _stencil_op, _stencil_op!, _STENCIL_FAMILIES, _STENCIL_SUFFIXES, thrown
 
 # The in-place forms of every directional operator.
 #
@@ -18,10 +18,9 @@ using ..TestUtils: alloc_test, @test_allocs, TEST_DIMS, WITH_3D_TESTS, WITH_SLOW
 # Per the return contract, a mutating function with a single destination returns it, so
 
 # Base names for the 10 directional operator families across spatial dimensions.
-# Deriving the per-dimension list mechanically from this tuple and `_DIR_SUFFIXES`
-# ensures complete and uniform test coverage across 1D, 2D, and 3D.
+# The per-dimension list is derived from this tuple and `_STENCIL_SUFFIXES`, so every family
+# is tested the same way in 1D, 2D and 3D.
 const _INPLACE_FAMILIES = (:D₋, :D₊, :diff₋, :diff₊, :M, :M₊, :jump, :Dc, :D̃, :D̽)
-const _DIR_SUFFIXES = ("ₓ", "ᵧ", "₂")
 
 # `unit` runs one family per engine in the grid-mismatch sweep (a backward difference, an
 # average, a centered difference and the one-sided fallback `D̽`, plus the centered average
@@ -33,16 +32,7 @@ function _ops(::Val{D}, families = _INPLACE_FAMILIES) where {D}
     entries = Tuple{Function, Function, String}[]
     for dim in 1:D, fam in families
 
-        suffix = _DIR_SUFFIXES[dim]
-        name = Symbol(fam, suffix)
-        push!(
-            entries,
-            (
-                getproperty(Bramble, Symbol(name, :!)),
-                getproperty(Bramble, name),
-                string(name)
-            )
-        )
+        push!(entries, (_stencil_op!(fam, dim), _stencil_op(fam, dim), string(fam, _STENCIL_SUFFIXES[dim])))
     end
     return Tuple(entries)
 end
@@ -227,13 +217,7 @@ end
         function rejects(f!, vₕ, uₕ)
             raw = parent(parent(vₕ))
             before = copy(raw)
-            thrown = try
-                f!(vₕ, uₕ)
-                false
-            catch err
-                err isa ArgumentError
-            end
-            return thrown && isequal(raw, before)
+            return thrown(() -> f!(vₕ, uₕ)) isa ArgumentError && isequal(raw, before)
         end
 
         families = WITH_SLOW_TESTS ? _INPLACE_FAMILIES : _UNIT_FAMILIES
@@ -321,13 +305,7 @@ end
         function rejects(f!, dest, uₕ)
             raws = map(v -> parent(parent(v)), leaves(dest))
             before = map(copy, raws)
-            thrown = try
-                f!(dest, uₕ)
-                false
-            catch err
-                err isa ArgumentError
-            end
-            return thrown && all(map(isequal, raws, before))
+            return thrown(() -> f!(dest, uₕ)) isa ArgumentError && all(map(isequal, raws, before))
         end
 
         # Destination shape: () a grid function, (k,) a k-tuple, (k, k) a k-by-k tuple.

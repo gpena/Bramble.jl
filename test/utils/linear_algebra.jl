@@ -18,7 +18,7 @@ using Bramble:
                GpuKernel
 using LinearAlgebra: dot
 using StaticArrays
-using ..TestUtils: alloc_test, @test_allocs, MockDeviceArray
+using ..TestUtils: alloc_test, @test_allocs, MockDeviceArray, child_julia, refusal_message, thrown
 
 # A one-factor `SeparableWeights`: the weight every reduction below takes (a dense weight
 # vector has no method), whose entries are those of `w`.
@@ -40,12 +40,7 @@ _sw(w) = Bramble.SeparableWeights((w,), (length(w),))
         @test_throws ArgumentError _sweep_scatter_for!(
             GpuKernel(), (v,), 1:4, i -> (float(i),)
         )
-        err = try
-            _sweep_for!(GpuKernel(), v, 1:4, identity)
-        catch e
-            e
-        end
-        msg = sprint(showerror, err)
+        msg = refusal_message(() -> _sweep_for!(GpuKernel(), v, 1:4, identity))
         @test occursin("destination array has host locality", msg)
         @test occursin("claims device locality", msg)
         @test occursin("GpuKernel", msg)
@@ -55,12 +50,7 @@ _sw(w) = Bramble.SeparableWeights((w,), (length(w),))
         # `MockDeviceArray` of test/TestUtils.jl, which claims DeviceLocality(), is enough.
         v_dev = MockDeviceArray(zeros(4))
         @test_throws ArgumentError _sweep_for!(CpuSerial(), v_dev, 1:4, identity)
-        err2 = try
-            _sweep_for!(CpuSerial(), v_dev, 1:4, identity)
-        catch e
-            e
-        end
-        msg2 = sprint(showerror, err2)
+        msg2 = refusal_message(() -> _sweep_for!(CpuSerial(), v_dev, 1:4, identity))
         @test occursin("destination array has device locality", msg2)
         @test occursin("claims host locality", msg2)
         @test occursin("CpuSerial", msg2)
@@ -458,12 +448,7 @@ _sw(w) = Bramble.SeparableWeights((w,), (length(w),))
         @test _dot_masked(u, _sw(v), w, U) ≈ hand
         @test _dot_masked(CpuSerial(), u, _sw(v), w, U) ≈ hand
         @test _dot_masked(u, _sw(v), w, U) isa Float64
-        err = try
-            _dot_masked(u[1:(n - 1)], _sw(v), w, U)
-            nothing
-        catch e
-            e
-        end
+        err = thrown(() -> _dot_masked(u[1:(n - 1)], _sw(v), w, U))
         @test err isa DimensionMismatch
         @test occursin("($(n - 1), $n, $n, $n)", sprint(showerror, err))
     end
@@ -578,11 +563,9 @@ _sw(w) = Bramble.SeparableWeights((w,), (length(w),))
             end
         end
         """
-        root = pkgdir(Bramble)
-        cmd = `$(Base.julia_cmd()) --project=$root --startup-file=no --threads=1 -e $code`
         out = Dict(
             (p = split(l, ' '; limit = 2); p[1] => p[2])
-        for l in split(readchomp(pipeline(cmd; stderr = devnull)), '\n')
+        for l in split(chomp(child_julia(code; project = pkgdir(Bramble), stderr = devnull, check = true).out), '\n')
         )
         @test out["POLYESTER_LOADED"] == "false"
         for (name, hook) in (("sweep", "_batch_for!"), ("sweep_cartesian", "_batch_axis_for!"),

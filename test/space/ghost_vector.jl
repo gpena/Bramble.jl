@@ -14,34 +14,18 @@ using Bramble
 import Bramble
 using Bramble: CpuSerial, CpuThreaded, D₋ₓ!
 using ForwardDiff: Dual
-using LinearAlgebra: norm
 using Random: MersenneTwister
-using SparseArrays: SparseMatrixCSC
 
-using ..TestUtils: WITH_3D_TESTS, WITH_SLOW_TESTS
+using ..TestUtils: GHOST_K, WITH_3D_TESTS, WITH_SLOW_TESTS, alloc, ghost_conormal2, ghost_dirichlet2,
+                   ghost_mesh, ghost_robin1, ghost_robin2, relerr
 
 # Under `unit`, the serial update keeps its Neumann and time-dependent cases, a zero-byte pin
 # per relation kind on a small mesh, and the threaded update keeps one static case, the bands
 # and the bound. The other sweep cases run under `WITH_SLOW_TESTS`, which the nightly and
 # `all` groups set.
 
-const K = [2.0 1.0; 1.0 2.0]
+const K = GHOST_K
 const K3 = [2.0 0.5 0.0; 0.5 2.0 0.5; 0.0 0.5 2.0]
-
-# The bytes of the third call of `f`, the first two compiling and warming it.
-alloc(f::F) where {F} = (f(); f(); @allocated f())
-
-# A seeded non-uniform mesh on [0, 1] × [0, 2] × [0, 3] (its first `D` axes) under `pol`.
-function ghost_mesh(pol, ns::NTuple{D, Int}; T = Float64, seed = 11) where {D}
-    Bramble._seed_mesh1d_rng!(seed)
-    be = backend(vector_type = Vector{T}, matrix_type = SparseMatrixCSC{T, Int},
-        policy = pol)
-    Ωd = domain(foldl(×, ntuple(d -> interval(T(0), T(d)), D)))
-    Ω = mesh(Ωd, D == 1 ? only(ns) : ns, D == 1 ? false : ntuple(_ -> false, D);
-        backend = be)
-    Bramble._unseed_mesh1d_rng!()
-    return Ω
-end
 
 # The physical values and the ghost values of the padded grid function `U` on the mesh `G`.
 function split_padded(G, U::AbstractVector)
@@ -78,8 +62,6 @@ function updated(C, u, t...; unrelated = ())
     return (; v, x, x0, ref, keep)
 end
 
-relerr(a, b) = norm(a - b, Inf) / max(norm(b, Inf), 1.0)
-
 # Every ghost equals the lift's, the kept ones (beyond the facets `unrelated`) bitwise, and
 # the physical part is unchanged.
 function check_update(C, t...; tol = 1e-12, unrelated = ())
@@ -88,7 +70,7 @@ function check_update(C, t...; tol = 1e-12, unrelated = ())
     gv = Bramble.ghost_values(r.v)
     @test Bramble.physical(r.v) === r.x
     @test r.x == r.x0
-    @test relerr(gv, r.ref) <= tol
+    @test relerr(gv, r.ref; p = Inf, floor = 1) <= tol
     @test gv[r.keep] == r.ref[r.keep]
     @test all(i -> r.v[length(r.x) + i] == gv[i], eachindex(gv))
     v, C_ = r.v, C
@@ -104,20 +86,8 @@ function pin_update(C, t...)
     @test alloc(() -> update_ghosts!(v, C, t...)) == 0
 end
 
-function conormal2(u)
-    (:xmin => ∂ₙ(u; K) => 1.0, :xmax => u + ∂ₙ(u; K) => x -> x[2],
-        :ymin => ∂ₙ(u; K) => 0.0, :ymax => 2.0 * u + ∂ₙ(u; K) => 1.0)
-end
 neumann2(u) = (:xmin => ∂ₙ(u) => 1.0, :xmax => ∂ₙ(u) => x -> x[2],
     :ymin => ∂ₙ(u) => 0.0, :ymax => ∂ₙ(u) => x -> x[1])
-function robin2(u)
-    (:xmin => u + ∂ₙ(u) => 1.0, :xmax => 3.0 * u + ∂ₙ(u) => x -> x[2],
-        :ymin => 0.5 * u + ∂ₙ(u) => 0.0, :ymax => 2.0 * u + ∂ₙ(u) => 1.0)
-end
-function dirichlet2(u)
-    (:xmin => ∂ₙ(u) => 1.0, :xmax => ∂ₙₙ(u) => x -> x[1],
-        :ymin => u => x -> 1.0 + x[1], :ymax => ∂ₙ(u) => 1.0)
-end
 # `:ymin` has ghosts and no relation: its ghosts stay unknowns, and the conormal rows of
 # `:xmin` and `:xmax` read them at the corners.
 unrelated2(u) = (:xmin => ∂ₙ(u; K) => 1.0, :xmax => u + ∂ₙ(u; K) => x -> x[2],
@@ -144,7 +114,6 @@ function time_unrelated3(u)
         :ymin => ∂ₙ(u; K = K3) => (x, t) -> t * x[1], :ymax => ∂ₙ(u; K = K3) => 0.0,
         :zmin => 2.0 * u + ∂ₙ(u; K = K3) => 1.0)
 end
-robin1(u) = (:xmin => u + ∂ₙ(u) => 2.0, :xmax => ∂ₙ(u) => x -> x[1])
 function robin3(u)
     (:xmin => ∂ₙ(u; K = K3) => 1.0, :xmax => u + ∂ₙ(u; K = K3) => x -> x[3],
         :ymin => ∂ₙ(u; K = K3) => 0.0, :ymax => ∂ₙ(u; K = K3) => 0.0,
@@ -219,17 +188,17 @@ end
     end
 
     WITH_SLOW_TESTS && @testset "2D Robin" begin
-        check_update(constrained_on(pol, (6, 7), :boundary, robin2))
+        check_update(constrained_on(pol, (6, 7), :boundary, ghost_robin2))
     end
 
     WITH_SLOW_TESTS && @testset "2D conormal corner blocks" begin
         for ns in ((6, 7), (13, 9))
-            check_update(constrained_on(pol, ns, :boundary, conormal2))
+            check_update(constrained_on(pol, ns, :boundary, ghost_conormal2))
         end
     end
 
     WITH_SLOW_TESTS && @testset "2D named facets, ∂ₙₙ, Dirichlet u => g" begin
-        C = constrained_on(pol, (6, 7), (:xmin, :xmax, :ymax), dirichlet2)
+        C = constrained_on(pol, (6, 7), (:xmin, :xmax, :ymax), ghost_dirichlet2)
         r = check_update(C)
         @test any(!iszero, last(Bramble.closure(C)))     # an affine part reaches the ghosts
         # a point the Dirichlet relation fixes gives its datum, whatever `v` holds there
@@ -263,7 +232,7 @@ end
         # a caller's buffer gives the same values, and touches no stored state
         u = rand(Bramble.ndofs(C))
         r = updated(C, u, 0.9)
-        @test relerr(Bramble.ghost_values(r.v), r.ref) <= 1e-12
+        @test relerr(Bramble.ghost_values(r.v), r.ref; p = Inf, floor = 1) <= 1e-12
         v = r.v
         g = Bramble._affine_buffer(C)
         gv = copy(Bramble.ghost_values(v))
@@ -273,7 +242,7 @@ end
         @test alloc(() -> update_ghosts!(v, C, 0.9, g)) == 0
         @test_throws ArgumentError update_ghosts!(v, C)
         # a static space ignores the time
-        S = constrained_on(pol, (6, 7), :boundary, conormal2)
+        S = constrained_on(pol, (6, 7), :boundary, ghost_conormal2)
         w = GhostVector(S, rand(42))
         update_ghosts!(w, S)
         gs = copy(Bramble.ghost_values(w))
@@ -284,15 +253,15 @@ end
     # The zero-byte pin of each moved relation kind, on the smallest mesh that takes it.
     @testset "0 B pin of each relation kind" begin
         pol = CpuSerial()
-        pin_update(constrained_on(pol, (4, 5), :boundary, robin2))
-        pin_update(constrained_on(pol, (4, 5), :boundary, conormal2))
-        pin_update(constrained_on(pol, (4, 5), (:xmin, :xmax, :ymax), dirichlet2))
+        pin_update(constrained_on(pol, (4, 5), :boundary, ghost_robin2))
+        pin_update(constrained_on(pol, (4, 5), :boundary, ghost_conormal2))
+        pin_update(constrained_on(pol, (4, 5), (:xmin, :xmax, :ymax), ghost_dirichlet2))
         pin_update(constrained_on(pol, (4, 5), :boundary, unrelated2))
         pin_update(constrained_on(pol, (4, 5), TIME_GHOSTS, time_dirichlet2), 0.3)
         pin_update(constrained_on(pol, (4, 5), :boundary, time_unrelated2), 0.3)
-        pin_update(constrained_on(pol, (5,), :boundary, robin1))
+        pin_update(constrained_on(pol, (5,), :boundary, ghost_robin1))
         pin_update(constrained_on(pol, (5,), (:xmax,), u -> (:xmax => ∂ₙ(u) => 3.0,)))
-        pin_update(constrained_on(pol, (4, 5), :boundary, conormal2; T = Float32))
+        pin_update(constrained_on(pol, (4, 5), :boundary, ghost_conormal2; T = Float32))
     end
 
     WITH_SLOW_TESTS && @testset "2D Dirichlet in time, lift(Cₕ, u, t)" begin
@@ -312,12 +281,12 @@ end
     end
 
     WITH_SLOW_TESTS && @testset "1D Robin" begin
-        check_update(constrained_on(pol, (17,), :boundary, robin1))
+        check_update(constrained_on(pol, (17,), :boundary, ghost_robin1))
         check_update(constrained_on(pol, (17,), (:xmax,), u -> (:xmax => ∂ₙ(u) => 3.0,)))
     end
 
     WITH_SLOW_TESTS && @testset "Float32" begin
-        C = constrained_on(pol, (6, 7), :boundary, conormal2; T = Float32)
+        C = constrained_on(pol, (6, 7), :boundary, ghost_conormal2; T = Float32)
         r = check_update(C; tol = 1e-5)
         @test eltype(Bramble.ghost_values(r.v)) == Float32
     end
@@ -341,7 +310,7 @@ end
 
 @testset "GhostVector refusals (#776)" begin
     Ω = ghost_mesh(CpuSerial(), (6, 7))
-    C = constrained(gridspace(Ω; ghosts = :boundary), conormal2)
+    C = constrained(gridspace(Ω; ghosts = :boundary), ghost_conormal2)
     np = length(Bramble.physical_indices(mesh(C)))
     @test_throws ArgumentError GhostVector(C, rand(np + 1))
     @test_throws ArgumentError GhostVector(C, rand(Bramble.ndofs(gridspace(Ω; ghosts = :boundary))))
@@ -350,11 +319,11 @@ end
     v = GhostVector(C, rand(np))
     # another mesh with the same sizes
     C2 = constrained(gridspace(ghost_mesh(CpuSerial(), (6, 7)); ghosts = :boundary),
-        conormal2)
+        ghost_conormal2)
     @test_throws ArgumentError update_ghosts!(v, C2)
     # another mesh with other sizes
     C3 = constrained(gridspace(ghost_mesh(CpuSerial(), (7, 7)); ghosts = :boundary),
-        conormal2)
+        ghost_conormal2)
     @test_throws ArgumentError update_ghosts!(v, C3)
     # a physical part resized after the vector was built
     w = GhostVector(C, rand(np))
@@ -366,7 +335,7 @@ end
     @test_throws ArgumentError update_ghosts!(v, gridspace(Ω))
     # a mesh moved in place after the space was built
     Ωm = ghost_mesh(CpuSerial(), (6, 7))
-    Cm = constrained(gridspace(Ωm; ghosts = :boundary), conormal2)
+    Cm = constrained(gridspace(Ωm; ghosts = :boundary), ghost_conormal2)
     vm = GhostVector(Cm, rand(np))
     x, y = collect(points(Ωm(1))), collect(points(Ωm(2)))
     Bramble.change_points!(Ωm, markers(domain(interval(0.0, 1.0) × interval(0.0, 2.0))),
@@ -405,7 +374,7 @@ end
 function threaded_figures(ns)
     pol = CpuThreaded()
     Ω = ghost_mesh(pol, ns)
-    C = constrained(gridspace(Ω; ghosts = :boundary), conormal2)
+    C = constrained(gridspace(Ω; ghosts = :boundary), ghost_conormal2)
     Ct = constrained(gridspace(Ω; ghosts = TIME_GHOSTS), time_dirichlet2)
     np = length(Bramble.physical_indices(mesh(C)))
     v, vt = GhostVector(C, rand(np)), GhostVector(Ct, rand(np))
@@ -420,12 +389,12 @@ end
 @testset "update_ghosts! under CpuThreaded (#776)" begin
     @test Threads.nthreads() >= 2
     x = rand(99)
-    @test ghosts_under(CpuThreaded(), (9, 11), :boundary, conormal2, x) ==
-          ghosts_under(CpuSerial(), (9, 11), :boundary, conormal2, x)
+    @test ghosts_under(CpuThreaded(), (9, 11), :boundary, ghost_conormal2, x) ==
+          ghosts_under(CpuSerial(), (9, 11), :boundary, ghost_conormal2, x)
 
     WITH_SLOW_TESTS && @testset "the other relations, and data in time" begin
-        cases = (((9, 11), (:xmin, :xmax, :ymax), dirichlet2),
-            ((9, 11), :boundary, unrelated2), ((17,), :boundary, robin1))
+        cases = (((9, 11), (:xmin, :xmax, :ymax), ghost_dirichlet2),
+            ((9, 11), :boundary, unrelated2), ((17,), :boundary, ghost_robin1))
         for (ns, ghosts, rel) in cases
             y = rand(prod(ns))
             @test ghosts_under(CpuThreaded(), ns, ghosts, rel, y) ==
@@ -441,7 +410,7 @@ end
     end
 
     @testset "the update runs in bands" begin
-        C = constrained_on(CpuThreaded(), (9, 11), :boundary, conormal2)
+        C = constrained_on(CpuThreaded(), (9, 11), :boundary, ghost_conormal2)
         xm = ThreadMarks(rand(99))
         update_ghosts!(GhostVector(C, xm), C)
         @test nthreads_seen(xm) >= 2

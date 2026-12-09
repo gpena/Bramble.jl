@@ -8,7 +8,7 @@ using Bramble: Dcₓ, D₋ₓ, Mₓ, inner₊ₓ, norminf, set_points!
 using Random
 using Supposition
 using Bramble: cell_measures, AbstractMeshType, weights, Innerplus
-using ..TestUtils: TEST_DIMS, WITH_SLOW_TESTS
+using ..TestUtils: FIELD_VAL_KW, POSITIVE_H_KW, TEST_DIMS, WITH_SLOW_TESTS
 using ..TestUtils: _boundary_vanishing, _nonuniform_points, _zero_boundary!
 
 # The discrete calculus identities and inequalities of Propositions 2.1-2.4
@@ -152,12 +152,8 @@ end
     end
 
     WITH_SLOW_TESTS && @testset "Random grids (Supposition)" begin
-        positive_h = Data.Floats{Float64}(;
-            minimum = 0.01, maximum = 10.0, nans = false, infs = false
-        )
-        field_val = Data.Floats{Float64}(;
-            minimum = -100.0, maximum = 100.0, nans = false, infs = false
-        )
+        positive_h = Data.Floats{Float64}(; POSITIVE_H_KW...)
+        field_val = Data.Floats{Float64}(; FIELD_VAL_KW...)
         # Scale-normalised, because a random grid can put several orders of magnitude between
         # the smallest and the largest cell and the two sides are then sums of terms much
         # larger than their difference. The result can be orders of magnitude smaller than

@@ -8,9 +8,9 @@ import Bramble:
                 VectorElement, spacing, points, half_points, space, ndofs, half_spacings, indices, point
 using LinearAlgebra: norm, lu, ldiv!, mul!, dot
 using SparseArrays
-using Random
 using Supposition
-using ..TestUtils: WITH_SLOW_TESTS, WITH_3D_TESTS, TEST_DIMS
+using ..TestUtils: POSITIVE_H_KW, WITH_SLOW_TESTS, WITH_3D_TESTS, TEST_DIMS, seeded_mesh, setup_test_grid,
+                   valid_interior_range
 using ..TestUtils: alloc_test, @test_allocs, _nonuniform_points
 using ..TestUtils: _Const, _x1, _x2, _x1_squared, _sin_x1
 
@@ -35,10 +35,6 @@ _idx_write_ci_inb!(u, val, I) = (@inbounds u[I] = val; u)
         u[idx] = g(idx)
     end
     return u
-end
-
-function valid_interior_range(i::Int, dims::NTuple{D}) where {D}
-    return ntuple(k -> k == i ? (2:dims[k]) : (1:dims[k]), Val(D))
 end
 
 """
@@ -68,27 +64,6 @@ function compute_exp_cell_averages!(w::Array{T, D}, mesh) where {T, D}
     @inbounds for (i, v_tuple) in enumerate(Iterators.product(cell_data_iterators...))
         w[i] = prod(cell_avg_exp, v_tuple)
     end
-end
-
-"""
-Sets up the test grid, space, and a sample element for a given dimension `D`.
-"""
-function setup_test_grid(::Val{D}) where {D}
-    # Using tuples indexed by D is a clean way to handle dimension-specific settings
-    npts_options = ((4,), (4, 4), (4, 4, 4))
-    unif_options = ((false,), (false, false), (false, false, false))
-
-    dims = npts_options[D]
-    unif = unif_options[D]
-
-    intervals = ntuple(_ -> interval(-1.0, 4.0), Val(D))
-    Ω = domain(reduce(×, intervals))
-
-    Ωₕ = mesh(Ω, dims, unif)
-    Wₕ = gridspace(Ωₕ)
-    uₕ = element(Wₕ, 1)
-
-    return dims, Wₕ, uₕ
 end
 
 @testset "Vector elements" begin
@@ -635,8 +610,8 @@ end
     @testset "avgₕ quadrature" begin
         import Bramble: _gauss_rule, AVG_QUAD_POINTS
 
-        Random.seed!(287)   # the bounds below sit near roundoff; an unseeded mesh failed them
-        Ωₕ = mesh(domain(interval(0.0, 1.0)), 40, false)   # non-uniform
+        # the bounds below sit near roundoff; an unseeded mesh failed them
+        Ωₕ = seeded_mesh((40,); seed = 287)   # non-uniform
         W = gridspace(Ωₕ)
         u = element(W)
         f(x) = exp(-sum(x))
@@ -1568,9 +1543,7 @@ end
 # of its own endpoints, or mismatched a weight to a node near the boundary half-cells, would
 # show up.
 WITH_SLOW_TESTS && @testset "Cell average reproduction (Supposition)" begin
-    positive_h = Data.Floats{Float64}(;
-        minimum = 0.01, maximum = 10.0, nans = false, infs = false
-    )
+    positive_h = Data.Floats{Float64}(; POSITIVE_H_KW...)
     coefficient = Data.Floats{Float64}(;
         minimum = -5.0, maximum = 5.0, nans = false, infs = false
     )
@@ -1659,8 +1632,7 @@ WITH_SLOW_TESTS && @testset "Cell average reproduction (Supposition)" begin
     # degree 2, so the property above is a statement about the rule and not about any
     # arithmetic that happens to agree.
     @testset "Non-vacuous" begin
-        Random.seed!(20260913)
-        Ωₕ = mesh(domain(interval(0.0, 1.0)), 12, false)
+        Ωₕ = seeded_mesh((12,); seed = 20260913)
         Wₕ = gridspace(Ωₕ)
         xh = half_points(Ωₕ)
 

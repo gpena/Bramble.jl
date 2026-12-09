@@ -18,45 +18,26 @@ using Bramble
 import Bramble
 using Bramble: lift, polygon, polygon_spaces, Dcₓ, Dcᵧ
 
-const FIG1 = [(0.0, 2.0), (2.0, 0.0), (4.0, 0.0), (6.0, 2.0), (6.0, 3.0), (4.0, 3.0),
-    (4.0, 5.0), (2.0, 5.0), (0.0, 3.0)]
-const VNOTCH = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0), (0.0, 3.0), (1.0, 2.0),
-    (0.0, 1.0)]
-const BOX_DISK = interval(-1.25, 1.25) × interval(-1.25, 1.25)
-const BOX_EGG = interval(-1.35, 1.35) × interval(-1.35, 1.35)
+using ..TestUtils: BOX_DENTED, BOX_DISK, FIG1, FIG1_BOX, VNOTCH, VNOTCH_BOX, disk, dented_egg, ghost_bvar,
+                   ghost_mixed, levelset_mesh, marker_labels, substitute
 
-disk(p) = hypot(p[1], p[2]) - 1
-
-# The dented egg of levelset_spaces.jl: non-convex, orthogonally convex, rotated by 10°.
-function dented_egg(p)
-    θ = atan(p[2], p[1]) - deg2rad(10)
-    Δ = mod(θ - 3π / 4 + π, 2π) - π
-    return hypot(p[1], p[2]) - (1 + 0.12 * cos(θ) + 0.05 * cos(2θ) - 0.06 * exp(-(Δ / 0.25)^2))
-end
+# The shared oracle (`substitute`) is a hand-written loop independent of Bramble's closure,
+# so a bug in it would pass all four polygon and level-set files.
 
 function polygon_mesh(V, box, n, unif)
     Random.seed!(2)
     return mesh(domain(box, :P => polygon(V)), n, unif)
 end
 
-function levelset_mesh(φ, box, n, seed)
-    Random.seed!(seed)
-    return mesh(domain(box, :D => levelset(φ)), (n, n), (false, false))
-end
-
 # (name, mesh, marker, whether a conflict node is read)
 const MESHES = (
-    ("Figure 1", polygon_mesh(FIG1, interval(0.0, 6.0) × interval(0.0, 5.0), (10, 9),
-            (false, false)), :P, false),
-    ("V-notch", polygon_mesh(VNOTCH, interval(0.0, 4.0) × interval(0.0, 4.0), (5, 5),
-            (true, true)), :P, true),
+    ("Figure 1", polygon_mesh(FIG1, FIG1_BOX, (10, 9), (false, false)), :P, false),
+    ("V-notch", polygon_mesh(VNOTCH, VNOTCH_BOX, (5, 5), (true, true)), :P, true),
     ("disk", levelset_mesh(disk, BOX_DISK, 20, 2), :D, false),
-    ("dented egg", levelset_mesh(dented_egg, BOX_EGG, 40, 3), :D, false))
+    ("dented egg", levelset_mesh(dented_egg(deg2rad(10)), BOX_DENTED, 40, 3), :D, false))
 
 g1(x) = 1 + x[1] - 2x[2] + x[1] * x[2]
 g2(x) = x[1]^2 - x[2]
-bvar(x) = 0.3 + 0.1 * x[1] * x[2]
-mixed(w) = Dcₓ(Dcᵧ(w)) + Dcᵧ(Dcₓ(w))
 
 # Variable coefficients `b`, and cross blocks reading the diagonal exterior nodes: (2, 1)
 # of `coupled2`, (1, 3) and (3, 1) of `coupled3`.
@@ -64,42 +45,17 @@ function coupled2(b)
     a11(w) = -1.0 * Δₕ(w) - Dcₓ(b * Dcᵧ(w)) - Dcᵧ(b * Dcₓ(w))
     (u, v) -> innerₕ(a11(u(1)), v(1)) + innerₕ(b * Dcₓ(u(2)), v(1)) +
               innerₕ(Dcₓ(Dcᵧ(u(1))), v(2)) +
-              innerₕ(-1.0 * Δₕ(u(2)) - 0.5 * mixed(u(2)), v(2))
+              innerₕ(-1.0 * Δₕ(u(2)) - 0.5 * ghost_mixed(u(2)), v(2))
 end
 
 function coupled3(b)
     (u, v) -> innerₕ(-1.0 * Δₕ(u(1)) - Dcₓ(b * Dcᵧ(u(1))), v(1)) +
               innerₕ(Dcᵧ(Dcₓ(u(3))), v(1)) + innerₕ(-1.0 * Δₕ(u(2)) + u(2), v(2)) +
               innerₕ(b * Dcₓ(Dcᵧ(u(1))), v(3)) +
-              innerₕ(-1.0 * Δₕ(u(3)) - 0.5 * mixed(u(3)), v(3))
+              innerₕ(-1.0 * Δₕ(u(3)) - 0.5 * ghost_mixed(u(3)), v(3))
 end
 load2 = v -> innerₕ(x -> sin(x[1]) + x[2], v(1)) + innerₕ(x -> x[1] * x[2], v(2))
 load3 = v -> load2(v) + innerₕ(x -> cos(x[2]), v(3))
-
-labels(Ωₕ, L) = (Bramble.index_in_marker(Ωₕ, L),
-    Bramble.index_in_marker(Ωₕ, Symbol(L, :_boundary)))
-
-# A block `(t, c)` of the plain matrix, each exterior column `p = i + (sx, sy)` of a row
-# `i` tested in component `t` (`It`) moved as `+1` on `i + (sx, 0)` and `i + (0, sy)` and
-# `−1` on `i`, columns of the same block, exterior to component `c` (`Ic`, `Γc`); any other
-# exterior read is an error.
-function substitute(Ωₕ, It, Ic, Γc, Bp)
-    car = CartesianIndices(Bramble.npoints(Ωₕ, Tuple))
-    lin = LinearIndices(car)
-    B = copy(Bp)
-    for i in findall(It), p in findall(.!(Ic .| Γc))
-
-        a = Bp[i, p]
-        iszero(a) && continue
-        sx, sy = Tuple(car[p] - car[i])
-        @assert abs(sx) == 1 && abs(sy) == 1
-        B[i, p] = 0
-        B[i, lin[car[i] + CartesianIndex(sx, 0)]] += a
-        B[i, lin[car[i] + CartesianIndex(0, sy)]] += a
-        B[i, i] -= a
-    end
-    return B
-end
 
 # The reduced system from the plain composite `P`'s matrix and load, block by block, the
 # component `c` on the marker `Ls[c]`: the substituted block `(t, c)` on the interior
@@ -108,7 +64,7 @@ end
 function oracle(Ωₕ, Ls, P, f_a, f_l, gs)
     Ap = assemble(form(P, P, f_a))
     Fp = assemble(form(P, f_l))
-    IΓ = [labels(Ωₕ, L) for L in Ls]
+    IΓ = [marker_labels(Ωₕ, L) for L in Ls]
     car = CartesianIndices(Bramble.npoints(Ωₕ, Tuple))
     N, m = length(car), length(gs)
     gv = [[IΓ[c][2][k] ? gs[c](Bramble.point(Ωₕ, car[k])) : 0.0 for k in 1:N]
@@ -141,7 +97,7 @@ end
             U2, _ = polygon_spaces(Ωₕ, L, g2)
             n = Bramble.ndofs(U1)
             Wp = gridspace(Ωₕ)
-            b, bp = Rₕ(Bramble.padded_space(U1), bvar), Rₕ(Wp, bvar)
+            b, bp = Rₕ(Bramble.padded_space(U1), ghost_bvar), Rₕ(Wp, ghost_bvar)
             @test any(U1.rows.conflict) == conflict
             for (V, T, P, f, l, gs) in (
                 (U1 × U2, W × W, Wp × Wp, coupled2, load2, (g1, g2)),
@@ -160,7 +116,7 @@ end
         # square `:Q` beside the V-notch `:P`, conflict nodes in the second component alone.
         Random.seed!(2)
         Ωₕ = mesh(
-            domain(interval(0.0, 4.0) × interval(0.0, 4.0), :P => polygon(VNOTCH),
+            domain(VNOTCH_BOX, :P => polygon(VNOTCH),
                 :Q => polygon([(2.0, 0.3), (3.8, 0.3), (3.8, 3.8), (2.0, 3.8)])),
             (12, 12),
             (false, false))
@@ -168,9 +124,9 @@ end
         U2, W2 = polygon_spaces(Ωₕ, :P, g2)
         @test !any(U1.rows.conflict) && any(U2.rows.conflict)
         Wp = gridspace(Ωₕ)
-        b, bp = Rₕ(Bramble.padded_space(U1), bvar), Rₕ(Wp, bvar)
+        b, bp = Rₕ(Bramble.padded_space(U1), ghost_bvar), Rₕ(Wp, ghost_bvar)
         f = b -> (u, v) -> innerₕ(-1.0 * Δₕ(u(1)), v(1)) + innerₕ(b * Dcₓ(u(2)), v(1)) +
-                           innerₕ(-1.0 * Δₕ(u(2)) - 0.5 * mixed(u(2)), v(2))
+                           innerₕ(-1.0 * Δₕ(u(2)) - 0.5 * ghost_mixed(u(2)), v(2))
         A, F = assemble(form(U1 × U2, W1 × W2, f(b)), form(W1 × W2, load2))
         Ao, Fo, Z = oracle(Ωₕ, (:Q, :P), Wp × Wp, f(bp), load2, (g1, g2))
         @test relerr(A, Ao) < 1e-12
@@ -184,7 +140,7 @@ end
             U2, _ = polygon_spaces(Ωₕ, L, g2)
             n = Bramble.ndofs(U1)
             Wp = gridspace(Ωₕ)
-            b, bp = Rₕ(Bramble.padded_space(U1), bvar), Rₕ(Wp, bvar)
+            b, bp = Rₕ(Bramble.padded_space(U1), ghost_bvar), Rₕ(Wp, ghost_bvar)
             _, F = assemble(form(U1 × U2, W × W, coupled2(b)), form(W × W, load2))
             _, Fo, _ = oracle(Ωₕ, (L, L), Wp × Wp, coupled2(bp), load2, (g1, g2))
             @test maximum(abs, F .- Fo) < 1e-12 * maximum(abs, Fo)
@@ -194,7 +150,7 @@ end
             z = rand(Xoshiro(7), 2n)
             u = lift(U1 × U2, z).data
             @test u == vcat(lift(U1, z[1:n]).data, lift(U2, z[(n + 1):end]).data)
-            _, Γ = labels(Ωₕ, L)
+            _, Γ = marker_labels(Ωₕ, L)
             N = length(Γ)
             @test u[(N + 1):end][Γ] == Rₕ(Wp, g2).data[Γ]
             @test u[1:N][Γ] == Rₕ(Wp, g1).data[Γ]
@@ -207,8 +163,8 @@ end
         u1(x) = x[1]^2 + x[2]^2 + x[1] + 2x[2]
         u2(x) = 2x[1]^2 - x[2]^2 + 3x[1] - x[2]
         f_a = (u, v) -> innerₕ(-1.0 * Δₕ(u(1)), v(1)) + innerₕ(u(1) - u(2), v(1)) +
-                        innerₕ(mixed(u(1)), v(2)) +
-                        innerₕ(-1.0 * Δₕ(u(2)) - 0.5 * mixed(u(2)), v(2))
+                        innerₕ(ghost_mixed(u(1)), v(2)) +
+                        innerₕ(-1.0 * Δₕ(u(2)) - 0.5 * ghost_mixed(u(2)), v(2))
         f_l = v -> innerₕ(x -> -4.0 + u1(x) - u2(x), v(1)) + innerₕ(x -> -2.0, v(2))
         for (name, Ωₕ, L, conflict) in MESHES
             conflict && continue
@@ -217,7 +173,7 @@ end
             n = Bramble.ndofs(U1)
             A, F = assemble(form(U1 × U2, W × W, f_a), form(W × W, f_l))
             z = A \ F
-            I, _ = labels(Ωₕ, L)
+            I, _ = marker_labels(Ωₕ, L)
             Wp = gridspace(Ωₕ)
             @test maximum(abs, z[1:n] .- Rₕ(Wp, u1).data[I]) < 1e-9
             @test maximum(abs, z[(n + 1):end] .- Rₕ(Wp, u2).data[I]) < 1e-9
@@ -228,7 +184,7 @@ end
         for (name, Ωₕ, L, conflict) in MESHES
             U1, W = polygon_spaces(Ωₕ, L, g1)
             U2, _ = polygon_spaces(Ωₕ, L, g2)
-            b = Rₕ(Bramble.padded_space(U1), bvar)
+            b = Rₕ(Bramble.padded_space(U1), ghost_bvar)
             a = form(U1 × U2, W × W, coupled2(b))
             A = assemble(a)
             rng = Xoshiro(13)
@@ -249,7 +205,7 @@ end
         for (name, Ωₕ, L, _) in MESHES
             U1, W = polygon_spaces(Ωₕ, L, g1)
             U2, _ = polygon_spaces(Ωₕ, L, g2)
-            b = Rₕ(Bramble.padded_space(U1), bvar)
+            b = Rₕ(Bramble.padded_space(U1), ghost_bvar)
             a, l = form(U1 × U2, W × W, coupled2(b)), form(W × W, load2)
             A, F = assemble(a, l)
             @test warm_bytes(A, F, a, l) == 0
@@ -261,7 +217,7 @@ end
             U1, W = polygon_spaces(Ωₕ, L, g1)
             U2, _ = polygon_spaces(Ωₕ, L, g2)
             V = U1 × U2
-            b = Rₕ(Bramble.padded_space(U1), bvar)
+            b = Rₕ(Bramble.padded_space(U1), ghost_bvar)
             f_a = coupled2(b)
             l = form(W × W, load2)
             # The trial space is no test space, on either side of a form.

@@ -1,8 +1,3 @@
-# `setup_test_grid` comes from the vector-element tests. `runtests.jl` includes them first;
-# a standalone run of this file does not, so it loads them when they are missing.
-isdefined(@__MODULE__, :SpaceVectorElementsTests) ||
-    include(joinpath(@__DIR__, "vector_elements.jl"))
-
 module SpaceJumpTests
 
 using Test
@@ -11,8 +6,7 @@ using Bramble: VectorElement, jumpᵧ, jump₂, jumpₓ
 import Bramble: forward_difference, jump, diff₊ₓ, M₊ₓ, M₊ᵧ
 using LinearAlgebra: norm, Diagonal, diag
 using Supposition
-using ..TestUtils: WITH_SLOW_TESTS, TEST_DIMS
-using ..SpaceVectorElementsTests: setup_test_grid
+using ..TestUtils: FIELD_VAL_KW, POSITIVE_H_KW, WITH_SLOW_TESTS, TEST_DIMS, setup_test_grid
 
 # There is one jump, not a forward and a backward pair: the jump belongs to the interface
 # between two cells rather than to a direction of travel across it. It is arithmetically
@@ -115,12 +109,8 @@ using ..SpaceVectorElementsTests: setup_test_grid
     end
 
     WITH_SLOW_TESTS && @testset "Leibniz product rule" begin
-        positive_h = Data.Floats{Float64}(;
-            minimum = 0.01, maximum = 10.0, nans = false, infs = false
-        )
-        field_val = Data.Floats{Float64}(;
-            minimum = -100.0, maximum = 100.0, nans = false, infs = false
-        )
+        positive_h = Data.Floats{Float64}(; POSITIVE_H_KW...)
+        field_val = Data.Floats{Float64}(; FIELD_VAL_KW...)
 
         # 1D: jump(u .* v) == M₊(u) .* jump(v) .+ jump(u) .* M₊(v) across interior interfaces
         @check function check_leibniz_1d(

@@ -3,6 +3,7 @@ module GeometryLevelSetTests
 using Test
 using Bramble
 using ForwardDiff
+using ..TestUtils: thrown
 using Bramble: LevelSet, _bisect_root, _crossings, conditions, regions
 
 circle(p) = hypot(p[1], p[2]) - 1
@@ -97,11 +98,7 @@ const X2 = interval(-1.25, 1.25) × interval(-1.25, 1.25)
         @test_throws ArgumentError domain(X2, :D => levelset(p -> p[1] > 0))
         @test_throws ArgumentError domain(X2, :D => levelset(p -> "a"))
         # A φ that returns no Real is not blamed on differentiation.
-        str_err = try
-            domain(X2, :D => levelset(p -> "a"))
-        catch e
-            e
-        end
+        str_err = thrown(() -> domain(X2, :D => levelset(p -> "a")))
         @test str_err isa ArgumentError
         @test occursin("String", sprint(showerror, str_err))
         @test !occursin("differentiated", sprint(showerror, str_err))
@@ -109,11 +106,7 @@ const X2 = interval(-1.25, 1.25) × interval(-1.25, 1.25)
         # A Dual would lose its partials in the Float64 grid: refused, the type named.
         d = ForwardDiff.Dual(0.5, 1.0)
         dual_φ = levelset(p -> p[1]^2 + p[2]^2 - d^2)
-        err = try
-            domain(X2, :D => dual_φ)
-        catch e
-            e
-        end
+        err = thrown(() -> domain(X2, :D => dual_φ))
         @test err isa ArgumentError
         msg = sprint(showerror, err)
         @test occursin("Level-set marker :D", msg)

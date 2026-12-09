@@ -25,167 +25,22 @@ using ..TestUtils: _have
 const RUN_ENZYME = _have(:Enzyme) && Threads.nthreads() >= 2
 RUN_ENZYME && @eval using Enzyme
 RUN_ENZYME && include(joinpath(@__DIR__, "enzyme_policy_cases.jl"))
+RUN_ENZYME && @eval using .EnzymePolicyCases: STAR_FAMILIES, _VIEW_KINDS, _closure_case, _relerr
+RUN_ENZYME && @eval using .EnzymePolicyCases: _divergence_case, _divergence_space, _engine_case, _engine_data
+RUN_ENZYME && @eval using .EnzymePolicyCases: _for_case, _points_case, _view_case, _view_data
 
 const TOL = 1e-10
 const DIMS = (11, 9)
 
-_relerr(g, ref) = maximum(abs, g .- ref) / max(maximum(abs, ref), floatmin(Float64))
-
 # How many times the rule for `hook` has run.
-_entries(hook::Symbol) = Base.get_extension(Bramble, :BrambleEnzymeExt)._rule_entries(hook)
+_entries(hook::Symbol) = EnzymePolicyCases._rule_entries(String(hook))
 
-# The worst relative error of Enzyme under `CpuThreaded` against ForwardDiff under
-# `CpuSerial`, per mode: reverse, forward, and the two width-3 batch modes of
-# enzyme_policy_cases.jl. `Enzyme.Forward`, since `Forward` is Bramble's stencil direction.
-function _gradients(f, p)
-    ref = ForwardDiff.gradient(q -> f(q, CpuSerial()), p)
-    fp = q -> f(q, CpuThreaded())
-    rev = Enzyme.gradient(set_runtime_activity(Enzyme.Reverse), Const(fp), p)[1]
-    fwd = Enzyme.gradient(set_runtime_activity(Enzyme.Forward), Const(fp), p)[1]
-    batch = map(EnzymePolicyCases.BATCH_MODES) do mode
-        got, want = EnzymePolicyCases._batch(fp, p, ref, mode)
-        return maximum(_relerr(g, w) for (g, w) in zip(got, want))
-    end
-    return (_relerr(rev, ref), _relerr(fwd, ref), batch...)
-end
+_gradients(f, p) = EnzymePolicyCases.gradients(f, p, CpuThreaded())
 
 const STENCILS = ((Backward(), Val(:none)), (Backward(), Val(:vector)),
     (Star(), Val(:vector)), (Centered(), Val(:vector)), (CrossWeighted(), Val(:vector)))
 
-_spacing(::Val{:none}, s) = nothing
-_spacing(::Val{:vector}, s) = s
-
-function _engine_data(D::Int)
-    rng = MersenneTwister(1)
-    n, len = DIMS[D], prod(DIMS)
-    return (0.1 .+ rand(rng, n), randn(rng, n), randn(rng, n), randn(rng, len),
-        randn(rng, len), randn(rng, len))
-end
-
-# Two differences into one reused buffer, the field and the spacings both from `p`: `p[1]`
-# and `p[2]` move the spacings of axis `D`, `p[3]` and `p[4]` the field. A rule that leaves
-# the overwritten output's cotangent in place gives a wrong gradient.
-function _engine_case(p, policy, dir, kind, ::Val{D}, data) where {D}
-    s0, s1, s2, x0, x1, c = data
-    s = s0 .* (1 .+ 0.1 .* (p[1] .* s1 .+ p[2] .* s2))
-    h = _spacing(kind, s)
-    x = x0 .+ p[3] .* x1 .+ p[4]^2 .* c
-    out = zeros(eltype(p), length(x0))
-    _difference_engine!(policy, out, x, h, DIMS, dir, Val(D))
-    first_sum = sum(abs2, out)
-    _difference_engine!(policy, out, x .* x, h, DIMS, dir, Val(D))
-    return first_sum + sum(out .* c)
-end
-
-# A spacing and a field built from `p`, each a plain vector or a view into a longer one,
-# and two differences into one buffer with the vector or the view's parent changed in place
-# between them. `EnzymeRules.overwritten` misses a write to a view's parent, so a rule that
-# trusted it alone would read the changed values in the reverse pass.
-_view_part(::Val{:view}, full) = view(full, 2:length(full))
-_view_part(::Val{:vector}, full) = full[2:end]
-_view_owner(::Val{:view}, full, v) = full
-_view_owner(::Val{:vector}, full, v) = v
-
-function _view_data()
-    rng = MersenneTwister(1)
-    n, len = DIMS[1], prod(DIMS)
-    return (0.1 .+ rand(rng, n + 1), randn(rng, len + 1), randn(rng, len + 1),
-        randn(rng, len))
-end
-
-function _view_case(p, policy, hk::Val, xk::Val, data)
-    s0, x0, x1, c = data
-    sfull = s0 .* (1 .+ 0.1 .* p[2])
-    h = _view_part(hk, sfull)
-    xfull = x0 .+ p[3] .* x1
-    x = _view_part(xk, xfull)
-    out = zeros(eltype(p), length(c))
-    _difference_engine!(policy, out, x, h, DIMS, Backward(), Val(1))
-    r = sum(abs2, out)
-    xp = _view_owner(xk, xfull, x)
-    xp .= xp .^ 2 .* p[3]
-    _view_owner(hk, sfull, h) .*= (1 + p[1]^2)
-    _difference_engine!(policy, out, x, h, DIMS, Backward(), Val(1))
-    return r + sum(out .* c)
-end
-
-# Spacing and field kinds: both vectors, a view spacing, a view field.
-const _VIEW_KINDS = ((Val(:vector), Val(:vector)), (Val(:view), Val(:vector)),
-    (Val(:vector), Val(:view)))
-
-# `D̃` and `Dc` as functions of the mesh points `x` of axis `D` (gpena/Bramble.jl#1062): the
-# engines take the raw spacings, `h₁ = x₂ - x₁` as the mesh caches it, and average them
-# per point. Both routes of `_run_bands!`'s rule: the difference engine (the fixed route)
-# and the accumulating engine the vector operators run (the closure route).
-const STAR_FAMILIES = (Star(), Centered())
-
-function _points_case(x, policy, dir, ::Val{D}, data) where {D}
-    u, c = data
-    h = [x[2] - x[1]; diff(x)]
-    out = zeros(eltype(x), length(u))
-    _difference_engine!(policy, out, u, h, DIMS, dir, Val(D))
-    first_sum = sum(out .* c)
-    fill!(out, 0)
-    Bramble._run_bands!(policy, Bramble._difference_band!, out, u, h, DIMS, dir, Val(D),
-        Bramble._AddScaled(-1))
-    return first_sum + sum(abs2, out)
-end
-
-# `divₕ!` and `divcₕ!` on a non-uniform 2D mesh, the two components `B₁ p` and `B₂ p`. Both
-# directions add into one output, so a reverse that cleared the output's cotangent after
-# the first direction's adjoint, or lost the sign, would give a wrong gradient; 1D, with
-# one direction, would not tell.
-function _divergence_space(policy)
-    return gridspace(EnzymePolicyCases._seeded_mesh((11, 9), policy))
-end
-const _DIV_B = (randn(MersenneTwister(8), 99, 4), randn(MersenneTwister(9), 99, 4))
-const _DIV_C = randn(MersenneTwister(10), 99)
-function _divergence_case(p, W, op)
-    T = eltype(p)
-    u₁, u₂, v = element(W, T), element(W, T), element(W, T)
-    parent(u₁) .= _DIV_B[1] * p
-    parent(u₂) .= _DIV_B[2] * p .^ 2
-    op(v, (u₁, u₂))
-    return sum(abs2, parent(v)) + sum(parent(v) .* _DIV_C)
-end
-
-# `v[i] = f(i)` into one reused vector, over a stepped range, an index vector and the whole
-# vector. The last two closures read `v` itself, nonlinearly and times a parameter, so the
-# reverse pass must see `v` as it was before each call.
-function _for_case(p, policy)
-    v = zeros(eltype(p), 23)
-    _sweep_for!(policy, v, 1:2:23, i -> p[1] * sin(i) + p[2]^2 * i)
-    first_sum = sum(abs2, v)
-    _sweep_for!(policy, v, [5, 1, 9, 2, 17, 4], i -> p[3] * cos(i) * p[1])
-    _sweep_for!(policy, v, 1:2:23, i -> p[1] * v[i]^2)
-    _sweep_for!(policy, v, 1:23, i -> sin(v[i]) * v[i] + p[4] * i)
-    return first_sum + sum(abs2, v)
-end
-
-# A user closure capturing an array and a `Float64`: one taken from the parameters, one
-# constant, and the constant behind a `Ref`.
-function _closure_case(p, policy, ::Val{:active})
-    a = p[1]^2
-    v = zeros(eltype(p), 17)
-    _sweep_for!(policy, v, 1:17, i -> a * p[mod1(i, 4)] * i)
-    return sum(abs2, v)
-end
-
-function _closure_case(p, policy, ::Val{:constant})
-    a = 2.0
-    v = zeros(eltype(p), 17)
-    _sweep_for!(policy, v, 1:17, i -> a * p[mod1(i, 4)] * i)
-    return sum(abs2, v)
-end
-
-function _closure_case(p, policy, ::Val{:ref})
-    r = Ref(2.0)
-    v = zeros(eltype(p), 17)
-    _sweep_for!(policy, v, 1:17, i -> r[] * p[mod1(i, 4)] * i)
-    return sum(abs2, v)
-end
-
-# The same three captures in a tuple-valued kernel scattered into two vectors.
+# The three captures of `_closure_case` in a tuple-valued kernel scattered into two vectors.
 _capture(p, ::Val{:active}) = (a = p[1]^2; i -> a * p[mod1(i, 4)] * i)
 _capture(p, ::Val{:constant}) = (a = 2.0; i -> a * p[mod1(i, 4)] * i)
 _capture(p, ::Val{:ref}) = (r = Ref(2.0); i -> r[] * p[mod1(i, 4)] * i)

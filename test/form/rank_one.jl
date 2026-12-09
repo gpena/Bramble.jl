@@ -95,7 +95,6 @@ rectangular(u, v) = innerₕ(u, v(1)) + 2.0 * innerₕ(_x1, u) * innerₕ(1, v(2
         A0 = Matrix(assemble(form(W, W, lap)))
         g = _one_plus_x1
         wt, ws = functional(W, g), functional(W, 1)
-        ref(σ) = A0 + σ * ws * wt'
         forms = (("canonical", 2.5, (u, v) -> lap(u, v) + 2.5 * innerₕ(g, u) * innerₕ(1, v)),
             ("test factor first", 2.5,
                 (u, v) -> lap(u, v) + innerₕ(1, v) * (2.5 * innerₕ(g, u))),

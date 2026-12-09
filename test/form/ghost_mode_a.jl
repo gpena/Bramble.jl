@@ -17,7 +17,7 @@ using Bramble
 import Bramble
 using LinearAlgebra: Diagonal, dot, issymmetric, norm, ×
 using SparseArrays: sparse
-using ..TestUtils: WITH_3D_TESTS, WITH_SLOW_TESTS, random_mesh
+using ..TestUtils: WITH_3D_TESTS, WITH_SLOW_TESTS, loglog_slope, random_mesh, relerr
 
 isdefined(Main, :GhostOracle1D) ||
     Base.include(Main, joinpath(pkgdir(Bramble), "test", "ghost", "GhostOracle1D.jl"))
@@ -28,8 +28,6 @@ const O = Main.GhostOracleND
 
 const tol = 1e-12
 const κ = 3.0   # Helmholtz: −Δu + κu = f
-
-relerr(A, B) = norm(A - B) / norm(B)
 
 # The oracles' data, in one shape: α, β per facet (xmin, xmax, ymin, …), the exact
 # solution, its gradient as a tuple and its Laplacian; 1D points are scalars in Bramble.
@@ -94,12 +92,6 @@ function h1_error(Ωₕ, e)
     total += sum((1 ./ diff(xs[1])) .* reshape(ĥs[2], 1, :) .* abs2.(diff(E; dims = 1)))
     total += sum(ĥs[1] .* reshape(1 ./ diff(xs[2]), 1, :) .* abs2.(diff(E; dims = 2)))
     return sqrt(total)
-end
-
-function slope(hs, errs)
-    X, Y = log.(hs), log.(errs)
-    X̄, Ȳ = sum(X) / length(X), sum(Y) / length(Y)
-    return sum((X .- X̄) .* (Y .- Ȳ)) / sum(abs2, X .- X̄)
 end
 
 # Bramble's discrete solution and the oracle's error for the same problem on a graded mesh.
@@ -184,7 +176,7 @@ const MESHES = (random_mesh((11,); seed = 7), random_mesh((6, 7)),
                 push!(errs, e)
                 push!(oerrs, eo)
             end
-            r = slope(hs, errs)
+            r = loglog_slope(hs, errs)
             # the same error as the oracle's solve, not only the same slope
             @test all(abs.(errs .- oerrs) .<= 1e-8 .* oerrs)
             # halving hₘₐₓ divides the error by about 4 at every step, the last included

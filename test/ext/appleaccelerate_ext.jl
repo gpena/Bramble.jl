@@ -37,17 +37,8 @@ const AA_AT_LEAST_082 = Sys.isapple() && pkgversion(AppleAccelerate) >= v"0.8.2"
 # throwing fallback, but calling them is not.
 using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system,
                             poisson_solve_contract, refactor_contract,
-                            unsymmetric_refactor_contract, validation_contract
-
-# A `MethodError` that names the offending keyword, not any other failure.
-function throws_unknown_kw(f, kw::Symbol)
-    try
-        f()
-    catch e
-        return e isa MethodError && occursin(string(kw), sprint(showerror, e))
-    end
-    return false
-end
+                            unsymmetric_refactor_contract, validation_contract,
+                            throws_unknown_kw
 
 # The refactor rounds of the "Complex refactor workspace (#1230)" testset, defined here and
 # sent as text to the child process there. The rounds refactor onto `2M` and `M` in turn,

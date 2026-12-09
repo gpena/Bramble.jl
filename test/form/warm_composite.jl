@@ -19,7 +19,7 @@ using Bramble: ReplaySink, _factored_walk, visit_bilinear_stencil, local_stencil
 using LinearAlgebra: norm
 using SparseArrays: nnz, findnz
 using Random: seed!
-using ..TestUtils: WITH_3D_TESTS
+using ..TestUtils: alloc_test, WITH_3D_TESTS
 
 elasticity(u, v) = 2.0 * inner₊(εₕ(u), εₕ(v)) + 2.0 * inner₊(divₘₕ(u), divₘₕ(v))
 
@@ -136,8 +136,6 @@ end
     end
 end
 
-refill_bytes(A, a) = (assemble!(A, a); @allocated assemble!(A, a))
-
 # Each term's entries against its product stencil on `W`, in slot order.
 function check_entries(term, W)
     @test factored(term, W)
@@ -173,7 +171,7 @@ end
     for g in ((u, v) -> innerₕ(u, v + 0.1 * D₋ₓ(v)),
         (u, v) -> innerₕ(u + 0.1 * D₋ₓ(u), v + 0.1 * D₋ₓ(v)))
         a = form(W, W, g)
-        @test refill_bytes(assemble(a), a) == 0
+        @test alloc_test(assemble!, assemble(a), a) == 0
     end
     W1 = gridspace(rmesh((17,)))
     c1 = Rₕ(W1, x -> 2.0 + sin(3 * x[1]))

@@ -27,9 +27,9 @@ using LinearAlgebra: ldiv!
 using SparseArrays: SparseMatrixCSC, spzeros
 using ..TestUtils: WITH_3D_TESTS, _grid, _sine_source, _unit_cube
 
-export ZERO_BC, poisson_system, convection_diffusion_system,
+export ZERO_BC, poisson_forms, poisson_system, convection_diffusion_system,
        poisson_solve_contract, refactor_contract, unsymmetric_refactor_contract,
-       validation_contract
+       validation_contract, throws_unknown_kw
 
 # Written inline at every call site before, which is one closure type -- and so one
 # `assemble` specialization -- per site.
@@ -40,7 +40,30 @@ const ZERO_BC = :boundary => (x -> 0.0)
 @inline if_supported(body, ::Nothing) = nothing
 @inline if_supported(body, capability) = body(capability)
 
+# A `MethodError` that names the offending keyword, not any other failure.
+function throws_unknown_kw(f, kw::Symbol)
+    try
+        f()
+    catch e
+        return e isa MethodError && occursin(string(kw), sprint(showerror, e))
+    end
+    return false
+end
+
 # ---------------------------------------------------------------------- fixtures
+
+"""
+    poisson_forms(Wₕ, source)
+
+The bilinear form `(∇ₕu, ∇ₕv)` and the load form `(Rₕ source, v)` of the Poisson problem on
+`Wₕ`. Returns `(a, l)`.
+"""
+function poisson_forms(Wₕ, source)
+    a = form(Wₕ, Wₕ, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
+    fₕ = Rₕ(Wₕ, source)
+    l = form(Wₕ, v -> innerₕ(fₕ, v))
+    return a, l
+end
 
 """
     poisson_system(Val(D), n; source, symmetrize = true)
@@ -56,9 +79,7 @@ function poisson_system(
     Iᴰ = _unit_cube(dim)
     Ωd = domain(Iᴰ, :boundary => boundary_symbols(Iᴰ))
     Wₕ = gridspace(_grid(dim, Ωd, n))
-    a = form(Wₕ, Wₕ, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
-    fₕ = Rₕ(Wₕ, source)
-    l = form(Wₕ, v -> innerₕ(fₕ, v))
+    a, l = poisson_forms(Wₕ, source)
     A, F = assemble(a, l; dirichlet = ZERO_BC, symmetrize = symmetrize)
     return (; Wₕ = Wₕ, a = a, l = l, A = A, F = F, u_ref = A \ F)
 end

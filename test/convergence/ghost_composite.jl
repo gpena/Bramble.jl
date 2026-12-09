@@ -8,12 +8,10 @@ using Test
 using Bramble
 import Bramble
 using Bramble: lift
+using ..TestUtils: load_oracle, loglog_slope
 
-isdefined(Main, :GhostOracleND) ||
-    Base.include(Main, joinpath(@__DIR__, "..", "ghost", "GhostOracleND.jl"))
-const O = Main.GhostOracleND
-isdefined(Main, :GhostCoupled) ||
-    Base.include(Main, joinpath(@__DIR__, "..", "ghost", "GhostCoupled.jl"))
+const O = load_oracle(:GhostOracleND)
+load_oracle(:GhostCoupled)
 using Main.GhostCoupled: coupled_solve, u1, u2
 
 # The discrete H¹ error `(‖e‖_{H}² + Σ_d ‖D₋_d e‖_+²)^{1/2}` at the physical nodes.
@@ -42,12 +40,6 @@ function physical_values(V, U)
     return out
 end
 
-function lsq_order(hs, errs)
-    X, Y = log.(hs), log.(errs)
-    return sum((X .- sum(X) / length(X)) .* (Y .- sum(Y) / length(Y))) /
-           sum(abs2, X .- sum(X) / length(X))
-end
-
 @testset "Composite ghost order, $kind meshes" for kind in (:random, :graded)
     hs, errs = Float64[], NTuple{2, Float64}[]
     for ℓ in 0:2
@@ -61,7 +53,7 @@ end
     end
     @test maximum(hs) / minimum(hs) > 3
     for c in 1:2
-        @test lsq_order(hs, getindex.(errs, c)) > 1.8
+        @test loglog_slope(hs, getindex.(errs, c)) > 1.8
     end
 end
 

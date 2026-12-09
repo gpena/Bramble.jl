@@ -17,35 +17,19 @@ using Random: MersenneTwister
 using SparseArrays: AbstractSparseMatrix, nzrange, rowvals
 using ForwardDiff: Dual, partials, value
 
-using ..TestUtils: WITH_3D_TESTS
+using ..TestUtils: WITH_3D_TESTS, alloc, ghost_conormal2, ghost_robin1, random_mesh, relerr, thrown
 
-const K = [2.0 1.0; 1.0 2.0]
-
-# A seeded non-uniform mesh on [0, 1] × [0, 2] × [0, 3] (its first `D` axes).
-function ghost_mesh(ns::NTuple{D, Int}; seed = 5) where {D}
-    Bramble._seed_mesh1d_rng!(seed)
-    Ωd = domain(foldl(×, ntuple(d -> interval(0.0, Float64(d)), D)))
-    Ω = mesh(Ωd, D == 1 ? only(ns) : ns, D == 1 ? false : ntuple(_ -> false, D))
-    Bramble._unseed_mesh1d_rng!()
-    return Ω
-end
-
-relerr(x, y) = norm(x - y) / norm(y)
-alloc(f::F) where {F} = (f(); f(); @allocated f())
+# A seeded non-uniform mesh on [0, 1] × [0, 2] × [0, 3] (its first `D` axes), default backend.
+ghost_mesh(ns::NTuple{D, Int}; seed = 5) where {D} = random_mesh(ns; seed, lengths = ntuple(Float64, D))
 
 laplacian(u, v) = innerₕ(-1.0 * Δₕ(u), v) + innerₕ(u, v)
 gradient(u, v) = inner₊(∇ₕ(u), ∇ₕ(v)) + innerₕ(u, v)
 mixed(u, v) = innerₕ(D₋ₓ(D₊ᵧ(u)), v) + innerₕ(u, v)      # reads the corner ghosts
 
-robin1(u) = (:xmin => u + ∂ₙ(u) => 2.0, :xmax => ∂ₙ(u) => x -> x[1])
 dirichlet1(u) = (:xmin => u => 1.0, :xmax => ∂ₙ(u) => 0.5)
 function robin2(u)
     (:xmin => ∂ₙ(u) => 1.0, :xmax => u + ∂ₙ(u) => x -> x[2],
         :ymin => ∂ₙ(u) => 0.0, :ymax => 2.0 * u + ∂ₙ(u) => 1.0)
-end
-function conormal2(u)
-    (:xmin => ∂ₙ(u; K) => 1.0, :xmax => u + ∂ₙ(u; K) => x -> x[2],
-        :ymin => ∂ₙ(u; K) => 0.0, :ymax => 2.0 * u + ∂ₙ(u; K) => 1.0)
 end
 dirichlet2(u) = (:xmin => ∂ₙ(u) => 1.0, :xmax => 2.0 * u + ∂ₙ(u) => 0.0,
     :ymin => ∂ₙ(u) => 0.5, :ymax => u => x -> x[1])
@@ -101,14 +85,14 @@ end
     end
 
     @testset "1D Robin and Dirichlet relations" begin
-        for (rel, ghosts) in ((robin1, :boundary), (dirichlet1, (:xmax,)))
+        for (rel, ghosts) in ((ghost_robin1, :boundary), (dirichlet1, (:xmax,)))
             C = constrained(gridspace(ghost_mesh((15,)); ghosts), rel)
             check_operator(C, laplacian)
             check_operator(C, gradient)
         end
     end
 
-    @testset "2D $(nameof(rel)), $(nameof(f))" for rel in (robin2, conormal2),
+    @testset "2D $(nameof(rel)), $(nameof(f))" for rel in (robin2, ghost_conormal2),
         f in (laplacian, gradient, mixed)
 
         C = constrained(gridspace(ghost_mesh((9, 11)); ghosts = :boundary), rel)
@@ -225,12 +209,7 @@ end
         @test relerr(Vector{Float64}(ym), A * Vector{Float64}(xm)) <= 1e-12
         @test length(M.promoted) == 3
         M.busy[] = true
-        t = Threads.@spawn try
-            mul!(yc, M, xc)
-            nothing
-        catch e
-            e
-        end
+        t = Threads.@spawn thrown(() -> mul!(yc, M, xc))
         @test fetch(t) isa ArgumentError
         M.busy[] = false
         @test M * xc == z

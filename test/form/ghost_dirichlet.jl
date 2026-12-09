@@ -17,6 +17,8 @@ using LinearAlgebra: Diagonal, dot, norm
 using SparseArrays: rowvals, sparse
 using ForwardDiff: Dual, value, partials
 
+using ..TestUtils: refuses, relerr
+
 isdefined(Main, :GhostOracle1D) ||
     Base.include(Main, joinpath(pkgdir(Bramble), "test", "ghost", "GhostOracle1D.jl"))
 isdefined(Main, :GhostOracleND) ||
@@ -26,23 +28,7 @@ const ON = Main.GhostOracleND
 
 const tol = 1e-12
 
-relerr(A, B) = norm(A - B) / max(norm(B), eps())
-
 lap(u, v) = innerₕ(-1.0 * Δₕ(u), v)
-
-refusal(f) =
-    try
-        f()
-        nothing
-    catch err
-        err
-    end
-
-# Whether `f()` throws an `ArgumentError` whose message holds `words`.
-function refuses(f, words)
-    e = refusal(f)
-    return e isa ArgumentError && occursin(words, sprint(showerror, e))
-end
 
 @testset "1D u => g vs oracle" begin
     for kind in (:random, :graded)
@@ -59,13 +45,13 @@ end
             @test Bramble.ndofs(C) == n - 1
             E, d = Bramble.closure(C)
             E0, d0 = O1.ghost_closure((xmin = O1.Dirichlet(gD), xmax = r), Ω)
-            @test relerr(E, E0[2:end, :]) <= tol     # padded rows: no xmin ghost
-            @test relerr(d, d0[2:end]) <= tol
+            @test relerr(E, E0[2:end, :]; floor = eps()) <= tol     # padded rows: no xmin ghost
+            @test relerr(d, d0[2:end]; floor = eps()) <= tol
             @test isempty(rowvals(E[1:1, :]))        # the fixed node is no unknown
             A, F = assemble(form(C, C, lap), form(C, v -> innerₕ(f, v)))
             A0, F0 = O1.eliminated_system((xmin = O1.Dirichlet(gD), xmax = r), Ω, f)
-            @test relerr(A, A0) <= tol
-            @test relerr(F, F0) <= tol
+            @test relerr(A, A0; floor = eps()) <= tol
+            @test relerr(F, F0; floor = eps()) <= tol
             @test norm(A - A') <= 1e-14 * norm(A)
         end
     end
@@ -165,8 +151,8 @@ end
         A0, F0, free = reference_system(Ω, (xmax = rels.xmax, ymin = rels.ymin),
             (:xmin, :ymax), g, f)
         @test Bramble.ndofs(Cb) == length(free)
-        @test relerr(Ab, A0) <= tol
-        @test relerr(Fb, F0) <= tol
+        @test relerr(Ab, A0; floor = eps()) <= tol
+        @test relerr(Fb, F0; floor = eps()) <= tol
         @test norm(Ab - Ab') <= 1e-14 * norm(Ab)
         ub = Ab \ Fb
         # route (a): the physical nodes are the unknowns, the Dirichlet rows replaced
@@ -177,8 +163,8 @@ end
         ua = Aa \ Fa
         pts = ON.node_points(Ω)
         fixed = setdiff(eachindex(pts), free)
-        @test relerr(ua[free], ub) <= 1e-10
-        @test relerr(ua[fixed], g.(pts[fixed])) <= 1e-14
+        @test relerr(ua[free], ub; floor = eps()) <= 1e-10
+        @test relerr(ua[fixed], g.(pts[fixed]); floor = eps()) <= 1e-14
     end
     # Data as numbers, equal at the corner the two facets share.
     Ω = ON.make_mesh(:random, 0; n0 = 5)
@@ -296,18 +282,18 @@ end
     p = Dual{Nothing}(2.0, 1.0)
     Fd = F(x -> x[2] > 0.5 ? p * x[2] : 0.0)
     @test eltype(Fd) <: Dual
-    @test relerr(value.(Fd), 2 .* (Fₕ .- F₀) .+ F₀) <= tol
-    @test relerr(first.(partials.(Fd)), Fₕ - F₀) <= tol
+    @test relerr(value.(Fd), 2 .* (Fₕ .- F₀) .+ F₀; floor = eps()) <= tol
+    @test relerr(first.(partials.(Fd)), Fₕ - F₀; floor = eps()) <= tol
     Fc = F(x -> x[2] > 0.5 ? x[2] * im : 0.0)
     @test eltype(Fc) == ComplexF64
-    @test relerr(real(Fc), F₀) <= tol
-    @test relerr(imag(Fc), Fₕ - F₀) <= tol
+    @test relerr(real(Fc), F₀; floor = eps()) <= tol
+    @test relerr(imag(Fc), Fₕ - F₀; floor = eps()) <= tol
     # a datum reading a `Ref{Any}` does not infer and is evaluated at every node instead
     box = Ref{Any}(p)
     Fa = F(x -> x[2] > 0.5 ? box[] * x[2] : 0.0)
     @test eltype(Fa) == typeof(p)
-    @test relerr(value.(Fa), 2 .* (Fₕ .- F₀) .+ F₀) <= tol
-    @test relerr(first.(partials.(Fa)), Fₕ - F₀) <= tol
+    @test relerr(value.(Fa), 2 .* (Fₕ .- F₀) .+ F₀; floor = eps()) <= tol
+    @test relerr(first.(partials.(Fa)), Fₕ - F₀; floor = eps()) <= tol
     # a datum that is not a `Number` is refused by name, on the load and on the pair
     @test_throws ArgumentError assemble(l; dirichlet = :xmin => x -> "g")
     @test refuses(() -> assemble(l; dirichlet = :xmin => x -> "g"), "a Number is required")

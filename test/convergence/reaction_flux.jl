@@ -8,6 +8,7 @@ using Test
 using Random
 using Bramble
 using Bramble: reaction
+using ..TestUtils: poisson_dirichlet
 
 # Flux at each end, on uniform and non-uniform meshes.
 @testset "1D flux: each end" begin
@@ -28,15 +29,7 @@ using Bramble: reaction
     errors_right = Float64[]
     for N in (21, 41, 81)
         Ωₕ = mesh(I, N, true)
-        Wₕ = gridspace(Ωₕ)
-
-        a = form(Wₕ, Wₕ, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
-        l = form(Wₕ, v -> innerₕ(Rₕ(Wₕ, src), v))
-        A, F = assemble(a, l; dirichlet = :boundary => sol)
-
-        uₕ = element(Wₕ)
-        uₕ .= A \ F
-
+        _, a, l, uₕ = poisson_dirichlet(Ωₕ, src, sol)
         push!(errors_left, abs(reaction(a, l, uₕ; marker = :left) - pi))
         push!(errors_right, abs(reaction(a, l, uₕ; marker = :right) - pi))
     end
@@ -52,15 +45,7 @@ using Bramble: reaction
     errors_right_nu = Float64[]
     for N in (21, 41, 81)
         Ωₕ = mesh(I, N, false)
-        Wₕ = gridspace(Ωₕ)
-
-        a = form(Wₕ, Wₕ, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
-        l = form(Wₕ, v -> innerₕ(Rₕ(Wₕ, src), v))
-        A, F = assemble(a, l; dirichlet = :boundary => sol)
-
-        uₕ = element(Wₕ)
-        uₕ .= A \ F
-
+        _, a, l, uₕ = poisson_dirichlet(Ωₕ, src, sol)
         push!(errors_left_nu, abs(reaction(a, l, uₕ; marker = :left) - pi))
         push!(errors_right_nu, abs(reaction(a, l, uₕ; marker = :right) - pi))
     end
@@ -81,15 +66,7 @@ end
     sides = (:xmin, :xmax, :ymin, :ymax)
     for N in (11, 21, 41)
         Ωₕ = mesh(Ω, (N, N), (true, true))
-        Wₕ = gridspace(Ωₕ)
-
-        a = form(Wₕ, Wₕ, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
-        l = form(Wₕ, v -> innerₕ(Rₕ(Wₕ, src), v))
-        A, F = assemble(a, l; dirichlet = :boundary => sol)
-
-        uₕ = element(Wₕ)
-        uₕ .= A \ F
-
+        _, a, l, uₕ = poisson_dirichlet(Ωₕ, src, sol)
         for (i, side) in enumerate(sides)
             push!(errors[i], abs(reaction(a, l, uₕ; marker = side) - 2.0))
         end

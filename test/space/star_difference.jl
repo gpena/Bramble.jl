@@ -7,13 +7,11 @@ using Bramble: D̃ᵧ, D̃₂, D̃ₓ, D₋ᵧ, D₋₂, D₋ₓ, VectorElement,
 using Bramble: inner₊ₓ, set_points!
 # Internal since v3.0 (gpena/Bramble.jl#211): defined and documented, not exported.
 import Bramble: D₊ₓ
-using Random
 using Supposition
-using ..TestUtils: WITH_SLOW_TESTS, WITH_3D_TESTS
+using ..TestUtils: FIELD_VAL_KW, POSITIVE_H_KW, WITH_SLOW_TESTS, WITH_3D_TESTS
 using Bramble: components, star_spacings, StarSpacings, submeshes
 using ..TestUtils: alloc_test, @test_allocs, _nonuniform_points, _zero_boundary!
-using ..TestUtils: _Const, _x1, _x1_times_x2
-using ..SpaceDifferenceTests: test_operator_matrix_equivalence
+using ..TestUtils: _Const, _x1, _x1_times_x2, seeded_mesh, test_operator_matrix_equivalence
 
 # The averaged-spacing forward difference (D̃) and the identity it exists for.
 #
@@ -26,7 +24,7 @@ using ..SpaceDifferenceTests: test_operator_matrix_equivalence
 #
 # whenever vₕ vanishes on the boundary.
 
-# The operators as matrices, for `test_operator_matrix_equivalence` (test/space/difference.jl).
+# The operators as matrices, for `test_operator_matrix_equivalence` (test/TestUtils.jl).
 star_ops(::Val{1}) = (D̃ₓ,)
 star_ops(::Val{2}) = (D̃ₓ, D̃ᵧ)
 star_ops(::Val{3}) = (D̃ₓ, D̃ᵧ, D̃₂)
@@ -35,8 +33,7 @@ star_ops(::Val{3}) = (D̃ₓ, D̃ᵧ, D̃₂)
     @testset "Averaged spacing" begin
         for (lbl, unif) in (("uniform", true), ("random", false))
             @testset "$lbl" begin
-                Random.seed!(20260830)
-                Ωₕ = mesh(domain(interval(0.0, 1.0)), 9, unif)
+                Ωₕ = seeded_mesh((9,); seed = 20260830, uniform = unif)
                 n = npoints(Ωₕ)
                 hs = star_spacings(Ωₕ)
 
@@ -59,8 +56,7 @@ star_ops(::Val{3}) = (D̃ₓ, D̃ᵧ, D̃₂)
     @testset "Definition match" begin
         for (lbl, unif) in (("uniform", true), ("random", false))
             @testset "$lbl" begin
-                Random.seed!(20260830)
-                Ωₕ = mesh(domain(interval(0.0, 1.0)), 11, unif)
+                Ωₕ = seeded_mesh((11,); seed = 20260830, uniform = unif)
                 Wₕ = gridspace(Ωₕ)
                 n = npoints(Ωₕ)
                 uₕ = Rₕ(Wₕ, x -> x^2 + sin(x))
@@ -149,8 +145,7 @@ star_ops(::Val{3}) = (D̃ₓ, D̃ᵧ, D̃₂)
         @testset "1D" begin
             for (lbl, unif) in (("uniform", true), ("random", false)), n in (11, 51, 201)
 
-                Random.seed!(20260830)
-                Ωₕ = mesh(domain(interval(0.0, 1.0)), n, unif)
+                Ωₕ = seeded_mesh((n,); seed = 20260830, uniform = unif)
                 Wₕ = gridspace(Ωₕ)
                 uₕ = Rₕ(Wₕ, x -> cos(x) + 0.7)          # not zero at the boundary
                 vₕ = Rₕ(Wₕ, x -> sin(pi * x))           # zero at both ends
@@ -165,10 +160,7 @@ star_ops(::Val{3}) = (D̃ₓ, D̃ᵧ, D̃₂)
             v3 = x -> sin(pi * x[1]) * sin(pi * x[2]) * sin(pi * x[3])
 
             for unif in (true, false)
-                Random.seed!(20260830)
-                Ω2 = mesh(
-                    domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (21, 19), (unif, unif)
-                )
+                Ω2 = seeded_mesh((21, 19); seed = 20260830, uniform = unif)
                 W2 = gridspace(Ω2)
                 a, b = Rₕ(W2, u2), Rₕ(W2, v2)
                 @test agree(innerₕ(D̃ₓ(a), b), -inner₊ₓ(a, D₋ₓ(b)))
@@ -214,8 +206,7 @@ star_ops(::Val{3}) = (D̃ₓ, D̃ᵧ, D̃₂)
             div_star(vₕ::NTuple{3, VectorElement}) = D̃ₓ(vₕ[1]) + D̃ᵧ(vₕ[2]) +
                                                      D̃₂(vₕ[3])
 
-            Random.seed!(20260830)
-            Ω1 = mesh(domain(interval(0.0, 1.0)), 41, false)
+            Ω1 = seeded_mesh((41,); seed = 20260830)
             W1 = gridspace(Ω1)
             v1 = Rₕ(W1, x -> cos(x) + 0.7)          # not zero at the boundary
             w1 = Rₕ(W1, x -> sin(pi * x))
@@ -250,12 +241,8 @@ star_ops(::Val{3}) = (D̃ₓ, D̃ᵧ, D̃₂)
         end
 
         WITH_SLOW_TESTS && @testset "Random grids (Supposition)" begin
-            positive_h = Data.Floats{Float64}(;
-                minimum = 0.01, maximum = 10.0, nans = false, infs = false
-            )
-            field_val = Data.Floats{Float64}(;
-                minimum = -100.0, maximum = 100.0, nans = false, infs = false
-            )
+            positive_h = Data.Floats{Float64}(; POSITIVE_H_KW...)
+            field_val = Data.Floats{Float64}(; FIELD_VAL_KW...)
 
             # 1D: arbitrary non-uniform mesh and unconstrained u vs boundary-vanishing v
             @check function check_sbp_1d(

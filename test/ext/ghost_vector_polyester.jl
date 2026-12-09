@@ -15,36 +15,13 @@ module GhostVectorPolyesterTests
 using Test
 using Bramble
 using Bramble: CpuPolyester, CpuSerial, Δₕ!
-using SparseArrays: SparseMatrixCSC
 using Polyester
 
-using ..TestUtils: WITH_3D_TESTS
+using ..TestUtils: GHOST_K, ThreadMarks, WITH_3D_TESTS, alloc, ghost_conormal2, ghost_dirichlet2, ghost_mesh,
+                   ghost_robin1, nthreads_seen
 
-const K = [2.0 1.0; 1.0 2.0]
+const K = GHOST_K
 
-# The bytes of the third call of `f`, the first two compiling and warming it.
-alloc(f::F) where {F} = (f(); f(); @allocated f())
-
-# A seeded non-uniform mesh on [0, 1] × [0, 2] × [0, 3] (its first `D` axes) under `pol`.
-function ghost_mesh(pol, ns::NTuple{D, Int}; T = Float64, seed = 11) where {D}
-    Bramble._seed_mesh1d_rng!(seed)
-    be = backend(vector_type = Vector{T}, matrix_type = SparseMatrixCSC{T, Int},
-        policy = pol)
-    Ωd = domain(foldl(×, ntuple(d -> interval(T(0), T(d)), D)))
-    Ω = mesh(Ωd, D == 1 ? only(ns) : ns, D == 1 ? false : ntuple(_ -> false, D);
-        backend = be)
-    Bramble._unseed_mesh1d_rng!()
-    return Ω
-end
-
-function conormal2(u)
-    (:xmin => ∂ₙ(u; K) => 1.0, :xmax => u + ∂ₙ(u; K) => x -> x[2],
-        :ymin => ∂ₙ(u; K) => 0.0, :ymax => 2.0 * u + ∂ₙ(u; K) => 1.0)
-end
-function dirichlet2(u)
-    (:xmin => ∂ₙ(u) => 1.0, :xmax => ∂ₙₙ(u) => x -> x[1],
-        :ymin => u => x -> 1.0 + x[1], :ymax => ∂ₙ(u) => 1.0)
-end
 unrelated2(u) = (:xmin => ∂ₙ(u; K) => 1.0, :xmax => u + ∂ₙ(u; K) => x -> x[2],
     :ymax => ∂ₙ(u; K) => 1.0)
 function time2(u)
@@ -57,7 +34,6 @@ function time_dirichlet2(u)
         :xmax => u + 0.5 * ∂ₙ(u) => (x, t) -> t * x[2], :ymin => u => (x, t) -> exp(-t) * x[1],
         :ymax => ∂ₙₙ(u) => 1.0)
 end
-robin1(u) = (:xmin => u + ∂ₙ(u) => 2.0, :xmax => ∂ₙ(u) => x -> x[1])
 function robin3(u)
     (:xmin => ∂ₙ(u) => 1.0, :xmax => u + ∂ₙ(u) => x -> x[3],
         :ymin => ∂ₙ(u) => 0.0, :ymax => ∂ₙₙ(u) => 0.0, :zmin => u => x -> x[1],
@@ -85,36 +61,17 @@ function same_as_serial(ns, ghosts, rel, t...)
     @test bytes == 0
 end
 
-# A vector that marks, per thread, every task that reads or writes it: a band function that
-# runs on more than one thread marks more than one, a path left serial marks one.
-struct ThreadMarks{T, V <: AbstractVector{T}} <: AbstractVector{T}
-    data::V
-    seen::Vector{Bool}
-end
-ThreadMarks(v::AbstractVector) = ThreadMarks(v, fill(false, Threads.maxthreadid()))
-Base.size(r::ThreadMarks) = size(r.data)
-Base.IndexStyle(::Type{<:ThreadMarks}) = IndexLinear()
-@inline function Base.getindex(r::ThreadMarks, i::Int)
-    @inbounds r.seen[Threads.threadid()] = true
-    return r.data[i]
-end
-@inline function Base.setindex!(r::ThreadMarks, x, i::Int)
-    @inbounds r.seen[Threads.threadid()] = true
-    return setindex!(r.data, x, i)
-end
-nthreads_seen(r::ThreadMarks) = count(r.seen)
-
 @testset "update_ghosts! under CpuPolyester (#776)" begin
     @test Threads.nthreads() >= 2
 
     @testset "2D conormal corner blocks" begin
         for ns in ((9, 11), (30, 33))
-            same_as_serial(ns, :boundary, conormal2)
+            same_as_serial(ns, :boundary, ghost_conormal2)
         end
     end
 
     @testset "2D named facets, ∂ₙₙ, Dirichlet u => g" begin
-        same_as_serial((9, 11), (:xmin, :xmax, :ymax), dirichlet2)
+        same_as_serial((9, 11), (:xmin, :xmax, :ymax), ghost_dirichlet2)
     end
 
     @testset "2D facet left without a relation" begin
@@ -130,7 +87,7 @@ nthreads_seen(r::ThreadMarks) = count(r.seen)
     end
 
     @testset "1D Robin" begin
-        same_as_serial((17,), :boundary, robin1)
+        same_as_serial((17,), :boundary, ghost_robin1)
     end
 
     # nightly only: 3D meshes are left out of the unit group (#650)
@@ -140,7 +97,7 @@ nthreads_seen(r::ThreadMarks) = count(r.seen)
 
     @testset "the update runs in bands" begin
         C = constrained(gridspace(ghost_mesh(CpuPolyester(), (9, 11)); ghosts = :boundary),
-            conormal2)
+            ghost_conormal2)
         xm = ThreadMarks(rand(99))
         update_ghosts!(GhostVector(C, xm), C)
         @test nthreads_seen(xm) >= 2
@@ -200,13 +157,13 @@ end
 
     @testset "2D conormal, named facets" begin
         for ns in ((9, 11), (30, 33))
-            operators_as_serial(ns, :boundary, conormal2)
+            operators_as_serial(ns, :boundary, ghost_conormal2)
         end
-        operators_as_serial((9, 11), (:xmin, :xmax, :ymax), dirichlet2)
+        operators_as_serial((9, 11), (:xmin, :xmax, :ymax), ghost_dirichlet2)
     end
 
     @testset "1D Robin" begin
-        operators_as_serial((17,), :boundary, robin1)
+        operators_as_serial((17,), :boundary, ghost_robin1)
     end
 
     # nightly only: 3D meshes are left out of the unit group (#650)
@@ -216,7 +173,7 @@ end
 
     @testset "the operators run in bands" begin
         C = constrained(gridspace(ghost_mesh(CpuPolyester(), (9, 11)); ghosts = :boundary),
-            conormal2)
+            ghost_conormal2)
         for f! in (BANGS[1], BANGS[6], BANGS[7])
             xm = ThreadMarks(rand(99))
             f!(zeros(99), GhostVector(C, xm), Val(1))

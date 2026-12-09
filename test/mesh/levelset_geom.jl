@@ -1,8 +1,8 @@
 module MeshLevelSetGeomTests
 
 using Test
-using Random
 using Bramble
+using ..TestUtils: BOX_DENTED, BOX_DISK, dented_egg, disk, egg, ellipse, levelset_mesh
 
 # (Geom) on the mesh of a level-set domain (#834), checked node by node against φ by
 # code that calls nothing in the package but `domain`, `mesh`, `markers` and the mesh's
@@ -15,35 +15,7 @@ using Bramble
 # Positive control: the same labels on the lines with one interior line moved by h/3
 # fail.
 
-const BOX_DISK = interval(-1.25, 1.25) × interval(-1.25, 1.25)
 const BOX_EGG = interval(-1.2, 1.3) × interval(-1.25, 1.15)
-const BOX_DENTED = interval(-1.35, 1.35) × interval(-1.35, 1.35)
-
-disk(p) = hypot(p[1], p[2]) - 1
-
-function ellipse(θ)
-    c, s = cos(θ), sin(θ)
-    return p -> (c * p[1] + s * p[2])^2 + ((-s * p[1] + c * p[2]) / 0.6)^2 - 1
-end
-
-function egg(θ)
-    c, s = cos(θ), sin(θ)
-    return function (p)
-        x, y = p[1] - 0.1, p[2] + 0.05
-        u, v = c * x + s * y, -s * x + c * y
-        return u^2 + v^2 * (1 + 0.4u) / 0.36 - 1
-    end
-end
-
-# r = 1 + 0.12 cos θ + 0.05 cos 2θ − 0.06 exp(−(Δθ/0.25)²), Δθ the angle to the
-# diagonal direction 3π/4 (wrapped), the whole curve rotated by `tilt`.
-function dented_egg(tilt)
-    return function (p)
-        θ = atan(p[2], p[1]) - tilt
-        Δ = mod(θ - 3π / 4 + π, 2π) - π
-        return hypot(p[1], p[2]) - (1 + 0.12 * cos(θ) + 0.05 * cos(2θ) - 0.06 * exp(-(Δ / 0.25)^2))
-    end
-end
 
 # (name, φ, box): the disk and the egg at 0° take the closure path, the rest the orbit
 # path.
@@ -112,8 +84,7 @@ end
 @testset "(Geom) against φ: $name" for (name, φ, box) in CURVES
     for n in (40, 80), seed in 1:3
 
-        Random.seed!(seed)
-        Ωₕ = mesh(domain(box, :D => levelset(φ)), (n, n), (false, false))
+        Ωₕ = levelset_mesh(φ, box, n, seed)
         xs, ys, S = grid_labels(Ωₕ)
         @test count(==(1), S) > 0 && count(==(0), S) > 0 && count(==(-1), S) > 0
         r = geom_failures(φ, xs, ys, S)

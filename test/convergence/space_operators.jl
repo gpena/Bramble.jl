@@ -9,7 +9,7 @@ using Test
 using Bramble
 using Bramble: Dcₓ, D̽ₓ
 using Random
-using ..TestUtils: _observed_orders
+using ..TestUtils: _observed_orders, loglog_slope
 
 @testset "Centered difference" begin
     @testset "Convergence order" begin
@@ -69,9 +69,7 @@ end
                 push!(errs, maximum(abs, @view r[2:(end - 1), 2:(end - 1)]))
                 push!(hs, maximum(maximum(spacing(Ωₕ(k), i) for i in 2:n) for k in 1:2))
             end
-            lh, le = log.(hs), log.(errs)
-            lh, le = lh .- sum(lh) / length(lh), le .- sum(le) / length(le)
-            return sum(lh .* le) / sum(abs2, lh)
+            return loglog_slope(hs, errs)
         end
         @test rate(div̽ₕ) > 1.7
         @test rate(divcₕ) < 1.2

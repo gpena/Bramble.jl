@@ -12,21 +12,22 @@ using ..TestUtils: WITH_3D_TESTS
 # observed by actually running the corresponding `expression(...)` call in a REPL, not
 # guessed from the rendering conventions alone.
 
+# The uniform 1D space that most testsets below render forms on.
+Ω1D = mesh(domain(interval(0.0, 1.0)), 5)
+W1D = gridspace(Ω1D)
+
 @testset "Expression rendering (#274)" begin
     @testset "1D scalar form" begin
-        Ωₕ = mesh(domain(interval(0.0, 1.0)), 5)
-        Wₕ = gridspace(Ωₕ)
-
-        a = form(Wₕ, Wₕ, (u, v) -> innerₕ(D₋ₓ(u), D₋ₓ(v)))
+        a = form(W1D, W1D, (u, v) -> innerₕ(D₋ₓ(u), D₋ₓ(v)))
         @test expression(a) == "innerₕ(D₋ₓ(u), D₋ₓ(v))"
 
         # a literal number coefficient, the way test/form/linear.jl's "Source variants"
         # testset builds a linear form's source term
-        l = form(Wₕ, v -> innerₕ(3.0, v))
+        l = form(W1D, v -> innerₕ(3.0, v))
         @test expression(l) == "innerₕ(3, v)"
 
         # an integer-valued source constant outside the Int range keeps its float form
-        @test expression(form(Wₕ, v -> innerₕ(1e20, v))) == "innerₕ(1.0e20, v)"
+        @test expression(form(W1D, v -> innerₕ(1e20, v))) == "innerₕ(1.0e20, v)"
     end
 
     @testset "2D scalar form" begin
@@ -58,33 +59,25 @@ using ..TestUtils: WITH_3D_TESTS
         # Same composite-space spelling as test/form/symmetry.jl's "Composite space,
         # indexed components" testset: `u(1)`/`v(1)` dispatch to IndexedTrialFunction/
         # IndexedTestFunction.
-        Ωₕ = mesh(domain(interval(0.0, 1.0)), 5)
-        Wₕ = gridspace(Ωₕ)
-        Vₕ = Wₕ × Wₕ
+        Vₕ = W1D × W1D
 
         f = form(Vₕ, Vₕ, (u, v) -> innerₕ(u(1), v(1)) + innerₕ(u(2), v(2)))
         @test expression(f) == "innerₕ(u(1), v(1)) + innerₕ(u(2), v(2))"
     end
 
     @testset "Mixed operator nesting" begin
-        Ωₕ = mesh(domain(interval(0.0, 1.0)), 5)
-        Wₕ = gridspace(Ωₕ)
-
         # A difference wrapped in an average, summed with a jump, inside an inner
         # product whose other side carries a region restriction: five node families
         # (difference, average, jump, OperatorAdd, restriction) nested in one expression,
         # purely to confirm correctly-ordered, correctly-parenthesized rendering.
         mix = form(
-            Wₕ, Wₕ, (u, v) -> innerₕ(Mₓ(D₋ₓ(u)) + jumpₓ(u), restrict_to(:boundary, v))
+            W1D, W1D, (u, v) -> innerₕ(Mₓ(D₋ₓ(u)) + jumpₓ(u), restrict_to(:boundary, v))
         )
         @test expression(mix) == "innerₕ(Mₓ(D₋ₓ(u)) + jumpₓ(u), Rₕ(:boundary, v))"
     end
 
     @testset "DiracSource" begin
-        Ωₕ = mesh(domain(interval(0.0, 1.0)), 5)
-        Wₕ = gridspace(Ωₕ)
-
-        l = form(Wₕ, v -> innerₕ(dirac(0.3, 2.0), v))
+        l = form(W1D, v -> innerₕ(dirac(0.3, 2.0), v))
         s = expression(l)
         @test s == "innerₕ(dirac((0.3,), 2.0), v)"
     end
@@ -93,10 +86,7 @@ using ..TestUtils: WITH_3D_TESTS
     @testset "Negative scalar (subtraction)" begin
         # S1.1's subtraction detection: a negative OperatorScale folded into `OperatorAdd`
         # renders with a literal " - ", not " + -2 * ".
-        Ωₕ = mesh(domain(interval(0.0, 1.0)), 5)
-        Wₕ = gridspace(Ωₕ)
-
-        a = form(Wₕ, Wₕ, (u, v) -> innerₕ(u, v) - 2 * innerₕ(D₋ₓ(u), D₋ₓ(v)))
+        a = form(W1D, W1D, (u, v) -> innerₕ(u, v) - 2 * innerₕ(D₋ₓ(u), D₋ₓ(v)))
         s = expression(a)
         @test s == "innerₕ(u, v) - 2 * innerₕ(D₋ₓ(u), D₋ₓ(v))"
         # A unit coefficient prints no `1 *`, an `Int` `-1` as the sign of `-` does.
@@ -176,18 +166,15 @@ using ..TestUtils: WITH_3D_TESTS
     end
 
     @testset "Show integration" begin
-        Ωₕ = mesh(domain(interval(0.0, 1.0)), 5)
-        Wₕ = gridspace(Ωₕ)
-
-        a = form(Wₕ, Wₕ, (u, v) -> innerₕ(D₋ₓ(u), D₋ₓ(v)))
+        a = form(W1D, W1D, (u, v) -> innerₕ(D₋ₓ(u), D₋ₓ(v)))
         sa = sprint(show, MIME"text/plain"(), a)
         @test occursin("Expression: $(expression(a))", sa)
 
-        l = form(Wₕ, v -> innerₕ(3.0, v))
+        l = form(W1D, v -> innerₕ(3.0, v))
         sl = sprint(show, MIME"text/plain"(), l)
         @test occursin("Expression: $(expression(l))", sl)
 
-        a30 = form(Wₕ, Wₕ, (u, v) -> 1e30 * innerₕ(u, v))
+        a30 = form(W1D, W1D, (u, v) -> 1e30 * innerₕ(u, v))
         @test occursin("1.0e30", sprint(show, MIME"text/plain"(), a30))
     end
 end

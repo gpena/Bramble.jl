@@ -15,7 +15,7 @@ using Bramble: Innerh, Innerplus
 using Bramble: VectorGridSpace, mesh_type
 using Random
 using Supposition
-using ..TestUtils: WITH_3D_TESTS, WITH_SLOW_TESTS
+using ..TestUtils: POSITIVE_H_KW, WITH_3D_TESTS, WITH_SLOW_TESTS
 using ..TestUtils: alloc_test, @test_allocs, _nonuniform_points
 using ..TestUtils: _backward_spacing_oracle, _half_spacing_oracle
 
@@ -652,9 +652,7 @@ end
 # once returned `[0.5, 0.5]` where the answer was `[0.5, 50.0]` and passed every test there
 # was.
 WITH_SLOW_TESTS && @testset "Composite space properties (Supposition)" begin
-    positive_h = Data.Floats{Float64}(;
-        minimum = 0.01, maximum = 10.0, nans = false, infs = false
-    )
+    positive_h = Data.Floats{Float64}(; POSITIVE_H_KW...)
 
     # The k-th component is `10^(2(k-1))` times a shape that is not constant, so a block
     # that receives the wrong source shows it in the number rather than agreeing by accident.
