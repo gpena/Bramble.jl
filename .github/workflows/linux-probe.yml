@@ -1,8 +1,9 @@
-name: Linux avgₕ! allocation probe
+name: Linux Enzyme avgₕ probe
 
-# Throwaway. Does the Linux-only avgₕ! allocation flake still fire? Runs the "Allocation
-# scaling" checks of test/space/vector_elements.jl (.github/probe_avg.jl) in 5 fresh Julia
-# processes on each of 20 runners, under CI.yml's flags, with coverage on and off. Delete the branch after.
+# Throwaway. Which part of ad_coverage's `cell_average` cell gives a wrong Enzyme reverse
+# gradient on ubuntu (relerr ~0.06, right on macOS)? Runs .github/probe_enzyme_avg.jl on
+# ubuntu under Weekly's ad-* flags (-O1, coverage on, 4 threads) and with each turned off.
+# Delete the branch after.
 
 permissions:
   contents: read
@@ -10,34 +11,23 @@ on:
   push:
     branches: [probe/linux-alloc-flake]
 
-env:
-  JULIA_NUM_THREADS: 4
-
 jobs:
   probe:
-    name: ubuntu - coverage ${{ matrix.coverage }} - host ${{ matrix.host }}
+    name: ubuntu - ${{ matrix.flags }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        coverage: ["user", "none"]
-        host: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        flags: ["-O1 --code-coverage=user", "-O1 --code-coverage=none", "-O2 --code-coverage=none"]
     steps:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
         with:
           version: "1.13"
-      - name: Instantiate Bramble
-        run: julia --project=. -e 'using Pkg; Pkg.instantiate()'
-      - name: Run the checks in 5 fresh processes
+      - name: Set up a probe environment
         run: |
           lscpu | grep "Model name"
-          fails=0
-          for i in $(seq 5); do
-            echo "--- process $i"
-            julia --project=. -O1 --check-bounds=yes --code-coverage=${{ matrix.coverage }} \
-              .github/probe_avg.jl || fails=$((fails + 1))
-          done
-          echo "$fails of 5 processes failed"
-          [ "$fails" -eq 0 ]
+          julia --project=probe-env -e 'using Pkg; Pkg.develop(path="."); Pkg.add(["Enzyme", "DifferentiationInterface", "ForwardDiff", "QuadGK"])'
+      - name: Run the probe
+        run: julia --project=probe-env --threads=4 ${{ matrix.flags }} .github/probe_enzyme_avg.jl
