@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fix: ["none", "noinline", "nontuple", "noinline nontuple"]
+        fix: ["none", "nontuple", "nontuple nontuple3"]
     steps:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
