@@ -72,8 +72,8 @@ end
 
 # The one task runner: `threw(take(h), n, b)` for each task `b` of `n`, true if any task
 # threw (it left its exception in the kernel's `errs`). `threw` is a function of the
-# kernel, one per rule family. The loop is written out, not a macro, so the closure's
-# captures stay in view (JuliaSIMD/Polyester.jl#173: a captured struct that holds an array
+# kernel, one per rule family. The runner is one plain function, not a macro that
+# generates one per rule, so the `@batch` closure's captures stay in view (JuliaSIMD/Polyester.jl#173: a captured struct that holds an array
 # allocates per call).
 @noinline function _tasks_run!(threw::TW, take::T, n::Int, h::H) where {TW, T, H}
     failed = false
