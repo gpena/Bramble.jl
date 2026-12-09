@@ -59,11 +59,11 @@ on:
 
 permissions:
   contents: read
+
 # Per Julia, so a prerelease dispatch doesn't wait on a 1.13 run, and per shard, so one-shard
 # dispatches don't queue behind each other.
-# Per Julia, so a prerelease dispatch doesn't wait on a 1.13 run.
+concurrency:
   group: ${{ github.workflow }}-${{ inputs.julia || '1.13' }}-${{ inputs.shard }}
-  group: ${{ github.workflow }}-${{ inputs.julia || '1.13' }}
   cancel-in-progress: false
 
 env:
