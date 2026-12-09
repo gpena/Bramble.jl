@@ -33,6 +33,7 @@ import Bramble:
                 cell_measure, cell_measures, hₘₐₓ, hₘᵢₙ, half_points, boundary_indices, interior_indices
 import Bramble: DomainMarkers, Mesh1D, Backend, forward_spacing, MeshMarkers
 import Base: diff
+using ..TestUtils: thrown
 
 @testset "One-dimensional meshes" begin
     function create_test_domain(a = 0.0, b = 1.0; markers = nothing)
@@ -228,11 +229,7 @@ import Base: diff
                 "custom markers", ":BC", "change_points!(Ωₕ, markers(Ω), pts)"]
             @test_throws msgs set_points!(Ωc, [0.0, 0.3, 0.7, 1.0])
             # a custom label alone adds no note about the geometric set
-            e = try
-                set_points!(Ωc, [0.0, 0.3, 0.7, 1.0])
-            catch err
-                err
-            end
+            e = thrown(() -> set_points!(Ωc, [0.0, 0.3, 0.7, 1.0]))
             @test e isa ArgumentError
             @test !occursin("is not the geometric set", sprint(showerror, e))
             @test npoints(Ωc) == 3
@@ -317,12 +314,7 @@ import Base: diff
             v32 = Bramble._mesh_version(Ω32₄)
             tie32 = [0.0, 0.5, 0.5 + 1.0e-9, 1.0]
             @test Float32(tie32[3]) == Float32(tie32[2])
-            err = try
-                set_points!(Ω32₄, tie32)
-                nothing
-            catch e
-                e
-            end
+            err = thrown(() -> set_points!(Ω32₄, tie32))
             @test err isa ArgumentError
             msg = sprint(showerror, err)
             @test occursin("strictly increasing once stored as Float32", msg)
@@ -623,11 +615,7 @@ import Base: diff
                 markers_before = deepcopy(markers(Ωₜ))
                 version_before = Bramble._mesh_version(Ωₜ)
                 @test_throws ArgumentError refine!(Ωₜ)
-                err = try
-                    refine!(Ωₜ)
-                catch e
-                    e
-                end
+                err = thrown(() -> refine!(Ωₜ))
                 @test occursin("midpoint", sprint(showerror, err))
                 @test points(Ωₜ) == [1.0, nextfloat(1.0)]
                 @test npoints(Ωₜ) == 2
@@ -640,11 +628,7 @@ import Base: diff
             # 2-point mesh is refused at construction: its one half-point overflows.
             Ω_big = create_test_domain(Float16(40000), Float16(60000))
             for n in (2, 3)
-                err = try
-                    mesh(Ω_big, n, true; backend = backend(Float16))
-                catch e
-                    e
-                end
+                err = thrown(() -> mesh(Ω_big, n, true; backend = backend(Float16)))
                 @test err isa ArgumentError
                 msg = sprint(showerror, err)
                 @test occursin("half-point overflow", msg)
@@ -655,11 +639,7 @@ import Base: diff
             # On Float16 [0, 50000] the 3-point mesh is refused at construction: the
             # half-point (25000 + 50000) * 0.5 overflows (gpena/Bramble.jl#636).
             Ω_half = create_test_domain(Float16(0), Float16(50000))
-            err = try
-                mesh(Ω_half, 3, true; backend = backend(Float16))
-            catch e
-                e
-            end
+            err = thrown(() -> mesh(Ω_half, 3, true; backend = backend(Float16)))
             @test err isa ArgumentError
             msg = sprint(showerror, err)
             @test occursin("half-point overflow", msg)
@@ -679,11 +659,7 @@ import Base: diff
                 markers_before = deepcopy(markers(Ωₒ))
                 version_before = Bramble._mesh_version(Ωₒ)
                 @test_throws ArgumentError refine!(Ωₒ)
-                err = try
-                    refine!(Ωₒ)
-                catch e
-                    e
-                end
+                err = thrown(() -> refine!(Ωₒ))
                 msg = sprint(showerror, err)
                 @test occursin("half-point overflow", msg)
                 @test occursin("Float16", msg)
@@ -775,12 +751,7 @@ import Base: diff
 
                 M = build(dm)
                 before = snap(M)
-                e = try
-                    f(M)
-                    nothing
-                catch err
-                    err
-                end
+                e = thrown(() -> f(M))
                 @test e isa ArgumentError
                 @test occursin("custom markers", sprint(showerror, e))
                 @test occursin(":$lbl", sprint(showerror, e))

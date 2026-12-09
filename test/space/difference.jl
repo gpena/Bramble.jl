@@ -11,9 +11,8 @@ import SparseArrays: issparse, sprand, spdiagm, spzeros, nnz
 using Bramble: forward_shift, backward_shift
 using Bramble: forward_star_difference, centered_difference, cross_weighted_difference
 using Supposition
-using ..TestUtils: WITH_SLOW_TESTS, WITH_3D_TESTS, TEST_DIMS, _nonuniform_points,
-                   MockDeviceMatrix, MockDeviceVector
-using ..SpaceVectorElementsTests: setup_test_grid
+using ..TestUtils: FIELD_VAL_KW, POSITIVE_H_KW, WITH_SLOW_TESTS, WITH_3D_TESTS, _nonuniform_points,
+                   MockDeviceMatrix, MockDeviceVector, test_operator_matrix_equivalence
 
 using ..TestUtils.KroneckerOracle: kronecker_operator_matrix, difference_shift, ⊗, _Eye, shift
 
@@ -26,25 +25,6 @@ backward_ops(::Val{3}) = (D₋₂, diff₋ₓ, diff₋₂, backward_ops(Val(2)).
 forward_ops(::Val{1}) = (diff₊ₓ, D₊ₓ)
 forward_ops(::Val{2}) = (D₊ᵧ, diff₊ₓ, diff₊ᵧ, forward_ops(Val(1))...)
 forward_ops(::Val{3}) = (D₊₂, diff₊ₓ, diff₊₂, forward_ops(Val(2))...)
-
-# Compares operator application to explicit matrix-vector multiplication
-function test_operator_matrix_equivalence(op_generator)
-    for D in TEST_DIMS
-        @testset "$(D)D" begin
-            _, W, U = setup_test_grid(Val(D))
-            Rₕ!(U, x -> exp(-sum(x)))
-
-            u₁ₕ = similar(U.data)
-            u₂ₕ = similar(u₁ₕ)
-
-            for op in unique(op_generator(Val(D)))
-                u₁ₕ .= op(U).data
-                u₂ₕ .= op(W) * U.data
-                @test u₁ₕ ≈ u₂ₕ
-            end
-        end
-    end
-end
 
 @testset "Finite differences" begin
     import LinearAlgebra: Diagonal, UniformScaling
@@ -133,12 +113,8 @@ end
         @testset "Forward" test_operator_matrix_equivalence(forward_ops)
 
         WITH_SLOW_TESTS && @testset "Random grids (Supposition)" begin
-            positive_h = Data.Floats{Float64}(;
-                minimum = 0.01, maximum = 10.0, nans = false, infs = false
-            )
-            field_val = Data.Floats{Float64}(;
-                minimum = -100.0, maximum = 100.0, nans = false, infs = false
-            )
+            positive_h = Data.Floats{Float64}(; POSITIVE_H_KW...)
+            field_val = Data.Floats{Float64}(; FIELD_VAL_KW...)
 
             # 1D equivalence: matrix-free stencil loop == sparse matrix multiplication
             @check function check_operator_matrix_1d(

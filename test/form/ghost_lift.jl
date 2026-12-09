@@ -15,7 +15,7 @@ import Bramble
 using LinearAlgebra: dot, norm
 using SparseArrays: rowvals
 
-using ..TestUtils: robin_pairs
+using ..TestUtils: refuses, relerr, robin_pairs
 
 isdefined(Main, :GhostOracle1D) ||
     Base.include(Main, joinpath(pkgdir(Bramble), "test", "ghost", "GhostOracle1D.jl"))
@@ -25,8 +25,6 @@ const O1 = Main.GhostOracle1D
 const ON = Main.GhostOracleND
 
 const tol = 1e-12
-
-relerr(a, b) = norm(a - b) / max(norm(b), eps())
 
 laplacian_form(C) = form(C, C, (u, v) -> innerₕ(-1.0 * Δₕ(u), v))
 zero_load(C) = form(C, v -> innerₕ(x -> 0.0, v))
@@ -38,17 +36,6 @@ function weighted_form_laplacian(C, u)
     A, F = assemble(form(C, C, (w, v) -> innerₕ(Δₕ(w), v)), zero_load(C))
     return A * u - F
 end
-
-function refusal(f)
-    try
-        f()
-    catch err
-        return err
-    end
-    return nothing
-end
-
-refuses(f, words) = (e = refusal(f); e isa ArgumentError && occursin(words, sprint(showerror, e)))
 
 @testset "1D Robin lift vs oracle" begin
     Ω = O1.make_mesh(:random, 1)
@@ -62,14 +49,14 @@ refuses(f, words) = (e = refusal(f); e isa ArgumentError && occursin(words, spri
     L0 = Bramble.lift(C)
     @test L0 isa Bramble.VectorElement
     @test Bramble.space(L0) === Bramble.padded_space(C)
-    @test relerr(parent(L0), do_) <= tol
+    @test relerr(parent(L0), do_; floor = eps()) <= tol
     @test count(!iszero, parent(L0)) == 2
 
     A, F = assemble(laplacian_form(C), form(C, v -> innerₕ(f, v)))
     u = A \ F
     U = parent(Bramble.lift(C, u))
     @test length(U) == n + 2
-    @test relerr(U, Eo * u + do_) <= tol
+    @test relerr(U, Eo * u + do_; floor = eps()) <= tol
     @test U[2:(n + 1)] == u
 
     for (i, rel, η) in ((2, rels.xmin, -1.0), (n + 1, rels.xmax, 1.0))
@@ -169,7 +156,7 @@ end
     for (i, η) in ((2, -1.0), (n + 1, 1.0))
         expected .+= g[i] * η * Vector(ops.Dc[i, :])
     end
-    @test relerr(Fl - F0, Eo' * expected) <= tol
+    @test relerr(Fl - F0, Eo' * expected; floor = eps()) <= tol
     @test norm(Fl - F0) > 0
 end
 
@@ -185,14 +172,14 @@ end
 
     L0 = parent(Bramble.lift(C))
     @test length(L0) == prod(Lo.ps)
-    @test relerr(L0[Lo.kept], do_) <= tol
+    @test relerr(L0[Lo.kept], do_; floor = eps()) <= tol
     @test all(iszero, L0[Lo.absent])
 
     A, F = assemble(laplacian_form(C), form(C, v -> innerₕ(f, v)))
     u = A \ F
     Uₕ = Bramble.lift(C, u)
     U = parent(Uₕ)
-    @test relerr(U[Lo.kept], Eo * u + do_) <= tol
+    @test relerr(U[Lo.kept], Eo * u + do_; floor = eps()) <= tol
     @test all(iszero, U[Lo.absent])
     for (ax, side, I) in Lo.ghosts
         cols, vals, g = ON.relation_row(rels[ON.facet_symbol(ax, side)], Ω, ax, side, I)
@@ -208,8 +195,8 @@ end
              if any(d -> I[d] == 1 || I[d] == Lo.ns[d], 1:2)]
     @test length(facet) == 2 * sum(Lo.ns) - 4
     p = Lo.phys[facet]
-    @test relerr(ΔU[p], Lap[p, :] * U) <= tol
-    @test relerr(ĥ[facet] .* ΔU[p], wform[facet]) <= tol
+    @test relerr(ΔU[p], Lap[p, :] * U; floor = eps()) <= tol
+    @test relerr(ĥ[facet] .* ΔU[p], wform[facet]; floor = eps()) <= tol
 end
 
 end # module FormGhostLiftTests

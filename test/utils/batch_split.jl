@@ -12,23 +12,10 @@ using Bramble: restrict_to, πₕ, D₋ₓ, change_points!, indices, local_stenc
                _test_row, _trial_column, _scatter_position, _scatter_add!,
                _throw_missing_pattern_entry
 using SparseArrays
-using Random
-using ..TestUtils: alloc_test, WITH_3D_TESTS
+using ..TestUtils: alloc_test, WITH_3D_TESTS, _mg_jitter_mesh, refusal_message
 
-function jittered(n; seed)
-    rng = Xoshiro(seed)
-    X = interval(0.0, 1.0) × interval(0.0, 1.0)
-    Ωₕ = mesh(domain(X, :dir => boundary_symbols(X), :bottom => :bottom), (n, n),
-        (true, true))
-    h = 1 / (n - 1)
-    function pts()
-        x = collect(range(0.0, 1.0; length = n)) .+ 0.3h .* (2 .* rand(rng, n) .- 1)
-        x[1], x[end] = 0.0, 1.0
-        return sort!(x)
-    end
-    change_points!(Ωₕ, (pts(), pts()))
-    return Ωₕ
-end
+jittered(n; seed) = _mg_jitter_mesh(
+    2, n; seed, markers = X -> (:dir => boundary_symbols(X), :bottom => :bottom))
 
 plain(a) = a isa Array && isbitstype(eltype(a))
 
@@ -137,15 +124,6 @@ struct WithDict
     d::Dict{Symbol, Vector{Float64}}
 end
 
-# The `ArgumentError` message `f()` throws, or "" if it throws none.
-message(f) =
-    try
-        f()
-        ""
-    catch e
-        e isa ArgumentError ? sprint(showerror, e) : rethrow()
-    end
-
 const Wₕ = gridspace(jittered(17; seed = 7))
 const Sₕ = gridspace(jittered(11; seed = 3))
 const κ = Rₕ(Wₕ, x -> 1 + sum(abs2, x))
@@ -243,16 +221,16 @@ end
     @testset "a misfit field throws" begin
         sk, (a,) = _batch_split(Fixed([1.0]))
         @test _batch_rebuild(sk, (a,)).v === a
-        @test occursin("Fixed: field 1", message(() -> _batch_rebuild(sk, (view(a, :),))))
+        @test occursin("Fixed: field 1", refusal_message(() -> _batch_rebuild(sk, (view(a, :),))))
     end
 
     @testset "a resistor throws naming its type" begin
-        @test occursin("Dict{Symbol", message(() -> _batch_split((Wₕ, WithDict(Dict())))))
-        @test occursin(r"x\.v::.*Mutable", message(() -> _batch_split((v = Mutable([1.0]),))))
-        @test occursin("AbstractVector", message(() -> _batch_split(Abstract([1.0]))))
-        @test occursin("RefValue{Vector", message(() -> _batch_split(Ref([1.0]))))
+        @test occursin("Dict{Symbol", refusal_message(() -> _batch_split((Wₕ, WithDict(Dict())))))
+        @test occursin(r"x\.v::.*Mutable", refusal_message(() -> _batch_split((v = Mutable([1.0]),))))
+        @test occursin("AbstractVector", refusal_message(() -> _batch_split(Abstract([1.0]))))
+        @test occursin("RefValue{Vector", refusal_message(() -> _batch_split(Ref([1.0]))))
         unbound = form(Wₕ, v -> innerₕ(fₕ, restrict_to(:dir, v))).ast
-        @test occursin("Symbol", message(() -> _batch_split((Wₕ, unbound))))
+        @test occursin("Symbol", refusal_message(() -> _batch_split((Wₕ, unbound))))
     end
 end
 

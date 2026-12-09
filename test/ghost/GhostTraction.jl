@@ -142,10 +142,6 @@ function errors(uex, case, kind, levels; n0, seed = 20261014)
     return hs, errs
 end
 
-function lsq_order(hs, errs)
-    X, Y = log.(hs), log.(errs)
-    return sum((X .- sum(X) / length(X)) .* (Y .- sum(Y) / length(Y))) /
-           sum(abs2, X .- sum(X) / length(X))
-end
+lsq_order(hs, errs) = Main.TestUtils.loglog_slope(hs, errs)
 
 end # module GhostTraction

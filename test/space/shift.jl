@@ -7,7 +7,7 @@ using Bramble: S₊ₓ, S₊ᵧ, S₊₂, S₋ₓ, S₋ᵧ, S₋₂, S₊ₓ!, S
                forward_shift, backward_shift, jumpₓ, jump, VectorElement
 using Random
 using SparseArrays
-using ..TestUtils: TEST_DIMS
+using ..TestUtils: TEST_DIMS, @test_allocs, refuses, refusal_message
 
 using ..TestUtils.KroneckerOracle: shift
 
@@ -40,8 +40,6 @@ function _reference(U::AbstractArray{T, D}, d, s) where {T, D}
 end
 
 _grid(u) = reshape(parent(u), npoints(mesh(space(u)), Tuple))
-
-_in_place_bytes(f!, v, u) = (f!(v, u); @allocated f!(v, u))
 
 # The same stored pattern, entry for entry: column starts, row indices and values, so
 # `nnz` and every explicit entry agree and not just the matrix the entries add up to.
@@ -185,7 +183,7 @@ end
         uₕ = Rₕ(gridspace(_mesh(D)), _f)
         vₕ = similar(uₕ)
         for f! in (S₊ₓ!, S₋ₓ!, S₊ᵧ!, S₋ᵧ!, S₊₂!, S₋₂!)[1:(2D)]
-            @test _in_place_bytes(f!, vₕ, uₕ) == 0
+            @test_allocs f!(vₕ, uₕ)
         end
         @test (@inferred S₊ₓ(uₕ)) isa VectorElement
         @test (@inferred S₋ₓ(uₕ)) isa VectorElement
@@ -197,16 +195,6 @@ end
 
 # `true == 1`, so a range check alone lets `Val(true)` through as the first axis
 # (gpena/Bramble.jl#689): every direction check must name the type, with the Bool message.
-function _bool_refused(f)
-    err = try
-        f()
-        nothing
-    catch e
-        e
-    end
-    return err isa ArgumentError && occursin("not a Bool", sprint(showerror, err))
-end
-
 @testset "shift: Bool direction refused" begin
     Ωₕ = _mesh(2)
     uₕ = Rₕ(gridspace(Ωₕ), _f)
@@ -219,7 +207,7 @@ end
         () -> Bramble.centered_average(uₕ, Val(true)), () -> Bramble.D₊(Ωₕ, Val(true)),
         () -> Bramble.backward_average(Ωₕ, Val(true)),
         () -> Bramble.centered_average(Ωₕ, Val(true)))
-        @test _bool_refused(f)
+        @test refuses(f, "not a Bool")
     end
     # positive control: an Int direction still builds and shifts
     @test parent(S₊(uₕ, Val(1))) == _reference(_grid(uₕ), 1, 1)
@@ -228,7 +216,7 @@ end
     @test (@inferred S₊(uₕ, Val(2))) isa VectorElement
     # the index route: a vectorial alias or `η` indexed by `true` is not its `x` entry
     for f in (() -> ∇ₕ[true], () -> S₊ₕ[true], () -> Bramble.Mₕ[true], () -> Bramble.η[true])
-        @test _bool_refused(f)
+        @test refuses(f, "not a Bool")
     end
     @test ∇ₕ[1] === Bramble.∇ₕ[Int32(1)] && S₊ₕ[UInt(2)] === S₊ᵧ
     @test Bramble.η[Int32(2)] === Bramble.η[2]
@@ -247,13 +235,7 @@ end
           _shift_matrix(u -> Bramble.shift_op(u, Val(2), 1))
     @test _shift_matrix(u -> S₊(u, Val(Int32(2)))) == _shift_matrix(u -> S₊(u, Val(2)))
     # a non-integer direction is named as such, without the Bool clause
-    err = try
-        Bramble.shift_op(U, Val(1.0), 1)
-    catch e
-        e
-    end
-    @test err isa ArgumentError &&
-          sprint(showerror, err) ==
+    @test refusal_message(() -> Bramble.shift_op(U, Val(1.0), 1)) ==
           "ArgumentError: the stencil direction must be an integer, got 1.0 of type Float64"
 end
 
@@ -269,26 +251,17 @@ Base.setindex!(A::_MockDevice, v, i::Int) = (A.data[i] = v)
 Base.IndexStyle(::Type{<:_MockDevice}) = IndexLinear()
 Bramble.locality(::Type{<:_MockDevice}) = Bramble.DeviceLocality()
 
-function _refusal(f)
-    err = try
-        f()
-        nothing
-    catch e
-        e
-    end
-    return err isa ArgumentError && occursin("milestone/38", sprint(showerror, err))
-end
-
 @testset "shift: device refused (milestone 38)" begin
     Wₕ = gridspace(_mesh(2))
     uₕ = Rₕ(Wₕ, _f)
     out = similar(parent(uₕ))
     dims = npoints(mesh(Wₕ), Tuple)
-    @test _refusal(() -> Bramble._shift_engine!(
-        Bramble.GpuKernel(), out, parent(uₕ), dims, Bramble.Forward(), Val(1)))
+    @test refuses(() -> Bramble._shift_engine!(
+            Bramble.GpuKernel(), out, parent(uₕ), dims, Bramble.Forward(), Val(1)),
+        "milestone/38")
     dₕ = VectorElement(_MockDevice(copy(parent(uₕ))), Wₕ)
-    @test _refusal(() -> S₊ₓ(dₕ))
-    @test _refusal(() -> S₋ᵧ!(similar(uₕ), dₕ))
+    @test refuses(() -> S₊ₓ(dₕ), "milestone/38")
+    @test refuses(() -> S₋ᵧ!(similar(uₕ), dₕ), "milestone/38")
     # positive control: the same data on the host shifts
     @test parent(S₊ₓ(uₕ)) == _reference(_grid(uₕ), 1, 1)
 end

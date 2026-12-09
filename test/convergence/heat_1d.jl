@@ -17,7 +17,7 @@ using OrdinaryDiffEqBDF: FBDF, QNDF
 using OrdinaryDiffEqRosenbrock: Rodas5P
 using NonlinearSolve: NewtonRaphson
 using ADTypes: AutoFiniteDiff, AutoForwardDiff
-using ..TestUtils: _check_eoc, _heat_src, _heat_uex, _sciml_setup, _sd_problem
+using ..TestUtils: _check_eoc, _heat_src, _heat_uex, _sciml_setup
 
 const _SD_T = 0.1
 const _NEWTON = NewtonRaphson(; autodiff = AutoForwardDiff())
@@ -29,15 +29,8 @@ const _NEWTON = NewtonRaphson(; autodiff = AutoForwardDiff())
 # the first-order time error at the order being measured.
 @testset "semidiscretize: backward Euler order" begin
     function step_to(n)
-        Ωₕ, Wₕ, fₕ, a, l = _sd_problem(n)
+        Ωₕ, Wₕ, _, _, _, sd = _sciml_setup(n; T = _SD_T)
         h = hₘₐₓ(Ωₕ)
-        bcs = dirichlet_constraints(
-            Ωₕ, Bramble.interval(0.0, _SD_T), :boundary => (x, t) -> 0.0
-        )
-        sd = semidiscretize(
-            a, l; dirichlet = bcs, (update_coefficients!) = t -> Rₕ!(fₕ, x -> _heat_src(x, t))
-        )
-
         M = mass_matrix(sd)
         nsteps = ceil(Int, _SD_T / h^2)
         Δt = _SD_T / nsteps

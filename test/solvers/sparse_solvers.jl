@@ -8,7 +8,7 @@ using Random
 import ForwardDiff
 using DifferentiationInterface: AutoForwardDiff
 import DifferentiationInterface as DI
-using ..TestUtils: WITH_SLOW_TESTS, WITH_ACCELERATE, child_output
+using ..TestUtils: WITH_SLOW_TESTS, WITH_ACCELERATE, child_julia
 using Bramble: refactor!, sparse_factorize, sparse_refactor!, mumps_factorize, mumps_solve,
                mumps_refactor!, DefaultFactorization, AccelerateFactorization, MUMPSFactorization,
                _default_wants_accelerate
@@ -62,8 +62,7 @@ WITH_SLOW_TESTS && @testset "sparse_factorize, CSR input" begin
     println(f isa Bramble.DefaultFactorization)
     println(f \ [2.0, 3.0, 4.0] ≈ ones(3))
     """
-    cmd = `$(Base.julia_cmd()) --project=$(dirname(something(Base.active_project()))) --startup-file=no --threads=1 -e $code`
-    r = child_output(setenv(cmd, "JULIA_PKG_PRECOMPILE_AUTO" => "0"); timeout = 600)
+    r = child_julia(code; env = ["JULIA_PKG_PRECOMPILE_AUTO" => "0"])
     @test r.exited
     r.exited || println(r.out)
     lines = split(r.out, '\n'; keepempty = false)
@@ -139,9 +138,7 @@ works("sparse_factorize_default", () -> sparse_factorize(A; solver = :default) \
 """
 
 function _fallback_messages()
-    root = pkgdir(Bramble)
-    cmd = `$(Base.julia_cmd()) --project=$root --startup-file=no --threads=1 -e $FALLBACK_CHILD`
-    r = child_output(setenv(cmd, "JULIA_PKG_PRECOMPILE_AUTO" => "0"); timeout = 600)
+    r = child_julia(FALLBACK_CHILD; project = pkgdir(Bramble), env = ["JULIA_PKG_PRECOMPILE_AUTO" => "0"])
     @test r.exited
     r.exited || println(r.out)
     out = r.out
@@ -368,8 +365,7 @@ end
             # The plain call itself, no keywords: it must take the Accelerate route too.
             println(pde_solve(A, F) == Bramble.accelerate_solve(A, F))
             """
-            cmd = `$(Base.julia_cmd()) --project=$(dirname(something(Base.active_project()))) --startup-file=no --threads=1 -e $code`
-            r = child_output(cmd; timeout = 600)
+            r = child_julia(code)
             @test r.exited
             r.exited || println(r.out)
             lines = split(r.out, '\n'; keepempty = false)

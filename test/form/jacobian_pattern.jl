@@ -28,6 +28,71 @@ const _traced_ad = AutoSparse(
     coloring_algorithm = SparseMatrixColorings.GreedyColoringAlgorithm()
 )
 
+# The Newton residual `w -> assemble(build(wₕ); dirichlet = :boundary) * w - F` on `Vₕ`,
+# generic in the element type so ForwardDiff and the tracer can run through it.
+function _residual(Vₕ, build, F)
+    function residual(w::AbstractVector{T}) where {T}
+        wₕ = element(Vₕ, T)
+        wₕ .= w
+        A = assemble(build(wₕ); dirichlet = :boundary)
+        return A * w .- F
+    end
+    return residual
+end
+
+# The native pattern is a safe superset of the AD-traced one at a random probe point:
+# every entry the trace finds is in `mine`; extra (structurally possible but numerically
+# zero) entries are fine.
+function _check_superset(residual, n, mine)
+    u_probe = rand(n)
+    prep = prepare_jacobian(residual, _traced_ad, u_probe)
+    J = DifferentiationInterface.jacobian(residual, prep, _traced_ad, u_probe)
+    ground_truth = J .!= 0
+    @test all(ground_truth .<= mine)
+    @test nnz(mine) >= nnz(sparse(ground_truth))
+    return nothing
+end
+
+# Sparse ForwardDiff with `pattern` as the sparsity, for Newton below.
+function _native_ad(pattern)
+    return AutoSparse(
+        AutoForwardDiff();
+        sparsity_detector = KnownJacobianSparsityDetector(pattern),
+        coloring_algorithm = SparseMatrixColorings.GreedyColoringAlgorithm()
+    )
+end
+
+# At most 20 Newton steps on `residual` from `w0` with the Jacobian `ad` builds; returns the
+# iterate and the residual norms, stopping at 1e-10.
+function _newton(residual, ad, w0)
+    w = copy(w0)
+    prep = prepare_jacobian(residual, ad, w)
+    J = DifferentiationInterface.jacobian(residual, prep, ad, w)
+    norms = Float64[]
+    for _ in 1:20
+        r = residual(w)
+        push!(norms, sqrt(sum(abs2, r)))
+        norms[end] < 1e-10 && break
+        DifferentiationInterface.jacobian!(residual, J, prep, ad, w)
+        w .-= J \ r
+    end
+    return w, norms
+end
+
+# The `k`-component space over the (8, 8) mesh and the right-hand side `F` of the composite
+# cases below: `sin(πx)` against every component.
+function _composite_rhs(k)
+    Ω = domain(interval(0.0, 1.0) × interval(0.0, 1.0))
+    Wₕ = gridspace(mesh(Ω, (8, 8), (false, false)))
+    Vₕ = Wₕ^Val(k)
+
+    bcs = dirichlet_constraints(Ω, :boundary => x -> 0.0)
+    fₕ = element(Wₕ)
+    avgₕ!(fₕ, x -> sin(π * x[1]))
+    l = form(Vₕ, q -> sum(i -> innerₕ(fₕ, q(i)), 1:k))
+    return Vₕ, assemble(l; dirichlet = bcs)
+end
+
 # `-(α(u)u')' = g`, mirroring docs/src/examples/poisson_nonlinear.jl, generalized to D
 # dimensions the way that page's own `nonlinear_series` does. `Ωd` is the domain the mesh
 # `Ωₕ` was built from (kept around separately, the same way
@@ -53,14 +118,7 @@ function _nonlinear_poisson_setup(D::Int, Ωd, Ωₕ)
         return form(Wₕ, Wₕ, (U, V) -> inner₊(grad(U), ∇ₕ(V)))
     end
 
-    function residual(u_vec::AbstractVector{T}) where {T}
-        uₕ = element(Wₕ, T)
-        uₕ .= u_vec
-        A = assemble(diffusion_form(uₕ); dirichlet = :boundary)
-        return A * u_vec .- F
-    end
-
-    return Wₕ, sol, diffusion_form, residual
+    return Wₕ, sol, diffusion_form, _residual(Wₕ, diffusion_form, F)
 end
 
 # The coupled reaction-diffusion system two testsets below both build:
@@ -98,14 +156,8 @@ function _coupled_reaction_diffusion(n)
                       innerₕ(p(2), q(2)) - innerₕ(u_c * p(2), q(2))
         )
     end
-    function residual(w::AbstractVector{T}) where {T}
-        wₕ = element(Vₕ, T)
-        wₕ .= w
-        A = assemble(coupled_form(wₕ); dirichlet = :boundary)
-        return A * w .- F
-    end
 
-    return (; Vₕ = Vₕ, coupled_form = coupled_form, residual = residual)
+    return (; Vₕ = Vₕ, coupled_form = coupled_form, residual = _residual(Vₕ, coupled_form, F))
 end
 
 # The ForwardDiff Jacobian of the residual `x -> assemble(mk(coeff(xₕ))) * x`, where `xₕ`
@@ -133,15 +185,7 @@ end
         a = diffusion_form(u0)
         mine = jacobian_pattern(a, U -> Mₕ(U))
 
-        u_probe = rand(ndofs(Wₕ))
-        prep = prepare_jacobian(residual, _traced_ad, u_probe)
-        J = DifferentiationInterface.jacobian(residual, prep, _traced_ad, u_probe)
-        ground_truth = J .!= 0
-
-        # `mine` must contain every entry the AD trace found; extra (structurally
-        # possible but numerically zero) entries are fine -- see the file header.
-        @test all(ground_truth .<= mine)
-        @test nnz(mine) >= nnz(sparse(ground_truth))
+        _check_superset(residual, ndofs(Wₕ), mine)
     end
 
     # A coefficient inside a difference is read at every tap of that difference, not only
@@ -208,26 +252,9 @@ end
         iterative_refinement!(Ω1ₕ)
         Wₕ, sol, diffusion_form, residual = _nonlinear_poisson_setup(1, Ω1, Ω1ₕ)
 
-        u0 = element(Wₕ, 0.0)
-        a = diffusion_form(u0)
+        a = diffusion_form(element(Wₕ, 0.0))
         pattern = jacobian_pattern(a, U -> Mₕ(U))
-        sparse_ad = AutoSparse(
-            AutoForwardDiff();
-            sparsity_detector = KnownJacobianSparsityDetector(pattern),
-            coloring_algorithm = SparseMatrixColorings.GreedyColoringAlgorithm()
-        )
-
-        u = zeros(ndofs(Wₕ))
-        prep = prepare_jacobian(residual, sparse_ad, u)
-        J = DifferentiationInterface.jacobian(residual, prep, sparse_ad, u)
-        newton_residuals = Float64[]
-        for _ in 1:20
-            r = residual(u)
-            push!(newton_residuals, sqrt(sum(abs2, r)))
-            newton_residuals[end] < 1e-10 && break
-            DifferentiationInterface.jacobian!(residual, J, prep, sparse_ad, u)
-            u .-= J \ r
-        end
+        u, newton_residuals = _newton(residual, _native_ad(pattern), zeros(ndofs(Wₕ)))
 
         @test length(newton_residuals) < 6
         @test newton_residuals[end] < 1e-10
@@ -243,26 +270,9 @@ end
         Ω2ₕ = mesh(Ω2, (8, 8), (false, false))
         Wₕ2, sol2, diffusion_form2, residual2 = _nonlinear_poisson_setup(2, Ω2, Ω2ₕ)
 
-        u02 = element(Wₕ2, 0.0)
-        a2 = diffusion_form2(u02)
+        a2 = diffusion_form2(element(Wₕ2, 0.0))
         pattern2 = jacobian_pattern(a2, U -> Mₕ(U))
-        sparse_ad2 = AutoSparse(
-            AutoForwardDiff();
-            sparsity_detector = KnownJacobianSparsityDetector(pattern2),
-            coloring_algorithm = SparseMatrixColorings.GreedyColoringAlgorithm()
-        )
-
-        u2 = zeros(ndofs(Wₕ2))
-        prep2 = prepare_jacobian(residual2, sparse_ad2, u2)
-        J2 = DifferentiationInterface.jacobian(residual2, prep2, sparse_ad2, u2)
-        newton_residuals2 = Float64[]
-        for _ in 1:20
-            r = residual2(u2)
-            push!(newton_residuals2, sqrt(sum(abs2, r)))
-            newton_residuals2[end] < 1e-10 && break
-            DifferentiationInterface.jacobian!(residual2, J2, prep2, sparse_ad2, u2)
-            u2 .-= J2 \ r
-        end
+        u2, newton_residuals2 = _newton(residual2, _native_ad(pattern2), zeros(ndofs(Wₕ2)))
 
         @test length(newton_residuals2) < 8
         @test newton_residuals2[end] < 1e-10
@@ -331,23 +341,12 @@ end
             βv = β.(D₋ₓ(uₕ))
             return form(Wₕ, Wₕ, (U, V) -> inner₊(αv * ∇ₕ(U), ∇ₕ(V)) + innerₕ(βv * U, V))
         end
-        function residual(u_vec::AbstractVector{T}) where {T}
-            uₕ = element(Wₕ, T)
-            uₕ .= u_vec
-            A = assemble(build_form(uₕ); dirichlet = :boundary)
-            return A * u_vec .- F
-        end
+        residual = _residual(Wₕ, build_form, F)
 
         a = build_form(element(Wₕ, 0.0))
         mine = jacobian_pattern(a, U -> Mₕ(U), U -> D₋ₓ(U))
 
-        u_probe = rand(ndofs(Wₕ))
-        prep = prepare_jacobian(residual, _traced_ad, u_probe)
-        J = DifferentiationInterface.jacobian(residual, prep, _traced_ad, u_probe)
-        ground_truth = J .!= 0
-
-        @test all(ground_truth .<= mine)
-        @test nnz(mine) >= nnz(sparse(ground_truth))
+        _check_superset(residual, ndofs(Wₕ), mine)
     end
 
     @testset "Composite trial/test spaces" begin
@@ -365,28 +364,13 @@ end
             a = coupled_form(element(Vₕ, 0.0))
             mine = jacobian_pattern(a, U -> U(2), U -> U(1))
 
-            u_probe = rand(ndofs(Vₕ))
-            prep = prepare_jacobian(residual, _traced_ad, u_probe)
-            J = DifferentiationInterface.jacobian(residual, prep, _traced_ad, u_probe)
-            ground_truth = J .!= 0
-
-            @test all(ground_truth .<= mine)
-            @test nnz(mine) >= nnz(sparse(ground_truth))
+            _check_superset(residual, ndofs(Vₕ), mine)
         end
 
         @testset "3-component chained cross-block coupling" begin
             # block(1,1) depends on component 2, block(2,2) on component 3, block(3,3) on
             # component 1 -- a cycle through 3 leaves, not just the 2-component case above.
-            Ω = domain(interval(0.0, 1.0) × interval(0.0, 1.0))
-            Ωₕ = mesh(Ω, (8, 8), (false, false))
-            Wₕ = gridspace(Ωₕ)
-            Vₕ = Wₕ^Val(3)
-
-            bcs = dirichlet_constraints(Ω, :boundary => x -> 0.0)
-            fₕ = element(Wₕ)
-            avgₕ!(fₕ, x -> sin(π * x[1]))
-            l = form(Vₕ, q -> innerₕ(fₕ, q(1)) + innerₕ(fₕ, q(2)) + innerₕ(fₕ, q(3)))
-            F = assemble(l; dirichlet = bcs)
+            Vₕ, F = _composite_rhs(3)
 
             function chain_form(wₕ)
                 c1, c2, c3 = components(wₕ)
@@ -401,23 +385,12 @@ end
                               innerₕ((1.0 .+ c1 .^ 2) * p(3), q(3))
                 )
             end
-            function residual(w::AbstractVector{T}) where {T}
-                wₕ = element(Vₕ, T)
-                wₕ .= w
-                A = assemble(chain_form(wₕ); dirichlet = :boundary)
-                return A * w .- F
-            end
+            residual = _residual(Vₕ, chain_form, F)
 
             a = chain_form(element(Vₕ, 0.0))
             mine = jacobian_pattern(a, U -> U(2), U -> U(3), U -> U(1))
 
-            u_probe = rand(ndofs(Vₕ))
-            prep = prepare_jacobian(residual, _traced_ad, u_probe)
-            J = DifferentiationInterface.jacobian(residual, prep, _traced_ad, u_probe)
-            ground_truth = J .!= 0
-
-            @test all(ground_truth .<= mine)
-            @test nnz(mine) >= nnz(sparse(ground_truth))
+            _check_superset(residual, ndofs(Vₕ), mine)
         end
 
         # Mixed same-block (stencil op) and cross-block (identity) dependencies.
@@ -425,16 +398,7 @@ end
             # block(1,1)'s coefficient depends on BOTH Mₕ of its own leaf (same-block,
             # the non-composite mechanism) AND directly on component 2 (cross-block) --
             # neither must shadow the other.
-            Ω = domain(interval(0.0, 1.0) × interval(0.0, 1.0))
-            Ωₕ = mesh(Ω, (8, 8), (false, false))
-            Wₕ = gridspace(Ωₕ)
-            Vₕ = Wₕ^Val(2)
-
-            bcs = dirichlet_constraints(Ω, :boundary => x -> 0.0)
-            fₕ = element(Wₕ)
-            avgₕ!(fₕ, x -> sin(π * x[1]))
-            l = form(Vₕ, q -> innerₕ(fₕ, q(1)) + innerₕ(fₕ, q(2)))
-            F = assemble(l; dirichlet = bcs)
+            Vₕ, F = _composite_rhs(2)
 
             α(u) = 3 + 1 / (1 + u^2)
 
@@ -452,23 +416,12 @@ end
                               innerₕ(p(2), q(2))
                 )
             end
-            function residual(w::AbstractVector{T}) where {T}
-                wₕ = element(Vₕ, T)
-                wₕ .= w
-                A = assemble(mixed_form(wₕ); dirichlet = :boundary)
-                return A * w .- F
-            end
+            residual = _residual(Vₕ, mixed_form, F)
 
             a = mixed_form(element(Vₕ, 0.0))
             mine = jacobian_pattern(a, U -> Mₕ(U(1)), U -> U(2))
 
-            u_probe = rand(ndofs(Vₕ))
-            prep = prepare_jacobian(residual, _traced_ad, u_probe)
-            J = DifferentiationInterface.jacobian(residual, prep, _traced_ad, u_probe)
-            ground_truth = J .!= 0
-
-            @test all(ground_truth .<= mine)
-            @test nnz(mine) >= nnz(sparse(ground_truth))
+            _check_superset(residual, ndofs(Vₕ), mine)
         end
 
         # A cross-block dependency through a stencil op, not just identity.
@@ -476,16 +429,7 @@ end
             # block(1,1)'s coefficient depends on Mₕ(component 2) -- averaged through
             # another leaf, not read directly the way coupled_reaction_diffusion.jl's own
             # v_c is.
-            Ω = domain(interval(0.0, 1.0) × interval(0.0, 1.0))
-            Ωₕ = mesh(Ω, (8, 8), (false, false))
-            Wₕ = gridspace(Ωₕ)
-            Vₕ = Wₕ^Val(2)
-
-            bcs = dirichlet_constraints(Ω, :boundary => x -> 0.0)
-            fₕ = element(Wₕ)
-            avgₕ!(fₕ, x -> sin(π * x[1]))
-            l = form(Vₕ, q -> innerₕ(fₕ, q(1)) + innerₕ(fₕ, q(2)))
-            F = assemble(l; dirichlet = bcs)
+            Vₕ, F = _composite_rhs(2)
 
             β(u) = 1 + 0.5 * u^2
 
@@ -502,23 +446,12 @@ end
                               innerₕ(p(2), q(2))
                 )
             end
-            function residual(w::AbstractVector{T}) where {T}
-                wₕ = element(Vₕ, T)
-                wₕ .= w
-                A = assemble(averaged_cross_form(wₕ); dirichlet = :boundary)
-                return A * w .- F
-            end
+            residual = _residual(Vₕ, averaged_cross_form, F)
 
             a = averaged_cross_form(element(Vₕ, 0.0))
             mine = jacobian_pattern(a, U -> Mₕ(U(2)))
 
-            u_probe = rand(ndofs(Vₕ))
-            prep = prepare_jacobian(residual, _traced_ad, u_probe)
-            J = DifferentiationInterface.jacobian(residual, prep, _traced_ad, u_probe)
-            ground_truth = J .!= 0
-
-            @test all(ground_truth .<= mine)
-            @test nnz(mine) >= nnz(sparse(ground_truth))
+            _check_superset(residual, ndofs(Vₕ), mine)
         end
 
         # The block path: block (1,1) reads a coefficient built from component 2 inside a
@@ -591,31 +524,12 @@ end
             sys = _coupled_reaction_diffusion(16)
             Vₕ, coupled_form, residual = sys.Vₕ, sys.coupled_form, sys.residual
 
-            function newton(ad)
-                w = zeros(ndofs(Vₕ))
-                prep = prepare_jacobian(residual, ad, w)
-                J = DifferentiationInterface.jacobian(residual, prep, ad, w)
-                newton_residuals = Float64[]
-                for _ in 1:20
-                    r = residual(w)
-                    push!(newton_residuals, sqrt(sum(abs2, r)))
-                    newton_residuals[end] < 1e-10 && break
-                    DifferentiationInterface.jacobian!(residual, J, prep, ad, w)
-                    w .-= J \ r
-                end
-                return w, newton_residuals
-            end
-
             a = coupled_form(element(Vₕ, 0.0))
             pattern = jacobian_pattern(a, U -> U(2), U -> U(1))
-            native_ad = AutoSparse(
-                AutoForwardDiff();
-                sparsity_detector = KnownJacobianSparsityDetector(pattern),
-                coloring_algorithm = SparseMatrixColorings.GreedyColoringAlgorithm()
-            )
 
-            w_native, newton_residuals = newton(native_ad)
-            w_traced, _ = newton(_traced_ad)
+            w0 = zeros(ndofs(Vₕ))
+            w_native, newton_residuals = _newton(residual, _native_ad(pattern), w0)
+            w_traced, _ = _newton(residual, _traced_ad, w0)
 
             @test length(newton_residuals) < 8
             @test newton_residuals[end] < 1e-10

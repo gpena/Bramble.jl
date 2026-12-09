@@ -19,10 +19,18 @@ RUN_ENZYME && include(joinpath(@__DIR__, "enzyme_policy_cases.jl"))
 
 # On Weekly the `_threaded_ghost_mf` case runs on `THREADTEAMS_GHOST_MF_SHARD`, about 95 of
 # the file's 158 minutes, and every other case on `ad-11` (test/TestUtils.jl). Another shard,
-# or none, runs them all.
-function _in_this_shard(hook)
-    TEST_SHARD in (THREADTEAMS_GHOST_MF_SHARD, "ad-11") || return true
-    return (hook == "_threaded_ghost_mf") == (TEST_SHARD == THREADTEAMS_GHOST_MF_SHARD)
+# or none, runs them all. `BRAMBLE_THREADTEAMS_PART` (1 or 2) then halves the cases of each
+# list: part 1 takes the odd positions and the derivative loop below, part 2 the even ones.
+# Unset runs every case.
+const THREADTEAMS_PART = parse(Int, get(ENV, "BRAMBLE_THREADTEAMS_PART", "0"))
+THREADTEAMS_PART in 0:2 ||
+    throw(ArgumentError("BRAMBLE_THREADTEAMS_PART must be 1 or 2, got $THREADTEAMS_PART"))
+
+function _in_this_shard(hook, position)
+    ghost = hook == "_threaded_ghost_mf"
+    TEST_SHARD == THREADTEAMS_GHOST_MF_SHARD && return ghost
+    TEST_SHARD == "ad-11" && ghost && return false
+    return THREADTEAMS_PART == 0 || isodd(position) == (THREADTEAMS_PART == 1)
 end
 
 # Runs `hook`'s case of enzyme_policy_cases.jl under `policy` in child processes
@@ -45,7 +53,7 @@ end
 # task there finds the team's region held (`runs_serially`), one of a `Threads.@threads` loop
 # does not.
 @testset "Derivative loop on the team" begin
-    if RUN_ENZYME && TEST_SHARD != THREADTEAMS_GHOST_MF_SHARD
+    if RUN_ENZYME && TEST_SHARD != THREADTEAMS_GHOST_MF_SHARD && THREADTEAMS_PART in (0, 1)
         ext = Base.get_extension(Bramble, :BrambleEnzymeExt)
         sched = ThreadTeams.StaticSchedule(; busy = :serial)
         function held(team::Bool)
@@ -72,8 +80,8 @@ end
         # reproducers in reverse, forward and batch, the nested cases in nested modes, the
         # engine entries in reverse and forward (batch on the two that carry it), and
         # DI's reverse beside direct Enzyme's on every case.
-        for c in EnzymePolicyCases.THREADED_CASES
-            _in_this_shard(c.hook) || continue
+        for (i, c) in enumerate(EnzymePolicyCases.THREADED_CASES)
+            _in_this_shard(c.hook, i) || continue
             modes = startswith(c.hook, "_threaded_nested_") ?
                     EnzymePolicyCases.NESTED_MODES :
                     (:reverse, :forward, EnzymePolicyCases.BATCH_MODES..., :di_gap)
@@ -82,9 +90,9 @@ end
                     separate = ("_threaded_ghost_mf",))
             end
         end
-        for c in EnzymePolicyCases.THREADED
+        for (i, c) in enumerate(EnzymePolicyCases.THREADED)
             c.hook == "_static_cut_band_colour!" && continue
-            _in_this_shard(c.hook) || continue
+            _in_this_shard(c.hook, i) || continue
             modes = c.hook in ("_run_bands!", "_static_for!") ?
                     (:reverse, :forward, EnzymePolicyCases.BATCH_MODES..., :di_gap) :
                     (:reverse, :forward, :di_gap)

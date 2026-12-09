@@ -11,7 +11,8 @@ using Random
 using Polyester
 using Kronecker
 using ForwardDiff
-using ..TestUtils: TEST_DIMS, WITH_3D_TESTS, WITH_SLOW_TESTS, ZeroBasedVector, _graded_mesh
+using ..TestUtils: TEST_DIMS, WITH_3D_TESTS, WITH_SLOW_TESTS, ZeroBasedVector, _graded_mesh,
+                   kron_project_sum, kron_stale, refusal_message
 
 # Regression tests for the edge cases the critics' probes found while the general Kronecker
 # operators (gpena/Bramble.jl#427, #439, #442) were built. Each testset is one area; each
@@ -56,26 +57,9 @@ function _ke_same(A, B; rtol = 1e-13)
     end
 end
 
-# The coefficient-weighted sum of every leaf's Kronecker products, or `nothing` when some
-# leaf is refused.
-function _ke_project_sum(a)
-    Ωₕ = mesh(Bramble.trial_space(a))
-    n = Bramble.ndofs(Bramble.trial_space(a))
-    B = spzeros(eltype(assemble(a)), n, n)
-    for (scales, term) in Bramble._kron_leaves(Bramble.resolve_form_ast(a), ())
-        P = Bramble._kron_project(term, Ωₕ)
-        P === nothing && return nothing
-        for (live, factors) in P
-            B += Bramble._kron_coeff((scales..., live...)) *
-                 foldl(kron, reverse(map(sparse, factors)))
-        end
-    end
-    return B
-end
-
-_ke_refused(a) = _ke_project_sum(a) === nothing
+_ke_refused(a) = kron_project_sum(a) === nothing
 function _ke_projects(a; rtol = 1e-13)
-    A, B = assemble(a), _ke_project_sum(a)
+    A, B = assemble(a), kron_project_sum(a)
     return B !== nothing && _ke_same(Matrix(A), Matrix(B); rtol)
 end
 
@@ -609,7 +593,7 @@ end
         pts = Iterators.product(Bramble.points(Ωₕ)...)
         gy = [1.0 + x[2] + p * x[2]^2 for x in pts][:]
         ay = coefficient_form(gy)
-        A, B = Matrix(assemble(ay)), Matrix(_ke_project_sum(ay))
+        A, B = Matrix(assemble(ay)), Matrix(kron_project_sum(ay))
         @test ForwardDiff.value.(A) ≈ ForwardDiff.value.(B)
         @test first.(ForwardDiff.partials.(A)) ≈ first.(ForwardDiff.partials.(B))
         @test any(!iszero, first.(ForwardDiff.partials.(A)))
@@ -787,13 +771,6 @@ end
     # unknown count refused, negative mass, and reads a `Ref` when it is called.
     @testset "edge: fdm_solve scope" begin
         grad(u, v) = inner₊(∇ₕ(u), ∇ₕ(v))
-        refusal(f) =
-            try
-                f()
-                "no error"
-            catch e
-                e isa ArgumentError ? sprint(showerror, e) : "wrong error $(typeof(e))"
-            end
         W = _ke_space((9, 7))
         F = rand(MersenneTwister(KE_SEED), ndofs(W))
 
@@ -806,7 +783,7 @@ end
             a = form(Ws, Ws, f)
             Fs = rand(MersenneTwister(KE_SEED), ndofs(Ws))
             K = kronecker_operator(a)
-            for m in (refusal(() -> fdm_solve(a, Fs)), refusal(() -> fdm_solve(K, Fs)))
+            for m in (refusal_message(() -> fdm_solve(a, Fs)), refusal_message(() -> fdm_solve(K, Fs)))
                 @test occursin("the system is singular", m)
             end
         end
@@ -870,21 +847,13 @@ end
         K = kronecker_operator(a)
         d[] = 0.0
         # No term of its own left along an axis: refused with the reason, never wrong.
-        @test occursin("has no term of its own", refusal(() -> fdm_solve(K, F)))
+        @test occursin("has no term of its own", refusal_message(() -> fdm_solve(K, F)))
     end
 
     # (#442): an operator built before the mesh changed refuses to run. Every kind of
     # change, from every entry point, under every policy; the stale error comes before the
     # size errors; and a form on stale spaces is refused.
     @testset "edge: stale operators" begin
-        stale(f, needle = "KroneckerLinearOperator's factors") =
-            try
-                f()
-                false
-            catch e
-                e isa ArgumentError && occursin("change_points!", sprint(showerror, e)) &&
-                    occursin(needle, sprint(showerror, e))
-            end
         lap(W) = form(W, W, (u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
         squares = range(0, 1; length = 7) .^ 2
         # Any: each mutation and each policy is its own type
@@ -908,19 +877,19 @@ end
                                                          inner₊(∇ₕ(u(2)), ∇ₕ(v(2)))))
             x, xb = rand(MersenneTwister(KE_SEED), size(K, 2)), rand(size(KB, 2))
             y, yb = fill(NaN, size(K, 1)), fill(NaN, size(KB, 1))
-            @test !stale(() -> K * x) && !stale(() -> KB * xb)
+            @test !kron_stale(() -> K * x) && !kron_stale(() -> KB * xb)
             mutate!(Ωₕ)
             for (A, u, v) in ((K, x, y), (KB, xb, yb))
-                @test stale(() -> mul!(v, A, u))
-                @test stale(() -> mul!(v, A, u, 2.0, 0.0))
+                @test kron_stale(() -> mul!(v, A, u))
+                @test kron_stale(() -> mul!(v, A, u, 2.0, 0.0))
                 @test all(isnan, v)
-                @test stale(() -> A * u)
-                @test stale(() -> A[1, 1])
-                @test stale(() -> SparseMatrixCSC(A))
-                @test stale(() -> Matrix(A))
+                @test kron_stale(() -> A * u)
+                @test kron_stale(() -> A[1, 1])
+                @test kron_stale(() -> SparseMatrixCSC(A))
+                @test kron_stale(() -> Matrix(A))
             end
-            @test stale(() -> Kronecker.kronecker(K))
-            @test stale(() -> Bramble.fdm_solve(K, x))
+            @test kron_stale(() -> Kronecker.kronecker(K))
+            @test kron_stale(() -> Bramble.fdm_solve(K, x))
             # Rebuilt on the changed mesh, it works (refining one axis alone leaves the
             # mesh inconsistent, and `assemble` with it).
             kind === :refine_one_axis && continue
@@ -940,7 +909,7 @@ end
             x = rand(MersenneTwister(KE_SEED), size(K1, 1))
             y = fill(NaN, size(K1, 1))
             Bramble.change_points!(Ωₕ(3), collect(range(0, 1; length = 5) .^ 2))
-            @test stale(() -> mul!(y, K1, x)) && stale(() -> mul!(y, K2, x, 1.0, 0.0))
+            @test kron_stale(() -> mul!(y, K1, x)) && kron_stale(() -> mul!(y, K2, x, 1.0, 0.0))
             @test all(isnan, y)
         end
 
@@ -955,7 +924,7 @@ end
             a = lap(gridspace(Ωₕ))
             mutate!(Ωₕ)
             F = rand(MersenneTwister(KE_SEED), 42)
-            @test stale(() -> Bramble.fdm_solve(a, F), space_error)
+            @test kron_stale(() -> Bramble.fdm_solve(a, F), space_error)
         end
     end
 end # testset

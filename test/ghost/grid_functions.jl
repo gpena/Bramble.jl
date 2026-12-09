@@ -13,7 +13,7 @@ using Bramble
 import Bramble
 using Bramble: change_points!, VectorElement, CpuThreaded
 using SparseArrays: SparseMatrixCSC
-using ..TestUtils: WITH_3D_TESTS, MockDeviceArray
+using ..TestUtils: WITH_3D_TESTS, MockDeviceArray, refusal_message, refuses
 
 isdefined(Main, :GhostOracle1D) ||
     Base.include(Main, joinpath(pkgdir(Bramble), "test", "ghost", "GhostOracle1D.jl"))
@@ -35,19 +35,6 @@ function sentinel_pair(Wg, W, vals)
     up .= vals
     return ug, up
 end
-
-function message(f)
-    e = try
-        f()
-        nothing
-    catch err
-        err
-    end
-    return e isa ArgumentError ? sprint(showerror, e) : nothing
-end
-
-# `f` throws an `ArgumentError` whose message names `lift`.
-refuses_naming_lift(f) = (msg = message(f); msg !== nothing && occursin("lift", msg))
 
 # Seeded points of the unit cube strictly inside, and one cell's width from each facet.
 function query_points(rng, D, m)
@@ -184,8 +171,8 @@ end
         for (name, C) in (("data", Cd), ("fixed nodes", Cf), ("both", Cb), ("time", Ct))
             u = element(C)
             u .= 1.0
-            @test refuses_naming_lift(() -> normₕ(u))
-            @test refuses_naming_lift(() -> interpolate_at(u, x))
+            @test refuses(() -> normₕ(u), "lift")
+            @test refuses(() -> interpolate_at(u, x), "lift")
             @test_throws ArgumentError normₕ(u)
             @test_throws ArgumentError interpolate_at(u, x)
         end
@@ -194,7 +181,7 @@ end
             u -> (:xmin => ∂ₙ(u) => 0.0, :xmax => u => 0.0))
         ul = element(Cl)
         ul .= 1.0
-        @test refuses_naming_lift(() -> normₕ(ul))
+        @test refuses(() -> normₕ(ul), "lift")
         lifted = Bramble.lift(Cl, parent(ul))
         @test isfinite(normₕ(lifted))
         # the restriction and the cell average keep refusing
@@ -299,7 +286,7 @@ end
         ud = element(Cd)
         ud .= 1.0
         for f in (norminf, snorm₁ₕ, norm₁ₕ)
-            @test refuses_naming_lift(() -> f(ud))
+            @test refuses(() -> f(ud), "lift")
             @test_throws ArgumentError f(ud)
         end
         lifted = Bramble.lift(Cd, parent(ud))
@@ -368,30 +355,42 @@ end
     # a view of the values does: its partials buffer, which grows with the thread count, and
     # the tasks' closure, which holds views (1040 B against 976 B for a plain `Vector` at
     # 2 threads, measured). Before #1069 it looped on one thread and allocated 0 B.
+    # #1486: the `===` identities held on most meshes and failed on about 1 in 7 at -O1.
+    # The seminorm's and the serial `_dot`'s @simd/muladd loops rounded differently when
+    # compiled at -O2 (package image, `Vector`) and at -O1 (run-time `SubArray`
+    # specialization), on a random mesh. Fixed in 97a43aba and 2acd1a5b by fixed-order fma
+    # sums. Threading was not the cause. So the identities run over 30 seeded non-uniform
+    # meshes per policy, each in a testset named for its seed.
     @testset "ghost norm is the plain one (#1069)" begin
-        for pol in (Bramble.CpuSerial(), CpuThreaded())
-            be = backend(vector_type = Vector{Float64},
-                matrix_type = SparseMatrixCSC{Float64, Int}, policy = pol)
-            Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 2.0)), (12, 11),
-                (false, false); backend = be)
-            Wg, W = gridspace(Ωₕ; ghosts = :boundary), gridspace(Ωₕ)
-            rng = MersenneTwister(8)
-            v1, v2 = rand(rng, npoints(Ωₕ)), rand(rng, npoints(Ωₕ))
-            ug, up = sentinel_pair(Wg, W, v1)
-            a2, _ = sentinel_pair(Wg, W, v2)
-            cg = element(Wg × Wg)
-            cg .= vcat(parent(ug), parent(a2))
-            cp = element(W × W)
-            cp .= vcat(v1, v2)
-            for f in (normₕ, snorm₁ₕ, norm₁ₕ, norminf)
-                @test f(ug) === f(up)
-                @test f(cg) === f(cp)
+        for pol in (Bramble.CpuSerial(), CpuThreaded()), seed in 1:30
+
+            @testset "seed $seed, $(nameof(typeof(pol)))" begin
+                Random.seed!(seed)
+                be = backend(vector_type = Vector{Float64},
+                    matrix_type = SparseMatrixCSC{Float64, Int}, policy = pol)
+                Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 2.0)), (12, 11),
+                    (false, false); backend = be)
+                Wg, W = gridspace(Ωₕ; ghosts = :boundary), gridspace(Ωₕ)
+                rng = MersenneTwister(8)
+                v1, v2 = rand(rng, npoints(Ωₕ)), rand(rng, npoints(Ωₕ))
+                ug, up = sentinel_pair(Wg, W, v1)
+                a2, _ = sentinel_pair(Wg, W, v2)
+                cg = element(Wg × Wg)
+                cg .= vcat(parent(ug), parent(a2))
+                cp = element(W × W)
+                cp .= vcat(v1, v2)
+                for f in (normₕ, snorm₁ₕ, norm₁ₕ, norminf)
+                    @test f(ug) === f(up)
+                    @test f(cg) === f(cp)
+                end
+                if seed == 1   # the allocation checks need one mesh
+                    warm(f, u) = (f(u); f(u); @allocated f(u))
+                    uv = VectorElement(view(parent(up), 1:length(up)), W)
+                    @test warm(normₕ, ug) == warm(normₕ, uv)
+                    @test warm(normₕ, cg) == warm(normₕ, cp)
+                    pol isa CpuThreaded && Threads.nthreads() > 1 && @test warm(normₕ, up) > 0
+                end
             end
-            warm(f, u) = (f(u); f(u); @allocated f(u))
-            uv = VectorElement(view(parent(up), 1:length(up)), W)
-            @test warm(normₕ, ug) == warm(normₕ, uv)
-            @test warm(normₕ, cg) == warm(normₕ, cp)
-            pol isa CpuThreaded && Threads.nthreads() > 1 && @test warm(normₕ, up) > 0
         end
     end
 
@@ -403,7 +402,7 @@ end
         Wg = gridspace(Ωₕ; ghosts = :boundary)
         ud = VectorElement(MockDeviceArray(fill(1.0, ndofs(Wg))), Wg)
         @test_throws ArgumentError normₕ(ud)
-        @test occursin("host", message(() -> normₕ(ud)))
+        @test occursin("host", refusal_message(() -> normₕ(ud)))
         @test normₕ(element(Wg, 1.0)) > 0   # the host element of the same space has a norm
     end
 
@@ -415,8 +414,7 @@ end
             u -> (:xmin => ∂ₙ(u) => 1.0im, :xmax => ∂ₙ(u) => 0.0))
         v = GhostVector(C, zeros(9))
         @test_throws ArgumentError update_ghosts!(v, C)
-        msg = message(() -> update_ghosts!(v, C))
-        @test msg !== nothing && occursin("ComplexF64", msg) && occursin("Float64", msg)
+        @test refuses(() -> update_ghosts!(v, C), "ComplexF64", "Float64")
         # a complex vector holds them
         w = GhostVector(C, zeros(ComplexF64, 9))
         @test update_ghosts!(w, C) === w

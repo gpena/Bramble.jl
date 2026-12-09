@@ -3,6 +3,7 @@ module MeshPolygonClosureTests
 using Test
 using Random
 using Bramble
+using ..TestUtils: FIG1, FIG1_BOX, thrown
 
 # `mesh(Ω, npts, unif)` on a domain with polygon markers closes its grid lines: every
 # crossing of a grid line with an oblique edge is a grid node (the Geom condition of
@@ -10,9 +11,8 @@ using Bramble
 # independently of the library's closure.
 
 # Figure 1 of Ferreira & Grigorieff (2006): every oblique edge has slope ±1.
-const V = [(0.0, 2.0), (2.0, 0.0), (4.0, 0.0), (6.0, 2.0), (6.0, 3.0), (4.0, 3.0), (4.0, 5.0),
-    (2.0, 5.0), (0.0, 3.0)]
-const X = interval(0.0, 6.0) × interval(0.0, 5.0)
+const V = FIG1
+const X = FIG1_BOX
 
 function edges(W)
     n = length(W)
@@ -95,11 +95,7 @@ end
         kite = Bramble.polygon([(0.0, 0.0), (3.0, 1.0), (4.0, 4.0), (1.0, 3.0)])
         Ωk = domain(interval(0.0, 4.0) × interval(0.0, 4.0), :K => kite)
         @test_throws ArgumentError mesh(Ωk, (6, 6), (false, false))
-        err = try
-            Bramble._grid_closure(kite, [0.0, 1.5, 4.0], [0.0, 4.0])
-        catch e
-            e
-        end
+        err = thrown(() -> Bramble._grid_closure(kite, [0.0, 1.5, 4.0], [0.0, 4.0]))
         @test err isa ArgumentError
         @test occursin("slopes", err.msg) && occursin("3.0", err.msg)
     end

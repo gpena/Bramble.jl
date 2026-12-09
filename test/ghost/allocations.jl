@@ -20,12 +20,8 @@ using Bramble: CpuSerial, CpuThreaded, D₋ₓ, D₋ᵧ, D̃ₓ, D̃ᵧ, D̽ₓ,
 using LinearAlgebra: norm
 using SparseArrays: nonzeros
 
-using ..TestUtils: WITH_3D_TESTS, WITH_SLOW_TESTS, ghost_mesh, padded
-
-const K = [2.0 1.0; 1.0 2.0]
-
-# The bytes of the third call of `f`, the first two compiling and warming it.
-alloc(f::F) where {F} = (f(); f(); @allocated f())
+using ..TestUtils: WITH_3D_TESTS, WITH_SLOW_TESTS, FIG1, FIG1_BOX, alloc, ghost_conormal2, ghost_mesh,
+                   ghost_mixed, ghost_robin1, padded, refusal_message, relerr
 
 laplacian(u, v) = innerₕ(-Δₕ(u), v)
 complex_laplacian(u, v) = (1.0 + 0.5im) * innerₕ(-Δₕ(u), v)
@@ -40,13 +36,8 @@ function robin2(u)
     (:xmin => ∂ₙ(u) => 1.0, :xmax => u + ∂ₙ(u) => x -> x[2],
         :ymin => ∂ₙ(u) => 0.0, :ymax => 2.0 * u + ∂ₙ(u) => 1.0)
 end
-function conormal2(u)
-    (:xmin => ∂ₙ(u; K) => 1.0, :xmax => u + ∂ₙ(u; K) => x -> x[2],
-        :ymin => ∂ₙ(u; K) => 0.0, :ymax => 2.0 * u + ∂ₙ(u; K) => 1.0)
-end
 dirichlet2(u) = (:xmin => ∂ₙ(u) => 1.0, :xmax => ∂ₙₙ(u) => x -> x[1],
     :ymin => u => x -> x[1], :ymax => ∂ₙ(u) => 1.0)
-robin1(u) = (:xmin => u + ∂ₙ(u) => 2.0, :xmax => ∂ₙ(u) => x -> x[1])
 neumann0(u) = map(F -> F => ∂ₙ(u) => 0.0, (:xmin, :xmax, :ymin, :ymax))
 function robin3(u)
     (:xmin => ∂ₙ(u) => 1.0, :xmax => u + ∂ₙ(u) => x -> x[3],
@@ -84,8 +75,6 @@ function closure_reference(r, f, g)
     return transpose(E) * (Fp - Ap * d), E * r.u + d
 end
 
-relerr(X, Y) = norm(X - Y, Inf) / norm(Y, Inf)
-
 # The serial pair refill equals `assemble(a, l)` bit for bit after three refills (a stale
 # `F_pad − A_pad d` in the padded load would subtract the lift twice), the load and the lift
 # equal the closure's own algebra, and every warm call allocates nothing.
@@ -98,8 +87,8 @@ function check_serial(ns, ghosts, rel; f = laplacian, g = source, T = Float64,
     @test r.A2 == r.A0
     @test parent(r.U) == parent(r.U0)
     Fref, Uref = closure_reference(r, f, g)
-    @test relerr(r.F, Fref) <= tol
-    @test relerr(parent(r.U), Uref) <= tol
+    @test relerr(r.F, Fref; p = Inf) <= tol
+    @test relerr(parent(r.U), Uref; p = Inf) <= tol
     @test r.pair == 0
     @test r.lift == 0
     @test r.matrix == 0
@@ -161,7 +150,7 @@ end
     end
 
     @testset "2D conormal corners" begin
-        check_serial((9, 11), :boundary, conormal2)
+        check_serial((9, 11), :boundary, ghost_conormal2)
     end
 
     @testset "2D named facets, Dirichlet u => g" begin
@@ -169,7 +158,7 @@ end
     end
 
     @testset "1D Robin pair and lift!" begin
-        check_serial((17,), :boundary, robin1)
+        check_serial((17,), :boundary, ghost_robin1)
     end
 
     @testset "Float32 pair and lift!" begin
@@ -252,12 +241,7 @@ end
             robin2)
         @test_throws ArgumentError Bramble.lift!(Bramble.lift(C2, u), C, u)
         @test_throws ArgumentError Bramble.lift!(r.U, C, u[1:(end - 1)])
-        msg = try
-            Bramble.lift!(r.U, C, u[1:(end - 1)])
-        catch e
-            sprint(showerror, e)
-        end
-        @test occursin("lift!(uₕ, Wₕ, u)", msg)
+        @test occursin("lift!(uₕ, Wₕ, u)", refusal_message(() -> Bramble.lift!(r.U, C, u[1:(end - 1)])))
         @test_throws ArgumentError Bramble.lift!(r.U, C, complex.(u))
         @test_throws ArgumentError assemble!(A, zeros(Float32, length(F)), a, l)
         @test_throws DimensionMismatch assemble!(A, zeros(length(F) + 1), a, l)
@@ -356,17 +340,14 @@ end
         At = assemble(at)
         fill!(nonzeros(At), 0)
         assemble!(At, at)
-        @test relerr(At, A0) <= 1e-12
+        @test relerr(At, A0; p = Inf) <= 1e-12
     end
 end
 
 @testset "Warm refill on polygon spaces" begin
-    V = [(0.0, 2.0), (2.0, 0.0), (4.0, 0.0), (6.0, 2.0), (6.0, 3.0), (4.0, 3.0),
-        (4.0, 5.0), (2.0, 5.0), (0.0, 3.0)]
-    Ω = domain(interval(0.0, 6.0) × interval(0.0, 5.0), :P => Bramble.polygon(V))
+    Ω = domain(FIG1_BOX, :P => Bramble.polygon(FIG1))
     U, W = Bramble.polygon_spaces(mesh(Ω, (10, 9), (false, false)), :P, x -> 1.0)
-    mixed(w) = Dcₓ(Dcᵧ(w)) + Dcᵧ(Dcₓ(w))
-    a = form(U, W, (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.3 * mixed(w), v))
+    a = form(U, W, (w, v) -> innerₕ(-1.0 * Δₕ(w) - 0.3 * ghost_mixed(w), v))
     l = form(W, v -> innerₕ(x -> 1.0, v))
     A, F = assemble(a, l)
     A0, F0 = copy(A), copy(F)
@@ -426,13 +407,7 @@ Base.iszero(::Irrational{:knob876}) = iszero(KNOB[])
         assemble!(A, a)
         set!()
         @test_throws ArgumentError assemble!(A, a)
-        msg = try
-            assemble!(A, a)
-            "no refusal"
-        catch e
-            sprint(showerror, e)
-        end
-        @test occursin("a padded point that does not exist", msg)
+        @test occursin("a padded point that does not exist", refusal_message(() -> assemble!(A, a)))
     end
 end
 

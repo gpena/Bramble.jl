@@ -25,7 +25,7 @@ using Bramble: Dcₓ, Dcᵧ, Dc₂, D̽ₓ, D̽ᵧ, D̽₂, D₋ₓ, D₋ᵧ, D�
 using LinearAlgebra: Diagonal, I, norm, ×
 using SparseArrays: SparseMatrixCSC, sparse, spzeros, kron, nnz
 
-using ..TestUtils: WITH_3D_TESTS, padded, random_mesh
+using ..TestUtils: WITH_3D_TESTS, alloc, padded, random_mesh, refuses, relerr
 
 isdefined(Main, :GhostOracle1D) ||
     Base.include(Main, joinpath(@__DIR__, "..", "ghost", "GhostOracle1D.jl"))
@@ -35,12 +35,6 @@ const O1 = Main.GhostOracle1D
 const C = Main.GhostCorners
 
 const tol = 1e-12
-
-# `@allocated` forces the compile of the whole enclosing top-level thunk, so each
-# measurement lives in a function of its own, taking the testset locals as arguments.
-_bytes(f, args...) = @allocated f(args...)
-
-relerr(A, B) = norm(A - B) / norm(B)
 
 #------------------------------------------------------------------------------------------#
 # The oracle: 1D differences on a padded axis, lifted
@@ -313,13 +307,7 @@ matrix(P, f) = assemble(form(P, P, f))
                 @test nnz(matrix(W, (u, v) -> innerₕ(X(u), v))) > 0
             end
         end
-        msg = try
-            matrix(P, (u, v) -> innerₕ(M₊ₓ(D₊ᵧ(u)), v))
-            ""
-        catch e
-            sprint(showerror, e)
-        end
-        @test occursin("D₊ᵧ(u)", msg) && occursin("absent", msg)
+        @test refuses(() -> matrix(P, (u, v) -> innerₕ(M₊ₓ(D₊ᵧ(u)), v)), "D₊ᵧ(u)", "absent")
         # A read a zero weight multiplies is none: `jumpₙ(Δₕ(u))` evaluates its xmin
         # component at the xmax nodes too, where that facet weighs nothing, and assembles;
         # the volume `jumpₓ(Δₕ(u))` reads the corners at weighted nodes and is refused.
@@ -416,7 +404,9 @@ matrix(P, f) = assemble(form(P, P, f))
             A = assemble(a)
             @test relerr(A, R) <= tol
             assemble!(A, a)
-            @test _bytes(assemble!, A, a) == 0
+            let A = A, a = a   # fresh bindings: a closure over a reassigned `A` boxes it
+                @test alloc(() -> assemble!(A, a)) == 0
+            end
         end
         @test_throws ArgumentError matrix(P, (u, v) -> innerₕ(M₊ₓ(Dc₂(u)), v))
     end

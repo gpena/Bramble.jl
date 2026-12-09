@@ -14,8 +14,8 @@
 # errors, `norminf` and `snorm₁ₕ` of `uₕ - Rₕ(U, u)` (#879), the max error over the interior
 # nodes and the H¹ₕ error over the grid edges with both ends in Ω̄ (dual length times the
 # squared difference over the edge length); one level checks them against those sums
-# written out by hand (`_ls_errors`). The norms read the error as 0 on Γ, where the error
-# is that of g, the offset of the vertex from the curve. That is exact on the disk, whose
+# written out by hand (`hand_h1_max_errors`). The norms read the error as 0 on Γ, where the
+# error is that of g, the offset of the vertex from the curve. That is exact on the disk, whose
 # vertices lie on the curve, but not on the ellipse, so there the H¹ₕ gates take the hand
 # sum with the lifted solution, g, on Γ (`e1Γ`). The offset is part of the error measured;
 # without it the interior error, offset by φ/2 near Γ, jumps across the edges to Γ, and its
@@ -25,12 +25,13 @@
 # seeds (the geometric mean per level), the order is the least-squares slope of log e
 # against log hₘₐₓ.
 #
-# Self-contained: the file needs only `Test` in the including module, and defines
-# `levelset_errors` there.
+# The file needs `Test` and `Main.TestUtils` (the shared slope and error sums), and defines
+# `levelset_errors` in the including module.
 
 using Bramble
 using Bramble: lift, polygon_spaces
 using Random
+using Main.TestUtils: gmean, hand_h1_max_errors, loglog_slope
 
 # Exact solution and f = −Δu: the sine gives 4 + 2.25 and the exponential −(0.36 + 0.16).
 _ls_u(p) = sin(2p[1] + 0.5) * cos(1.5p[2] - 0.2) + exp(0.6p[1] - 0.4p[2])
@@ -46,28 +47,6 @@ end
 const _LS_CURVES = (
     disk = (p -> p[1]^2 + p[2]^2 - 1, interval(-1.25, 1.25) × interval(-1.25, 1.25)),
     ellipse30 = (_ls_ellipse, interval(-1.2, 1.2) × interval(-1.2, 1.2)))
-
-# The oracle of the errors: the H¹ₕ error over the edges with both ends in Ω̄ and the max
-# error over the interior nodes, of the grid function `uh` against the exact solution.
-function _ls_errors(xs, ys, inn, Γ, uh)
-    nx, ny = length(xs), length(ys)
-    E = reshape(uh, nx, ny) .- [_ls_u((x, y)) for x in xs, y in ys]
-    In = reshape(inn, nx, ny)
-    Ω̄ = In .| reshape(Γ, nx, ny)
-    half(z, j) = ((j < length(z) ? z[j + 1] : z[j]) - (j > 1 ? z[j - 1] : z[j])) / 2
-    s = 0.0
-    for l in 1:ny, j in 1:(nx - 1)
-
-        Ω̄[j, l] && Ω̄[j + 1, l] || continue
-        s += half(ys, l) * (E[j + 1, l] - E[j, l])^2 / (xs[j + 1] - xs[j])
-    end
-    for l in 1:(ny - 1), j in 1:nx
-
-        Ω̄[j, l] && Ω̄[j, l + 1] || continue
-        s += half(xs, j) * (E[j, l + 1] - E[j, l])^2 / (ys[l + 1] - ys[l])
-    end
-    return sqrt(s), maximum(abs, E[In])
-end
 
 # Largest gap between the lines that hold a node of Ω̄.
 function _ls_hmax(Ωₕ, xs, ys)
@@ -96,12 +75,10 @@ function _ls_level(φ, box, n, seed)
     Ωₕ, xs, ys, U, u = _ls_solve(φ, box, n, seed)
     e = element(U, u) - Rₕ(U, _ls_u)
     m = markers(Ωₕ)
-    e1Γ = first(_ls_errors(xs, ys, BitVector(m[:D]), BitVector(m[:D_boundary]),
+    e1Γ = first(hand_h1_max_errors(_ls_u, xs, ys, BitVector(m[:D]), BitVector(m[:D_boundary]),
         lift(U, u).data))
     return _ls_hmax(Ωₕ, xs, ys), snorm₁ₕ(e), norminf(e), e1Γ
 end
-
-_ls_gmean(v) = exp(sum(log, v) / length(v))
 
 """
     levelset_errors(curve; seeds = 1:3, levels) -> (h, e1, emax, e1Γ)
@@ -112,15 +89,8 @@ error and the H¹ₕ error with g on Γ, for `curve` in `keys(_LS_CURVES)`.
 function levelset_errors(curve::Symbol; seeds = 1:3, levels)
     φ, box = _LS_CURVES[curve]
     R = [_ls_level(φ, box, n, s) for n in levels, s in seeds]
-    pool(i) = [_ls_gmean([R[l, s][i] for s in axes(R, 2)]) for l in axes(R, 1)]
+    pool(i) = [gmean([R[l, s][i] for s in axes(R, 2)]) for l in axes(R, 1)]
     return (h = pool(1), e1 = pool(2), emax = pool(3), e1Γ = pool(4))
-end
-
-# Least-squares slope of log e against log h.
-function _ls_order(h, e)
-    x, y = log.(h), log.(e)
-    x̄, ȳ = sum(x) / length(x), sum(y) / length(y)
-    return sum((x .- x̄) .* (y .- ȳ)) / sum(abs2, x .- x̄)
 end
 
 @testset "Level-set convergence (#834)" begin
@@ -131,7 +101,7 @@ end
         Ωₕ, xs, ys, U, u = _ls_solve(φ, box, 20, 1)
         e = element(U, u) - Rₕ(U, _ls_u)
         m = markers(Ωₕ)
-        e1, emax = _ls_errors(xs, ys, BitVector(m[:D]), BitVector(m[:D_boundary]),
+        e1, emax = hand_h1_max_errors(_ls_u, xs, ys, BitVector(m[:D]), BitVector(m[:D_boundary]),
             lift(U, u).data)
         @test emax > 1e-6   # the solution is not exact: the sums are not both 0
         @test snorm₁ₕ(e) ≈ e1 rtol = 1e-10
@@ -140,14 +110,14 @@ end
 
     @testset "disk, closure path: second order" begin
         o = levelset_errors(:disk; levels = (20, 40, 80, 160))
-        @test _ls_order(o.h, o.emax) >= 1.8
-        @test _ls_order(o.h, o.e1) >= 1.8
+        @test loglog_slope(o.h, o.emax) >= 1.8
+        @test loglog_slope(o.h, o.e1) >= 1.8
     end
     @testset "ellipse 30°, orbit path: error ≤ c h²" begin
         o = levelset_errors(:ellipse30; levels = (40, 80, 160, 320))
         @test all(o.emax ./ o.h .^ 2 .<= 0.3)
         @test all(o.e1Γ ./ o.h .^ 2 .<= 0.6)
-        @test _ls_order(o.h, o.emax) >= 1.7
-        @test _ls_order(o.h, o.e1Γ) >= 1.7
+        @test loglog_slope(o.h, o.emax) >= 1.7
+        @test loglog_slope(o.h, o.e1Γ) >= 1.7
     end
 end

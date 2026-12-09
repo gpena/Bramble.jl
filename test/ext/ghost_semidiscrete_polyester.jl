@@ -12,20 +12,9 @@ using Test
 using Bramble
 using Bramble: CpuPolyester, CpuSerial
 using LinearAlgebra: norm
-using SparseArrays: SparseMatrixCSC
 using Polyester
 
-alloc(f::F) where {F} = (f(); f(); @allocated f())
-
-function smesh(pol, ns::NTuple{2, Int}; T = Float64)
-    Bramble._seed_mesh1d_rng!(11)
-    be = backend(vector_type = Vector{T}, matrix_type = SparseMatrixCSC{T, Int},
-        policy = pol)
-    Ω = mesh(domain(interval(T(0), T(1)) × interval(T(0), T(2))), ns, (false, false);
-        backend = be)
-    Bramble._unseed_mesh1d_rng!()
-    return Ω
-end
+using ..TestUtils: alloc, ghost_mesh
 
 function rel(u)
     (:xmin => ∂ₙ(u) => 0.0, :xmax => u + ∂ₙ(u) => (x, t) -> t * x[2],
@@ -34,7 +23,7 @@ end
 
 # The semidiscretization under `pol`; with `c`, an operator refilled at each step.
 function ghost_sd(pol, ns; T = Float64, c = nothing)
-    C = constrained(gridspace(smesh(pol, ns; T); ghosts = (:xmin, :xmax, :ymax)), rel)
+    C = constrained(gridspace(ghost_mesh(pol, ns; T); ghosts = (:xmin, :xmax, :ymax)), rel)
     l = form(C, v -> innerₕ(x -> 1.0 + x[1], v))
     c === nothing && return C, semidiscretize(form(C, C, (u, v) -> innerₕ(-Δₕ(u), v)), l)
     a = form(C, C, (u, v) -> innerₕ(-Δₕ(u), v) + innerₕ(c * u, v))

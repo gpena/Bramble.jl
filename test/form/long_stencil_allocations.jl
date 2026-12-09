@@ -11,17 +11,10 @@ using Test
 using Bramble
 using Random
 using LinearAlgebra: dot
-using ..TestUtils: @test_allocs, WITH_3D_TESTS
-
-function graded_mesh(dims, n)
-    Random.seed!(774)
-    sets = (interval(0.0, 1.0), interval(0.0, 1.0) × interval(0.0, 1.0),
-        box((0.0, 0.0, 0.0), (1.0, 1.0, 1.0)))
-    return mesh(domain(sets[dims]), n, ntuple(_ -> false, dims))
-end
+using ..TestUtils: @test_allocs, seeded_mesh, WITH_3D_TESTS
 
 @testset "Δₕ³ in 2D: 216 entries (#853)" begin
-    Wₕ = gridspace(graded_mesh(2, (9, 8)))
+    Wₕ = gridspace(seeded_mesh((9, 8); seed = 774))
     a = form(Wₕ, Wₕ, (u, v) -> innerₕ(Δₕ(Δₕ(Δₕ(u))), v))
     A = assemble(a)
     @test_allocs Bramble.assemble!(A, a)
@@ -31,7 +24,7 @@ end
 end
 
 @testset "Δₕ² on both sides in 2D (#853)" begin
-    Wₕ = gridspace(graded_mesh(2, (11, 10)))
+    Wₕ = gridspace(seeded_mesh((11, 10); seed = 774))
     a = form(Wₕ, Wₕ, (u, v) -> innerₕ(Δₕ(Δₕ(u)), Δₕ(Δₕ(v))))
     A = assemble(a)
     @test_allocs Bramble.assemble!(A, a)
@@ -41,7 +34,7 @@ end
 end
 
 @testset "linear form of 40 products in 2D (#853)" begin
-    Wₕ = gridspace(graded_mesh(2, (9, 11)))
+    Wₕ = gridspace(seeded_mesh((9, 11); seed = 774))
     f = x -> 1.0 + x[1]
     l = form(Wₕ, v -> foldl(+, ntuple(k -> (k + 0.5) * innerₕ(f, v), Val(40))))
     F = assemble(l)
@@ -51,23 +44,15 @@ end
 
 # Restricted products are walked one at a time (`_each_walk_unit`); past 32 the walk used
 # to `map` over them (320 B at 33), and the marker check splatted their labels generically
-# (4608 B at 40, 27904 B at 65, #853).
-@testset "$n restricted products, linear (#853)" for n in (33, 40, 65)
-    Wₕ = gridspace(graded_mesh(2, (9, 11)))
-    f = x -> 1.0 + x[1]
-    r(v) = Bramble.restrict_to(:boundary, v)
-    l = form(Wₕ, v -> foldl(+, ntuple(k -> (k + 0.5) * innerₕ(f, r(v)), Val(n))))
-    F = assemble(l)
-    @test_allocs Bramble.assemble!(F, l)
-    @test F≈sum(k -> k + 0.5, 1:n) .* assemble(form(Wₕ, v -> innerₕ(f, r(v)))) rtol=1e-12
-end
+# (4608 B at 40, 27904 B at 65, #853). A tuple region gives two labels per product, so 33
+# products already pass 32 labels (14208 / 23040 / 68416 B at 33 / 40 / 65 before the
+# out-of-line label concatenation).
+@testset "$n products restricted to $region (#853)" for region in (:boundary, (:boundary, :interior)),
+    n in (33, 40, 65)
 
-# A tuple region gives two labels per product, so 33 products already pass 32 labels
-# (14208 / 23040 / 68416 B at 33 / 40 / 65 before the out-of-line label concatenation).
-@testset "$n two-label restrictions (#853)" for n in (33, 40, 65)
-    Wₕ = gridspace(graded_mesh(2, (9, 11)))
+    Wₕ = gridspace(seeded_mesh((9, 11); seed = 774))
     f = x -> 1.0 + x[1]
-    r(v) = Bramble.restrict_to((:boundary, :interior), v)
+    r(v) = Bramble.restrict_to(region, v)
     l = form(Wₕ, v -> foldl(+, ntuple(k -> (k + 0.5) * innerₕ(f, r(v)), Val(n))))
     F = assemble(l)
     @test_allocs Bramble.assemble!(F, l)
@@ -75,7 +60,7 @@ end
 end
 
 WITH_3D_TESTS && @testset "Δₕ² in 3D: 81 entries (#853)" begin
-    Wₕ = gridspace(graded_mesh(3, (7, 6, 5)))
+    Wₕ = gridspace(seeded_mesh((7, 6, 5); seed = 774))
     a = form(Wₕ, Wₕ, (u, v) -> innerₕ(Δₕ(Δₕ(u)), v))
     A = assemble(a)
     @test_allocs Bramble.assemble!(A, a)

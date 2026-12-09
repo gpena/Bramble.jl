@@ -2,9 +2,8 @@ module SpaceThreadedVectorCalculusTests
 
 using Test
 using Bramble
-using Random
 using ..TestUtils: alloc_test, TEST_DIMS, WITH_SLOW_TESTS, _check_untouched_ends, _reset_seen!,
-                   _spy, _threads_seen
+                   _spy, _threads_seen, seeded_mesh
 
 # Under a `CpuThreaded` (`Parallel()`) backend the in-place vector-calculus operators -- the
 # gradients, divergences, curls and strain tensors of vector_calculus.jl -- reach the banded
@@ -36,19 +35,8 @@ function _ops(D, names)
     return (first(names),)
 end
 
-function _domain(D)
-    D == 1 ? domain(interval(0.0, 1.0)) :
-    D == 2 ? domain(interval(0.0, 1.0) × interval(0.0, 1.0)) :
-    domain(box((0.0, 0.0, 0.0), (1.0, 1.0, 1.0)))
-end
-
 # The same non-uniform mesh once per policy: the seed fixes the random points.
-function _mesh(n::NTuple{D, Int}, policy; seed = 3564) where {D}
-    npts = D == 1 ? n[1] : n
-    unif = D == 1 ? false : ntuple(_ -> false, D)
-    Random.seed!(seed)
-    return mesh(_domain(D), npts, unif; backend = backend(policy = policy))
-end
+_mesh(n::NTuple, policy; seed = 3564) = seeded_mesh(n; seed, policy)
 
 # One scalar function and one `D`-component field per dimension, the field's components
 # distinct so a swapped component would show.

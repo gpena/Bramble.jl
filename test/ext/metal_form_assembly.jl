@@ -2,7 +2,7 @@ module ExtMetalFormAssemblyTests
 
 using Test
 using Bramble
-using Bramble: D₋ᵧ, D₋ₓ, change_points!, dirac, dirichlet_bc!, innerₕ, Rₕ, πₕ
+using Bramble: D₋ᵧ, D₋ₓ, change_points!, dirac, dirichlet_bc!, inner₊ᵧ, inner₊ₓ, innerₕ, Rₕ, πₕ
 using Metal
 using SparseArrays
 using ..TestUtils: _run_gpu_tests
@@ -11,8 +11,8 @@ using ..TestUtils: _run_gpu_tests
 # the element-type probe reads each leaf's `host_weights`, as the pattern walk and the fill
 # already do, and the matrix is filled on the host and uploaded once (#317). The first
 # `assemble` must match the host assembly, and a refill `assemble!` must replay the recorded
-# positions rather than search (#318), proved as in `metal_assembly_replay.jl`: the mirror's
-# `colval` is scrubbed during the refills, so any search throws.
+# positions rather than search (#318), proved as in the "Metal assembly replay (#318)"
+# testset below: the mirror's `colval` is scrubbed during the refills, so any search throws.
 #
 # Two leaves with an off-diagonal coupling term, so a block other than the diagonal ones is
 # assembled, on mirrored non-uniform meshes (`metal_fullstack.jl`).
@@ -486,6 +486,58 @@ else
                     @test _vrelerr(bg, bc) < _RTOL
                 end
             end
+        end
+    end
+
+    # A refill `assemble!` into a Metal CSR matrix replays the positions its form recorded
+    # against the matrix's own host mirror, and never searches (gpena/Bramble.jl#318). Only the
+    # recording fill, the first `assemble`, searches `A.mirror`'s `rowptr`/`colval`.
+    #
+    # The proof scrubs `A.mirror.colval` to zeros after the recording fill: any search on a
+    # refill then misses every entry and throws (`_throw_missing_pattern_entry`'s error), while
+    # a replay never reads `colval` and fills the matrix correctly. The mirror's `colval` is a
+    # host copy only the search reads (the device array was uploaded from it when the matrix was
+    # built), and it is restored before the matrix is read back, so nothing outside the refills
+    # sees the scrub.
+    @testset "Metal assembly replay (#318)" begin
+        # 1D non-uniform mesh: every refill replays and matches the CPU.
+        @testset "1D replayed refills match CPU" begin
+            a(u, v) = inner₊ₓ(D₋ₓ(u), D₋ₓ(v))
+            for n in (33, 513)
+                Wc, Wg = _matched_spaces((n,))
+                Fg = form(Wg, Wg, a)
+                Ag = assemble(Fg)
+                Ac = assemble(form(Wc, Wc, a))
+                @test _relerr(Ag, Ac) < _RTOL
+                _refills_without_search!(() -> assemble!(Ag, Fg), Ag, 5)
+                @test _relerr(Ag, Ac) < _RTOL
+            end
+        end
+
+        # 2D non-uniform mesh, a form with two terms.
+        @testset "2D two-term replay matches CPU" begin
+            a(u, v) = inner₊ₓ(D₋ₓ(u), D₋ₓ(v)) + inner₊ᵧ(D₋ᵧ(u), D₋ᵧ(v))
+            Wc, Wg = _matched_spaces((17, 23))
+            Fg = form(Wg, Wg, a)
+            Ag = assemble(Fg)
+            Ac = assemble(form(Wc, Wc, a))
+            @test _relerr(Ag, Ac) < _RTOL
+            _refills_without_search!(() -> assemble!(Ag, Fg), Ag, 5)
+            @test _relerr(Ag, Ac) < _RTOL
+        end
+
+        # Replay skips only the search: weights are still evaluated on every refill, so a
+        # live scalar changed between refills shows up in the replayed matrix.
+        @testset "replay: live coefficient in 1D" begin
+            β = Ref(1.0f0)
+            a(u, v) = inner₊ₓ(β * D₋ₓ(u), D₋ₓ(v))
+            Wc, Wg = _matched_spaces((65,))
+            Fg = form(Wg, Wg, a)
+            Ag = assemble(Fg)
+            Ac = assemble(form(Wc, Wc, (u, v) -> inner₊ₓ(D₋ₓ(u), D₋ₓ(v))))
+            β[] = 3.0f0
+            _refills_without_search!(() -> assemble!(Ag, Fg), Ag, 3)
+            @test _relerr(Ag, 3 .* Ac) < _RTOL
         end
     end
 

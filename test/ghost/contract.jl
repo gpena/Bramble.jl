@@ -16,7 +16,7 @@ import ForwardDiff
 using DifferentiationInterface: AutoForwardDiff
 import DifferentiationInterface as DI
 
-using ..TestUtils: WITH_3D_TESTS
+using ..TestUtils: WITH_3D_TESTS, thrown
 
 isdefined(Main, :GhostOracleND) ||
     Base.include(Main, joinpath(pkgdir(Bramble), "test", "ghost", "GhostOracleND.jl"))
@@ -117,12 +117,7 @@ end
     A_ref, _ = reference(C)
     @test a(u, v) ≈ dot(parent(v), A_ref * parent(u)) rtol = 1e-12
     for call in (() -> l(v), () -> evaluate!(zeros(ndofs(C)), l, v))
-        err = try
-            call()
-            nothing
-        catch e
-            e
-        end
+        err = thrown(call)
         @test err isa ArgumentError
         @test occursin("assemble(a, l)", sprint(showerror, err))
     end
@@ -145,12 +140,7 @@ end
     A, F = assemble(a, la)
     @test_throws DimensionMismatch assemble(a, lb)
     @test_throws DimensionMismatch assemble!(copy(A), copy(F), a, lb)
-    err = try
-        assemble(a, lb)
-        nothing
-    catch e
-        e
-    end
+    err = thrown(() -> assemble(a, lb))
     @test occursin("closures (E, d) are not equal", sprint(showerror, err))
     # the load on `Cb` alone is a different vector, so accepting the pair would be wrong
     @test norm(assemble(lb) - assemble(la)) > 1.0e-3 * norm(assemble(la))
@@ -236,12 +226,7 @@ end
         u -> (:xmin => ∂ₙ(u) => (x, t) -> sin(t), :xmax => u => 0.0))
     l = form(C, f_l)
     v = random_element(C, Xoshiro(4))
-    err = try
-        l(v)
-        nothing
-    catch e
-        e
-    end
+    err = thrown(() -> l(v))
     @test err isa ArgumentError
     @test occursin("semidiscretize", sprint(showerror, err))
     a = form(C, C, f_a)
@@ -318,12 +303,7 @@ end
     @test_throws DimensionMismatch l(vₕ)
     @test_throws DimensionMismatch evaluate!(zeros(ndofs(Wg)), l, vₕ)
     @test_throws ArgumentError l(parent(u))
-    msg = f -> try
-        f()
-        ""
-    catch e
-        sprint(showerror, e)
-    end
+    msg = f -> sprint(showerror, thrown(f))
     n = ndofs(Wg)
     @test occursin(
         "a linear form on a ghost space with $n degrees of freedom cannot " *

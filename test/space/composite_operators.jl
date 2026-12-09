@@ -8,7 +8,7 @@ import Bramble: diff₋ₓ, diff₋ᵧ, diff₋₂, diff₋ₕ, diff₊ₓ, diff
 using Bramble: components, ndofs, _grid_dims, _op_mesh
 using Bramble: diff₋ₓ, diff₋ᵧ, diff₋₂, diff₊ₓ, diff₊ᵧ, diff₊₂, diff₋ₕ
 import Bramble: εₕ, εₕ!, Δₕ!
-using ..TestUtils: alloc_test, @test_allocs, TEST_DIMS, WITH_3D_TESTS
+using ..TestUtils: alloc_test, @test_allocs, TEST_DIMS, WITH_3D_TESTS, thrown
 
 # Operators on composite grid functions.
 #
@@ -127,12 +127,7 @@ using ..TestUtils: alloc_test, @test_allocs, TEST_DIMS, WITH_3D_TESTS
     @testset "Value-count refusal" begin
         Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 2.0)), (9, 7), (false, false))
         W = gridspace(Ωₕ)
-        e = try
-            Rₕ!(element(W × W), x -> x[1])
-            nothing
-        catch err
-            err
-        end
+        e = thrown(() -> Rₕ!(element(W × W), x -> x[1]))
         @test e isa DimensionMismatch
         @test e.msg == "the function returned 1 value(s) for 2 components; " *
                        "give one value per leaf"

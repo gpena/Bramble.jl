@@ -27,22 +27,11 @@ using LinearAlgebra: Diagonal, dot, eigvals, norm
 using SparseArrays: SparseMatrixCSC, nnz, sparse
 using Random: Xoshiro
 
-using ..TestUtils: WITH_SLOW_TESTS, WITH_3D_TESTS, _Const, _x1, _x2, _x1_times_x2
+using ..TestUtils: WITH_SLOW_TESTS, WITH_3D_TESTS, _Const, _x1, _x2, _x1_times_x2, refuses
 
 isdefined(Main, :GhostOracleND) ||
     Base.include(Main, joinpath(pkgdir(Bramble), "test", "ghost", "GhostOracleND.jl"))
 const O = Main.GhostOracleND
-
-# Refused with an `ArgumentError` whose message holds `needle`: the message pins which
-# refusal fired.
-function refuses(f, needle)
-    try
-        f()
-    catch e
-        return e isa ArgumentError && occursin(needle, sprint(showerror, e))
-    end
-    return false
-end
 
 close(a, b; rtol = 1.0e-12) = norm(a - b) <= rtol * max(norm(b), 1)
 

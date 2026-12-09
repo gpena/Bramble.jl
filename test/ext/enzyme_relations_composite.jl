@@ -25,13 +25,10 @@ using ..TestUtils: _have, ghost_mesh, TEST_FILE
 const RUN_ENZYME = _have(:Enzyme) && TEST_FILE == "ext/enzyme_relations_composite.jl"
 RUN_ENZYME && @eval using Enzyme
 
+include(joinpath(@__DIR__, "enzyme_relations_helpers.jl"))
+
 const TOL = 1e-8
 const X0 = [1.3]
-
-_relerr(g, ref) = maximum(abs, g .- ref) / maximum(abs, ref)
-
-_auto(mode) = DI.AutoEnzyme(; mode = Enzyme.set_runtime_activity(mode),
-    function_annotation = Enzyme.Const)
 
 # `f`'s gradient by Enzyme in `mode`, relative to ForwardDiff's.
 function _enzyme_vs_forwarddiff(f, mode)
@@ -56,12 +53,6 @@ function _composite_loss(W, what::Symbol)
     end
     return f
 end
-
-_kt(i, j, λ) = [λ * (i == d) * (j == e) + 0.5 * ((i == j) * (d == e) + (i == e) * (j == d))
-                for d in 1:2, e in 1:2]
-_trac(u, i, λ) = ∂ₙ(u(1); K = _kt(i, 1, λ)) + ∂ₙ(u(2); K = _kt(i, 2, λ))
-_clamped(F, u) = (F => u(1) => 0.0, F => u(2) => 0.0, F => ∂ₙₙ(u(1)) => 0.0,
-    F => ∂ₙₙ(u(2)) => 0.0)
 
 # The loss of tractions on `:xmin` alone, `λ = p[1]` in their `K`, the other facets
 # clamped: no corner is one-sided.

@@ -9,6 +9,7 @@ using Bramble: norminf, spacings
 import Bramble: diff₋ₓ, diff₊ₓ, D₊ₓ, ∇₊ₕ, M₊ₓ, M₊ᵧ
 using SparseArrays
 using ForwardDiff
+using ..TestUtils: alloc_test, with_mesh_seed
 using ..TestUtils.KroneckerOracle: kronecker_operator_matrix
 using Polyester: @batch
 using Bramble: CpuSerial, CpuThreaded, CpuPolyester
@@ -33,9 +34,6 @@ using Bramble: hₘᵢₙ, diff₋ₓ, diff₊ₓ, half_spacings, cell_measures
 const F32_BACKEND = backend(;
     vector_type = Vector{Float32}, matrix_type = SparseMatrixCSC{Float32, Int}
 )
-
-# Bytes the second of two calls allocates, behind a function barrier.
-storage_allocs(f::F, args...) where {F} = (f(args...); @allocated f(args...))
 
 @testset "Element type preservation" begin
     @testset "Meshes & spaces" begin
@@ -218,7 +216,7 @@ storage_allocs(f::F, args...) where {F} = (f(args...); @allocated f(args...))
             Float32))
             @test eltype(parent(@inferred(element(V)))) === T
             @test eltype(parent(@inferred(element(V, 0.0f0)))) === T
-            @test storage_allocs(element, V) == storage_allocs(element, V, T)
+            @test alloc_test(element, V) == alloc_test(element, V, T)
         end
 
         # A scalar space stores as its backend does, and a composite of it agrees, even when
@@ -245,12 +243,9 @@ storage_allocs(f::F, args...) where {F} = (f(args...); @allocated f(args...))
     # backend built with `Dual` storage does. A float domain keeps the backend it was given.
     @testset "Dual coordinates, policy-only backend" begin
         function _dual_mesh(b, be, u, d)
-            Bramble._seed_mesh1d_rng!(1234)
             Ω = d == 1 ? domain(interval(0.0, b)) :
                 domain(interval(0.0, b) × interval(0.0, 1.0))
-            M = mesh(Ω, ntuple(_ -> 9, d), u; backend = be)
-            Bramble._unseed_mesh1d_rng!()
-            return M
+            return with_mesh_seed(() -> mesh(Ω, ntuple(_ -> 9, d), u; backend = be), 1234)
         end
         function _dual_value(b, be, u, d)
             W = gridspace(_dual_mesh(b, be, u, d))

@@ -9,7 +9,7 @@ using SparseArrays: getcolptr
 using Bramble: Serial, Parallel, CpuPolyester, backend, assemble_parallel!,
                allocate_system_matrix, D₋ₓ, D₊ᵧ, πₕ, inner₊ₓ, CompositeGridSpace, Dcₓ,
                polygon, polygon_spaces, matrix_free_operator
-using ..TestUtils: WITH_SLOW_TESTS, _fillnz!, alloc_test
+using ..TestUtils: WITH_SLOW_TESTS, FIG1, _fillnz!, alloc_test
 
 # The threaded refill replays the form's recording: `assemble!` on a
 # `Parallel()` form and `assemble_parallel!` from any policy write through the recorded
@@ -408,12 +408,10 @@ const _ALL_FORMS = WITH_SLOW_TESTS ? ((("scalar", _scalar, 1), ("pair", _pair, 1
     # are the serial ones bit for bit. A band that walked its whole slab would write
     # entries `A_pad` does not store.
     @testset "polygon walk cut in bands (#884)" begin
-        fig1 = [(0.0, 2.0), (2.0, 0.0), (4.0, 0.0), (6.0, 2.0), (6.0, 3.0), (4.0, 3.0),
-            (4.0, 5.0), (2.0, 5.0), (0.0, 3.0)]
         f = (u, v) -> innerₕ(-1.0 * Δₕ(u), v) + innerₕ(0.5 * Dcₓ(u), v)
         (w0, P0, A0, B0, z0), (w1, P1, A1, B1, z1) = map((Serial(), Parallel())) do pol
             Random.seed!(2)
-            Ω = mesh(domain(interval(0.0, 6.0) × interval(0.0, 5.0), :P => polygon(fig1)),
+            Ω = mesh(domain(interval(0.0, 6.0) × interval(0.0, 5.0), :P => polygon(FIG1)),
                 (24, 22), (false, false); backend = backend(policy = pol))
             U, V = polygon_spaces(Ω, :P, x -> 1 + x[1] * x[2])
             a = form(U, V, f)
@@ -468,12 +466,10 @@ const _ALL_FORMS = WITH_SLOW_TESTS ? ((("scalar", _scalar, 1), ("pair", _pair, 1
         if Threads.nthreads() < 2
             @test_skip "needs 2 threads"
         else
-            fig1 = [(0.0, 2.0), (2.0, 0.0), (4.0, 0.0), (6.0, 2.0), (6.0, 3.0), (4.0, 3.0),
-                (4.0, 5.0), (2.0, 5.0), (0.0, 3.0)]
             f = (u, v) -> innerₕ(-1.0 * Δₕ(u) + 0.5 * Dcₓ(u), v)
             a0, a1 = map((Serial(), Parallel())) do pol
                 Random.seed!(2)
-                d = domain(interval(0.0, 6.0) × interval(0.0, 5.0), :P => polygon(fig1))
+                d = domain(interval(0.0, 6.0) × interval(0.0, 5.0), :P => polygon(FIG1))
                 Ω = mesh(d, (24, 22), (false, false); backend = backend(policy = pol))
                 U, V = polygon_spaces(Ω, :P, x -> 1 + x[1])
                 return form(U, V, f)

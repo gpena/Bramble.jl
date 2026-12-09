@@ -16,7 +16,7 @@ using Bramble
 import Bramble
 using LinearAlgebra: dot
 
-using ..TestUtils: WITH_3D_TESTS, seeded_mesh
+using ..TestUtils: WITH_3D_TESTS, refusal_message, seeded_mesh
 
 const SENTINEL = 1.0e300
 const FACETS = (:xmin, :xmax, :ymin, :ymax, :zmin, :zmax)
@@ -152,12 +152,7 @@ end
         u = element(C)
         u .= A \ F
         @test_throws ArgumentError Bramble.reaction(a, l, u; marker = :xmin)
-        msg = try
-            Bramble.reaction(a, l, u; marker = :xmin)
-            ""
-        catch e
-            sprint(showerror, e)
-        end
+        msg = refusal_message(() -> Bramble.reaction(a, l, u; marker = :xmin))
         @test occursin("gridspace", msg) && occursin("lift", msg)
     end
 end

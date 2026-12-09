@@ -40,13 +40,10 @@ using ..TestUtils: _have, ghost_mesh, TEST_FILE
 const RUN_ENZYME = _have(:Enzyme) && TEST_FILE == "ext/enzyme_relations.jl"
 RUN_ENZYME && @eval using Enzyme
 
+include(joinpath(@__DIR__, "enzyme_relations_helpers.jl"))
+
 const TOL = 1e-8
 const X0 = [1.3]
-
-_relerr(g, ref) = maximum(abs, g .- ref) / maximum(abs, ref)
-
-_auto(mode) = DI.AutoEnzyme(; mode = Enzyme.set_runtime_activity(mode),
-    function_annotation = Enzyme.Const)
 
 # The loss of `build_ghost_param` (test/space/ad_coverage.jl): relation data `g` (`:data`)
 # or a Robin coefficient `β` (`:robin`) the parameter, on the space `W`. `datum` maps `g`

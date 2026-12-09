@@ -7,7 +7,7 @@ using Random
 using Bramble: CpuSerial, CpuThreaded, backend, assemble_add!, assemble_parallel!,
                allocate_system_matrix, restrict_to, D₋ₓ, set_points!, _marker_stamp,
                _pattern_stamp
-using ..TestUtils: _fillnz!
+using ..TestUtils: refill_nonzeros!
 
 # A refill after `markers!` never replays stale positions (gpena/Bramble.jl#465). A
 # restricted term's walk reads the mesh markers, so the `nzval` positions a recording holds
@@ -60,7 +60,7 @@ end
 function _refill!(A, a, entry)
     entry === :assemble! && return assemble!(A, a)
     entry === :assemble_parallel! && return assemble_parallel!(A, a)
-    _fillnz!(A, 0.0)
+    refill_nonzeros!(A, 0.0)
     return assemble_add!(A, a)
 end
 
@@ -84,7 +84,7 @@ function _shrink_then_grow(Ω)
     assemble!(A, a)
     _remark!(Ω, :shrink)
     fresh = assemble(form(W, W, _term))
-    _fillnz!(A, NaN)
+    refill_nonzeros!(A, NaN)
     assemble!(A, a)
     @test isapprox(A, fresh; rtol = 1e-12)
     _remark!(Ω, :grow)
@@ -106,7 +106,7 @@ end
             @test _pattern_stamp(W, W) > stamp
             fresh = assemble(form(W, W, case === :scalar ? _term : _two))
             @test fresh != before
-            _fillnz!(A, NaN)
+            refill_nonzeros!(A, NaN)
             _refill!(A, a, entry)
             @test isapprox(A, fresh; rtol = 1e-12)
             @test a.cache.stamp == _pattern_stamp(W, W)

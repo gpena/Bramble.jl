@@ -12,7 +12,7 @@ using DifferentiationInterface: AutoForwardDiff
 import DifferentiationInterface as DI
 using ForwardDiff
 using Polyester
-using ..TestUtils: WITH_3D_TESTS, _graded_mesh
+using ..TestUtils: WITH_3D_TESTS, _graded_mesh, kron_stale
 
 # `is_separable`/`kronecker_operator`: a bilinear form whose
 # resolved AST is a sum of `innerₕ(u, v)`/`inner₊(∇ₕ(u), ∇ₕ(v))`-shaped terms over a
@@ -35,18 +35,6 @@ _kron_call!(y, a, x) = (mul!(y, kronecker_operator(a), x); nothing)
 
 # The method instances `ci` invokes, as strings.
 _kron_invokes(ci) = [string(s.args[1]) for s in ci.code if s isa Expr && s.head === :invoke]
-
-# Whether `f()` throws an `ArgumentError` whose message contains `needle`: the stale-operator
-# error by default (gpena/Bramble.jl#442), or a stale space's with its remedy as `needle`.
-function _kron_stale(f, needle = "KroneckerLinearOperator's factors")
-    try
-        f()
-        return false
-    catch e
-        msg = sprint(showerror, e)
-        return e isa ArgumentError && occursin("change_points!", msg) && occursin(needle, msg)
-    end
-end
 
 @testset "Kronecker" begin
     @testset "is_separable" begin
@@ -671,7 +659,6 @@ end
     # The same operator works before the mutation; one rebuilt after it matches `assemble`.
     # Hand-made terms have no mesh, so nothing makes them stale.
     @testset "Kronecker: stale after a mesh move" begin
-        stale = _kron_stale
         Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (9, 7), (false, false))
         Wₕ = gridspace(Ωₕ)
         a = form(Wₕ, Wₕ, (u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
@@ -681,24 +668,24 @@ end
         KB = kronecker_operator(b)
         x = rand(MersenneTwister(KRON_SEED), size(K, 2))
         xb = rand(MersenneTwister(KRON_SEED + 1), size(KB, 2))
-        @test !stale(() -> K * x) && !stale(() -> K[1, 1]) && !stale(() -> SparseMatrixCSC(K))
-        @test !stale(() -> KB * xb) && !stale(() -> KB[1, 1])
+        @test !kron_stale(() -> K * x) && !kron_stale(() -> K[1, 1]) && !kron_stale(() -> SparseMatrixCSC(K))
+        @test !kron_stale(() -> KB * xb) && !kron_stale(() -> KB[1, 1])
 
         Bramble.change_points!(Ωₕ,
             (range(0.0, 1.0; length = 9) .^ 2, range(0.0, 1.0; length = 7) .^ 2))
         y0 = rand(MersenneTwister(KRON_SEED + 2), size(K, 1))
         y = copy(y0)
-        @test stale(() -> mul!(y, K, x))
-        @test stale(() -> mul!(y, K, x, 0.5, 1.0))
+        @test kron_stale(() -> mul!(y, K, x))
+        @test kron_stale(() -> mul!(y, K, x, 0.5, 1.0))
         @test y == y0
-        @test stale(() -> K[1, 1])
-        @test stale(() -> SparseMatrixCSC(K))
+        @test kron_stale(() -> K[1, 1])
+        @test kron_stale(() -> SparseMatrixCSC(K))
         yb0 = rand(MersenneTwister(KRON_SEED + 3), size(KB, 1))
         yb = copy(yb0)
-        @test stale(() -> mul!(yb, KB, xb, 0.5, 1.0))
+        @test kron_stale(() -> mul!(yb, KB, xb, 0.5, 1.0))
         @test yb == yb0
-        @test stale(() -> KB[1, 1])
-        @test stale(() -> SparseMatrixCSC(KB))
+        @test kron_stale(() -> KB[1, 1])
+        @test kron_stale(() -> SparseMatrixCSC(KB))
 
         W2 = gridspace(Ωₕ)
         a2 = form(W2, W2, (u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
@@ -710,7 +697,7 @@ end
         t = K.terms[1]
         Kh = KroneckerLinearOperator{Float64, 2, Tuple{typeof(t)}}((t,), K.dims, K.n)
         @test Kh.mesh === nothing
-        @test !stale(() -> Kh * x) && !stale(() -> Kh[1, 1])
+        @test !kron_stale(() -> Kh * x) && !kron_stale(() -> Kh[1, 1])
     end
 
     # A refinement changes the sizes too: vectors and indices sized for the refined mesh
@@ -736,14 +723,14 @@ end
         x, y = rand(MersenneTwister(KRON_SEED), n), fill(NaN, n)
         xb, yb = rand(MersenneTwister(KRON_SEED + 1), nb), fill(NaN, nb)
         for (A, u, v, m) in ((K, x, y, n), (KB, xb, yb, nb))
-            @test _kron_stale(() -> mul!(v, A, u))
-            @test _kron_stale(() -> mul!(v, A, u, 0.5, 1.0))
+            @test kron_stale(() -> mul!(v, A, u))
+            @test kron_stale(() -> mul!(v, A, u, 0.5, 1.0))
             @test all(isnan, v)
             # `LinearAlgebra`'s `*` checks sizes before our `mul!` runs: it throws, but
             # names the size mismatch (no `*` method of ours, see `kronecker_apply.jl`).
             @test_throws DimensionMismatch A * u
-            @test _kron_stale(() -> A[m, m])
-            @test !_kron_stale(() -> txt(A))
+            @test kron_stale(() -> A[m, m])
+            @test !kron_stale(() -> txt(A))
             @test startswith(txt(A), summary(A)) && occursin("stale", txt(A))
         end
     end
@@ -763,9 +750,9 @@ end
             @test is_separable(a) && is_separable(b)
             mutate!(Ωₕ)
             for f in (a, b)
-                @test _kron_stale(() -> assemble(f), space_error)
-                @test _kron_stale(() -> kronecker_operator(f), space_error)
-                @test _kron_stale(() -> is_separable(f), space_error)
+                @test kron_stale(() -> assemble(f), space_error)
+                @test kron_stale(() -> kronecker_operator(f), space_error)
+                @test kron_stale(() -> is_separable(f), space_error)
             end
         end
     end

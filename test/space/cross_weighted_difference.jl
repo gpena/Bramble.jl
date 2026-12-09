@@ -4,11 +4,9 @@ using Test
 using Bramble
 using Bramble: D̽ₕ
 using Bramble: Dcₓ, D̽ᵧ, D̽₂, D̽ₓ, D₋ₓ, VectorElement
-using Random
 using Bramble: components
 using Bramble: div̽ₕ, div̽ₕ!, curl̽ₕ, curl̽ₕ!, ε̽ₕ, ε̽ₕ!, ∇̽ₕ!
-using ..TestUtils: alloc_test, WITH_3D_TESTS, TEST_DIMS
-using ..SpaceDifferenceTests: test_operator_matrix_equivalence
+using ..TestUtils: alloc_test, WITH_3D_TESTS, TEST_DIMS, seeded_mesh, test_operator_matrix_equivalence
 
 # The cross-weighted centered difference.
 #
@@ -24,7 +22,7 @@ using ..SpaceDifferenceTests: test_operator_matrix_equivalence
 # 2x_i(h_i + h_{i+1}) over h_i + h_{i+1}. Dc does not do this unless the grid is uniform,
 # which is the whole difference between the two operators.
 
-# The operators as matrices, for `test_operator_matrix_equivalence` (test/space/difference.jl).
+# The operators as matrices, for `test_operator_matrix_equivalence` (test/TestUtils.jl).
 cross_weighted_ops(::Val{1}) = (D̽ₓ,)
 cross_weighted_ops(::Val{2}) = (D̽ₓ, D̽ᵧ)
 cross_weighted_ops(::Val{3}) = (D̽ₓ, D̽ᵧ, D̽₂)
@@ -33,8 +31,7 @@ cross_weighted_ops(::Val{3}) = (D̽ₓ, D̽ᵧ, D̽₂)
     @testset "Definition match" begin
         for (lbl, unif) in (("uniform", true), ("random", false))
             @testset "$lbl" begin
-                Random.seed!(20260830)
-                Ωₕ = mesh(domain(interval(0.0, 1.0)), 11, unif)
+                Ωₕ = seeded_mesh((11,); seed = 20260830, uniform = unif)
                 Wₕ = gridspace(Ωₕ)
                 n = npoints(Ωₕ)
                 uₕ = Rₕ(Wₕ, x -> x^2 + sin(x))
@@ -60,8 +57,7 @@ cross_weighted_ops(::Val{3}) = (D̽ₓ, D̽ᵧ, D̽₂)
         # gpena/Bramble.jl#183: D̽ₕ used to truncate both ends to zero; it now falls back
         # to the one-sided difference the near side still defines, so nothing here is
         # zero for a function with no flat point.
-        Random.seed!(20260830)
-        Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (6, 7), (true, false))
+        Ωₕ = seeded_mesh((6, 7); seed = 20260830, uniform = (true, false))
         Wₕ = gridspace(Ωₕ)
         n = npoints(Ωₕ, Tuple)
         uₕ = Rₕ(Wₕ, x -> exp(x[1]) * (x[2] + 1))
@@ -92,8 +88,7 @@ cross_weighted_ops(::Val{3}) = (D̽ₓ, D̽ᵧ, D̽₂)
         @test dh[2:(n - 1)] ≈ dc[2:(n - 1)]
         @test !(dh[1] ≈ dc[1]) && !(dh[n] ≈ dc[n])
 
-        Random.seed!(20260830)
-        Ωr = mesh(domain(interval(0.0, 1.0)), 21, false)
+        Ωr = seeded_mesh((21,); seed = 20260830)
         ur = Rₕ(gridspace(Ωr), x -> sin(3x))
         @test !isapprox(parent(D̽ₓ(ur)), parent(Dcₓ(ur)))
     end
@@ -103,8 +98,7 @@ cross_weighted_ops(::Val{3}) = (D̽ₓ, D̽ᵧ, D̽₂)
         # below. Dc reproduces affine functions on any grid; this reproduces quadratics.
         for (lbl, unif) in (("uniform", true), ("random", false))
             @testset "$lbl" begin
-                Random.seed!(20260830)
-                Ωₕ = mesh(domain(interval(0.0, 1.0)), 15, unif)
+                Ωₕ = seeded_mesh((15,); seed = 20260830, uniform = unif)
                 Wₕ = gridspace(Ωₕ)
                 n = npoints(Ωₕ)
                 x = points(Ωₕ)
@@ -127,10 +121,7 @@ cross_weighted_ops(::Val{3}) = (D̽ₓ, D̽ᵧ, D̽₂)
 
         # every direction, in three dimensions (runs in `slow`, nightly, not in `unit`: #650)
         if WITH_3D_TESTS
-            Random.seed!(20260830)
-            Ω3 = mesh(
-                domain(box((0.0, 0.0, 0.0), (1.0, 1.0, 1.0))), (5, 6, 4), (false, false, false)
-            )
+            Ω3 = seeded_mesh((5, 6, 4); seed = 20260830)
             W3 = gridspace(Ω3)
             n3 = npoints(Ω3, Tuple)
             for (d, op) in ((1, D̽ₓ), (2, D̽ᵧ), (3, D̽₂))
@@ -146,8 +137,7 @@ cross_weighted_ops(::Val{3}) = (D̽ₓ, D̽ᵧ, D̽₂)
     end
 
     @testset "Directional family" begin
-        Random.seed!(20260830)
-        Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (5, 6), (true, false))
+        Ωₕ = seeded_mesh((5, 6); seed = 20260830, uniform = (true, false))
         Wₕ = gridspace(Ωₕ)
         Vₕ = gridspace(Ωₕ, Val(2))
 
@@ -206,10 +196,7 @@ end
 # contractions of the co-located D̽ differences, so every identity below is checked against
 # the coordinate operators themselves, on meshes non-uniform in every direction.
 function _cw_setup(D)
-    Random.seed!(349)
-    dom = D == 2 ? domain(interval(0.0, 1.0) × interval(0.0, 2.0)) :
-          domain(box((0.0, 0.0, 0.0), (1.0, 1.0, 1.0)))
-    Ωₕ = mesh(dom, (9, 8, 7)[1:D], ntuple(_ -> false, D))
+    Ωₕ = seeded_mesh((9, 8, 7)[1:D]; seed = 349, lengths = D == 2 ? (1, 2) : (1, 1, 1))
     Wₕ = gridspace(Ωₕ)
     fs = D == 2 ? (x -> x[1]^2 * x[2], x -> 100 * sin(x[1] + x[2])) :
          (x -> x[1] * x[2], x -> 100 * (x[3]^2 + x[1]), x -> 10000 * sin(x[2]) * x[3])

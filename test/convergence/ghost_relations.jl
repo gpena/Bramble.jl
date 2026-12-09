@@ -19,27 +19,19 @@ module ConvergenceGhostRelationsTests
 using Test
 using Bramble
 import Bramble
-using LinearAlgebra: Diagonal, dot, norm
+using LinearAlgebra: Diagonal, dot
 using SparseArrays: sparse, spzeros
-using ..TestUtils: _order_header, _order_row
+using ..TestUtils: _order_header, _order_row, load_oracle, loglog_slope, relerr
 
-isdefined(Main, :GhostOracle1D) ||
-    Base.include(Main, joinpath(pkgdir(Bramble), "test", "ghost", "GhostOracle1D.jl"))
-isdefined(Main, :GhostOracleND) ||
-    Base.include(Main, joinpath(pkgdir(Bramble), "test", "ghost", "GhostOracleND.jl"))
-isdefined(Main, :GhostCorners) ||
-    Base.include(Main, joinpath(pkgdir(Bramble), "test", "ghost", "GhostCorners.jl"))
-const O1 = Main.GhostOracle1D
-const ON = Main.GhostOracleND
-const OC = Main.GhostCorners
+const O1 = load_oracle(:GhostOracle1D)
+const ON = load_oracle(:GhostOracleND)
+const OC = load_oracle(:GhostCorners)
 
 const FACETS = ON.FACETS
 const β = ON.DEFAULT_β
 const k² = 4.0                      # the Helmholtz term −k²u
 const MIN_ORDER = 1.8
 const AGREE = 1e-8                  # library against oracle, relative
-
-relerr(a, b) = norm(a - b) / max(norm(b), eps())
 
 #------------------------------------------------------------------------------------------#
 # Geometry and the discrete H¹ error, from the mesh's points alone
@@ -79,12 +71,6 @@ function h1_error(xs, e)
         total += sum(w .* abs2.(diff(E; dims = d)))
     end
     return sqrt(total)
-end
-
-function lsq_order(hs, errs)
-    X, Y = log.(hs), log.(errs)
-    X̄, Ȳ = sum(X) / length(X), sum(Y) / length(Y)
-    return sum((X .- X̄) .* (Y .- Ȳ)) / sum(abs2, X .- X̄)
 end
 
 #------------------------------------------------------------------------------------------#
@@ -293,7 +279,7 @@ header(title) = _order_header("Ghost relations, $title: discrete H¹ error",
     ("dim", "case", "mesh", "route"), WIDTHS)
 
 function report(cells, hs, errs)
-    r = lsq_order(hs, errs)
+    r = loglog_slope(hs, errs)
     _order_row(cells, r, errs, WIDTHS; gate = MIN_ORDER)
     return r
 end
@@ -311,7 +297,7 @@ const KINDS = (:graded, :random, :uniform)
         header("two levels")
         @test report(("1D", :neumann, :random, :relation), hs, errs) > MIN_ORDER
         Ωₕ = make_mesh(1, :random, 0)
-        @test relerr(library_solution(:neumann, Ωₕ, 1), oracle_solution(:neumann, Ωₕ, 1)) <=
+        @test relerr(library_solution(:neumann, Ωₕ, 1), oracle_solution(:neumann, Ωₕ, 1); floor = eps()) <=
               AGREE
     end
 
@@ -319,7 +305,7 @@ const KINDS = (:graded, :random, :uniform)
         hs, errs = observed(:mixed, 2, :graded, 1:2)
         @test report(("2D", :mixed, :graded, :relation), hs, errs) > MIN_ORDER
         Ωₕ = make_mesh(2, :graded, 0)
-        @test relerr(library_solution(:mixed, Ωₕ, 2), oracle_solution(:mixed, Ωₕ, 2)) <=
+        @test relerr(library_solution(:mixed, Ωₕ, 2), oracle_solution(:mixed, Ωₕ, 2); floor = eps()) <=
               AGREE
     end
 
@@ -340,7 +326,7 @@ const KINDS = (:graded, :random, :uniform)
             Ωₕ = make_mesh(D, :random, 1)
             u0 = oracle_solution(case, Ωₕ, D)
             for route in (case === :dirichlet ? (:relation, :keyword) : (:relation,))
-                @test relerr(library_solution(case, Ωₕ, D; route), u0) <= AGREE
+                @test relerr(library_solution(case, Ωₕ, D; route), u0; floor = eps()) <= AGREE
             end
         end
     end
@@ -362,7 +348,7 @@ const KINDS = (:graded, :random, :uniform)
             Ωₕ = make_mesh(3, :random, 0)
             u0 = oracle_solution(case, Ωₕ, 3)
             for route in (case === :dirichlet ? (:relation, :keyword) : (:relation,))
-                @test relerr(library_solution(case, Ωₕ, 3; route), u0) <= AGREE
+                @test relerr(library_solution(case, Ωₕ, 3; route), u0; floor = eps()) <= AGREE
             end
         end
     end
@@ -375,7 +361,7 @@ const KINDS = (:graded, :random, :uniform)
         end
         Ωₕ = OC.make_mesh(:random, 0)
         u0 = OC.solve(:aniso_robin, Ωₕ; closure = :facet_onesided)
-        @test relerr(conormal_solution(Ωₕ), u0) <= AGREE
+        @test relerr(conormal_solution(Ωₕ), u0; floor = eps()) <= AGREE
     end
 end
 

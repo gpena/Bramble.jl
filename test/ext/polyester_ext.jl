@@ -5,6 +5,12 @@
 #
 #   julia --project=test -e 'using Bramble, Test; include("test/TestUtils.jl");
 #     include("test/ext/polyester_ext.jl")'
+# test/runtests.jl includes test/ext/SolverContracts.jl first, but the grids group includes
+# this file without it.
+if !isdefined(Main, :ExtSolverContracts)
+    include(joinpath(@__DIR__, "SolverContracts.jl"))
+end
+
 module TestPolyesterExt
 
 using Test
@@ -18,6 +24,7 @@ using SparseArrays
 using SparseArrays: getcolptr
 using LinearAlgebra: issymmetric, mul!, ldiv!
 using Random
+using ..ExtSolverContracts: poisson_forms
 using ..TestUtils: alloc_test, _BROADCAST_SIZES, _check_untouched_ends, _broadcast_space, _check_broadcast_equal,
                    _check_stencils,
                    _fillnz!, _grid, _grid_sample, _mg_jitter_mesh, _mg_spd, _mg_transfer_meshes, _reset_seen!,
@@ -37,15 +44,9 @@ function _poisson_pair(dim::Val{D}, n::Integer; source = _sine_source(dim)) wher
     Ωs = _grid(dim, Ωd, n; backend = backend(policy = Serial()))
     Wp, Wb, Ws = gridspace(Ωp), gridspace(Ωb), gridspace(Ωs)
 
-    build = (W) -> begin
-        fₕ = Rₕ(W, source)
-        a = form(W, W, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
-        l = form(W, v -> innerₕ(fₕ, v))
-        return a, l
-    end
-    ap, lp = build(Wp)
-    ab, lb = build(Wb)
-    as, ls = build(Ws)
+    ap, lp = poisson_forms(Wp, source)
+    ab, lb = poisson_forms(Wb, source)
+    as, ls = poisson_forms(Ws, source)
     return (; Wp = Wp, Wb = Wb, Ws = Ws, ap = ap, lp = lp, ab = ab, lb = lb, as = as, ls = ls)
 end
 
@@ -73,19 +74,11 @@ using Random: Xoshiro, randn
 using SparseArrays: nonzeros, spdiagm
 using ForwardDiff: ForwardDiff
 
+using ..TestUtils: _mg_jitter_mesh
+
 function _pa_jitter(n, policy; seed = 4321)
-    rng = Xoshiro(seed)
-    X = interval(0.0, 1.0) × interval(0.0, 1.0)
-    Ω = mesh(domain(X, :dir => boundary_symbols(X)), (n, n), (true, true);
-        backend = backend(policy = policy))
-    h = 1 / (n - 1)
-    function pts()
-        x = collect(range(0.0, 1.0; length = n)) .+ 0.3h .* (2 .* rand(rng, n) .- 1)
-        x[1], x[end] = 0.0, 1.0
-        return sort!(x)
-    end
-    change_points!(Ω, (pts(), pts()))
-    return Ω
+    _mg_jitter_mesh(2, n; bk = backend(policy = policy), seed,
+        markers = X -> (:dir => boundary_symbols(X),))
 end
 _pa_space(n, policy) = gridspace(_pa_jitter(n, policy))
 _pa_leaf(n, policy) = gridspace(_pa_jitter(n, policy; seed = n))
@@ -469,6 +462,9 @@ function _pa_paths_src()
     return src[start:stop]
 end
 
+# The child process loads the shared test helpers the block above imports.
+const _PA_TESTUTILS = repr(joinpath(@__DIR__, "..", "TestUtils.jl"))
+
 # The two grids: the warm bytes of every path must be the same on both.
 const _PA_SMALL = 17
 const _PA_LARGE = 129
@@ -483,6 +479,7 @@ const _PA_LARGE = 129
 function _pa_threads_hits()
     code = """
     using Bramble, Polyester
+    include($(_PA_TESTUTILS))
     const HITS = Ref(0)
     @eval Bramble @noinline function _mf_run_bands!(::CpuThreaded, s, a, plan, nbands::Int,
             walk = nothing)
@@ -1363,62 +1360,211 @@ end
 # throwing. Each hook must have run on `BigFloat` data, and every result equal the serial one
 # on the same jittered mesh. `_BfWrapped` is a user's array type whose field names `Vector`:
 # it splits, but cannot be rebuilt around the `PtrArray` a task receives.
+# BEGIN _bf workload
+using Bramble: CpuPolyester, CpuSerial, D₋ᵧ
+using Random: Random
+using SparseArrays: nonzeros
+
 struct _BfWrapped{T} <: AbstractVector{T}
     data::Vector{T}
 end
 Base.size(w::_BfWrapped) = size(w.data)
 Base.getindex(w::_BfWrapped, i::Int) = w.data[i]
 
+function _bf_space(n, policy; seed = 4370)
+    Random.seed!(seed)
+    return gridspace(mesh(domain(interval(0.0, 1.0) × interval(0.0, 2.0)), n, (false, false);
+        backend = backend(policy = policy)))
+end
+
+# Every split hook on `BigFloat` data, under `policy`. Returns the results, and whether the
+# scalar matrix-free operator fused while the vector one stayed per unit.
+function _bf_workload(policy)
+    W = _bf_space((9, 11), policy)
+    g = Rₕ(W, x -> big(x[1] + 1))
+    c = _BfWrapped(collect(range(1.0, 2.0; length = ndofs(W))))
+    bilinear = (form(W, W, (u, v) -> big"2.0" * inner₊(∇ₕ(u), ∇ₕ(v)) + innerₕ(u, v)),
+        form(W, W, (u, v) -> inner₊(g * ∇ₕ(u), ∇ₕ(v))),
+        form(W, W, (u, v) -> inner₊(c * ∇ₕ(u), ∇ₕ(v))))
+    r = Any[]
+    for a in bilinear
+        A = assemble(a)
+        for _ in 1:2
+            fill!(nonzeros(A), 0)
+            assemble!(A, a)
+        end
+        push!(r, A)
+    end
+    op = matrix_free_operator(bilinear[1])
+    push!(r, op * big.(range(-1.0, 2.0; length = size(op, 2))))
+    V = _bf_space((9, 33), policy; seed = 1) × _bf_space((13, 3), policy; seed = 2)
+    opv = matrix_free_operator(form(V, V,
+        (u, v) -> big"2.0" * inner₊(∇ₕ(u(1)), ∇ₕ(v(1))) + innerₕ(u(2), v(2))))
+    push!(r, opv * big.(range(-1.0, 2.0; length = size(opv, 2))))
+    f = Rₕ(W, x -> big(x[1]))
+    for l in (form(W, v -> innerₕ(x -> big(x[1] + x[2]), v)), form(W, v -> innerₕ(f, v)),
+        form(W, v -> big"2.0" * innerₕ(x -> x[1], v)))
+        push!(r, assemble(l))
+    end
+    # A last axis of three points is too short to band, so these two reach the colour hooks.
+    S = _bf_space((9, 3), policy)
+    fs = Rₕ(S, x -> big(x[1] + x[2]))
+    push!(r, assemble(form(S, S, (u, v) -> big"2.0" * inner₊(∇ₕ(u), ∇ₕ(v)) + innerₕ(u, v))))
+    push!(r, assemble(form(S, v -> big"2.0" * innerₕ(fs, D₋ᵧ(v)))))
+    return r, (op.plan !== nothing, opv.plan === nothing)
+end
+# END _bf workload
+
+# The block above as text, for the child process.
+function _bf_workload_src()
+    src = read(@__FILE__, String)
+    start = last(findfirst("# BEGIN _bf workload\n", src)) + 1
+    stop = first(findfirst("# END _bf workload", src)) - 1
+    return src[start:stop]
+end
+
+const _BF_HOOKS = (:_batch_bilinear_band_replay!, :_batch_bilinear_colour_replay!,
+    :_batch_mf_bands!, :_batch_linear_colour_sweep!, :_batch_linear_band_sweep!)
+
+# How many times each of the five batch hooks is called on `BigFloat` data, counted in a
+# child process, because counting redefines the hooks for the whole process. Each hook gets
+# a strictly more specific method for `BigFloat` storage that counts and then `invoke`s the
+# extension's own, as `_pa_threads_hits` does for the `Threads` entry points. Calls do not
+# depend on what an earlier file or a precompiled image already compiled for `BigFloat`; the
+# specializations the check used to count do. The child then redefines the same methods to
+# run the serial path and counts again, the control: a hook that is bypassed must read 0.
+# Returns the counts keyed by `"count <hook>"` and `"bypass <hook>"`.
+function _bf_hook_hits()
+    code = """
+    using Bramble, Polyester
+    using Bramble: ReplaySink, _PairReplaySink, _DiagonalReplayTarget, ActionSink,
+                   _PairActionSink, _MFFusedPlan, _MFPass, _MF_BAND, _MF_NO_COLLECT,
+                   _mf_apply_parts!, _mf_host_ast, _band_range
+    $(_bf_workload_src())
+    const EXT = Base.get_extension(Bramble, :BramblePolyesterExt)
+    const HOOKS = $(_BF_HOOKS)
+    const HITS = Dict(h => 0 for h in HOOKS)
+    hit(h) = (HITS[h] += 1; nothing)
+    const BFSINK = Union{ReplaySink{<:AbstractArray{BigFloat}},
+        _PairReplaySink{<:AbstractArray{BigFloat}}, _DiagonalReplayTarget{<:AbstractArray{BigFloat}},
+        ActionSink{<:AbstractVector{BigFloat}}, _PairActionSink{<:AbstractVector{BigFloat}}}
+    const SINK = Union{ReplaySink, _PairReplaySink, _DiagonalReplayTarget, ActionSink,
+        _PairActionSink}
+    function report(mode)
+        foreach(h -> HITS[h] = 0, HOOKS)
+        _bf_workload(CpuPolyester())
+        for h in HOOKS
+            println("HITS\\t", mode, " ", h, "\\t", HITS[h])
+        end
+    end
+    function replay_step(target, sp, term, lin_indices, mesh_markers, row_offset, col_offset)
+        h1, h2, c = EXT._replay_parts(target)
+        return EXT._point(EXT._Replay(), h1, h2, (c, sp, term, mesh_markers), lin_indices,
+            row_offset, col_offset)
+    end
+    function scatter_step(b, sp, term, lin_indices, mesh_markers, offset, α)
+        return EXT._point(EXT._Scatter(), b, nothing, (sp, term, mesh_markers), lin_indices,
+            offset, α)
+    end
+
+    @eval Bramble function _batch_bilinear_band_replay!(target::Main.BFSINK, sp, term, ax,
+            bidx, nbands, rest, lin_indices, mesh_markers, row_offset, col_offset)
+        Main.hit(:_batch_bilinear_band_replay!)
+        return invoke(_batch_bilinear_band_replay!, Tuple{Main.SINK, Vararg{Any, 10}}, target,
+            sp, term, ax, bidx, nbands, rest, lin_indices, mesh_markers, row_offset, col_offset)
+    end
+    @eval Bramble function _batch_bilinear_colour_replay!(target::Main.BFSINK, sp, term, idxs,
+            lin_indices, mesh_markers, row_offset, col_offset)
+        Main.hit(:_batch_bilinear_colour_replay!)
+        return invoke(_batch_bilinear_colour_replay!, Tuple{Main.SINK, Vararg{Any, 7}}, target,
+            sp, term, idxs, lin_indices, mesh_markers, row_offset, col_offset)
+    end
+    @eval Bramble function _batch_mf_bands!(s::ActionSink{<:AbstractVector{BigFloat}}, plan::_MFFusedPlan,
+            nbands::Int, walk)
+        Main.hit(:_batch_mf_bands!)
+        return invoke(_batch_mf_bands!, Tuple{ActionSink, _MFFusedPlan, Int, Any}, s, plan,
+            nbands, walk)
+    end
+    @eval Bramble function _batch_linear_colour_sweep!(b::AbstractVector{BigFloat}, sp, term,
+            idxs, lin_indices, mesh_markers, offset, α)
+        Main.hit(:_batch_linear_colour_sweep!)
+        return invoke(_batch_linear_colour_sweep!, Tuple{AbstractVector, Vararg{Any, 7}}, b, sp,
+            term, idxs, lin_indices, mesh_markers, offset, α)
+    end
+    @eval Bramble function _batch_linear_band_sweep!(b::AbstractVector{BigFloat}, sp, term, ax,
+            bidx, nbands, rest, lin_indices, mesh_markers, offset, α)
+        Main.hit(:_batch_linear_band_sweep!)
+        return invoke(_batch_linear_band_sweep!, Tuple{AbstractVector, Vararg{Any, 10}}, b, sp,
+            term, ax, bidx, nbands, rest, lin_indices, mesh_markers, offset, α)
+    end
+    report("count")
+
+    @eval Bramble function _batch_bilinear_band_replay!(target::Main.BFSINK, sp, term, ax,
+            bidx, nbands, rest, lin_indices, mesh_markers, row_offset, col_offset)
+        step = Main.replay_step(target, sp, term, lin_indices, mesh_markers, row_offset,
+            col_offset)
+        for b in bidx, I in CartesianIndices((rest..., _band_range(ax, nbands, b)))
+            step(I)
+        end
+        return nothing
+    end
+    @eval Bramble function _batch_bilinear_colour_replay!(target::Main.BFSINK, sp, term, idxs,
+            lin_indices, mesh_markers, row_offset, col_offset)
+        step = Main.replay_step(target, sp, term, lin_indices, mesh_markers, row_offset,
+            col_offset)
+        foreach(step, idxs)
+        return nothing
+    end
+    @eval Bramble function _batch_mf_bands!(s::ActionSink{<:AbstractVector{BigFloat}}, plan::_MFFusedPlan,
+            nbands::Int, walk)
+        a, len = plan.form, last(plan.dims)
+        for b in 1:nbands
+            pass = _MFPass(_MF_BAND, _band_range(1:len, nbands, b), plan.omin, plan.omax,
+                _MF_NO_COLLECT)
+            _mf_apply_parts!(pass, ActionSink(s.y, s.x, s.α, s.mask, plan.geom),
+                a.trial_space, a.test_space, _mf_host_ast(a), walk)
+        end
+        return nothing
+    end
+    @eval Bramble function _batch_linear_colour_sweep!(b::AbstractVector{BigFloat}, sp, term,
+            idxs, lin_indices, mesh_markers, offset, α)
+        foreach(Main.scatter_step(b, sp, term, lin_indices, mesh_markers, offset, α), idxs)
+        return nothing
+    end
+    @eval Bramble function _batch_linear_band_sweep!(b::AbstractVector{BigFloat}, sp, term, ax,
+            bidx, nbands, rest, lin_indices, mesh_markers, offset, α)
+        step = Main.scatter_step(b, sp, term, lin_indices, mesh_markers, offset, α)
+        for bnd in bidx, I in CartesianIndices((rest..., _band_range(ax, nbands, bnd)))
+            step(I)
+        end
+        return nothing
+    end
+    report("bypass")
+    """
+    project = something(Base.active_project())
+    cmd = `$(Base.julia_cmd()) --project=$project --startup-file=no --threads=$(Threads.nthreads()) -e $code`
+    out = Dict{String, Int}()
+    for line in eachline(cmd)
+        startswith(line, "HITS\t") || continue
+        _, key, n = split(line, '\t')
+        out[key] = parse(Int, n)
+    end
+    return out
+end
+
 @testset "unsplittable data falls back" begin
-    _bf_space(n, policy; seed = 4370) = (Random.seed!(seed);
-        gridspace(mesh(domain(interval(0.0, 1.0) × interval(0.0, 2.0)), n, (false, false);
-            backend = backend(policy = policy))))
-    _bf_close(a, b) = !iszero(b) && isapprox(a, b; rtol = eltype(a) == BigFloat ? 1e-60 : 1e-14)
-    hooks = (:_batch_bilinear_band_replay!, :_batch_bilinear_colour_replay!,
-        :_batch_mf_bands!, :_batch_linear_colour_sweep!, :_batch_linear_band_sweep!)
     ext = Base.get_extension(Bramble, :BramblePolyesterExt)
-    # How many of the extension's instances of hook `h` take `BigFloat` data.
-    bigruns(h) = sum(methods(getfield(Bramble, h)); init = 0) do m
-        m.module === ext || return 0
-        return count(mi -> mi !== nothing && occursin("BigFloat", string(mi.specTypes)),
-            Base.specializations(m))
-    end
-    before = map(bigruns, hooks)
-    results = map((CpuSerial(), CpuPolyester())) do policy
-        W = _bf_space((9, 11), policy)
-        g = Rₕ(W, x -> big(x[1] + 1))
-        c = _BfWrapped(collect(range(1.0, 2.0; length = ndofs(W))))
-        bilinear = (form(W, W, (u, v) -> big"2.0" * inner₊(∇ₕ(u), ∇ₕ(v)) + innerₕ(u, v)),
-            form(W, W, (u, v) -> inner₊(g * ∇ₕ(u), ∇ₕ(v))),
-            form(W, W, (u, v) -> inner₊(c * ∇ₕ(u), ∇ₕ(v))))
-        r = Any[]
-        for a in bilinear
-            A = assemble(a)
-            for _ in 1:2
-                fill!(nonzeros(A), 0)
-                assemble!(A, a)
-            end
-            push!(r, A)
-        end
-        op = matrix_free_operator(bilinear[1])
-        push!(r, op * big.(range(-1.0, 2.0; length = size(op, 2))))
-        V = _bf_space((9, 33), policy; seed = 1) × _bf_space((13, 3), policy; seed = 2)
-        opv = matrix_free_operator(form(V, V,
-            (u, v) -> big"2.0" * inner₊(∇ₕ(u(1)), ∇ₕ(v(1))) + innerₕ(u(2), v(2))))
-        push!(r, opv * big.(range(-1.0, 2.0; length = size(opv, 2))))
-        f = Rₕ(W, x -> big(x[1]))
-        for l in (form(W, v -> innerₕ(x -> big(x[1] + x[2]), v)), form(W, v -> innerₕ(f, v)),
-            form(W, v -> big"2.0" * innerₕ(x -> x[1], v)))
-            push!(r, assemble(l))
-        end
-        return r, (op.plan !== nothing, opv.plan === nothing)
-    end
+    _bf_close(a, b) = !iszero(b) && isapprox(a, b; rtol = eltype(a) == BigFloat ? 1e-60 : 1e-14)
+    results = map(_bf_workload, (CpuSerial(), CpuPolyester()))
     (serial, _), (batched, (fused, per_unit)) = results
     @test fused && per_unit
-    @test map(eltype, batched) == [BigFloat, BigFloat, Float64, fill(BigFloat, 5)...]
+    @test map(eltype, batched) == [BigFloat, BigFloat, Float64, fill(BigFloat, 7)...]
     @test all(map(_bf_close, batched, serial))
-    @testset "$h ran on BigFloat data" for (h, n) in zip(hooks, before)
-        @test bigruns(h) > n
+    # Calls, not compiled specializations: see `_bf_hook_hits`.
+    counts = _bf_hook_hits()
+    @testset "$h ran on BigFloat data" for h in _BF_HOOKS
+        @test get(counts, "count $h", 0) > 0
+        @test get(counts, "bypass $h", -1) == 0
     end
 
     W = _bf_space((9, 11), CpuPolyester())

@@ -12,21 +12,15 @@ import Bramble
 using Bramble: padded_space, closure, restrict_to
 using LinearAlgebra: ×
 using SparseArrays: SparseMatrixCSC
-using ..TestUtils: WITH_3D_TESTS
+using ..TestUtils: WITH_3D_TESTS, random_mesh, thrown
 
 isdefined(Main, :GhostOracleND) ||
     Base.include(Main, joinpath(pkgdir(Bramble), "test", "ghost", "GhostOracleND.jl"))
 const O = Main.GhostOracleND
 
-function random_mesh(ns::Tuple)
-    Ω = domain(foldl(×, map(_ -> interval(0.0, 1.0), ns)))
-    Bramble._seed_mesh1d_rng!(20261017)
-    try
-        return mesh(Ω, ns, map(_ -> false, ns))
-    finally
-        Bramble._unseed_mesh1d_rng!()
-    end
-end
+const SEED = 20261017
+
+seeded(ns) = random_mesh(ns; seed = SEED)
 
 nonuniform(Ωₕ) = all(d -> !allequal(round.(diff(Bramble.points(Ωₕ(d))); digits = 12)),
     1:Bramble.dim(Ωₕ))
@@ -86,7 +80,7 @@ RELATIONS_2D = (
 )
 
 @testset "Ghost kronecker_operator 2D" begin
-    for Ωₕ in (random_mesh((9, 7)), O.make_mesh(:graded, 0))
+    for Ωₕ in (seeded((9, 7)), O.make_mesh(:graded, 0))
         @test nonuniform(Ωₕ)
         for (name, rel) in RELATIONS_2D
             ghosts = name == "Dirichlet, Neumann and Robin" ? (:xmax, :ymin) : :boundary
@@ -99,7 +93,7 @@ RELATIONS_2D = (
 end
 
 @testset "Ghost kronecker_operator 1D factors" begin
-    Ωₕ = random_mesh((9, 7))
+    Ωₕ = seeded((9, 7))
     C = constrained(gridspace(Ωₕ; ghosts = (:xmin, :ymax)),
         u -> (:xmin => ∂ₙ(u) => 0.0, :xmax => u => 0.0, :ymin => u => 0.0,
             :ymax => u + ∂ₙ(u) => 1.0))
@@ -110,7 +104,7 @@ end
 end
 
 @testset "Ghost kronecker_operator two spaces" begin
-    Ωₕ = random_mesh((7, 6))
+    Ωₕ = seeded((7, 6))
     Cu = constrained(gridspace(Ωₕ; ghosts = :boundary),
         u -> (:xmin => ∂ₙ(u) => 0.0, :xmax => ∂ₙ(u) => 0.0, :ymin => u + ∂ₙ(u) => 0.0,
             :ymax => ∂ₙ(u) => 0.0))
@@ -133,7 +127,7 @@ end
 # A complex Robin coefficient makes the closure complex: the reduction is the plain
 # transpose `Eᵀ A_pad E`, the matrix `assemble(a)` gives, never the adjoint `Eᴴ A_pad E`.
 @testset "Ghost kronecker_operator complex Robin" begin
-    Ωₕ = random_mesh((9, 7))
+    Ωₕ = seeded((9, 7))
     for α in (2.0, 2.0 + 1.0im)
         C = constrained(gridspace(Ωₕ; ghosts = :boundary),
             u -> (:xmin => ∂ₙ(u) => 0.0, :ymin => ∂ₙ(u) => 0.0, :ymax => ∂ₙ(u) => 0.0,
@@ -147,7 +141,7 @@ end
 end
 
 @testset "Ghost kronecker_operator live Ref" begin
-    Ωₕ = random_mesh((7, 8))
+    Ωₕ = seeded((7, 8))
     C = constrained(gridspace(Ωₕ; ghosts = :boundary),
         u -> (:xmin => ∂ₙ(u) => 0.0, :xmax => ∂ₙ(u) => 0.0, :ymin => u + ∂ₙ(u) => 0.0,
             :ymax => ∂ₙ(u) => 0.0))
@@ -161,7 +155,7 @@ end
 end
 
 WITH_3D_TESTS && @testset "Ghost kronecker_operator 3D" begin
-    Ωₕ = random_mesh((5, 6, 4))
+    Ωₕ = seeded((5, 6, 4))
     @test nonuniform(Ωₕ)
     rels = (
         u -> (:xmin => ∂ₙ(u) => 0.0, :xmax => 2.0 * u + ∂ₙ(u) => 1.0, :ymin => ∂ₙ(u) => 0.0,
@@ -179,15 +173,13 @@ WITH_3D_TESTS && @testset "Ghost kronecker_operator 3D" begin
 end
 
 @testset "Ghost kronecker_operator refusals" begin
-    Ωₕ = random_mesh((9, 7))
+    Ωₕ = seeded((9, 7))
     stiffness = (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v))
-    message(f) =
-        try
-            f()
-            ""
-        catch e
-            e isa ArgumentError ? sprint(showerror, e) : rethrow()
-        end
+    function message(f)
+        e = thrown(f)
+        e === nothing || e isa ArgumentError || throw(e)
+        return e === nothing ? "" : sprint(showerror, e)
+    end
     names_fix(msg) = occursin("separable", msg) && occursin("assemble(a)", msg)
 
     # A conormal with off-diagonal entries couples the axes at the corners.
@@ -218,14 +210,14 @@ end
     @test names_fix(msg) && occursin("absent", msg) && !occursin("conormal", msg)
 
     # Spaces on two physical meshes of one size, or ghosting different facets.
-    Ω2 = random_mesh((9, 7))
+    Ω2 = seeded((9, 7))
     rel = u -> (:xmin => ∂ₙ(u) => 0.0, :xmax => ∂ₙ(u) => 0.0, :ymin => ∂ₙ(u) => 0.0,
         :ymax => ∂ₙ(u) => 0.0)
     Cm = constrained(gridspace(Ω2; ghosts = :boundary), rel)
     msg = message(() -> kronecker_operator(form(Cr, Cm, stiffness)))
     @test occursin("different mesh objects", msg) && occursin("assemble(a)", msg)
     # Equal point for point, but another object: the operator checks one mesh for changes.
-    Ω3 = random_mesh((9, 7))
+    Ω3 = seeded((9, 7))
     @test Bramble.points(Ω3(1)) == Bramble.points(Ωₕ(1))
     Ce = constrained(gridspace(Ω3; ghosts = :boundary), rel)
     msg = message(() -> kronecker_operator(form(Cr, Ce, stiffness)))
@@ -245,7 +237,7 @@ end
     @test_throws ArgumentError kronecker_operator(form(Cr, Cx, stiffness))
 
     # A region restriction other than `:interior` is refused, naming `assemble(a)`.
-    Random.seed!(20261017)
+    Random.seed!(SEED)
     Ωb = mesh(
         domain(interval(0.0, 1.0) × interval(0.0, 1.0),
             :blob => x -> (x[1] - 0.4)^2 + (x[2] - 0.5)^2 < 0.1), (9, 7), (false, false))

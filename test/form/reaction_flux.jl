@@ -6,7 +6,7 @@ using ForwardDiff: ForwardDiff # loads DifferentiationInterface's ForwardDiff ba
 using DifferentiationInterface: AutoForwardDiff
 import DifferentiationInterface as DI
 using Bramble
-using ..TestUtils: WITH_3D_TESTS
+using ..TestUtils: WITH_3D_TESTS, poisson_dirichlet
 using SparseArrays: sparse
 using Bramble: reaction, reaction!, reaction_density, reaction_density!
 
@@ -36,14 +36,7 @@ _bytes(f, scratch, A, F, uₕ, marker) = @allocated f(scratch, A, F, uₕ; marke
         I = domain(interval(0.0, 1.0), :left => :xmin, :right => :xmax)
         Random.seed!(20260915)
         Ωₕ = mesh(I, 33, false)
-        Wₕ = gridspace(Ωₕ)
-
-        a = form(Wₕ, Wₕ, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
-        l = form(Wₕ, v -> innerₕ(Rₕ(Wₕ, src), v))
-        A, F = assemble(a, l; dirichlet = :boundary => sol)
-
-        uₕ = element(Wₕ)
-        uₕ .= A \ F
+        _, a, l, uₕ = poisson_dirichlet(Ωₕ, src, sol)
 
         both = reaction(a, l, uₕ; marker = :left) + reaction(a, l, uₕ; marker = :right)
         @test both ≈ sum(assemble(l)) atol = 1e-10
@@ -65,12 +58,7 @@ _bytes(f, scratch, A, F, uₕ, marker) = @allocated f(scratch, A, F, uₕ; marke
         # holds to round-off at *any* single resolution, not merely in the refinement
         # limit -- unlike the per-side convergence in test/convergence/reaction_flux.jl).
         Ωₕ = mesh(Ω, (21, 21), (true, true))
-        Wₕ = gridspace(Ωₕ)
-        a = form(Wₕ, Wₕ, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
-        l = form(Wₕ, v -> innerₕ(Rₕ(Wₕ, src), v))
-        A, F = assemble(a, l; dirichlet = :boundary => sol)
-        uₕ = element(Wₕ)
-        uₕ .= A \ F
+        _, a, l, uₕ = poisson_dirichlet(Ωₕ, src, sol)
 
         total_src = sum(assemble(l))
         @test reaction(a, l, uₕ; marker = :boundary) ≈ total_src atol = 1e-9
@@ -108,14 +96,7 @@ _bytes(f, scratch, A, F, uₕ, marker) = @allocated f(scratch, A, F, uₕ; marke
         Ω = domain(S, :xmin => :xmin)
 
         Ωₕ = mesh(Ω, (15, 15, 15), (true, true, true))
-        Wₕ = gridspace(Ωₕ)
-
-        a = form(Wₕ, Wₕ, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
-        l = form(Wₕ, v -> innerₕ(Rₕ(Wₕ, src), v))
-        A, F = assemble(a, l; dirichlet = :boundary => sol)
-
-        uₕ = element(Wₕ)
-        uₕ .= A \ F
+        _, a, l, uₕ = poisson_dirichlet(Ωₕ, src, sol)
 
         # ∫∫ π sin(πy)sin(πz) dy dz over one face = π (2/π)² = 4/π; not asserted to tight
         # tolerance on a coarse 3D mesh, only that it is the right order of magnitude and
@@ -284,14 +265,7 @@ _bytes(f, scratch, A, F, uₕ, marker) = @allocated f(scratch, A, F, uₕ; marke
         src(x) = pi^2 * sin(pi * x[1])
         I = domain(interval(0.0, 1.0), :left => :xmin, :right => :xmax)
         Ωₕ = mesh(I, 21, true)
-        Wₕ = gridspace(Ωₕ)
-
-        a = form(Wₕ, Wₕ, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
-        l = form(Wₕ, v -> innerₕ(Rₕ(Wₕ, src), v))
-        A, F = assemble(a, l; dirichlet = :boundary => sol)
-
-        uₕ = element(Wₕ)
-        uₕ .= A \ F
+        _, a, l, uₕ = poisson_dirichlet(Ωₕ, src, sol)
 
         dens = reaction_density(a, l, uₕ; marker = :left)
         @test dens isa Bramble.VectorElement
@@ -308,15 +282,7 @@ _bytes(f, scratch, A, F, uₕ, marker) = @allocated f(scratch, A, F, uₕ; marke
     @testset "reaction_density: converges to q·n" begin
         S = interval(0.0, 1.0) × interval(0.0, 1.0)
         sol(x) = sin(pi * x[1]) * sin(pi * x[2])
-        function solved(Ωₕ)
-            Wₕ = gridspace(Ωₕ)
-            a = form(Wₕ, Wₕ, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
-            l = form(Wₕ, v -> innerₕ(Rₕ(Wₕ, x -> 2pi^2 * sol(x)), v))
-            A, F = assemble(a, l; dirichlet = :boundary => sol)
-            uₕ = element(Wₕ)
-            uₕ .= A \ F
-            return Wₕ, a, l, uₕ
-        end
+        solved(Ωₕ) = poisson_dirichlet(Ωₕ, x -> 2pi^2 * sol(x), sol)
         B = boundary_symbols(S)
         Ω = domain(S, :xmin => :xmin, :boundary => B)
 

@@ -17,7 +17,7 @@ using Bramble: Dcₓ, D₋ᵧ
 using LinearAlgebra: Diagonal, dot, norm, ×
 using SparseArrays: nnz, sparse, spzeros
 
-using ..TestUtils: WITH_3D_TESTS, padded, random_mesh
+using ..TestUtils: WITH_3D_TESTS, padded, random_mesh, refusal_message, refuses, relerr, thrown
 
 isdefined(Main, :GhostOracle1D) ||
     Base.include(Main, joinpath(@__DIR__, "..", "ghost", "GhostOracle1D.jl"))
@@ -28,7 +28,7 @@ const ON = Main.GhostOracleND
 
 const tol = 1e-12
 
-const FACETS = (:xmin, :xmax, :ymin, :ymax, :zmin, :zmax)
+const FACETS = ON.FACETS
 facet_axis_side(f::Symbol) = (k = findfirst(==(f), FACETS); ((k + 1) ÷ 2, isodd(k) ? 1 : 2))
 outward(s::Int) = s == 1 ? -1.0 : 1.0
 
@@ -64,8 +64,6 @@ function trial_rows(Ωₕ, facets; c = f -> 1.0, flux = (Dc, d) -> Dc[d])
         c(f) * outward(s) * facet_weights(Ωₕ, d, s) * flux(Dc, d)
     end
 end
-
-relerr(A, R) = norm(A - R) / norm(R)
 
 @testset "∂ₙ as a facet operator (#218)" begin
     @testset "1D: trial, test and both sides" begin
@@ -174,15 +172,7 @@ relerr(A, R) = norm(A - R) / norm(R)
         markers = (:xmin,)
         # the corners of xmin read the ymin and ymax ghosts through K[1, 2]
         Px = padded(Ωₕ; ghosts = (:xmin,))
-        err = try
-            form(Px, Px, (u, v) -> inner_Γ(∂ₙ(u; K), v; markers))
-            nothing
-        catch e
-            e
-        end
-        @test err isa ArgumentError
-        msg = sprint(showerror, err)
-        @test occursin(":ymin", msg) && occursin("K[1, 2]", msg)
+        @test refuses(() -> form(Px, Px, (u, v) -> inner_Γ(∂ₙ(u; K), v; markers)), ":ymin", "K[1, 2]")
         Pxy = padded(Ωₕ; ghosts = (:xmin, :ymin))
         @test_throws ArgumentError form(Pxy, Pxy, (u, v) -> inner_Γ(∂ₙ(u; K), v; markers))
         # no tangential coupling on xmin: one ghosted facet is enough, diagonal K or not
@@ -209,14 +199,7 @@ relerr(A, R) = norm(A - R) / norm(R)
         end
         @test_throws ArgumentError form(Px, Px, (u, v) -> inner_Γ(u, ∂ₙ(v; K); markers))
         Wx = gridspace(Ωₕ; ghosts = (:xmin,))
-        rerr = try
-            constrained(Wx, u -> :xmin => ∂ₙ(u; K) => 0.0)
-            nothing
-        catch e
-            e
-        end
-        @test rerr isa ArgumentError
-        @test occursin(":ymin", sprint(showerror, rerr))
+        @test refuses(() -> constrained(Wx, u -> :xmin => ∂ₙ(u; K) => 0.0), ":ymin")
         # a scale around the conormal terms, zero or a `Ref`, leaves `K`'s reach as it is
         @test_throws ArgumentError form(Px, Px,
             (u, v) -> inner_Γ(Ref(0.0) * ∂ₙ(u; K), v; markers))
@@ -234,12 +217,7 @@ relerr(A, R) = norm(A - R) / norm(R)
         @test constrained(Wxy, u -> :xmin => ∂ₙ(u; K = Kd) + D₋ᵧ(u) => 0.0) isa
               Bramble.GhostGridSpace
         # a read past the corner that is not `K`'s is refused at `assemble`, by its term
-        lerr = try
-            assemble(form(Px, Px, (u, v) -> inner_Γ(∂ₙ(u; K = Kd), Δₕ(v); markers)))
-            nothing
-        catch e
-            e
-        end
+        lerr = thrown(() -> assemble(form(Px, Px, (u, v) -> inner_Γ(∂ₙ(u; K = Kd), Δₕ(v); markers))))
         @test lerr isa ArgumentError
         lmsg = sprint(showerror, lerr)
         @test occursin("does not exist", lmsg) && !occursin("K[1, 2]", lmsg)
@@ -267,15 +245,8 @@ relerr(A, R) = norm(A - R) / norm(R)
                 P = padded(Ω3; ghosts)
                 A = assemble(form(P, P, (u, v) -> inner_Γ(∂ₙ(u; K = Kok), v; markers = m3)))
                 @test nnz(A) > 0
-                err3 = try
-                    form(P, P, (u, v) -> inner_Γ(∂ₙ(u; K = Kbad), v; markers = m3))
-                    nothing
-                catch e
-                    e
-                end
-                @test err3 isa ArgumentError
-                msg3 = sprint(showerror, err3)
-                @test occursin(other, msg3) && occursin(entry, msg3)
+                @test refuses(() -> form(P, P, (u, v) -> inner_Γ(∂ₙ(u; K = Kbad), v; markers = m3)),
+                    other, entry)
             end
         end
     end
@@ -367,14 +338,8 @@ relerr(A, R) = norm(A - R) / norm(R)
         @test_throws ArgumentError form(Px, Px,
             (u, v) -> inner_Γ(∂ₙ(u), v; markers = (:xmax,)))
         # a centred difference reads the padded point beyond the facet, which Px lacks
-        err = try
-            assemble(form(Px, Px, (u, v) -> inner_Γ(Dcₓ(u), v; markers = (:xmax,))))
-            nothing
-        catch e
-            e
-        end
-        @test err isa ArgumentError
-        @test occursin("a padded point that does not exist", err.msg)
+        @test refuses(() -> assemble(form(Px, Px, (u, v) -> inner_Γ(Dcₓ(u), v; markers = (:xmax,)))),
+            "a padded point that does not exist")
         # the ghosted facet alone is fine
         @test form(Px, Px, (u, v) -> inner_Γ(∂ₙ(u), v; markers = (:xmin,))) isa Bramble.BilinearForm
         W = gridspace(Ω1)
@@ -597,14 +562,7 @@ end
     @testset "∂ₙₙ and jumpₙ refusals" begin
         Ω1 = random_mesh((19,); seed = 7)
         Px = padded(Ω1; ghosts = (:xmin,))
-        err = try
-            form(Px, Px, (u, v) -> inner_Γ(∂ₙₙ(u), v; markers = (:xmax,)))
-            nothing
-        catch e
-            e
-        end
-        @test err isa ArgumentError
-        @test occursin("∂ₙₙ", sprint(showerror, err)) && occursin(":xmax", sprint(showerror, err))
+        @test refuses(() -> form(Px, Px, (u, v) -> inner_Γ(∂ₙₙ(u), v; markers = (:xmax,))), "∂ₙₙ", ":xmax")
         @test form(Px, Px, (u, v) -> inner_Γ(∂ₙₙ(u), v; markers = (:xmin,))) isa
               Bramble.BilinearForm
         W = gridspace(Ω1)
@@ -642,14 +600,9 @@ end
     for ghosts in ((:xmin,), (:xmin, :ymax))
         P = gridspace(Ωₕ; ghosts)
         msgs = map((lap, nested)) do L
-            try
-                assemble(form(P, P, (u, v) -> inner_Γ(L(u), v; markers = (:xmax,))))
-                nothing
-            catch e
-                e isa ArgumentError ? sprint(showerror, e) : e
-            end
+            refusal_message(() -> assemble(form(P, P, (u, v) -> inner_Γ(L(u), v; markers = (:xmax,)))))
         end
-        @test all(m -> m isa String && occursin("does not exist", m), msgs)
+        @test all(m -> occursin("does not exist", m), msgs)
         @test msgs[1] == msgs[2]
         A = assemble(form(P, P, (u, v) -> innerₕ(lap(u), v)))
         B = assemble(form(P, P, (u, v) -> innerₕ(nested(u), v)))

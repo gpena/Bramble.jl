@@ -13,7 +13,7 @@ using Test
 using Bramble
 using Bramble: _dot, _dot_masked, _threaded_dot, _threaded_dot_masked, MarkedIndicesUnion, CpuThreaded, weights,
                SeparableWeights
-using ..TestUtils: WITH_3D_TESTS
+using ..TestUtils: WITH_3D_TESTS, random_mesh
 
 # A one-factor `SeparableWeights` with the entries of `w`: the only weight the reductions
 # take, so the vector-weight cases below run through it.
@@ -176,13 +176,8 @@ end
     # threaded dense kernel bands (`_last_axis_chunks`).
     nthreads = Threads.nthreads()
 
-    _D1 = domain(interval(0.0, 1.0))
-    _D2 = domain(interval(0.0, 1.0) × interval(0.0, 2.0))
-    _D3 = domain(interval(0.0, 1.0) × interval(0.0, 1.0) × interval(0.0, 1.0))
-    _nonuniform_mesh(D, dims) = mesh(
-        D == 1 ? _D1 : D == 2 ? _D2 : _D3, dims, ntuple(_ -> false, D))
-
-    _separable_weights(D, dims) = weights(gridspace(_nonuniform_mesh(D, dims)), Val(()))
+    _lengths = ((1.0,), (1.0, 2.0), (1.0, 1.0, 1.0))
+    _separable_weights(D, dims) = weights(gridspace(random_mesh(dims; lengths = _lengths[D])), Val(()))
 
     grids = (
         (1, (37,)),
@@ -297,9 +292,7 @@ end
     end
 
     @testset "SeparableWeights, $(D)D" for (D, dims) in ((1, (37,)), (2, (23, 17)))
-        Ω = D == 1 ? domain(interval(0.0, 1.0)) :
-            domain(interval(0.0, 1.0) × interval(0.0, 2.0))
-        w = weights(gridspace(mesh(Ω, dims, ntuple(_ -> false, D))), Val(()))
+        w = weights(gridspace(random_mesh(dims; lengths = D == 1 ? (1.0,) : (1.0, 2.0))), Val(()))
         n = length(w)
         u, v, wd = _cu(n), _cv(n), collect(w)
         mask = falses(n)

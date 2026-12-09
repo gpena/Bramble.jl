@@ -48,6 +48,8 @@ refactors that keep behaviour do not.
 
 ### Fixed
 
+- `export_vtk(filename, Wₕ, "u" => uₕ)` with a space in place of the mesh writes the snapshot
+  instead of failing with a `FieldError` (#1472).
 - `pde_solve` takes a complex load of the other precision on a real symmetric matrix, and a
   `ComplexF64` load on a `Float16` matrix (#1467, #1474).
 - `ldiv!` on a kept CHOLMOD factorization takes `Float32`, `Int`, complex and strided loads
@@ -57,6 +59,8 @@ refactors that keep behaviour do not.
 - With AppleAccelerate loaded, `pde_solve` takes an empty system and an empty load (#1477).
 - Enzyme reverse mode gives the right gradient through 2D `avgₕ` on x86_64 Linux, where it
   was off by about 6%.
+- `normₕ`, `snorm₁ₕ` and `norm₁ₕ` of a ghost-space element equal the plain norm bit for bit at
+  every optimisation level, where a last-bit difference showed on about 1 mesh in 7 (#1486).
 
 ## [4.3.3] - 2026-12-04
 

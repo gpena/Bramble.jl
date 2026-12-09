@@ -14,13 +14,10 @@ using Bramble
 import Bramble
 using Bramble: CpuSerial, CpuThreaded
 using Bramble: D₋ₓ, D₋ₓ!, D₊ₓ, D₊ᵧ, D₋ᵧ, Mₓ, M₊ᵧ, Dcₓ, Dcᵧ, D̃ᵧ, D̽ₓ, D̽ᵧ, Δₕ!
-using LinearAlgebra: norm
 using Random: MersenneTwister
-using SparseArrays: SparseMatrixCSC
 
-using ..TestUtils: WITH_3D_TESTS
-
-const K = [2.0 1.0; 1.0 2.0]
+using ..TestUtils: WITH_3D_TESTS, alloc, ghost_conormal2, ghost_dirichlet2, ghost_mesh, ghost_robin1,
+                   ghost_robin2, relerr
 
 # The seven one-axis families, allocating and in place: D₋, D₊, M, M₊, Dc, D̃, D̽.
 const FAMILIES = (Bramble.backward_finite_difference, Bramble.forward_finite_difference,
@@ -30,37 +27,6 @@ const BANGS = (Bramble.backward_finite_difference!, Bramble.forward_finite_diffe
     Bramble.backward_average!, Bramble.forward_average!, Bramble.centered_difference!,
     Bramble.forward_star_difference!, Bramble.cross_weighted_difference!)
 
-# The bytes of the third call of `f`, the first two compiling and warming it.
-alloc(f::F) where {F} = (f(); f(); @allocated f())
-
-relerr(a, b) = norm(a - b, Inf) / max(norm(b, Inf), 1)
-
-# A seeded non-uniform mesh on [0, 1] × [0, 2] × [0, 3] (its first `D` axes) under `pol`.
-function ghost_mesh(pol, ns::NTuple{D, Int}; T = Float64, seed = 11) where {D}
-    Bramble._seed_mesh1d_rng!(seed)
-    be = backend(vector_type = Vector{T}, matrix_type = SparseMatrixCSC{T, Int},
-        policy = pol)
-    Ωd = domain(foldl(×, ntuple(d -> interval(T(0), T(d)), D)))
-    Ω = mesh(Ωd, D == 1 ? only(ns) : ns, D == 1 ? false : ntuple(_ -> false, D);
-        backend = be)
-    Bramble._unseed_mesh1d_rng!()
-    return Ω
-end
-
-function conormal2(u)
-    (:xmin => ∂ₙ(u; K) => 1.0, :xmax => u + ∂ₙ(u; K) => x -> x[2],
-        :ymin => ∂ₙ(u; K) => 0.0, :ymax => 2.0 * u + ∂ₙ(u; K) => 1.0)
-end
-function robin2(u)
-    (:xmin => u + ∂ₙ(u) => 1.0, :xmax => 3.0 * u + ∂ₙ(u) => x -> x[2],
-        :ymin => 0.5 * u + ∂ₙ(u) => 0.0, :ymax => 2.0 * u + ∂ₙ(u) => 1.0)
-end
-# `:ymin` has no ghosts, its Dirichlet datum fixes its nodes.
-function dirichlet2(u)
-    (:xmin => ∂ₙ(u) => 1.0, :xmax => ∂ₙₙ(u) => x -> x[1],
-        :ymin => u => x -> 1.0 + x[1], :ymax => ∂ₙ(u) => 1.0)
-end
-robin1(u) = (:xmin => u + ∂ₙ(u) => 2.0, :xmax => ∂ₙ(u) => x -> x[1])
 function robin3(u)
     (:xmin => ∂ₙ(u) => 1.0, :xmax => u + ∂ₙ(u) => x -> x[3],
         :ymin => ∂ₙ(u) => 0.0, :ymax => ∂ₙₙ(u) => 0.0, :zmin => u => x -> x[1],
@@ -98,7 +64,7 @@ function check_axis(f::F, f!::G, v, U, ip, out, dv::Val, tol) where {F, G}
     ref = vec(parent(f(U, dv)))[ip]
     r = @inferred f(v, dv)
     @test r isa Vector{eltype(v)}
-    @test relerr(r, ref) <= tol
+    @test relerr(r, ref; p = Inf, floor = 1) <= tol
     @test (@inferred f!(out, v, dv)) === out
     @test out == r
     @test alloc(() -> f!(out, v, dv)) == 0
@@ -119,15 +85,15 @@ function check_operators(v, U, ip; tol = 1e-14)
     ref = vec(parent(Δₕ(U)))[ip]
     r = @inferred Δₕ(v)
     @test r isa Vector{T}
-    @test relerr(r, ref) <= tol
+    @test relerr(r, ref; p = Inf, floor = 1) <= tol
     @test (@inferred Δₕ!(out, v)) === out
     @test out == r
     @test alloc(() -> Δₕ!(out, v)) == 0
     g, gr = (@inferred ∇ₕ(v)), ∇ₕ(U)
     if D == 1
-        @test relerr(g, vec(parent(gr))[ip]) <= tol
+        @test relerr(g, vec(parent(gr))[ip]; p = Inf, floor = 1) <= tol
     else
-        @test all(k -> relerr(g[k], vec(parent(gr[k]))[ip]) <= tol, 1:D)
+        @test all(k -> relerr(g[k], vec(parent(gr[k]))[ip]; p = Inf, floor = 1) <= tol, 1:D)
     end
     return nothing
 end
@@ -142,17 +108,17 @@ constrained_on(pol, ns, ghosts, rel; kwargs...) = constrained(
             u -> (:xmin => ∂ₙ(u) => 1.0, :xmax => u + ∂ₙ(u) => x -> x[2],
                 :ymin => ∂ₙ(u) => 0.0, :ymax => 2.0 * u + ∂ₙ(u) => 1.0)))...)
         check_operators(constrained_operand(constrained_on(pol, (6, 7), :boundary,
-            robin2))...)
+            ghost_robin2))...)
         for ns in ((6, 7), (13, 9))
             check_operators(constrained_operand(constrained_on(pol, ns, :boundary,
-                conormal2))...)
+                ghost_conormal2))...)
         end
     end
 
     # Off the facet slabs the values are the plain operator's on the physical values,
     # bitwise; on a ghosted facet they read the ghosts and differ from its truncation.
     @testset "the ghosts reach the facet slabs" begin
-        C = constrained_on(pol, (6, 7), :boundary, robin2)
+        C = constrained_on(pol, (6, 7), :boundary, ghost_robin2)
         v, _, _ = constrained_operand(C)
         uₕ = element(gridspace(Bramble.physical_mesh(mesh(C))), Bramble.physical(v))
         on_x = vec([I[1] in (1, 6) for I in CartesianIndices((6, 7))])
@@ -178,7 +144,7 @@ constrained_on(pol, ns, ghosts, rel; kwargs...) = constrained(
 
     @testset "Dirichlet u => g, ∂ₙₙ" begin
         check_operators(constrained_operand(constrained_on(pol, (6, 7),
-            (:xmin, :xmax, :ymax), dirichlet2))...)
+            (:xmin, :xmax, :ymax), ghost_dirichlet2))...)
     end
 
     @testset "an axis of two points" begin
@@ -192,12 +158,12 @@ constrained_on(pol, ns, ghosts, rel; kwargs...) = constrained(
 
     @testset "1D Robin" begin
         check_operators(constrained_operand(constrained_on(pol, (17,), :boundary,
-            robin1))...)
+            ghost_robin1))...)
         check_operators(free_operand(gridspace(ghost_mesh(pol, (9,)); ghosts = (:xmax,)))...)
     end
 
     @testset "Float32" begin
-        C = constrained_on(pol, (6, 7), :boundary, conormal2; T = Float32)
+        C = constrained_on(pol, (6, 7), :boundary, ghost_conormal2; T = Float32)
         check_operators(constrained_operand(C)...; tol = 1e-5)
     end
 
@@ -212,7 +178,7 @@ end
 
 @testset "GhostVector operator refusals (#776)" begin
     Ω = ghost_mesh(CpuSerial(), (6, 7))
-    C = constrained(gridspace(Ω; ghosts = :boundary), conormal2)
+    C = constrained(gridspace(Ω; ghosts = :boundary), ghost_conormal2)
     v, _, _ = constrained_operand(C)
     r = D₋ₓ(v)
     # a destination on the same mesh: a GhostVector's physical part, or a grid function
@@ -224,7 +190,7 @@ end
     @test parent(uₕ) == r
     # another mesh with the same sizes
     C2 = constrained(gridspace(ghost_mesh(CpuSerial(), (6, 7)); ghosts = :boundary),
-        conormal2)
+        ghost_conormal2)
     @test_throws ArgumentError D₋ₓ!(GhostVector(C2, zeros(42)), v)
     @test_throws ArgumentError Δₕ!(GhostVector(C2, zeros(42)), v)
     @test_throws ArgumentError D₋ₓ!(element(gridspace(ghost_mesh(CpuSerial(), (6, 7)))), v)
@@ -246,7 +212,7 @@ end
 # `gridspace(Ωₕ)`, on a `CpuThreaded` mesh.
 function threaded_figures(ns)
     Ω = ghost_mesh(CpuThreaded(), ns)
-    C = constrained(gridspace(Ω; ghosts = :boundary), conormal2)
+    C = constrained(gridspace(Ω; ghosts = :boundary), ghost_conormal2)
     v, _, _ = constrained_operand(C)
     np = prod(ns)
     out = zeros(np)
@@ -260,8 +226,8 @@ end
 
 @testset "GhostVector operators, CpuThreaded" begin
     @test Threads.nthreads() >= 2
-    for (ns, ghosts, rel) in (((9, 11), :boundary, conormal2),
-        ((9, 11), (:xmin, :xmax, :ymax), dirichlet2), ((17,), :boundary, robin1))
+    for (ns, ghosts, rel) in (((9, 11), :boundary, ghost_conormal2),
+        ((9, 11), (:xmin, :xmax, :ymax), ghost_dirichlet2), ((17,), :boundary, ghost_robin1))
         vs, _, _ = constrained_operand(constrained_on(CpuSerial(), ns, ghosts, rel))
         Ct = constrained_on(CpuThreaded(), ns, ghosts, rel)
         vt = update_ghosts!(GhostVector(Ct, copy(Bramble.physical(vs))), Ct)

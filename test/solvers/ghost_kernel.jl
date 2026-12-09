@@ -11,7 +11,7 @@ using Bramble
 import Bramble
 using LinearAlgebra: norm, opnorm, rank, svdvals
 using SparseArrays: SparseMatrixCSC, nnz, rowvals, nzrange
-using ..TestUtils: WITH_3D_TESTS
+using ..TestUtils: WITH_3D_TESTS, graded_mesh_2d, random_mesh, thrown
 
 const Δform = (u, v) -> innerₕ(Δₕ(u), Δₕ(v)) + innerₕ(u, v)
 
@@ -37,23 +37,6 @@ function ghost_only_nullity(A, Wₕ)
     return length(gd) - count(>(1e-14 * opnorm(Matrix(A))), s)
 end
 
-function random_mesh(seed, ranges, n)
-    Bramble._seed_mesh1d_rng!(seed)
-    try
-        return mesh(domain(foldl(×, ranges)), n, ntuple(_ -> false, length(n)))
-    finally
-        Bramble._unseed_mesh1d_rng!()
-    end
-end
-
-# The points `x^1.5` on [0, 1] and their double on [0, 2].
-function graded_mesh_2d(n)
-    Ω = mesh(domain(interval(0.0, 1.0) × interval(0.0, 2.0)), n, (true, true))
-    Bramble.change_points!(Ω, (collect(range(0.0, 1.0; length = n[1])) .^ 1.5,
-        2 .* collect(range(0.0, 1.0; length = n[2])) .^ 1.5))
-    return Ω
-end
-
 # `Z` is a basis of the whole kernel of `A`, ghost-only (zero on the `np` physical nodes).
 function is_ghost_kernel_basis(A, Z, np, k)
     Z isa SparseMatrixCSC || return false
@@ -75,7 +58,7 @@ function columns_at_one_node(Z, Wₕ, np)
 end
 
 @testset "Ghost kernel: 2D corners" begin
-    for Ω in (random_mesh(11, (interval(0.0, 1.0), interval(0.0, 2.0)), (6, 7)),
+    for Ω in (random_mesh((6, 7); seed = 11, lengths = (1.0, 2.0)),
         graded_mesh_2d((9, 11)))
         W = gridspace(Ω; ghosts = :boundary)
         A = assemble(form(W, W, Δform))
@@ -95,7 +78,7 @@ end
 end
 
 @testset "Ghost kernel: one facet or 1D, none" begin
-    Ω = random_mesh(11, (interval(0.0, 1.0), interval(0.0, 2.0)), (6, 7))
+    Ω = random_mesh((6, 7); seed = 11, lengths = (1.0, 2.0))
     for ghosts in ((:xmin,), (:ymax,))
         W = gridspace(Ω; ghosts = ghosts)
         A = assemble(form(W, W, Δform))
@@ -103,7 +86,7 @@ end
         Z = Bramble.ghost_kernel(A, W)
         @test Z isa SparseMatrixCSC && size(Z) == (size(A, 2), 0)
     end
-    Ω1 = random_mesh(5, (interval(0.0, 1.0),), (9,))
+    Ω1 = random_mesh((9,); seed = 5)
     W1 = gridspace(Ω1; ghosts = :boundary)
     A1 = assemble(form(W1, W1, Δform))
     @test reference_nullity(A1) == 0
@@ -125,7 +108,7 @@ end
 
 # A form that never reads the ghosts leaves every ghost in the kernel, one column each.
 @testset "Ghost kernel: ghosts never read" begin
-    Ω = random_mesh(3, (interval(0.0, 1.0), interval(0.0, 2.0)), (5, 6))
+    Ω = random_mesh((5, 6); seed = 3, lengths = (1.0, 2.0))
     W = gridspace(Ω; ghosts = :boundary)
     A = assemble(form(W, W, (u, v) -> innerₕ(u, v)))
     np, ng = npoints(Ω), Bramble.nghosts(mesh(W))
@@ -136,7 +119,7 @@ end
 end
 
 @testset "Ghost kernel: constrained spaces" begin
-    Ω = random_mesh(17, (interval(0.0, 1.0), interval(0.0, 2.0)), (7, 6))
+    Ω = random_mesh((7, 6); seed = 17, lengths = (1.0, 2.0))
     W = gridspace(Ω; ghosts = :boundary)
     # :ymax keeps its ghosts as unknowns; its corners pair a kept ghost with an eliminated one
     C1 = constrained(W, u -> (:xmin => ∂ₙ(u) => 0.0, :xmax => ∂ₙ(u) => 1.0,
@@ -171,7 +154,7 @@ end
 end
 
 @testset "Ghost kernel: refusals" begin
-    Ω = random_mesh(11, (interval(0.0, 1.0), interval(0.0, 2.0)), (6, 7))
+    Ω = random_mesh((6, 7); seed = 11, lengths = (1.0, 2.0))
     W = gridspace(Ω; ghosts = :boundary)
     A = assemble(form(W, W, Δform))
     @test_throws ArgumentError Bramble.ghost_kernel(A[1:(end - 1), 1:(end - 1)], W)
@@ -181,12 +164,7 @@ end
     @test_throws ArgumentError Bramble.ghost_kernel(B, V)
     @test_throws ArgumentError Bramble.ghost_kernel(B, gridspace(Ω; ghosts = ()))
     @test_throws ArgumentError Bramble.ghost_kernel(rand(3), W)
-    msg = try
-        Bramble.ghost_kernel(rand(3), W)
-        ""
-    catch err
-        sprint(showerror, err)
-    end
+    msg = sprint(showerror, thrown(() -> Bramble.ghost_kernel(rand(3), W)))
     @test occursin("AbstractMatrix", msg)
     @test !occursin("got a GhostGridSpace", msg)
 end
@@ -206,7 +184,7 @@ end
 # count, and a block judged by its own scale alone would miss it. `t (1 + 1e-12)` lifts
 # the first above the threshold and keeps the second below; `t (1 + 1e-9)` lifts both.
 @testset "Ghost kernel: rounding-zero ghost column" begin
-    Ω = random_mesh(11, (interval(0.0, 1.0), interval(0.0, 2.0)), (6, 7))
+    Ω = random_mesh((6, 7); seed = 11, lengths = (1.0, 2.0))
     W = gridspace(Ω; ghosts = :boundary)
     np = npoints(Ω)
     for (t, kref) in ((22.302129588748148, 3), (22.302129588748148 * (1 + 1e-12), 2),
@@ -236,7 +214,7 @@ end
 # A complex form: the corner columns stay parallel, so the basis is the real form's with
 # each column's first entry real and positive.
 @testset "Ghost kernel: complex matrix" begin
-    Ω = random_mesh(11, (interval(0.0, 1.0), interval(0.0, 2.0)), (6, 7))
+    Ω = random_mesh((6, 7); seed = 11, lengths = (1.0, 2.0))
     W = gridspace(Ω; ghosts = :boundary)
     Ac = assemble(form(W, W, (u, v) -> (1.0 + 2.0im) * innerₕ(Δₕ(u), Δₕ(v)) + innerₕ(u, v)))
     @test eltype(Ac) <: Complex
@@ -249,7 +227,7 @@ end
 # The documented limit: a kernel vector over the ghosts of several nodes is not found.
 # `D₋ᵧ Δₕ` annihilates the vector constant on the :xmin ghosts; the result has no column.
 @testset "Ghost kernel: multi-node limit" begin
-    Ω = random_mesh(11, (interval(0.0, 1.0), interval(0.0, 2.0)), (6, 7))
+    Ω = random_mesh((6, 7); seed = 11, lengths = (1.0, 2.0))
     W = gridspace(Ω; ghosts = (:xmin,))
     A = assemble(form(W, W, (u, v) -> innerₕ(∇ₕ(Δₕ(u))[2], v)))
     @test ghost_only_nullity(A, W) == 1
@@ -258,7 +236,7 @@ end
 
 # 3D runs nightly: the edges carry one column per interior node, the corners two each.
 WITH_3D_TESTS && @testset "Ghost kernel: 3D edges and corners" begin
-    Ω = random_mesh(7, (interval(0.0, 1.0), interval(0.0, 2.0), interval(0.0, 1.5)), (4, 5, 6))
+    Ω = random_mesh((4, 5, 6); seed = 7, lengths = (1.0, 2.0, 1.5))
     W = gridspace(Ω; ghosts = :boundary)
     A = assemble(form(W, W, Δform))
     n = (4, 5, 6)
