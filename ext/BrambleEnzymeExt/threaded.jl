@@ -110,17 +110,17 @@ function _entered!(hook::Symbol)
 end
 _rule_entries(hook::Symbol) = @lock _ENTRIES_LOCK get(_ENTRIES, hook, 0)
 
+# `ẋ`, the shadow of `x`, or `nothing` where it is the primal itself: under runtime activity a
+# value Enzyme proves constant gets itself as its shadow, a zero tangent and not a direction.
+# The one place a shadow is told from its primal.
+@inline _shadow_value(x, ẋ) = ẋ === x ? nothing : ẋ
+
 # The shadow of `x` in lane `w`, or `nothing` where `x` has none to write: a `Const`, an
 # `Active` value, or under runtime activity a shadow that is the primal itself. An immutable
 # value with active fields (`MixedDuplicated`) has its shadow behind a `Ref`.
 @inline _shadow(x::Union{Const, Active}, w::Int) = nothing
-@inline function _shadow(x::Union{Duplicated, DuplicatedNoNeed}, w::Int)
-    return x.dval === x.val ? nothing : x.dval
-end
-@inline function _shadow(x::Union{BatchDuplicated, BatchDuplicatedNoNeed}, w::Int)
-    d = x.dval[w]
-    return d === x.val ? nothing : d
-end
+@inline _shadow(x::Union{Duplicated, DuplicatedNoNeed}, w::Int) = _shadow_value(x.val, x.dval)
+@inline _shadow(x::Union{BatchDuplicated, BatchDuplicatedNoNeed}, w::Int) = _shadow_value(x.val, x.dval[w])
 @inline _shadow(x::MixedDuplicated, w::Int) = x.dval
 @inline _shadow(x::BatchMixedDuplicated, w::Int) = x.dval[w]
 

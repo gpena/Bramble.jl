@@ -4,6 +4,7 @@ using Base.ScopedValues: ScopedValue, @with
 using Bramble: Bramble, pde_solve, CpuThreaded, CpuThreadTeams, KroneckerLinearOperator,
                _band_range, _difference_band_adjoint!, _difference_spacing_adjoint!,
                _difference_band_spacing_tangent!
+import Bramble: _forward_result
 using Enzyme: Enzyme, Const, Annotation, Active, Duplicated, DuplicatedNoNeed,
               BatchDuplicated, BatchDuplicatedNoNeed, MixedDuplicated, BatchMixedDuplicated
 using Enzyme.EnzymeRules: EnzymeRules, RevConfig, FwdConfig, AugmentedReturn
@@ -155,6 +156,16 @@ _lane(::Const, ::Int) = nothing
 _lane(x::Annotation, i::Int) = x.dval
 _lane(x::Union{BatchDuplicated, BatchDuplicatedNoNeed}, i::Int) = x.dval[i]
 
+# What a forward rule returns, from the primal and the shadow it computed.
+# `RT`, the annotation Enzyme expects back, builds the pair: a value of a `Union` type must
+# come back as that `Union`'s annotation.
+function _forward_result(config::FwdConfig, ::Type{RT}, primal, shadow) where {RT}
+    needs_primal = EnzymeRules.needs_primal(config)
+    EnzymeRules.needs_shadow(config) || return needs_primal ? primal : nothing
+    needs_primal || return shadow
+    return RT(primal, shadow)
+end
+
 # `Ḟ − Ȧ u` for one lane; a lane with neither a shadow of `A` nor of `F` has a zero tangent.
 _tangent_rhs(::Nothing, ::Nothing, u) = zero(u)
 _tangent_rhs(Ȧ, ::Nothing, u) = -(Ȧ * u)
@@ -177,18 +188,13 @@ function EnzymeRules.forward(
     RT <: Const && return EnzymeRules.needs_primal(config) ? u : nothing
     W = EnzymeRules.width(config)
     shadows = ntuple(Val(W)) do i
-        # A lane whose shadow is the primal itself has no tangent (`_rank_one_tangent`).
-        Ȧ = _rank_one_tangent(A.val, _lane(A, i))
-        Ḟ = _rank_one_tangent(F.val, _lane(F, i))
+        # A lane whose shadow is the primal itself has no tangent (`_shadow`).
+        Ȧ = _shadow(A, i)
+        Ḟ = _shadow(F, i)
         rhs = _tangent_rhs(Ȧ, Ḟ, u)
         return _tangent_solve(fact, A.val, F.val, rhs, values(kwargs))
     end
-    needs_primal = EnzymeRules.needs_primal(config)
-    needs_shadow = EnzymeRules.needs_shadow(config)
-    needs_shadow || return needs_primal ? u : nothing
-    shadow = W == 1 ? only(shadows) : shadows
-    return needs_primal ?
-           (W == 1 ? Duplicated(u, shadow) : BatchDuplicated(u, shadow)) : shadow
+    return _forward_result(config, RT, u, W == 1 ? only(shadows) : shadows)
 end
 
 # A ghost mesh's refresh rebuilds the padded mesh's geometry and labels from the physical

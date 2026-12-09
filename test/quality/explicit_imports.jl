@@ -134,6 +134,9 @@ using ThreadTeams: ThreadTeams
                 :_difference_band_adjoint!,
                 :_difference_spacing_adjoint!,
                 :_difference_band_spacing_tangent!,
+                # `_forward_result` (BrambleEnzymeExt): the stub it fills, the one place a
+                # forward rule builds its return. Not public.
+                :_forward_result,
                 # `ReplaySink`, `_PairReplaySink`, `_DiagonalReplayTarget`, `ActionSink`,
                 # `_PairActionSink` (BramblePolyesterExt): the sink and target
                 # types the warmed-refill replay and the matrix-free product pass between
@@ -327,6 +330,8 @@ using ThreadTeams: ThreadTeams
     # - `Finalized`, `is_finalized` (BrambleMUMPSExt): the finalizer skips the free once
     #   MPI has shut down and refuses a finalized instance (gpena/Bramble.jl#715); neither
     #   package makes them public.
+    # - `_forward_result` (BrambleEnzymePolyesterExt): the stub BrambleEnzymeExt fills, which
+    #   its `_forward_dot` calls. Not public.
     # - `_mf_data` (BrambleEnzymeExt): the storage a load hands a
     #   solver, `parent` for a `VectorElement` and the vector itself otherwise. CHOLMOD
     #   takes dense `Vector`s only; `parent` is no substitute, it returns a `view`'s whole
@@ -765,6 +770,7 @@ using ThreadTeams: ThreadTeams
                 :_cut_band!,
                 :_dense_block_solve,
                 :_difference_band!,
+                :_forward_result,
                 :_gmg_solve_loop,
                 :_in_threaded_region,
                 :_kron_diag,

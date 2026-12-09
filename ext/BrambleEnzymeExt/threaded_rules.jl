@@ -131,7 +131,7 @@ end
 
 function EnzymeRules.forward(config::FwdConfig, func::Const{typeof(Bramble._partials)},
         ::Type{RT}, T::Const) where {RT}
-    return _kron_return(config, _partials_shadow(config, T.val))
+    return _kron_return(config, RT, _partials_shadow(config, T.val))
 end
 
 function EnzymeRules.augmented_primal(config::RevConfig,
@@ -225,15 +225,10 @@ end
 # into one band per thread, each band `_kron_line_band!`.
 const _KRON = Val(:kron)
 
-# The return as `RT` asks for it: `y`'s value and shadow (`y.val`, `y.dval`), either, or
-# neither. `_partials`' forward rule uses it too.
-function _kron_return(config, y)
-    p, s = EnzymeRules.needs_primal(config), EnzymeRules.needs_shadow(config)
-    W = EnzymeRules.width(config)
-    p && s && return W == 1 ? Duplicated(y.val, y.dval) : BatchDuplicated(y.val, y.dval)
-    s && return y.dval
-    p && return y.val
-    return nothing
+# The return as `RT` asks for it, from `y`'s value and shadow (`y.val`, `y.dval`): a `Const`
+# `y` has no shadow to return. `_partials`' forward rule uses it too.
+function _kron_return(config, ::Type{RT}, y) where {RT}
+    return _forward_result(config, RT, y.val, y isa Const ? nothing : y.dval)
 end
 
 function EnzymeRules.forward(config::FwdConfig, func::Const{_KronFused}, ::Type{RT},
@@ -244,7 +239,7 @@ function EnzymeRules.forward(config::FwdConfig, func::Const{_KronFused}, ::Type{
         ins = (loc, y, K, x, cs, β)
         _closure_forward(config, () -> func.val(_vals(ins)...), _kron_task, Threads.nthreads(),
             _KRON, ins)
-        return _kron_return(config, y)
+        return _kron_return(config, RT, y)
     end
 end
 

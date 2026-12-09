@@ -37,9 +37,9 @@ end
 # activity's inactive data, a shadow that is the primal. A shadow of its own comes from a
 # parameter in the mesh, or from a `Duplicated` function that captures the space; the rule
 # cannot tell them apart, and dropping a mesh shadow would give wrong gradients.
-_space_is_data(::Const) = true
-_space_is_data(P::Duplicated) = P.dval === P.val
-_space_is_data(::Annotation) = false
+# An `Active` value is the parameter itself.
+_space_is_data(::Active, _) = false
+_space_is_data(P::Annotation, W) = all(w -> _shadow(P, w) === nothing, 1:W)
 
 # A relation reaches the rule as `Active` (an immutable of numbers) or `Const`; one that
 # captures a mutable object is `Duplicated` or `MixedDuplicated`.
@@ -80,7 +80,7 @@ function EnzymeRules.augmented_primal(
         r::Annotation
 ) where {RT}
     EnzymeRules.width(config) == 1 || _throw_batched("constrained", "reverse", EnzymeRules.width(config))
-    _space_is_data(P) || _throw_mesh_parameter()
+    _space_is_data(P, EnzymeRules.width(config)) || _throw_mesh_parameter()
     _check_relation(r)
 
     R, b = func.val(P.val, r.val)
@@ -154,11 +154,7 @@ function EnzymeRules.forward(
         return (_block_tangent(F, Ċ, _shadow(B, w), X),
             _block_tangent(F, Ċ, _shadow(b, w), x), ok)
     end
-    needs_primal = EnzymeRules.needs_primal(config)
-    EnzymeRules.needs_shadow(config) || return needs_primal ? (X, x, ok) : nothing
-    shadow = W == 1 ? only(shadows) : shadows
-    needs_primal || return shadow
-    return W == 1 ? Duplicated((X, x, ok), shadow) : BatchDuplicated((X, x, ok), shadow)
+    return _forward_result(config, RT, (X, x, ok), W == 1 ? only(shadows) : shadows)
 end
 
 function EnzymeRules.augmented_primal(
