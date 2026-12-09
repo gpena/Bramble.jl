@@ -178,3 +178,37 @@ for n in (4, 6)
     check("Bramble._gauss_rule + copied kernel, $n", p -> replica_bramble_rule(g_sin(p), XS, Val(n)))
     check("Bramble._AvgKernel, $n", p -> replica_avgkernel(g_sin(p), XS, Val(n)))
 end
+
+# Climbing `avgₕ` -> `project!` on the real mesh, one layer per line, uniform then
+# non-uniform. Each builds what the layer above it would and stops there.
+rule6(f) = Bramble.CellAverage(f, Val(6))
+
+function layer_kernel(W, f)       # the real mesh's kernel, summed per index, no array
+    k = Bramble._rule_kernel(rule6(f), W)
+    s = 0.0
+    for i in 1:length(k.idxs)
+        s += k(i)^2
+    end
+    return s
+end
+
+function layer_serial_for(W, f, T) # + _serial_for! into a fresh Vector
+    k = Bramble._rule_kernel(rule6(f), W)
+    v = Vector{T}(undef, length(k.idxs))
+    Bramble._serial_for!(v, 1:length(v), k)
+    return sum(abs2, v)
+end
+
+layer_project(W, f, T) = sum(abs2, parent(Bramble.project!(element(W, T), rule6(f))))
+layer_avg_bang(W, f, T) = sum(abs2, parent(avgₕ!(element(W, T), f)))
+layer_avg(W, f) = sum(abs2, parent(avgₕ(W, f)))
+
+for kind in (:uniform, :nonuniform)
+    W = gridspace(mesh2d(kind))
+    println("--- project! layers, ", kind)
+    check("real-mesh kernel, summed", p -> layer_kernel(W, g_sin(p)))
+    check("+ _serial_for! into Vector", p -> layer_serial_for(W, g_sin(p), eltype(p)))
+    check("+ project! into element(W, eltype(p))", p -> layer_project(W, g_sin(p), eltype(p)))
+    check("+ avgₕ! into element(W, eltype(p))", p -> layer_avg_bang(W, g_sin(p), eltype(p)))
+    check("avgₕ (allocates its element)", p -> layer_avg(W, g_sin(p)))
+end
