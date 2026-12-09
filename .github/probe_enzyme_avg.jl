@@ -238,3 +238,37 @@ for n in (4, 5)
     check("real uniform, $n points rule", p -> replica_kernel(g_sin(p), H_UNIFORM, r...))
 end
 check("real uniform, polynomial", p -> replica_kernel(g_poly(p), H_UNIFORM, nd, wt))
+
+# Same values pass, so: where the arrays come from. The mesh's own half-point arrays, reached
+# through the captured `W`, against equal literal copies.
+function replica_kernel2(f, x1, x2, nodes, wts)
+    s = 0.0
+    for j in 1:(length(x2) - 1), i in 1:(length(x1) - 1)
+        s += kernel(f, x1, x2, i, j, nodes, wts)^2
+    end
+    return s
+end
+
+function avgkernel_on(f, x1, x2, nodes, wts)
+    k = Bramble._AvgKernel(f, (x1, x2), CartesianIndices((1:(length(x1) - 1), 1:(length(x2) - 1))),
+        nodes, wts)
+    s = 0.0
+    for i in eachindex(k.idxs)
+        s += k(i)^2
+    end
+    return s
+end
+
+let W = gridspace(mesh2d(:uniform)), nd = rule(6)[1], wt = rule(6)[2]
+    h1, h2 = Bramble.half_points(mesh(W))
+    c1, c2 = copy(h1), copy(h2)
+    println("--- array source, uniform; h1 === h2: ", h1 === h2, ", h1 == H_UNIFORM: ", h1 == H_UNIFORM)
+    check("copied kernel, literal const global", p -> replica_kernel2(g_sin(p), H_UNIFORM, H_UNIFORM, nd, wt))
+    check("copied kernel, captured copies", p -> replica_kernel2(g_sin(p), c1, c2, nd, wt))
+    check("copied kernel, captured mesh arrays", p -> replica_kernel2(g_sin(p), h1, h2, nd, wt))
+    check("copied kernel, arrays via W inside", p -> replica_kernel2(g_sin(p), Bramble.half_points(mesh(W))..., nd, wt))
+    check("_AvgKernel, literal const global", p -> avgkernel_on(g_sin(p), H_UNIFORM, H_UNIFORM, nd, wt))
+    check("_AvgKernel, captured copies", p -> avgkernel_on(g_sin(p), c1, c2, nd, wt))
+    check("_AvgKernel, captured mesh arrays", p -> avgkernel_on(g_sin(p), h1, h2, nd, wt))
+    check("_rule_kernel(W) (failed last run)", p -> layer_kernel(W, g_sin(p)))
+end
