@@ -1,0 +1,32 @@
+name: Linux Enzyme avgₕ fix candidates
+
+# Throwaway. Patches the 2D `_cell_average` with each workaround candidate and runs the
+# failing ad_coverage cell on ubuntu. Delete the branch after.
+
+permissions:
+  contents: read
+on:
+  push:
+    branches: [probe/linux-alloc-flake]
+
+jobs:
+  fix:
+    name: ubuntu - ${{ matrix.fix }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        fix: ["none", "noinline", "nontuple", "noinline nontuple"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: "1.13"
+      - name: Patch and set up a probe environment
+        run: |
+          python3 .github/apply_fix.py ${{ matrix.fix }}
+          git diff --stat
+          julia --project=probe-env -e 'using Pkg; Pkg.develop(path="."); Pkg.add(["Enzyme", "DifferentiationInterface", "ForwardDiff"])'
+      - name: Run the failing cell
+        run: julia --project=probe-env --threads=4 -O1 --code-coverage=user .github/probe_fix.jl

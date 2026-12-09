@@ -7,9 +7,7 @@ name: Linux Enzyme avgₕ probe
 
 permissions:
   contents: read
-on:
-  push:
-    branches: [probe/linux-alloc-flake]
+on: workflow_dispatch
 
 jobs:
   probe:
