@@ -57,6 +57,8 @@ refactors that keep behaviour do not.
 - `fact \ F` with a `Dual` load works on kept default, Accelerate and MUMPS factorizations,
   and Enzyme differentiates it on the default one (#1469, #1470, #1478).
 - With AppleAccelerate loaded, `pde_solve` takes an empty system and an empty load (#1477).
+- Enzyme reverse mode gives the right gradient through 2D `avgₕ` on x86_64 Linux, where it
+  was off by about 6%.
 - `normₕ`, `snorm₁ₕ` and `norm₁ₕ` of a ghost-space element equal the plain norm bit for bit at
   every optimisation level, where a last-bit difference showed on about 1 mesh in 7 (#1486).
 
