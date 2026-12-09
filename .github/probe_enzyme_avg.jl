@@ -55,7 +55,7 @@ for kind in (:uniform, :nonuniform)
     check("avgₕ sin, Enzyme forward", p -> sum(abs2, parent(avgₕ(W, g_sin(p)))), ad(Enzyme.Forward))
     check("avgₕ polynomial", p -> sum(abs2, parent(avgₕ(W, g_poly(p)))))
     check("avgₕ sin only", p -> sum(abs2, parent(avgₕ(W, g_sinonly(p)))))
-    for nq in (1, 2, 3, 6)
+    for nq in (1, 2, 3, 4, 5, 6)
         check("avgₕ sin, quad_points $nq",
             p -> sum(abs2, parent(avgₕ(W, g_sin(p); quad_points = Val(nq)))))
     end
@@ -87,3 +87,46 @@ end
 println("--- replica (no Bramble)")
 check("replica sin", p -> replica(g_sin(p), XS, NODES, WTS))
 check("replica polynomial", p -> replica(g_poly(p), XS, NODES, WTS))
+
+# Bramble's own 2D `_cell_average` kernel, copied verbatim, swept over every cell of the same
+# grid with no Bramble call: if this goes wrong, the bug reproduces without Bramble.
+function kernel(f, x1, x2, i, j, nodes::NTuple{NQ, T}, wts::NTuple{NQ, T}) where {NQ, T}
+    @inbounds a1 = T(x1[i])
+    @inbounds d1 = T(x1[i + 1]) - a1
+    @inbounds a2 = T(x2[j])
+    @inbounds d2 = T(x2[j + 1]) - a2
+    p1s = ntuple(q -> a1 + nodes[q] * d1, Val(NQ))
+    p2s = ntuple(q -> a2 + nodes[q] * d2, Val(NQ))
+    @inbounds s = (wts[1] * wts[1]) .* f((p1s[1], p2s[1]))
+    @inbounds for q2 in 1:NQ
+        w2 = wts[q2]
+        p2 = p2s[q2]
+        for q1 in (q2 == 1 ? 2 : 1):NQ
+            w1 = wts[q1] * w2
+            p1 = p1s[q1]
+            s = s .+ w1 .* f((p1, p2))
+        end
+    end
+    return s
+end
+
+function replica_kernel(f, xs, nodes, wts)
+    s = 0.0
+    for j in 1:(length(xs) - 1), i in 1:(length(xs) - 1)
+        s += kernel(f, xs, xs, i, j, nodes, wts)^2
+    end
+    return s
+end
+
+rule(n) = let (x, w) = gauss(n, 0.0, 1.0)
+    Tuple(x), Tuple(w)
+end
+
+println("--- replica of Bramble's kernel (no Bramble)")
+for n in (3, 4, 5, 6)
+    nd, wt = rule(n)
+    check("kernel sin, $n points", p -> replica_kernel(g_sin(p), XS, nd, wt))
+end
+nd, wt = rule(6)
+check("kernel polynomial, 6 points", p -> replica_kernel(g_poly(p), XS, nd, wt))
+check("kernel sin, 6 points, no activity", p -> replica_kernel(g_sin(p), XS, nd, wt), ad(; activity = false))
