@@ -355,30 +355,42 @@ end
     # a view of the values does: its partials buffer, which grows with the thread count, and
     # the tasks' closure, which holds views (1040 B against 976 B for a plain `Vector` at
     # 2 threads, measured). Before #1069 it looped on one thread and allocated 0 B.
+    # #1486: the `===` identities held on most meshes and failed on about 1 in 7 at -O1.
+    # The seminorm's and the serial `_dot`'s @simd/muladd loops rounded differently when
+    # compiled at -O2 (package image, `Vector`) and at -O1 (run-time `SubArray`
+    # specialization), on a random mesh. Fixed in 97a43aba and 2acd1a5b by fixed-order fma
+    # sums. Threading was not the cause. So the identities run over 30 seeded non-uniform
+    # meshes per policy, each in a testset named for its seed.
     @testset "ghost norm is the plain one (#1069)" begin
-        for pol in (Bramble.CpuSerial(), CpuThreaded())
-            be = backend(vector_type = Vector{Float64},
-                matrix_type = SparseMatrixCSC{Float64, Int}, policy = pol)
-            Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 2.0)), (12, 11),
-                (false, false); backend = be)
-            Wg, W = gridspace(Ωₕ; ghosts = :boundary), gridspace(Ωₕ)
-            rng = MersenneTwister(8)
-            v1, v2 = rand(rng, npoints(Ωₕ)), rand(rng, npoints(Ωₕ))
-            ug, up = sentinel_pair(Wg, W, v1)
-            a2, _ = sentinel_pair(Wg, W, v2)
-            cg = element(Wg × Wg)
-            cg .= vcat(parent(ug), parent(a2))
-            cp = element(W × W)
-            cp .= vcat(v1, v2)
-            for f in (normₕ, snorm₁ₕ, norm₁ₕ, norminf)
-                @test f(ug) === f(up)
-                @test f(cg) === f(cp)
+        for pol in (Bramble.CpuSerial(), CpuThreaded()), seed in 1:30
+
+            @testset "seed $seed, $(nameof(typeof(pol)))" begin
+                Random.seed!(seed)
+                be = backend(vector_type = Vector{Float64},
+                    matrix_type = SparseMatrixCSC{Float64, Int}, policy = pol)
+                Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 2.0)), (12, 11),
+                    (false, false); backend = be)
+                Wg, W = gridspace(Ωₕ; ghosts = :boundary), gridspace(Ωₕ)
+                rng = MersenneTwister(8)
+                v1, v2 = rand(rng, npoints(Ωₕ)), rand(rng, npoints(Ωₕ))
+                ug, up = sentinel_pair(Wg, W, v1)
+                a2, _ = sentinel_pair(Wg, W, v2)
+                cg = element(Wg × Wg)
+                cg .= vcat(parent(ug), parent(a2))
+                cp = element(W × W)
+                cp .= vcat(v1, v2)
+                for f in (normₕ, snorm₁ₕ, norm₁ₕ, norminf)
+                    @test f(ug) === f(up)
+                    @test f(cg) === f(cp)
+                end
+                if seed == 1   # the allocation checks need one mesh
+                    warm(f, u) = (f(u); f(u); @allocated f(u))
+                    uv = VectorElement(view(parent(up), 1:length(up)), W)
+                    @test warm(normₕ, ug) == warm(normₕ, uv)
+                    @test warm(normₕ, cg) == warm(normₕ, cp)
+                    pol isa CpuThreaded && Threads.nthreads() > 1 && @test warm(normₕ, up) > 0
+                end
             end
-            warm(f, u) = (f(u); f(u); @allocated f(u))
-            uv = VectorElement(view(parent(up), 1:length(up)), W)
-            @test warm(normₕ, ug) == warm(normₕ, uv)
-            @test warm(normₕ, cg) == warm(normₕ, cp)
-            pol isa CpuThreaded && Threads.nthreads() > 1 && @test warm(normₕ, up) > 0
         end
     end
 
