@@ -191,14 +191,6 @@ end
 
 @inline _bands_values(args::Tuple) = map(a -> a.val, args)
 
-# The first exception a task left behind, rethrown on the host after the join.
-@noinline function _bands_rethrow(errs::Vector{Any})
-    for e in errs
-        e === nothing || throw(e)
-    end
-    error("a CpuPolyester derivative task failed without an exception")
-end
-
 # Forward: one batched thunk, every lane in each task's one call.
 
 struct _BandsForward{TH, FA, OA, RA}
@@ -219,14 +211,6 @@ end
     return false
 end
 
-@noinline function _bands_forward_run!(take::T, n::Int, h::H) where {T, H}
-    failed = false
-    @batch reduction=((|, failed),) for b in 1:n
-        failed |= _bands_forward_threw(take(h), n, b)
-    end
-    return failed
-end
-
 function EnzymeRules.forward(config::FwdConfig, func::Const{_RunBands}, ::Type{RT},
         f::Annotation, nbands::Annotation, out::Annotation{<:AbstractVector},
         rest::Vararg{Annotation, N}) where {RT, N}
@@ -241,7 +225,7 @@ function EnzymeRules.forward(config::FwdConfig, func::Const{_RunBands}, ::Type{R
         typeof(out), Const{Int}, Const{Int}, map(typeof, rest)...)
     p = _BandsForward(thunk, f, out, rest, Vector{Any}(nothing, n))
     pe = _polyester_ext()
-    _handed(_bands_forward_run!, p, pe._take, n) && _bands_rethrow(p.errs)
+    _handed(_tasks_run!, p, _bands_forward_threw, pe._take, n) && _rethrow_first(p.errs)
     return nothing
 end
 
@@ -332,14 +316,6 @@ end
         return true
     end
     return false
-end
-
-@noinline function _bands_reverse_run!(take::T, n::Int, h::H) where {T, H}
-    failed = false
-    @batch reduction=((|, failed),) for b in 1:n
-        failed |= _bands_reverse_threw(take(h), n, b)
-    end
-    return failed
 end
 
 # `x` plus every copy's change from `x0`. `x` is one entry of a shadow, `x0` that entry
@@ -631,7 +607,7 @@ function _bands_reverse!(handed::HD, take::TK, mode::M, n::Int, ins, vals0, out,
         return map(s -> s === nothing ? nothing : _graph_copy(s, false), shadows)
     end
     p = _BandsReverse(ins, vals, outs, lanes, Vector{Any}(nothing, n))
-    handed(_bands_reverse_run!, p, take, n) && _bands_rethrow(p.errs)
+    handed(_tasks_run!, p, _bands_reverse_threw, take, n) && _rethrow_first(p.errs)
     for w in 1:W
         lane = lanes[w]
         lane === nothing && continue

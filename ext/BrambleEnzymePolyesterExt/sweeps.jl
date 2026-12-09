@@ -70,6 +70,19 @@ end
     return out
 end
 
+# The one task runner: `threw(take(h), n, b)` for each task `b` of `n`, true if any task
+# threw (it left its exception in the kernel's `errs`). `threw` is a function of the
+# kernel, one per rule family. The loop is written out, not a macro, so the closure's
+# captures stay in view (JuliaSIMD/Polyester.jl#173: a captured struct that holds an array
+# allocates per call).
+@noinline function _tasks_run!(threw::TW, take::T, n::Int, h::H) where {TW, T, H}
+    failed = false
+    @batch reduction=((|, failed),) for b in 1:n
+        failed |= threw(take(h), n, b)
+    end
+    return failed
+end
+
 # Slab `b` of `n` of `idxs`, cut by position: a sub-range of a range, a slab of a
 # `CartesianIndices`' last axis, or a view of any other index vector.
 @inline _rule_slab(idxs::AbstractRange, n::Int, b::Int) = _band_range(idxs, n, b)
@@ -218,21 +231,13 @@ end
     return false
 end
 
-@noinline function _forward_run!(take::T, n::Int, h::H) where {T, H}
-    failed = false
-    @batch reduction=((|, failed),) for b in 1:n
-        failed |= _forward_slab_threw(take(h), n, b)
-    end
-    return failed
-end
-
 function _batch_for_forward!(handed::HD, take::TK, mode::M, body::BD, v::VA, idxs,
         f::FA) where {HD, TK, M, BD, VA, FA}
     n = Threads.nthreads()
     R = typeof(_rule_slab(idxs, n, 1))
     thunk = Enzyme.autodiff_thunk(mode, Const{BD}, Const, VA, FA, Const{R})
     p = _ForwardSlabs(thunk, body, v, f, idxs, Vector{Any}(nothing, n))
-    handed(_forward_run!, p, take, n) && _rethrow_first(p.errs)
+    handed(_tasks_run!, p, _forward_slab_threw, take, n) && _rethrow_first(p.errs)
     return nothing
 end
 
@@ -278,7 +283,7 @@ end
 _lane_eltype(d::AbstractArray) = eltype(d)
 _lane_eltype(d::Tuple) = promote_type(map(_lane_eltype, d)...)
 
-@inline function _reverse_lane!(p::_ReverseSlabs, d_v, df, r)
+@inline function _slab_reverse_lane!(p::_ReverseSlabs, d_v, df, r)
     d_v === nothing && return nothing
     if df !== nothing
         fa = _task_annotation(p.f, df)
@@ -291,20 +296,12 @@ end
 @noinline function _reverse_slab_threw(p::_ReverseSlabs, n::Int, b::Int)
     try
         r = _rule_slab(p.idxs, n, b)
-        map((d_v, df) -> _reverse_lane!(p, d_v, df, r), p.d_vs, p.dfs[b])
+        map((d_v, df) -> _slab_reverse_lane!(p, d_v, df, r), p.d_vs, p.dfs[b])
     catch e
         p.errs[b] = e
         return true
     end
     return false
-end
-
-@noinline function _reverse_run!(take::T, n::Int, h::H) where {T, H}
-    failed = false
-    @batch reduction=((|, failed),) for b in 1:n
-        failed |= _reverse_slab_threw(take(h), n, b)
-    end
-    return failed
 end
 
 # Every lane runs in each task of one `@batch` launch, through a width-1 thunk per lane:
@@ -317,7 +314,7 @@ function _batch_for_reverse!(handed::HD, take::TK, mode::M, dot::D, d_vs, idxs, 
     fwd, rev = Enzyme.autodiff_thunk(mode, Const{D}, Active, FA, Const{DV}, Const{R})
     dfs = [map(df -> df === nothing ? nothing : _graph_copy(df, true), dfl) for _ in 1:n]
     p = _ReverseSlabs(fwd, rev, dot, fp, dfs, d_vs, idxs, Vector{Any}(nothing, n))
-    handed(_reverse_run!, p, take, n) && _rethrow_first(p.errs)
+    handed(_tasks_run!, p, _reverse_slab_threw, take, n) && _rethrow_first(p.errs)
     for task in dfs
         map((df, d) -> df === nothing ? nothing : _accumulate!(df, d, f0), dfl, task)
     end

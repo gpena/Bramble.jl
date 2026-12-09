@@ -449,22 +449,6 @@ function _mf_bands_slab!(s::Base.RefValue, form::Base.RefValue, info::Base.RefVa
     return nothing
 end
 
-@noinline function _act_forward_run!(take::T, n::Int, h::H) where {T, H}
-    failed = false
-    @batch reduction=((|, failed),) for b in 1:n
-        failed |= _asm_forward_threw(take(h), n, b)
-    end
-    return failed
-end
-
-@noinline function _act_reverse_run!(take::T, n::Int, h::H) where {T, H}
-    failed = false
-    @batch reduction=((|, failed),) for b in 1:n
-        failed |= _asm_reverse_threw(take(h), n, b)
-    end
-    return failed
-end
-
 # Whether some lane of an action target carries a cotangent for `y`.
 function _act_live(target, W::Val)
     pe = _polyester_ext()
@@ -486,8 +470,8 @@ end
 # over `len` items, `parts` the shadowed parts it reads, `rest` its constant arguments.
 # Each task's parts shadow adds into the caller's `Ref` itself, so a float the parts hold
 # by value (a scalar in the AST) reaches the caller's shadow too.
-function _act_reverse!(config, run!::R, slab::F, n::Int, len::Int, target, parts, tape,
-        rest::Tuple) where {R, F}
+function _act_reverse!(config, slab::F, n::Int, len::Int, target, parts, tape,
+        rest::Tuple) where {F}
     pe = _polyester_ext()
     W = EnzymeRules.width(config)
     y, x, cold = pe._replay_parts(target.val[])
@@ -507,14 +491,7 @@ function _act_reverse!(config, run!::R, slab::F, n::Int, len::Int, target, parts
         return (Duplicated(scratch, dt),
             Duplicated(pp, _graph_copy(something(d_parts[w], pp), true)), cs...)
     end
-    args = [task(w) for w in live, _ in 1:n]
-    mode = Enzyme.set_runtime_activity(Enzyme.ReverseSplitNoPrimal,
-        EnzymeRules.runtime_activity(config))
-    fwd, rev = Enzyme.autodiff_thunk(mode, Const{F}, Const, map(typeof, first(args))...,
-        Const{UnitRange{Int}})
-    p = _AsmReverse(fwd, rev, slab, args, len, Vector{Any}(nothing, n))
-    _handed(run!, p, pe._take, n) && _rethrow_first(p.errs)
-    for (j, w) in enumerate(live)
+    function add!(j, w, args)
         dt = _shadow(target, w)
         dy, dx, dcold = pe._replay_parts(dt[])
         sinks = [args[j, b][1].dval[] for b in 1:n]
@@ -527,8 +504,9 @@ function _act_reverse!(config, run!::R, slab::F, n::Int, len::Int, target, parts
         dt[] = pe._replay_join(dy, dx, dcold)
         d_parts[w] === nothing ||
             foreach(b -> _accumulate!(d_parts[w], args[j, b][2].dval, p0), 1:n)
+        return nothing
     end
-    return nothing
+    return _reverse_tasks!(config, slab, n, len, live, task, add!)
 end
 
 # Adds the tasks' `x̄` copies into `dx`: under `@batch` for an array (`_bands_reduce!`), one
@@ -545,7 +523,7 @@ function EnzymeRules.forward(config::FwdConfig, func::Const{_MFBands}, ::Type{RT
         s::_MFSink, parts::_MFParts, form::_MFForm, nbands::Annotation{Int}) where {RT}
     _entered!(:_batch_mf_bands!)
     n = nbands.val
-    _asm_forward!(config, _act_forward_run!, _mf_bands_slab!, n, n, s, form,
+    _asm_forward!(config, _mf_bands_slab!, n, n, s, form,
         Const(_mf_bands_info(parts.val)), nbands)
     return nothing
 end
@@ -562,7 +540,7 @@ end
 function EnzymeRules.reverse(config::RevConfig, func::Const{_MFBands}, ::Type{RT}, tape,
         s::_MFSink, parts::_MFParts, form::_MFForm, nbands::Annotation{Int}) where {RT}
     n = nbands.val
-    _act_reverse!(config, _act_reverse_run!, _mf_bands_slab!, n, n, s, form, tape,
+    _act_reverse!(config, _mf_bands_slab!, n, n, s, form, tape,
         (_mf_bands_info(parts.val), nbands.val))
     return (nothing, nothing, nothing, nothing)
 end
@@ -576,7 +554,7 @@ function EnzymeRules.forward(config::FwdConfig, func::Const{_AsmBandReplay}, ::T
         row_offset::Annotation, col_offset::Annotation) where {RT}
     _entered!(:_batch_bilinear_band_replay!)
     len = length(bidx.val)
-    _asm_forward!(config, _act_forward_run!, _asm_replay_bands!, len, len, target, parts,
+    _asm_forward!(config, _asm_replay_bands!, len, len, target, parts,
         ax, bidx, nbands, rest, lin_indices, row_offset, col_offset)
     return nothing
 end
@@ -597,7 +575,7 @@ function EnzymeRules.reverse(config::RevConfig, func::Const{_AsmBandReplay}, ::T
         nbands::Annotation, rest::Annotation, lin_indices::Annotation,
         row_offset::Annotation, col_offset::Annotation) where {RT}
     len = length(bidx.val)
-    _act_reverse!(config, _act_reverse_run!, _asm_replay_bands!, len, len, target, parts,
+    _act_reverse!(config, _asm_replay_bands!, len, len, target, parts,
         tape, (ax.val, bidx.val, nbands.val, rest.val, lin_indices.val, row_offset.val,
             col_offset.val))
     return ntuple(_ -> nothing, Val(9))
@@ -607,7 +585,7 @@ function EnzymeRules.forward(config::FwdConfig, func::Const{_AsmColourReplay}, :
         target::_ActTarget, parts::_AsmParts, idxs::Annotation, lin_indices::Annotation,
         row_offset::Annotation, col_offset::Annotation) where {RT}
     _entered!(:_batch_bilinear_colour_replay!)
-    _asm_forward!(config, _act_forward_run!, _asm_replay_points!, Threads.nthreads(),
+    _asm_forward!(config, _asm_replay_points!, Threads.nthreads(),
         length(idxs.val), target, parts, idxs, lin_indices, row_offset, col_offset)
     return nothing
 end
@@ -625,7 +603,7 @@ end
 function EnzymeRules.reverse(config::RevConfig, func::Const{_AsmColourReplay}, ::Type{RT},
         tape, target::_ActTarget, parts::_AsmParts, idxs::Annotation,
         lin_indices::Annotation, row_offset::Annotation, col_offset::Annotation) where {RT}
-    _act_reverse!(config, _act_reverse_run!, _asm_replay_points!, Threads.nthreads(),
+    _act_reverse!(config, _asm_replay_points!, Threads.nthreads(),
         length(idxs.val), target, parts, tape,
         (idxs.val, lin_indices.val, row_offset.val, col_offset.val))
     return ntuple(_ -> nothing, Val(6))
