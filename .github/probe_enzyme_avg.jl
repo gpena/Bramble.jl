@@ -327,3 +327,39 @@ let (nd, wt) = rule(6)
     check("_AvgKernel, 8x8 (Bramble)", p -> avgkernel_on(g_sin(p), collect(range(0.0, 1.0; length = 9)), collect(range(0.0, 1.0; length = 9)), nd, wt))
     check("_AvgKernel, 9x9 (Bramble)", p -> avgkernel_on(g_sin(p), H_UNIFORM, H_UNIFORM, nd, wt))
 end
+
+# Bramble's _AvgKernel fails at 8x8 and 9x9; MyKernel, a copy, passes. Which Bramble piece:
+# its `_cell_average` method or its struct's call.
+struct MyKernelB{F, X, IX, Q}
+    f::F
+    x::X
+    idxs::IX
+    nodes::Q
+    wts::Q
+end
+@inline (k::MyKernelB)(i) = Bramble._cell_average(k.f, k.x, k.idxs[i], k.nodes, k.wts)
+
+function sum_kernel(k)
+    s = 0.0
+    for i in 1:length(k.idxs)
+        s += k(i)^2
+    end
+    return s
+end
+
+function bramble_cell_average_loop(f, xs, nodes, wts)
+    n = length(xs) - 1
+    s = 0.0
+    for j in 1:n, i in 1:n
+        s += Bramble._cell_average(f, (xs, xs), CartesianIndex(i, j), nodes, wts)^2
+    end
+    return s
+end
+
+println("--- which Bramble piece")
+let (nd, wt) = rule(6), g = collect(range(0.0, 1.0; length = 9)), ci = CartesianIndices((1:8, 1:8))
+    check("MyKernel (copy)", p -> sum_kernel(MyKernel(g_sin(p), (g, g), ci, nd, wt)))
+    check("MyKernelB -> Bramble._cell_average", p -> sum_kernel(MyKernelB(g_sin(p), (g, g), ci, nd, wt)))
+    check("nested loop -> Bramble._cell_average", p -> bramble_cell_average_loop(g_sin(p), g, nd, wt))
+    check("Bramble._AvgKernel", p -> sum_kernel(Bramble._AvgKernel(g_sin(p), (g, g), ci, nd, wt)))
+end
