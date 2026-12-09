@@ -130,3 +130,51 @@ end
 nd, wt = rule(6)
 check("kernel polynomial, 6 points", p -> replica_kernel(g_poly(p), XS, nd, wt))
 check("kernel sin, 6 points, no activity", p -> replica_kernel(g_sin(p), XS, nd, wt), ad(; activity = false))
+
+# As Bramble does: the rule from a `@generated` function, so nodes and weights are literal
+# constants in the compiled kernel rather than runtime tuples.
+@generated function grule(::Val{N}) where {N}
+    x, w = gauss(N, 0.0, 1.0)
+    return :(($(Expr(:tuple, x...)), $(Expr(:tuple, w...))))
+end
+
+function replica_const(f, xs, ::Val{N}) where {N}
+    s = 0.0
+    for j in 1:(length(xs) - 1), i in 1:(length(xs) - 1)
+        nodes, wts = grule(Val(N))
+        s += kernel(f, xs, xs, i, j, nodes, wts)^2
+    end
+    return s
+end
+
+println("--- copied kernel, constant nodes (no Bramble)")
+for n in (4, 5, 6)
+    check("const kernel sin, $n points", p -> replica_const(g_sin(p), XS, Val(n)))
+end
+
+# One layer up at a time, still on the same grid: Bramble's own rule, its kernel struct.
+function replica_bramble_rule(f, xs, ::Val{N}) where {N}
+    nodes, wts = Bramble._gauss_rule(Val(N), Float64)
+    s = 0.0
+    for j in 1:(length(xs) - 1), i in 1:(length(xs) - 1)
+        s += kernel(f, xs, xs, i, j, nodes, wts)^2
+    end
+    return s
+end
+
+function replica_avgkernel(f, xs, ::Val{N}) where {N}
+    nodes, wts = Bramble._gauss_rule(Val(N), Float64)
+    k = Bramble._AvgKernel(f, (xs, xs), CartesianIndices((1:(length(xs) - 1), 1:(length(xs) - 1))),
+        nodes, wts)
+    s = 0.0
+    for i in eachindex(k.idxs)
+        s += k(i)^2
+    end
+    return s
+end
+
+println("--- Bramble layers")
+for n in (4, 6)
+    check("Bramble._gauss_rule + copied kernel, $n", p -> replica_bramble_rule(g_sin(p), XS, Val(n)))
+    check("Bramble._AvgKernel, $n", p -> replica_avgkernel(g_sin(p), XS, Val(n)))
+end
