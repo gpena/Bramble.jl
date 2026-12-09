@@ -756,7 +756,7 @@ function _gmg_setup(build, Ωₕ::AbstractMeshType; levels = nothing, cycle::Sym
     maxiters >= 1 || throw(ArgumentError("gmg_solve needs maxiters >= 1, got $maxiters"))
     H, forms = _gmg_level_forms(build, Ωₕ, levels, cycle, ν₁, ν₂)
     P = _gmg_preconditioner(H, forms, cycle, ν₁, ν₂, smoother)
-    return P, (cycle, tol, Int(maxiters)), forms
+    return P, (cycle, tol, maxiters), forms
 end
 
 # The type of `gmg_solve`'s result for the level forms `forms` and the load `b`, an element
