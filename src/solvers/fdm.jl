@@ -32,6 +32,11 @@ See also: [`kronecker_operator`](@ref), [`KroneckerLinearOperator`](@ref), [`is_
 """
 function fdm_solve end
 
+# Whether the adjoint of a solve with a factorization is the same solve, as it is on the
+# symmetric route and not on the Schur one. Bramble's Enzyme rule for `fdm_solve` asks; the
+# Kronecker extension holds a method for each factorization type.
+function _fdm_adjoint_symmetric end
+
 """
     fdm_preconditioner(a::BilinearForm; dirichlet = nothing) -> FDMPreconditioner
 

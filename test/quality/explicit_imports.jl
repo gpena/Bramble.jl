@@ -332,6 +332,11 @@ using ThreadTeams: ThreadTeams
     #   package makes them public.
     # - `_forward_result` (BrambleEnzymePolyesterExt): the stub BrambleEnzymeExt fills, which
     #   its `_forward_dot` calls. Not public.
+    # - `_fdm_adjoint_symmetric` (BrambleKroneckerExt, BrambleEnzymeExt): the stub the
+    #   Kronecker extension fills for its two factorization types and the Enzyme rule for
+    #   `fdm_solve` asks. Not public.
+    # - `_gmg_setup` (BrambleEnzymeExt): `gmg_solve`'s keywords and checks, which its rules
+    #   share. Not public.
     # - `_mf_data` (BrambleEnzymeExt): the storage a load hands a
     #   solver, `parent` for a `VectorElement` and the vector itself otherwise. CHOLMOD
     #   takes dense `Vector`s only; `parent` is no substitute, it returns a `view`'s whole
@@ -770,7 +775,9 @@ using ThreadTeams: ThreadTeams
                 :_cut_band!,
                 :_dense_block_solve,
                 :_difference_band!,
+                :_fdm_adjoint_symmetric,
                 :_forward_result,
+                :_gmg_setup,
                 :_gmg_solve_loop,
                 :_in_threaded_region,
                 :_kron_diag,

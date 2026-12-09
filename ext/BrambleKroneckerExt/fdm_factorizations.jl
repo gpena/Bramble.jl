@@ -283,6 +283,11 @@ mutable struct _SchurFactorization{T, D}
     op::Base.RefValue{Any}
 end
 
+# Whether the adjoint of a solve with `f` is the same solve: true on the symmetric route, false
+# on the generalised Schur one. Bramble's Enzyme rule for `fdm_solve` asks (`src/solvers/fdm.jl`).
+Bramble._fdm_adjoint_symmetric(::_FDMFactorization) = true
+Bramble._fdm_adjoint_symmetric(::_SchurFactorization) = false
+
 # The complex QZ comes from OpenBLAS directly, never through libblastrampoline's forwarding:
 # loading AppleAccelerate forwards LAPACK to Accelerate, whose `zgges3` fails to converge on
 # strongly non-normal advection pencils (LAPACKException 63) and whose `dgges3` can crash

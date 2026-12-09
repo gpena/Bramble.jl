@@ -441,9 +441,6 @@ end
     )
 end
 
-# The route `fdm_solve` takes is the factorization's type, internal to `BrambleKroneckerExt`.
-_fdm_symmetric_route(f) = nameof(typeof(f)) !== :_SchurFactorization
-
 # Forward mode is width 1. `fdm_solve` infers a `Vector` of unknown element type (the
 # operator's `T` is not in the form's type), and Enzyme asserts in LLVM, aborting the process,
 # when it builds a batched forward call to a rule whose return type is not concrete. A wider
@@ -492,7 +489,7 @@ function EnzymeRules.augmented_primal(
 
     fact = Bramble.fdm_factorize(a.val; kwargs...)
     # The adjoint is the same solve only on the symmetric route.
-    _has_shadow(F) && !_fdm_symmetric_route(fact) &&
+    _has_shadow(F) && !Bramble._fdm_adjoint_symmetric(fact) &&
         _throw_schur_adjoint(get(kwargs, :dirichlet, nothing))
     u = Bramble.fdm_solve!(Vector{typeof(fact).parameters[1]}(undef, size(fact, 1)), fact,
         F.val)::Vector
@@ -649,17 +646,6 @@ end
 # differentiated in. A `tol` held in a variable would otherwise reach the rules as active.
 EnzymeRules.inactive_kwarg(::typeof(Bramble.gmg_solve), build, Ωₕ, b; kwargs...) = nothing
 
-# The preconditioner and the loop's arguments, with `gmg_solve`'s own keywords and checks.
-function _gmg_rule_setup(build, Ωₕ; levels = nothing, cycle::Symbol = :V, ν₁::Integer = 2,
-        ν₂::Integer = 2, smoother = Bramble.chebyshev_smoother, tol = nothing,
-        maxiters::Integer = 100)
-    (tol === nothing || (tol isa Real && tol > 0)) ||
-        throw(ArgumentError("gmg_solve needs tol > 0, got $tol"))
-    maxiters >= 1 || throw(ArgumentError("gmg_solve needs maxiters >= 1, got $maxiters"))
-    P = Bramble.gmg_preconditioner(build, Ωₕ; levels, cycle, ν₁, ν₂, smoother)
-    return P, (cycle, tol, Int(maxiters))
-end
-
 _gmg_rule_solve(P, b, (cycle, tol, maxiters)) = Bramble._gmg_solve_loop(P, b, cycle, tol,
     maxiters)
 
@@ -745,7 +731,7 @@ function EnzymeRules.forward(
 ) where {RT}
     W = EnzymeRules.width(config)
     _moving_shadow(Ωₕ, W) && _throw_active_gmg(:Ωₕ)
-    P, loop = _gmg_rule_setup(build.val, Ωₕ.val; kwargs...)
+    P, loop, _ = Bramble._gmg_setup(build.val, Ωₕ.val; kwargs...)
     if _moving_shadow(build, W)
         _gmg_build_check(P)
         _throw_forward_build_gmg()
@@ -777,7 +763,7 @@ function EnzymeRules.augmented_primal(
     EnzymeRules.width(config) == 1 || _throw_batched("gmg_solve", "reverse", EnzymeRules.width(config))
     Ωₕ isa Active && _throw_active_gmg(:Ωₕ)
     _active_shadow(Ωₕ, 1) && _throw_active_gmg(:Ωₕ)
-    P, loop = _gmg_rule_setup(build.val, Ωₕ.val; kwargs...)
+    P, loop, _ = Bramble._gmg_setup(build.val, Ωₕ.val; kwargs...)
     moves = _gmg_build_moves(build)
     moves && _gmg_build_check(P)
     probe = _has_shadow(b) || moves ? _gmg_hermitian_check(P, build.val, Ωₕ.val) : nothing
