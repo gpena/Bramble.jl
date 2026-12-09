@@ -194,10 +194,18 @@ The result has the real type of the element type, as for [`normₕ`](@ref).
 # once per direction rather than once per grid point.
 #
 # The loop mirrors `_dot`'s `SeparableWeights` specialization (`dot_kernels.jl`). The outer loop runs
-# over the axis-1 lines (`CartesianIndices` of `dims[2:D]`), and the inner `@inbounds @simd`
-# loop walks each line's contiguous entries. The boundary slice contributes nothing (the
-# backward difference is truncated to zero there, so its square is zero), so only the
-# interior is walked.
+# over the axis-1 lines (`CartesianIndices` of `dims[2:D]`), and each line's contiguous
+# entries are summed in the fixed order of `_fixed_order_sum`, as `_dot`'s bands are
+# (gpena/Bramble.jl#942). Each term and each line's share of the total is added with `fma`,
+# which is always fused and rounded once, so it rounds alike at every optimisation level
+# (`_seminorm_fma` below; Base has no complex `fma`, so a complex element type takes
+# `_band_madd`'s plain multiply and add, which also rounds alike at every level). A
+# `@simd` loop with `muladd` rounded differently in the `-O2` package image than when
+# compiled at run time at `-O1`, on about one mesh in seven (gpena/Bramble.jl#1486). On a
+# non-uniform 1000² grid `fma` took 1.18x (d = 1) and 1.22x (d = 2) the old loop's time,
+# against 1.48x and 1.51x for `_band_madd`'s plain multiply and add. The boundary slice
+# contributes nothing (the backward difference is truncated to zero there, so its square is
+# zero), so only the interior is walked.
 #   - d = 1, the line runs over `i₁ ∈ 2:n₁`, reading the weight factor `factors[1][i₁]` and
 #     dividing by the spacing `h[i₁]` per point; the backward neighbour is the previous entry.
 #     The division is kept, since on 2D 1000² this pass took 1.21x a dense `_dot` (a method
@@ -212,6 +220,9 @@ The result has the real type of the element type, as for [`normₕ`](@ref).
 # On non-uniform 1000² and 100³ grids, snorm₁ₕ takes 2.56x (2D) and 3.82x (3D) the time of a
 # dense `_dot` over the collected `innerₕ` weights (a method since removed), about 1.3x per
 # direction.
+@inline _seminorm_fma(a::Real, b::Real, s::Real) = fma(a, b, s)
+@inline _seminorm_fma(a, b, s) = _band_madd(s, a, b)
+
 @inline function _seminorm_sq_along(data, space, Ωₕ, li, ::Val{d}, ::Val{D}) where {d, D}
     h = backward_spacings_for_derivative(Ωₕ(d))
     w = weights(space, Innerplus(), d)
@@ -231,23 +242,22 @@ The result has the real type of the element type, as for [`normₕ`](@ref).
             c *= T(w.factors[k][J[k - 1]])
         end
         offset = li[CartesianIndex(1, Tuple(J)...)] - 1
-        line_sum = zero(T)
         if d == 1
-            @simd for i₁ in 2:n₁
+            line_sum = _fixed_order_sum(2:n₁, T) do t, i₁
                 k = offset + i₁
-                δ = (T(data[k]) - T(data[k - 1])) / T(h[i₁])
-                line_sum = muladd(T(f₁[i₁]), abs2(δ), line_sum)
+                δ = @inbounds (T(data[k]) - T(data[k - 1])) / T(h[i₁])
+                return @inbounds _seminorm_fma(T(f₁[i₁]), abs2(δ), t)
             end
         else
-            @simd for i₁ in 1:n₁
+            line_sum = _fixed_order_sum(1:n₁, T) do t, i₁
                 k = offset + i₁
-                δ = T(data[k]) - T(data[k - stride])
-                line_sum = muladd(T(f₁[i₁]), abs2(δ), line_sum)
+                δ = @inbounds T(data[k]) - T(data[k - stride])
+                return @inbounds _seminorm_fma(T(f₁[i₁]), abs2(δ), t)
             end
             ih = inv(T(h[J[d - 1]]))
             c *= ih * ih
         end
-        s = muladd(c, line_sum, s)
+        s = _seminorm_fma(c, line_sum, s)
     end
 
     return s
@@ -266,7 +276,7 @@ end
 
 # Device counterpart of `_seminorm_sq_along`/`_sum_dirs` above (gpena/Bramble.jl#94, #174):
 # `data`, `h` and `w`'s factors are all device arrays for a device-backed space, so
-# the scalar `@inbounds @simd` walk above would scalar-index the device once per grid
+# the scalar walk above would scalar-index the device once per grid
 # point. `_seminorm_sq_along_device` reshapes `data` to the grid's own `dims` and takes the
 # backward difference along axis `d` as one strided slice minus another -- exactly the
 # `interior` the host version walks, since truncating the first index along `d` is the same
