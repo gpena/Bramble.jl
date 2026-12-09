@@ -272,3 +272,58 @@ let W = gridspace(mesh2d(:uniform)), nd = rule(6)[1], wt = rule(6)[2]
     check("_AvgKernel, captured mesh arrays", p -> avgkernel_on(g_sin(p), h1, h2, nd, wt))
     check("_rule_kernel(W) (failed last run)", p -> layer_kernel(W, g_sin(p)))
 end
+
+# _AvgKernel failed on literals where the copied kernel passed. Same arithmetic; the
+# difference is `idxs[i]` with a linear `i` on CartesianIndices (div/rem by the axis length,
+# a shift at 8, a division at 9). No Bramble below.
+struct MyKernel{F, X, IX, Q}
+    f::F
+    x::X
+    idxs::IX
+    nodes::Q
+    wts::Q
+end
+@inline (k::MyKernel)(i) = (c = k.idxs[i]; kernel(k.f, k.x[1], k.x[2], c[1], c[2], k.nodes, k.wts))
+
+function mykernel_on(f, xs, nodes, wts)
+    n = length(xs) - 1
+    k = MyKernel(f, (xs, xs), CartesianIndices((1:n, 1:n)), nodes, wts)
+    s = 0.0
+    for i in 1:length(k.idxs)
+        s += k(i)^2
+    end
+    return s
+end
+
+function linear_cartesian(f, xs, nodes, wts)        # no struct
+    n = length(xs) - 1
+    ci = CartesianIndices((1:n, 1:n))
+    s = 0.0
+    for i in 1:length(ci)
+        c = ci[i]
+        s += kernel(f, xs, xs, c[1], c[2], nodes, wts)^2
+    end
+    return s
+end
+
+function divrem_manual(f, xs, nodes, wts)           # no CartesianIndices
+    n = length(xs) - 1
+    s = 0.0
+    for i in 1:(n * n)
+        j0, i0 = divrem(i - 1, n)
+        s += kernel(f, xs, xs, i0 + 1, j0 + 1, nodes, wts)^2
+    end
+    return s
+end
+
+println("--- linear CartesianIndices indexing (no Bramble)")
+let (nd, wt) = rule(6)
+    for m in (8, 9, 10, 17)
+        g = collect(range(0.0, 1.0; length = m + 1))
+        check("MyKernel struct, $(m)x$(m)", p -> mykernel_on(g_sin(p), g, nd, wt))
+        check("linear CartesianIndices, $(m)x$(m)", p -> linear_cartesian(g_sin(p), g, nd, wt))
+        check("manual divrem, $(m)x$(m)", p -> divrem_manual(g_sin(p), g, nd, wt))
+    end
+    check("_AvgKernel, 8x8 (Bramble)", p -> avgkernel_on(g_sin(p), collect(range(0.0, 1.0; length = 9)), collect(range(0.0, 1.0; length = 9)), nd, wt))
+    check("_AvgKernel, 9x9 (Bramble)", p -> avgkernel_on(g_sin(p), H_UNIFORM, H_UNIFORM, nd, wt))
+end
