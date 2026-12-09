@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        flags: ["-O1 --code-coverage=user", "-O1 --code-coverage=user --pkgimages=no"]
+        flags: ["-O1 --code-coverage=user"]
     steps:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
@@ -30,4 +30,12 @@ jobs:
           lscpu | grep "Model name"
           julia --project=probe-env -e 'using Pkg; Pkg.develop(path="."); Pkg.add(["Enzyme", "DifferentiationInterface", "ForwardDiff", "QuadGK"])'
       - name: Run the probe
-        run: julia --project=probe-env --threads=4 ${{ matrix.flags }} .github/probe_enzyme_avg.jl
+        run: |
+          run() { julia --project=probe-env --threads=4 ${{ matrix.flags }} .github/probe_single.jl "$@"; }
+          for v in copy_nested mykernel bramble_nested avgkernel avgh; do run $v; done
+          run copy_nested mykernel
+          run mykernel copy_nested
+          run avgkernel bramble_nested
+          run bramble_nested avgkernel
+          run copy_nested mykernel bramble_nested avgkernel avgh
+          run avgh avgkernel bramble_nested mykernel copy_nested
