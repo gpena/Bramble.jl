@@ -994,8 +994,9 @@ const CELLS = (
         rev = :ok, fwd = :throws, fwd_err = "forward mode"),
     # The λmax estimate under ForwardDiff works since gpena/Bramble.jl#1169 was fixed. Under
     # Enzyme `CpuSerial` stops in the type analysis, in both modes on both meshes, and the two
-    # threaded policies match ForwardDiff. `CpuThreaded` returned a gradient of zeros until the
-    # matrix-free wrapper of `_mf_run_bands!` was kept out of line (#1168).
+    # threaded policies match ForwardDiff. `CpuThreaded` returned a gradient of zeros while the
+    # inactive matrix-free plan held the form, so the coefficients were read from it; the plan
+    # now keeps only the form's identity and the wrapper inlines (#1168).
     cell(:chebyshev, "chebyshev", :chebyshev, build_chebyshev,
         rev = (CpuSerial = :throws, CpuThreaded = :ok, CpuPolyester = :ok),
         fwd = (CpuSerial = :throws, CpuThreaded = :ok, CpuPolyester = :ok),

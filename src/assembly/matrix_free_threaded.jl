@@ -40,15 +40,21 @@
 # per-unit sweep.
 
 """
-    _MFFusedPlan{D, EP, F, G}
+    _MFFusedPlan{D, EP, G}
 
 The fused threaded sweep's plan, fixed when a [`MatrixFreeOperator`](@ref) is built: the
 grid size `dims` every fused unit walks, the least and greatest row offset `omin`, `omax`
 of any fused unit along the last axis, the effective parallel policy `policy` every fused
 unit's leaf carries (or the operator's own, when that is [`CpuPolyester`](@ref) or
 [`CpuThreadTeams`](@ref)), whether some unit walks serially (`interp`, a test-side
-interpolation), the operator's own form `form` and its cached geometry `geom`
-(`_MFGeometry` or `nothing`).
+interpolation), the identity of the form it was built for (`built_for`, `_mf_form_id`) and
+the cached geometry `geom` (`_MFGeometry` or `nothing`).
+
+The plan does not hold the form: every reader takes it from its caller, and
+`_mf_product!` compares `built_for` to fall back on a plan built for another form. The
+Enzyme extensions build the plan as inactive, and a form held inside it gave the compiler a
+constant copy of the AST's coefficients to read after the check: the derivative of a
+scalar the AST holds by value came out zero (gpena/Bramble.jl#1168).
 
 No band task captures the plan whole under `CpuPolyester`: `Polyester.@batch` copies its
 arguments into a box, and one GC reference (the form's spaces, its mutable cache) puts that
@@ -56,15 +62,24 @@ box on the heap. `_batch_mf_bands!` passes the plan's isbits fields, `y` and `x`
 are, and the form's walked parts with the geometry as one `_batch_split`; the check that
 the plan is `a`'s (`_mf_product!`) runs on the host, before the region.
 """
-struct _MFFusedPlan{D, EP <: CpuPolicy, F <: BilinearForm, G}
+struct _MFFusedPlan{D, EP <: CpuPolicy, G}
     dims::NTuple{D, Int}
     omin::Int
     omax::Int
     policy::EP
     interp::Bool
-    form::F
+    built_for::UInt
     geom::G
 end
+
+# A form's identity: the `objectid` of its assembly cache, which every constructor makes
+# afresh (`form`, `_replace_grid_function`, `_private_padded`), so no two live forms share
+# it. The form's own `objectid` hashes all its fields, about 37 ns a product against 4 for
+# the cache's, 2% of a warm 99-unknown `CpuThreaded` product.
+@inline _mf_form_id(a::BilinearForm) = objectid(a.cache)
+
+# Whether `plan` was built for `a`.
+@inline _mf_plan_for(plan::_MFFusedPlan, a::BilinearForm) = plan.built_for == _mf_form_id(a)
 
 # What the build-time walk collects: every fused unit's row offsets, the grid size and
 # effective policy of the first fused unit's leaf, whether every other one agrees, and
@@ -122,7 +137,7 @@ function _mf_plan(policy::CpuPolicy, a::BilinearForm, geom = _mf_geometry(a))
     last_offsets = Int[o[D] for o in acc.offsets]
     return _MFFusedPlan(
         dims, minimum(last_offsets; init = 0), maximum(last_offsets; init = 0), acc.policy,
-        acc.interp, a, geom
+        acc.interp, _mf_form_id(a), geom
     )
 end
 
@@ -347,8 +362,8 @@ end
 end
 
 # One product. Without a plan, the unit walk under the operator's own policy: serial, or the
-# per-unit threaded sweep. A plan whose form is not `a` (an operator rebuilt around
-# another form) walks per unit too, since its bands would read the wrong form. `walk` cuts
+# per-unit threaded sweep. A plan built for another form (an operator rebuilt around
+# another form) walks per unit too, since its band cut need not fit `a`. `walk` cuts
 # every unit to its points (`_mf_walked_mul!`), or is `nothing`.
 @inline function _mf_product!(::Nothing, policy, s, a::BilinearForm, walk = nothing)
     return _mf_apply_parts!(policy, s, trial_space(a), test_space(a), a.ast, walk)
@@ -356,7 +371,7 @@ end
 
 function _mf_product!(plan::_MFFusedPlan, policy, s::ActionSink, a::BilinearForm,
         walk = nothing)
-    plan.form === a ||
+    _mf_plan_for(plan, a) ||
         return _mf_apply_parts!(policy, s, trial_space(a), test_space(a), a.ast, walk)
     nbands = _mf_nbands(plan)
     _mf_run_bands!(plan.policy, s, a, plan, nbands, walk)
@@ -367,22 +382,25 @@ end
 
 # Task `k` of `ntasks` (`_run_bands!`'s trailing pair): bands `k`, `k + ntasks`, ... of
 # `nbands`, every unit walked over each. `y` is `s.y`, first for `_run_bands!`'s sake. The
-# form is the plan's (`_MFFusedPlan`); the third argument is the walk each unit is cut to
-# (`_WalkRows`), or `nothing`. `CpuPolyester` runs `_batch_mf_bands!` instead, which
-# captures no plan.
+# third argument is the walk each unit is cut to (`_WalkRows`), or `nothing`; `form` is the
+# form's walked parts `(Wu, Wv, ast)` (`_mf_form_parts`), which the plan does not hold.
+# `CpuPolyester` runs `_batch_mf_bands!` instead, which captures no plan.
 @noinline function _mf_band_task!(
-        _y, s, walk, plan::_MFFusedPlan, nbands::Int, ntasks::Int, k::Int
+        _y, s, walk, form::Tuple, plan::_MFFusedPlan, nbands::Int, ntasks::Int, k::Int
 )
-    a = plan.form
+    Wu, Wv, ast = form
     s = _mf_with_geom(s, plan.geom)
     len = last(plan.dims)
     for b in k:ntasks:nbands
         own = _band_range(1:len, nbands, b)
         _mf_apply_parts!(_MFPass(_MF_BAND, own, plan.omin, plan.omax, _MF_NO_COLLECT), s,
-            trial_space(a), test_space(a), a.ast, walk)
+            Wu, Wv, ast, walk)
     end
     return nothing
 end
+
+# The parts of `a` a band walks: its spaces and AST.
+@inline _mf_form_parts(a::BilinearForm) = (trial_space(a), test_space(a), a.ast)
 
 # The AST a `CpuPolyester` band task walks (`_batch_mf_bands!`): `a`'s, with each summand's
 # regions bound on the host to the marker ids of the leaf that summand walks (`_bind_walk`,
@@ -390,14 +408,14 @@ end
 # table to bind against. Bound against one leaf, `⟨πₕu, restrict_to(:r, v)⟩ + ⟨u, πₕv⟩`
 # read one mesh's marker words with the other's ids (#398). A composite form's AST is
 # returned as it is: with regions, it has no plan under `CpuPolyester` (`_mf_plan`).
-function _mf_host_ast(a::BilinearForm)
-    Wu, Wv = trial_space(a), test_space(a)
-    _is_block_pair(Wu, Wv) && return a.ast
+_mf_host_ast(a::BilinearForm) = _mf_host_ast(trial_space(a), test_space(a), a.ast)
+function _mf_host_ast(Wu, Wv, ast)
+    _is_block_pair(Wu, Wv) && return ast
     # Typed for the reason `_pattern_size_hint` gives (`bilinear_pattern.jl`): an untyped leaf
     # lets JET reach `_bind_walk(::Any, ::SeparableWeights)` through `host_weights`.
     trs, tes = _summand_leaves(
-        leaf -> host_weights(leaf::ScalarGridSpace), _bind_interp_spaces(a.ast, Wu, Wv), Wu, Wv)
-    return _map_regions(_MFBoundRegion, _mf_host_bind(a.ast, trs, tes))
+        leaf -> host_weights(leaf::ScalarGridSpace), _bind_interp_spaces(ast, Wu, Wv), Wu, Wv)
+    return _map_regions(_MFBoundRegion, _mf_host_bind(ast, trs, tes))
 end
 
 # `op` with each summand's regions bound against its own leaf (`_walked_leaf`), splitting
@@ -434,13 +452,13 @@ _mf_prebound(_) = false
 # The fused product's band count.
 @inline _mf_nbands(plan::_MFFusedPlan) = min(Threads.nthreads(), last(plan.dims))
 
-# Band `b` of a `CpuThreaded` fused product, from the sink and plan its spawn shares, cut
-# to `walk`. Its band count is the plan's (`_mf_nbands`), taken here rather than captured,
-# so the walk leaves a spawned task's closure no larger than a whole walk's.
+# Band `b` of a `CpuThreaded` fused product, from the sink, form parts and plan its spawn
+# shares, cut to `walk`. Its band count is the plan's (`_mf_nbands`), taken here rather than
+# captured, so the walk leaves a spawned task's closure no larger than a whole walk's.
 @noinline function _mf_spawned_band!(shared::Base.RefValue, walk, b::Int)
-    s, plan = shared[]
+    s, form, plan = shared[]
     nbands = _mf_nbands(plan)
-    _mf_band_task!(s.y, s, walk, plan, nbands, nbands, b)
+    _mf_band_task!(s.y, s, walk, form, plan, nbands, nbands, b)
     return nothing
 end
 
@@ -457,79 +475,76 @@ end
 # (`_static_or_serial`), so no fallback is needed. `@sync` waits by yielding, and the waiting
 # thread runs the bands itself if every other one is busy. Each band writes only its own
 # rows, in the serial order, so the result does not depend on where a band runs. The
-# spawned tasks share one `Ref` to the sink and the plan; the plan holds the form and its
-# geometry inline, so each task's closure holds a pointer rather than a copy of them.
-@inline function _mf_run_bands!(policy::CpuPolicy, s, _, plan, nbands::Int, walk = nothing)
-    return _run_bands!(policy, _mf_band_task!, s.y, s, walk, plan, nbands)
+# spawned tasks share one `Ref` to the sink, the form's parts and the plan, so each task's
+# closure holds a pointer rather than a copy of them.
+@inline function _mf_run_bands!(policy::CpuPolicy, s, a, plan, nbands::Int, walk = nothing)
+    return _run_bands!(policy, _mf_band_task!, s.y, s, walk, _mf_form_parts(a), plan, nbands)
 end
 
 # The sink, the plan with its walk, and the form's walked parts (its spaces and AST) each
 # cross behind a `Ref`: an Enzyme rule cannot take a by-value struct that mixes arrays with
 # plain values (the sink, the plan), which fails Enzyme's calling convention before the rule
-# runs (BrambleEnzymePolyesterExt). The form `a` is the plan's own (`_mf_product!` checked
-# it); its parts cross on their own so that a rule reads the coefficients through the
-# form's derivative, not the plan's, and never copies the whole form (its assembly cache).
-# The `Ref` method below unwraps them and inlines, so a plain call allocates nothing.
+# runs (BrambleEnzymePolyesterExt). The form's parts cross on their own so that a rule reads
+# the coefficients through the form's derivative, and never copies the whole form (its
+# assembly cache). The `Ref` method below unwraps them and inlines, so a plain call
+# allocates nothing.
 @noinline _mf_run_bands!(::CpuPolyester, s, a, plan, nbands::Int, walk = nothing) = _late(
-    _batch_mf_bands!, Ref(s), Ref((plan, _walk_cut(walk))),
-    Ref((trial_space(a), test_space(a), a.ast)), nbands)
+    _batch_mf_bands!, Ref(s), Ref((plan, _walk_cut(walk))), Ref(_mf_form_parts(a)), nbands)
 
 @inline function _batch_mf_bands!(
         s::Base.RefValue{<:ActionSink}, parts::Base.RefValue{<:Tuple},
-        ::Base.RefValue{<:Tuple}, nbands::Int)
+        form::Base.RefValue{<:Tuple}, nbands::Int)
     plan, walk = parts[]
-    return _late(_batch_mf_bands!, s[], plan, nbands, walk)
+    return _late(_batch_mf_bands!, s[], form[], plan, nbands, walk)
 end
 
 """
-    _batch_mf_bands!(s::ActionSink, plan::_MFFusedPlan, nbands::Int, walk) -> Nothing
+    _batch_mf_bands!(s::ActionSink, form::Tuple, plan::_MFFusedPlan, nbands::Int, walk) -> Nothing
 
 [`CpuPolyester`](@ref)'s fused sweep, filled by `BramblePolyesterExt`: one `Polyester.@batch`
-task per band of `nbands`, each walking every unit of `plan`'s form over its band, cut to
-`walk` (`_WalkCut`, or `nothing`), as `_mf_band_task!` does. Its `src/` method only throws,
-naming Polyester; `BramblePolyesterExt` defines the one that runs.
+task per band of `nbands`, each walking every unit of the form whose parts `form` holds
+(`_mf_form_parts`) over its band of `plan`, cut to `walk` (`_WalkCut`, or `nothing`), as
+`_mf_band_task!` does. Its `src/` method only throws, naming Polyester;
+`BramblePolyesterExt` defines the one that runs.
 """
-@noinline function _batch_mf_bands!(s, plan, nbands::Int, walk)
+@noinline function _batch_mf_bands!(s, form, plan, nbands::Int, walk)
     return _throw_cpubatch_without_polyester(:_batch_mf_bands!)
 end
 
 # The sink, the plan with its walk, and the form's walked parts (its spaces and AST) each
 # reach the `CpuThreaded` method behind a `Ref`, as `_batch_mf_bands!`'s do above: an Enzyme
 # rule cannot take the sink or the plan by value (Enzyme's calling convention), and
-# `BrambleEnzymeExt`'s rule reads the coefficients through the form's parts, not the plan's,
-# whose build it treats as inactive. The method that makes the `Ref`s stays out of line, as
-# `CpuPolyester`'s does: inlined into its caller, Enzyme dropped the derivative the rule
-# wrote into the parts' `Ref` for a scalar the AST holds by value (zero for `c` in
-# `c * inner₊(∇ₕ(u), ∇ₕ(v))`, gpena/Bramble.jl#1168). The method below inlines into it, so
-# the primal walks the plan's form in `_mf_spawn_bands!`, as before.
-# `CpuThreadTeams` takes the same `Ref`s and runs the bands on the team.
-@noinline _mf_run_bands!(p::Union{CpuThreaded, CpuThreadTeams}, s, a, plan, nbands::Int,
+# `BrambleEnzymeExt`'s rule reads the coefficients through the form's parts, the plan's
+# build being inactive. The bands take the form from the parts' `Ref`, never from the plan,
+# which holds only the form's identity (`_MFFusedPlan`), so the method that makes the `Ref`s
+# inlines. `CpuThreadTeams` takes the same `Ref`s and runs the bands on the team.
+@inline _mf_run_bands!(p::Union{CpuThreaded, CpuThreadTeams}, s, a, plan, nbands::Int,
     walk = nothing) = _mf_run_bands!(
-    p, Ref(s), Ref((plan, walk)), Ref((trial_space(a), test_space(a), a.ast)), nbands)
+    p, Ref(s), Ref((plan, walk)), Ref(_mf_form_parts(a)), nbands)
 
 @inline function _mf_run_bands!(::CpuThreaded, sink::Base.RefValue, parts::Base.RefValue,
-        ::Base.RefValue, nbands::Int)
+        form::Base.RefValue, nbands::Int)
     plan, walk = parts[]
-    return _mf_spawn_bands!(sink[], plan, walk, nbands)
+    return _mf_spawn_bands!(sink[], form[], plan, walk, nbands)
 end
 
 # One team chunk per band. The `Ref`s are unwrapped before the region, so none reaches the
 # closure the team runs.
 @inline function _mf_run_bands!(::CpuThreadTeams, sink::Base.RefValue,
-        parts::Base.RefValue, ::Base.RefValue, nbands::Int)
+        parts::Base.RefValue, form::Base.RefValue, nbands::Int)
     plan, walk = parts[]
     s = sink[]
-    return _team_bands!(_mf_band_task!, nbands, s.y, s, walk, plan, nbands)
+    return _team_bands!(_mf_band_task!, nbands, s.y, s, walk, form[], plan, nbands)
 end
 
-# The spawned tasks share one `Ref` to the sink and the plan.
-@noinline function _mf_spawn_bands!(s, plan, walk, nbands::Int)
-    shared = Ref((s, plan))
+# The spawned tasks share one `Ref` to the sink, the form's parts and the plan.
+@noinline function _mf_spawn_bands!(s, form, plan, walk, nbands::Int)
+    shared = Ref((s, form, plan))
     @sync begin
         for b in 2:nbands
             Threads.@spawn _mf_spawned_band!(shared, walk, b)
         end
-        _mf_band_task!(s.y, s, walk, plan, nbands, nbands, 1)
+        _mf_band_task!(s.y, s, walk, form, plan, nbands, nbands, 1)
     end
     return nothing
 end

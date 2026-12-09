@@ -485,7 +485,7 @@ function _pa_threads_hits()
             walk = nothing)
         Main.HITS[] += 1
         for b in 1:nbands
-            _mf_band_task!(s.y, s, walk, plan, nbands, nbands, b)
+            _mf_band_task!(s.y, s, walk, _mf_form_parts(a), plan, nbands, nbands, b)
         end
         return nothing
     end
@@ -1479,11 +1479,11 @@ function _bf_hook_hits()
         return invoke(_batch_bilinear_colour_replay!, Tuple{Main.SINK, Vararg{Any, 7}}, target,
             sp, term, idxs, lin_indices, mesh_markers, row_offset, col_offset)
     end
-    @eval Bramble function _batch_mf_bands!(s::ActionSink{<:AbstractVector{BigFloat}}, plan::_MFFusedPlan,
-            nbands::Int, walk)
+    @eval Bramble function _batch_mf_bands!(s::ActionSink{<:AbstractVector{BigFloat}},
+            form::Tuple, plan::_MFFusedPlan, nbands::Int, walk)
         Main.hit(:_batch_mf_bands!)
-        return invoke(_batch_mf_bands!, Tuple{ActionSink, _MFFusedPlan, Int, Any}, s, plan,
-            nbands, walk)
+        return invoke(_batch_mf_bands!, Tuple{ActionSink, Tuple, _MFFusedPlan, Int, Any}, s,
+            form, plan, nbands, walk)
     end
     @eval Bramble function _batch_linear_colour_sweep!(b::AbstractVector{BigFloat}, sp, term,
             idxs, lin_indices, mesh_markers, offset, α)
@@ -1515,14 +1515,14 @@ function _bf_hook_hits()
         foreach(step, idxs)
         return nothing
     end
-    @eval Bramble function _batch_mf_bands!(s::ActionSink{<:AbstractVector{BigFloat}}, plan::_MFFusedPlan,
-            nbands::Int, walk)
-        a, len = plan.form, last(plan.dims)
+    @eval Bramble function _batch_mf_bands!(s::ActionSink{<:AbstractVector{BigFloat}},
+            form::Tuple, plan::_MFFusedPlan, nbands::Int, walk)
+        (Wu, Wv, ast), len = form, last(plan.dims)
         for b in 1:nbands
             pass = _MFPass(_MF_BAND, _band_range(1:len, nbands, b), plan.omin, plan.omax,
                 _MF_NO_COLLECT)
             _mf_apply_parts!(pass, ActionSink(s.y, s.x, s.α, s.mask, plan.geom),
-                a.trial_space, a.test_space, _mf_host_ast(a), walk)
+                Wu, Wv, _mf_host_ast(Wu, Wv, ast), walk)
         end
         return nothing
     end

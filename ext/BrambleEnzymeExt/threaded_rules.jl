@@ -270,7 +270,12 @@ const _MFRunBands = typeof(Bramble._mf_run_bands!)
 # The plan is structure built once, so the tasks read it as a constant `_mf_info`, and the
 # form through `form`, whose shadow carries every coefficient's. The plan's build walks the
 # form with untyped collectors that Enzyme cannot compile (a scalar in the AST crashed it,
-# a segfault in its dead-code pass), so the build is inactive, as under `CpuPolyester`.
+# a segfault in its dead-code pass), so the build is inactive, as under `CpuPolyester`. An
+# inactive plan must not hold the form: when it did, the compiler read the form's fields
+# from the plan once the check that the plan's form `===` the product's had passed, Enzyme
+# sent the rule's derivative for a scalar the AST holds by value to that constant copy, and
+# the gradient was zero (gpena/Bramble.jl#1168). The plan keeps only the form's identity
+# (`_MFFusedPlan`).
 EnzymeRules.inactive(::typeof(Bramble._mf_plan), ::_Threaded, args...) = nothing
 const _MFPARTS = Val(:mfparts)
 const _MFSinkRef = Annotation{<:Base.RefValue{<:Bramble.ActionSink}}

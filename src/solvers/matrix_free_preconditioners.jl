@@ -422,7 +422,7 @@ end
 
 # Whether `plan` cuts `a`'s diagonal walk into bands (see the section comment).
 @inline _diagonal_banded(::Nothing, _) = false
-@inline _diagonal_banded(plan::_MFFusedPlan, a) = plan.form === a && !plan.interp
+@inline _diagonal_banded(plan::_MFFusedPlan, a) = _mf_plan_for(plan, a) && !plan.interp
 
 @inline _diagonal_bands(plan::_MFFusedPlan) = min(Threads.nthreads(), last(plan.dims))
 

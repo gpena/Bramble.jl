@@ -1,9 +1,11 @@
 # #1168: the matrix-free coefficient's derivative lost when `_mf_run_bands!` inlines
 
-Reduction of gpena/Bramble.jl#1168. `_mf_run_bands!(::CpuThreaded, s, a, plan, nbands, walk)`
-in src/assembly/matrix_free.jl stays `@noinline`. Inlined, Enzyme's reverse derivative of a
-matrix-free product with respect to `c` in `c * inner₊(∇ₕ(u), ∇ₕ(v))` is 0 (exact −194.41).
-The Bramble-free reproducer is `1168_inactive_plan_alias.jl`, next to this note.
+Reduction of gpena/Bramble.jl#1168, fixed in Bramble by gpena/Bramble.jl#1338 (see
+[The fix](#the-fix)). `_mf_run_bands!(::CpuThreaded, s, a, plan, nbands, walk)` in
+src/assembly/matrix_free_threaded.jl was kept `@noinline`. Inlined, Enzyme's reverse
+derivative of a matrix-free product with respect to `c` in `c * inner₊(∇ₕ(u), ∇ₕ(v))` was 0
+(exact −194.41). The Bramble-free reproducer is `1168_inactive_plan_alias.jl`, next to this
+note.
 
 Measured 2026-11-29 on Julia 1.13.4, Enzyme 0.13.221, macOS arm64, 2 threads,
 `--optimize=1`, `--check-bounds=yes`, at 3fee7d1b (`main`).
@@ -33,11 +35,17 @@ after it.
 The bare script gives 0 for the inlined call after the check, and 12.6 (exact) with the
 check removed, with the call out of line, or with `make_plan` not marked inactive.
 
-## For the fix
+## The fix
 
-Either keep the plan from holding the active form by value (an identity it can compare
-without the AST's floats), or drop the `===` check from the path the rule sees. Then
-`_mf_run_bands!` can inline. Check with the `_MF_INLINE` pin in
-`test/ext/enzyme_upstream_pins.jl`, which should then pass.
+The plan no longer holds the form. `_MFFusedPlan` keeps the form's identity as a `UInt`
+(`built_for`, the `objectid` of the form's assembly cache, which every constructor makes
+afresh), and every reader takes the form from its caller: `_mf_product!` and
+`_diagonal_banded` compare `built_for` to fall back on a plan built for another form, and the
+band tasks and the `CpuPolyester` hook take the form's parts `(Wu, Wv, ast)` from the `Ref`
+the rule sees. With nothing active left in the plan, `_mf_run_bands!` under `CpuThreaded`
+and `CpuThreadTeams` is `@inline`. The `_MF_INLINE` case in
+`test/ext/enzyme_upstream_pins.jl` is now a plain test of that inlined method.
 
-Tracked in gpena/Bramble.jl#1338.
+The form's own `objectid` was the other candidate: it answers as `===` does, but hashes every
+field, about 37 ns a product against 4 ns for the cache's, 2% of a warm 99-unknown
+`CpuThreaded` product.

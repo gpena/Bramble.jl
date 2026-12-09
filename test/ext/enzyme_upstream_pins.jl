@@ -77,20 +77,19 @@ end
 
 # --- Revert pins ------------------------------------------------------------------------ #
 
-# gpena/Bramble.jl#1168: `_mf_run_bands!(::CpuThreaded, ...)` in src/assembly/matrix_free_threaded.jl
-# stays `@noinline`. Inlined into its caller, Enzyme's reverse mode drops the derivative the
-# rule writes into the parts' `Ref` for a scalar the AST holds by value: zero for `c` in
-# `c * inner₊(∇ₕ(u), ∇ₕ(v))`. The cause is Bramble's, not Enzyme's. `_mf_plan` is marked
-# inactive yet its plan holds the form by value, and after `_mf_product!`'s `plan.form === a`
-# the compiler may read the form's fields from the plan
-# (docs/notes/internals/ad_reductions/1168_inactive_plan_alias.md). An Enzyme release will
-# not flip this pin; a fix in Bramble will (gpena/Bramble.jl#1338).
+# gpena/Bramble.jl#1168, fixed in Bramble (gpena/Bramble.jl#1338): not a pin, a plain test
+# of src/assembly/matrix_free_threaded.jl's own `_mf_run_bands!(::Union{CpuThreaded,
+# CpuThreadTeams}, ...)`, which is `@inline`. Enzyme's reverse derivative of a matrix-free
+# product with respect to `c` in `c * inner₊(∇ₕ(u), ∇ₕ(v))` was zero once that method
+# inlined: `_mf_plan` is marked inactive, its plan held the form by value, and after
+# `_mf_product!`'s `plan.form === a` the compiler read the form's fields from the plan
+# (docs/notes/internals/ad_reductions/1168_inactive_plan_alias.md). The plan now keeps only
+# the form's identity. The child prints `PIN_REPLACED true` when the method it differentiates
+# through is the inlined one, nothing having been redefined.
 const _MF_INLINE = raw"""
-    n0 = length(methods(Bramble._mf_run_bands!))
-    @eval Bramble @inline _mf_run_bands!(p::Union{CpuThreaded, CpuThreadTeams}, s, a, plan,
-        nbands::Int, walk = nothing) = _mf_run_bands!(
-        p, Ref(s), Ref((plan, walk)), Ref((trial_space(a), test_space(a), a.ast)), nbands)
-    _replaced(length(methods(Bramble._mf_run_bands!)) == n0)
+    m = which(Bramble._mf_run_bands!, Tuple{Bramble.CpuThreaded, Bramble.ActionSink,
+        Bramble.BilinearForm, Any, Int, Nothing})
+    _replaced(Base.uncompressed_ir(m).inlining == 1)
     W = gridspace(_ghost_mesh(Parallel(), (9, 9)))
     x = [sin(i) for i in 1:ndofs(W)]
     z = [cos(i) for i in 1:ndofs(W)]
@@ -388,8 +387,6 @@ end
 @testset verbose=true "Enzyme upstream pins" begin
     if RUN_ENZYME
         @testset "revert: $name" for (name, script, threads) in (
-            ("inlined _mf_run_bands!, CpuThreaded reverse (#1168, Bramble.jl#1338)",
-            _MF_INLINE, 2),
             ("unspecialised ghost form, forward (#1159, Enzyme.jl#4142)",
             _GHOST_FORM_UNSPECIALISED, 1),
             ("_composite_relations kept a call, forward (#1226, Enzyme.jl#4142)",
@@ -398,6 +395,13 @@ end
             replaced, ok = _pin(script; threads)
             @test replaced
             @test_broken ok
+        end
+
+        # gpena/Bramble.jl#1168: see `_MF_INLINE`. Fixed in Bramble, so a plain `@test`.
+        @testset "_mf_run_bands! inlined, reverse (#1168)" begin
+            inlined, ok = _pin(_MF_INLINE; threads = 2)
+            @test inlined
+            @test ok
         end
 
         # gpena/Bramble.jl#1434, EnzymeAD/Enzyme.jl#4142: see `_GHOST_RESIDUAL_DYNAMIC`.
