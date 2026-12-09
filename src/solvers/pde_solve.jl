@@ -19,9 +19,9 @@
 # `pde_solve` itself needs no weak dependency: without `ChainRulesCore` it is the same solve,
 # just not differentiable. `BrambleChainRulesExt` supplies the
 # `ChainRulesCore.rrule`, and `BrambleEnzymeExt` a native `EnzymeRules` rule -- Enzyme gets
-# its own rather than a bridged one because `Enzyme.@import_rrule`'s bridge corrupts the
-# shadow of a sparse `A` whenever the cotangent carries an explicit zero
-# (this file's docstring below).
+# its own rather than a bridged one: the native rule writes into Enzyme's own shadow of `A` and,
+# without keywords, reuses the forward solve's factorisation in the reverse pass (this file's
+# docstring below).
 
 # `:default` takes `accelerate_solve` on macOS only for a symmetric `A`: Accelerate loses on
 # unsymmetric systems. An explicit `sym` hint is trusted unchecked, and `:unsymmetric` is the
@@ -130,8 +130,9 @@ a method with no `rrule`, and differentiates the conversion and the solver's int
 `EnzymeRules` rule. It takes a `SparseMatrixCSC` `A`, a vector `F` and the keywords of
 `pde_solve`, forwarded as the rrule forwards them, and differentiates in reverse mode at
 width 1: a batched reverse throws an `ArgumentError`. It conjugates `u` as the rrule does.
-Do not call `Enzyme.@import_rrule`, whose bridge drops the cotangent's explicit zeros from
-`nzval` and returns a wrong gradient without any error.
+Do not also call `Enzyme.@import_rrule` for it. That defines a second rule for the same
+signature. The native rule, without keywords, reuses the forward solve's factorisation in
+the reverse pass.
 
 Mooncake and ReverseDiff are not supported.
 

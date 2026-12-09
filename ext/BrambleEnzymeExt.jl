@@ -15,23 +15,16 @@ using LinearAlgebra: Factorization, dot, ldiv!, lu, mul!, norm
 #
 # The maths is the adjoint `BrambleChainRulesExt`'s `ChainRulesCore.rrule` states: solve
 # `Aᴴ λ = ∂J/∂u` once against the forward solve's own factorisation, then `∂J/∂A = -λuᴴ` on
-# `A`'s stored pattern and `∂J/∂F = λ`. The two rules differ in how the cotangent reaches
-# Enzyme.
+# `A`'s stored pattern and `∂J/∂F = λ`. Without keywords this rule keeps the forward solve's
+# factorisation on the tape and reuses it in the reverse pass, so the reverse pass costs one
+# solve against it and no new factorisation.
 #
-# `@import_rrule`'s bridge takes the `SparseMatrixCSC` the rrule returns and merges it into
-# Enzyme's own shadow of `A`. That merge drops the cotangent's explicit zeros from `nzval`
-# but leaves `colptr` and `rowval`, so the shadow is no longer a well-formed
-# `SparseMatrixCSC` and the gradient is wrong without any error. The cotangent has explicit
-# zeros whenever some `u[j]` is exactly zero, which a homogeneous Dirichlet problem produces:
-# a constrained row's solution entry is its boundary value, so a whole column of `-λuᴴ`
-# vanishes. A gradient with respect to a diffusion coefficient is then wrong, while an
-# `F`-only (Dirichlet-value) gradient stays correct.
-#
-# This rule never builds a cotangent object for the bridge to merge. It accumulates into
-# `A.dval`'s own `nzval`, entry by entry, on the pattern Enzyme already allocated, so there
-# is no explicit zero to drop. A caller on Enzyme must not also call `@import_rrule`: that
-# defines a second rule for the same signature. The rrule serves every other
-# `ChainRulesCore` consumer.
+# The cotangent `-λuᴴ` has explicit zeros whenever some `u[j]` is exactly zero, which a
+# homogeneous Dirichlet problem produces: a constrained row's solution entry is its boundary
+# value, so a whole column of `-λuᴴ` vanishes. This rule accumulates into `A.dval`'s own
+# `nzval`, entry by entry, on the pattern Enzyme already allocated. A caller on Enzyme must
+# not also call `@import_rrule`: that defines a second rule for the same signature. The rrule
+# serves every other `ChainRulesCore` consumer.
 
 # The one refusal of a batched (vector-mode) call, by the name of the function the user
 # called: `mode` is "forward" or "reverse".

@@ -59,10 +59,8 @@ loss(κ::Real) = sum(abs2, forward(κ)[obs_idx[k]] - u_obs[k] for k in eachindex
 # `BrambleEnzymeExt` defines a native `EnzymeRules` reverse rule for [`pde_solve`](@ref), so
 # Enzyme's reverse mode reaches the adjoint directly, and DifferentiationInterface.jl (`DI`)
 # calls it through an `AutoEnzyme` backend. Do *not* add
-# `Enzyme.@import_rrule(typeof(pde_solve), ...)` here: besides defining a second rule for the
-# same signature, that bridge corrupts Enzyme's shadow of a sparse `A` whenever the cotangent
-# carries an explicit zero, and returns a wrong gradient with no error at all (`pde_solve`'s
-# own docstring).
+# `Enzyme.@import_rrule(typeof(pde_solve), ...)` here: it defines a second rule for the same
+# signature, which clashes with the native one (`pde_solve`'s own docstring).
 #
 # `loss` closes over `Wₕ`/`l`, which Enzyme cannot prove read-only on its own, so the backend
 # wraps the function `Const` (`function_annotation`) and sets `set_runtime_activity`, as in
