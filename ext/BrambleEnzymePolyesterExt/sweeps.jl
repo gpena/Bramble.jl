@@ -486,9 +486,10 @@ end
 # before the primal (one copy of `v` per call), and put back in `v` for the reverse. In that
 # case a closure that is not `Const` is copied whole before the primal too.
 #
-# A closure that reaches `v` through a global is not differentiated correctly: the slab's
-# own compilation does not see the shadow stored there (`@test_broken` in
-# test/ext/enzyme_polyester_ext.jl).
+# A closure that reaches `v` through a global is not differentiated correctly (`@test_broken`
+# in test/ext/enzyme_polyester_ext.jl). The fault is upstream: a non-inlined function that
+# reads an array through a global `Ref` gets no derivative, with or without Bramble
+# (EnzymeAD/Enzyme.jl#635; reproduced in docs/notes/internals/ad_reductions/1418_global_shadow.jl).
 #
 # The augmented primal of a hook: `prim()` runs it.
 function _hook_augmented(config::RevConfig, hook::Symbol, ops, prim::P, v, idxs,
