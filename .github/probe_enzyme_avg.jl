@@ -212,3 +212,29 @@ for kind in (:uniform, :nonuniform)
     check("+ avgₕ! into element(W, eltype(p))", p -> layer_avg_bang(W, g_sin(p), eltype(p)))
     check("avgₕ (allocates its element)", p -> layer_avg(W, g_sin(p)))
 end
+
+# The real kernel failed where the same kernel on XS passed, with the same types, so the data
+# matters. The copied kernel (no Bramble) on the real mesh's half points as literals, and on
+# grids that vary only the cell count.
+const H_UNIFORM = [0.0, 0.0625, 0.1875, 0.3125, 0.4375, 0.5625, 0.6875, 0.8125, 0.9375, 1.0]
+const H_NONUNIFORM = [0.0, 0.10929332740941533, 0.27228169184121276, 0.33954418663140346,
+    0.3736835059075314, 0.47165325186570883, 0.7216482822582776, 0.9236850277429152,
+    0.9765623136424211, 1.0]
+
+println("--- copied kernel on literal grids (no Bramble)")
+nd, wt = rule(6)
+check("real uniform half points (9x9 cells)", p -> replica_kernel(g_sin(p), H_UNIFORM, nd, wt))
+check("real nonuniform half points (9x9)", p -> replica_kernel(g_sin(p), H_NONUNIFORM, nd, wt))
+check("XS, 9 random points (8x8)", p -> replica_kernel(g_sin(p), XS, nd, wt))
+for m in (7, 8, 9, 10, 11, 12, 13)
+    g = sort!([0.0; 1.0; rand(MersenneTwister(SEED), m - 2)])
+    check("random, $m points ($(m-1)x$(m-1))", p -> replica_kernel(g_sin(p), g, nd, wt))
+end
+for m in (9, 10)
+    check("range 0:1, $m points", p -> replica_kernel(g_sin(p), collect(range(0.0, 1.0; length = m)), nd, wt))
+end
+for n in (4, 5)
+    local r = rule(n)
+    check("real uniform, $n points rule", p -> replica_kernel(g_sin(p), H_UNIFORM, r...))
+end
+check("real uniform, polynomial", p -> replica_kernel(g_poly(p), H_UNIFORM, nd, wt))
