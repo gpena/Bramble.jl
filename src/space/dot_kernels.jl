@@ -332,8 +332,8 @@ end
 @inline _band_madd(s, a, b) = s + a * b
 
 # `fma(a, b, s)` for the serial `SeparableWeights` `_dot` above: always fused and rounded
-# once, so alike at every optimisation level. Base has no complex `fma`, so a complex `T`
-# takes `_band_madd`.
+# once, so it rounds the same at every optimisation level. Base has no complex `fma`, so a
+# complex `T` takes `_band_madd`.
 @inline _dot_fma(a::Real, b::Real, s::Real) = fma(a, b, s)
 @inline _dot_fma(a, b, s) = _band_madd(s, a, b)
 

@@ -197,9 +197,9 @@ The result has the real type of the element type, as for [`normₕ`](@ref).
 # over the axis-1 lines (`CartesianIndices` of `dims[2:D]`), and each line's contiguous
 # entries are summed in the fixed order of `_fixed_order_sum`, as `_dot`'s bands are
 # (gpena/Bramble.jl#942). Each term and each line's share of the total is added with `fma`,
-# which is always fused and rounded once, so it rounds alike at every optimisation level
-# (`_seminorm_fma` below; Base has no complex `fma`, so a complex element type takes
-# `_band_madd`'s plain multiply and add, which also rounds alike at every level). A
+# which is always fused and rounded once, so it rounds the same at every optimisation level
+# (`_seminorm_fma` below). Base has no complex `fma`, so a complex element type takes
+# `_band_madd`'s plain multiply and add, which also rounds the same at every level. A
 # `@simd` loop with `muladd` rounded differently in the `-O2` package image than when
 # compiled at run time at `-O1`, on about one mesh in seven (gpena/Bramble.jl#1486). On a
 # non-uniform 1000² grid `fma` took 1.18x (d = 1) and 1.22x (d = 2) the old loop's time,
