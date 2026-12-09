@@ -9,19 +9,19 @@ name: Weekly
 # Nor the `slow` group: nightly.yml's `slow` job runs it daily on the same Julia 1.13, on
 # macOS in four shards, each uploading its part of that half of the coverage; its
 # `convergence` job runs the `convergence` group and uploads a fifth part. This workflow runs
-# the other half, the `backends` group (the package extensions and the Enzyme tests), on macOS
-# in three shards, and the per-file coverage floor over both halves. Together they cover what
+# the other half, the `backends` group (the package extensions and the Enzyme tests), in
+# shards, and the per-file coverage floor over both halves. Together they cover what
 # `full` does except the manual snippets, which only run locally anyway. It also runs the `grids` group: every
 # combination of the operator and form grids that `slow` only samples (gpena/Bramble.jl#789).
 # The `downgrade` job runs `unit`, in five shards, with the direct dependencies at their [compat] lower bounds.
 # The worked-example pages are in neither half: they are the `examples` group, which
 # docs-on-demand.yml runs before every docs build.
 #
-# Every test job runs on macOS only, as nightly.yml's does: as one job, the `backends` leg took
-# 53 minutes of its 60 on macOS in the 2026-10-19 run, so the group is split over runners
-# (`BRAMBLE_TEST_SHARD`, test/TestUtils.jl) and `grids` has a runner of its own. Linux has no
-# test leg here; the jobs that stay on ubuntu-latest (`changed`, `coverage-floor`,
-# `security-audit`) run no Julia tests.
+# As one job, the `backends` leg took 53 minutes of its 60 on macOS in the 2026-10-19 run, so
+# the group is split over runners (`BRAMBLE_TEST_SHARD`, test/TestUtils.jl) and `grids` has a
+# runner of its own. The `ext-*` shards stay on macOS. The `ad-*` shards, `grids` and
+# `downgrade` run on ubuntu-latest at 4 threads, since GitHub runs at most five macOS jobs at
+# a time and PR CI shares that limit.
 #
 # GPU tests are switched off in every group until milestone 38 closes (test/TestUtils.jl, `WITH_GPU_TESTS`,
 # and the `gpu` group). The AD tests run: ForwardDiff and DifferentiationInterface in the unit
@@ -241,7 +241,7 @@ jobs:
   # random draw from the rest, a different draw every night; this job runs every combination,
   # so a pair no draw has reached is still checked once a week. One platform: the grids test
   # the symbolic layer, which does not vary by OS. It took 26 minutes on ubuntu-latest
-  # (2026-10-19), 10 of them in tests.
+  # (2026-10-19), 10 of them in tests, and runs there again (see the header).
   grids:
     name: Full combinatorial grids (Julia ${{ inputs.julia || '1.13' }}, ubuntu-latest)
     needs: changed
