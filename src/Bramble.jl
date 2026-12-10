@@ -5,7 +5,7 @@ import Base: show, first, last, getindex, setindex!, iterate, size, firstindex, 
 
 using SparseArrays: SparseArrays, SparseMatrixCSC, spzeros, rowvals, nonzeros, nzrange, sparse, sparse!
 
-using LinearAlgebra: I, Diagonal, svd, Adjoint, Transpose, Hermitian, cholesky!, lu!, diag, issuccess
+using LinearAlgebra: I, Diagonal, svd, Adjoint, Transpose, Hermitian, Symmetric, cholesky!, lu!, diag, issuccess
 import LinearAlgebra: mul!, issymmetric, isposdef, ldiv!, Factorization, ×, qr, dot, lu, cholesky, ⋅, norm, ishermitian,
                       factorize
 
