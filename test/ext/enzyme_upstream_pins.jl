@@ -190,21 +190,42 @@ const _COMPOSITE_RELATIONS_CALL = raw"""
     _report(maximum(errs) <= 1e-8, "relerr in slots 3 and 4: $errs")
     """
 
-# gpena/Bramble.jl#1180: ext/BrambleEnzymeExt/relations.jl's reverse rules on
-# `Bramble._corner_entry` refuse an active entry at a one-sided corner of tractions, where
-# Enzyme's reverse derivative of `constrained` on a composite comes out wrong with `λ` in
-# the operators' `K` (-796.5 against ForwardDiff's 648.4 on Enzyme 0.13.221). `β` alone is
-# exact there since 0.13.221 (gpena/Bramble.jl#1317). The cause is the corner's `push!`es
-# growing `vals` in `_relation_rows`: with its room reserved once, the case is exact. The
-# bare pin `_four_pushes` below reproduces that without Bramble.
-const _CORNER_REVERSE = raw"""
-    n = 0
-    for g in (Enzyme.EnzymeRules.augmented_primal, Enzyme.EnzymeRules.reverse),
-        m in collect(methods(g))
-
-        occursin("_corner_entry", string(m.sig)) && (Base.delete_method(m); global n += 1)
+# gpena/Bramble.jl#1180: `_relation_rows(P, comps::Tuple, rels::Tuple; onesided)` in
+# src/assembly/ghost_relation_rows.jl reserves the room of its `rows`, `cols` and `vals`
+# before the first `push!`. Without that, the pushes of a one-sided corner of tractions grow
+# `vals`, and Enzyme's reverse derivative of `constrained` on a composite with `λ` in the
+# operators' `K` comes out wrong (-796.5 against ForwardDiff's 648.4 on Enzyme 0.13.221).
+# The bare pin `_four_pushes` below reproduces that without Bramble. Copied from that
+# method, the reserve removed.
+const _RELATION_ROWS_UNRESERVED = raw"""
+    n0 = length(methods(Bramble._relation_rows))
+    @eval Bramble function _relation_rows(P, comps::Tuple, rels::Tuple; onesided = ())
+        T = eltype(P)
+        isempty(rels) && return spzeros(T, 0, ndofs(P)), T[], Tuple{Int, Int}[], Int[]
+        ghosts, rel = Tuple{Int, Int}[], Int[]
+        keys = map(r -> (r.c, r.d, r.s), rels)
+        _relation_ghosts!(ghosts, rel, comps, keys)
+        blocks = map(r -> _assemble_relation(P, r), rels)
+        rows, cols, vals = Int[], Int[], promote_type(map(x -> eltype(first(x)), blocks)...)[]
+        Tb = promote_type(eltype(vals), map(x -> eltype(last(x)), blocks)...)
+        b = fill!(Vector{Tb}(undef, length(ghosts)), zero(Tb))
+        for (k, (c, g)) in enumerate(ghosts)
+            Rt, bF = blocks[rel[k]]
+            I, i = _ghost_column(comps, c, g)
+            start = length(rows) + 1
+            for q in nzrange(Rt, i)
+                push!(rows, k)
+                push!(cols, rowvals(Rt)[q])
+                push!(vals, nonzeros(Rt)[q])
+            end
+            _, d, s = keys[rel[k]]
+            _facet_name(d, s) in onesided &&
+                _one_sided_corner!(rows, cols, vals, start, k, comps, I, d, onesided)
+            b[k] = bF[i]
+        end
+        return sparse(rows, cols, vals, length(ghosts), ndofs(P)), b, ghosts, rel
     end
-    _replaced(n == 2)
+    _replaced(length(methods(Bramble._relation_rows)) == n0)
     _kt(i, j, λ) = [λ * (i == d) * (j == e) + 0.5 * ((i == j) * (d == e) + (i == e) * (j == d))
                     for d in 1:2, e in 1:2]
     _trac(u, i, λ) = ∂ₙ(u(1); K = _kt(i, 1, λ)) + ∂ₙ(u(2); K = _kt(i, 2, λ))
@@ -391,7 +412,8 @@ end
             _GHOST_FORM_UNSPECIALISED, 1),
             ("_composite_relations kept a call, forward (#1226, Enzyme.jl#4142)",
             _COMPOSITE_RELATIONS_CALL, 1),
-            ("corner rules deleted, λ reverse (#1180, Enzyme.jl#4143)", _CORNER_REVERSE, 1))
+            ("relation rows unreserved, λ reverse (#1180, Enzyme.jl#4143)",
+            _RELATION_ROWS_UNRESERVED, 1))
             replaced, ok = _pin(script; threads)
             @test replaced
             @test_broken ok
@@ -469,7 +491,7 @@ end
         end
 
         # EnzymeAD/Enzyme.jl#4143 (#3908 is a reallocation bug of the same kind). Bramble's
-        # reverse rules on `_corner_entry` refuse an active corner entry
+        # `_relation_rows` reserves the room of its entries before the first `push!`
         # (gpena/Bramble.jl#1180).
         @testset "bare: growing push! (Enzyme.jl#4143)" begin
             @test_broken _four_pushes_ok()

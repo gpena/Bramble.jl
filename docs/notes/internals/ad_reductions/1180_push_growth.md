@@ -17,7 +17,7 @@ grows the vector's memory. In the bare script, four pushes of `p` onto an empty 
 lost. Forward mode is exact, and so is reverse mode with `sizehint!(vals, 8)` before the
 pushes.
 
-`_one_sided_corners!` (src/assembly/ghost_relations.jl) pushes the moved corner entry, times
+`_one_sided_corners!` (src/assembly/ghost_relation_rows.jl) pushes the moved corner entry, times
 each of its three weights, onto the `vals` of `_relation_rows`. Each of those pushes can grow
 `vals`.
 
@@ -45,3 +45,37 @@ third were exact, three and a fourth were wrong, and `sizehint!` made every case
 Some pushes of values loaded from another array came out exact (`m1` in the scratch runs,
 the row copied from a vector `sv`), so not every growing push loses its entry. Which ones do
 was not pinned down.
+
+## The fix (#1336)
+
+`_relation_rows` now counts its entries before the first push and calls `sizehint!` on
+`rows`, `cols` and `vals` once. The count is structural, so it holds for any values: the
+entries of each ghost's row, plus three per (row, one-sided facet, component) for the
+corners. The reverse rules on `_corner_entry` and the function itself are gone, and
+test/ext/enzyme_relations_corner_reverse.jl checks `λ` and `β` against ForwardDiff to
+1e-8. The pin in test/ext/enzyme_upstream_pins.jl now reverts the reserve and expects the
+wrong derivative. `_relation_ghosts!` and `_one_sided_corners!` loop over the components
+instead of recursing on `Base.tail` (#1316).
+
+## The other `push!` sites on a reverse path
+
+Each site below grows a vector from empty during a reverse pass. None reserves its room.
+"Covered" names a reverse cell that goes through the site with an active value and matches
+ForwardDiff to 1e-8; such a site is checked and left alone. A site without such a cell is
+also left alone here: a fix there is a new issue, not part of #1336.
+
+| Site | Pushed value | Reverse coverage | Verdict |
+|---|---|---|---|
+| ghost_relations.jl:606 (`_add_term`) | `nonzeros(M)[q]`, loaded | corner_reverse `λ` (via `_relation_matrix`) | checked |
+| ghost_closure_solve.jl:311-316 (`_relation_closure`) | `v`, `-v`, loaded from `R` | corner_reverse `λ`, `β`; enzyme_relations_composite reverse | checked |
+| ghost_closure_solve.jl:391 (`_block_solve`, 1-node blocks) | `nonzeros(Bt)[q] / c`, computed | corner_reverse `λ`, `β`; enzyme_relations reverse | checked |
+| ghost_closure_solve.jl:407 (`_block_solve`, dense blocks) | `X[a, c]`, loaded | corner_reverse (the corner block); enzyme_relations "dense block" reverse | checked |
+| ghost_form_construction.jl:181 (`_polygon_moves!`) | `k`, `coff + q`, `s`: all `Int` | none needed: no float is pushed | checked |
+| ghost_form_construction.jl:335-338 (`_ghost_reduction_map`) | `s * ev[p] * eu[q]`, computed | enzyme_relations `:robin`, reverse (`form(C, C, ...)` with `β` active in `E`) | checked |
+| ghost_kronecker.jl:214-227 (`kronecker_operator` of a ghost form) | `one(S)` and `nz[q]` of the closure | none: no reverse cell builds the operator inside the loss | checked, not covered |
+| kronecker_block.jl:221 (`SparseMatrixCSC(::KroneckerBlockOperator)`) | `append!` of `findnz` values | none: enzyme_policy_cases builds `K` outside the loss | checked, not covered |
+| kronecker_apply.jl:157 (`SparseMatrixCSC(::KroneckerLinearOperator)`) | `append!` of `c .* v` | none, as above | checked, not covered |
+
+The bare reproducer loses only some growing pushes (see "How the cuts went"), so a site
+with no covering cell may well be right. The last three would need a reverse cell that
+builds the Kronecker operator from active data before anyone can say.

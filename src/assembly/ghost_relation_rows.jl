@@ -33,17 +33,25 @@ function _relation_rows(P, comps::Tuple, rels::Tuple; onesided = ())
     isempty(rels) && return spzeros(T, 0, ndofs(P)), T[], Tuple{Int, Int}[], Int[]
     ghosts, rel = Tuple{Int, Int}[], Int[]
     keys = map(r -> (r.c, r.d, r.s), rels)
-    _relation_ghosts!(ghosts, rel, comps, keys, 1)
+    _relation_ghosts!(ghosts, rel, comps, keys)
     blocks = map(r -> _assemble_relation(P, r), rels)
     rows, cols, vals = Int[], Int[], promote_type(map(x -> eltype(first(x)), blocks)...)[]
+    # Room for every entry, reserved before the first push: Enzyme's reverse mode loses the
+    # entry of a `push!` that grows `vals` (#1180, 1180_push_growth.md). The bound is the
+    # row entries plus three per (row, one-sided facet, component).
+    n = 0
+    for (k, (c, g)) in enumerate(ghosts)
+        _, i = _ghost_column(comps, c, g)
+        _, d, s = keys[rel[k]]
+        n += length(nzrange(first(blocks[rel[k]]), i))
+        _facet_name(d, s) in onesided && (n += 3 * length(onesided) * length(comps))
+    end
+    sizehint!(rows, n), sizehint!(cols, n), sizehint!(vals, n)
     Tb = promote_type(eltype(vals), map(x -> eltype(last(x)), blocks)...)
     b = fill!(Vector{Tb}(undef, length(ghosts)), zero(Tb))
     for (k, (c, g)) in enumerate(ghosts)
-        G, offset = comps[c]
         Rt, bF = blocks[rel[k]]
-        plin = LinearIndices(npoints(G, Tuple))
-        I = first(boundary_node(G, g))
-        i = offset + plin[padded_index(G, I)]
+        I, i = _ghost_column(comps, c, g)
         start = length(rows) + 1
         for q in nzrange(Rt, i)
             push!(rows, k)
@@ -58,19 +66,24 @@ function _relation_rows(P, comps::Tuple, rels::Tuple; onesided = ())
     return sparse(rows, cols, vals, length(ghosts), ndofs(P)), b, ghosts, rel
 end
 
-# Pushes to `ghosts` and `rel` the ghosts of each component of `comps`, the first numbered
-# `c`, that a relation of `keys` eliminates. A loop over the tuple of components stops
-# Enzyme's reverse mode with "Illegal address space propagation" (#1180), so this walks
-# them by recursion, and `_one_sided_corners!` the same way.
-_relation_ghosts!(ghosts, rel, ::Tuple{}, keys::Tuple, c::Int) = nothing
-function _relation_ghosts!(ghosts, rel, comps::Tuple, keys::Tuple, c::Int)
-    G, _ = first(comps)
-    for g in 1:nghosts(G)
+# The node `I` of ghost `g` of component `c` of `comps` and its column on the padded
+# composite.
+@inline function _ghost_column(comps::Tuple, c::Int, g::Int)
+    G, offset = comps[c]
+    I = first(boundary_node(G, g))
+    return I, offset + LinearIndices(npoints(G, Tuple))[padded_index(G, I)]
+end
+
+# Pushes to `ghosts` and `rel` the ghosts of each component of `comps` that a relation of
+# `keys` eliminates.
+function _relation_ghosts!(ghosts, rel, comps::Tuple, keys::Tuple)
+    for (c, (G, _)) in enumerate(comps), g in 1:nghosts(G)
+
         _, d, side = boundary_node(G, g)
         i = findfirst(k -> k[1] == c && k[2] == d && _GHOST_SIDES[k[3]] === side, keys)
         i === nothing || (push!(ghosts, (c, g)); push!(rel, i))
     end
-    return _relation_ghosts!(ghosts, rel, Base.tail(comps), keys, c + 1)
+    return nothing
 end
 
 # The row `k`, its entries `start:end` of `(rows, cols, vals)`, of a relation on a facet of
@@ -94,13 +107,12 @@ function _one_sided_corner!(rows, cols, vals, start::Int, k::Int, comps::Tuple,
     return nothing
 end
 
-# `_one_sided_corner!` on the facet `(e, t)` for each component of `comps`, by recursion
-# (`_relation_ghosts!` says why): a component with ghosts there moves the row's entry at
-# its ghost `step` beyond `I` onto its three nodes along axis `e`.
-_one_sided_corners!(rows, cols, vals, start, k, ::Tuple{}, I, e, t, step) = nothing
+# `_one_sided_corner!` on the facet `(e, t)` for each component of `comps`: a component
+# with ghosts there moves the row's entry at its ghost `step` beyond `I` onto its three
+# nodes along axis `e`.
 function _one_sided_corners!(rows, cols, vals, start, k, comps::Tuple, I, e, t, step)
-    G, offset = first(comps)
-    if has_ghosts(G, e, _GHOST_SIDES[t])
+    for (G, offset) in comps
+        has_ghosts(G, e, _GHOST_SIDES[t]) || continue
         plin = LinearIndices(npoints(G, Tuple))
         J = padded_index(G, I)
         ghost = offset + plin[J + step]
@@ -108,7 +120,6 @@ function _one_sided_corners!(rows, cols, vals, start, k, comps::Tuple, I, e, t, 
         for q in start:lastindex(cols)
             cols[q] == ghost && (v += vals[q]; vals[q] = zero(v))
         end
-        v = _corner_entry(v)
         if !iszero(v)
             x = host_points(_padded(G)(e))
             at(m) = J[e] + m * step[e]
@@ -119,14 +130,8 @@ function _one_sided_corners!(rows, cols, vals, start, k, comps::Tuple, I, e, t, 
             end
         end
     end
-    return _one_sided_corners!(rows, cols, vals, start, k, Base.tail(comps), I, e, t, step)
+    return nothing
 end
-
-# The entry `v` that a one-sided corner moves, unchanged. A function of its own so that
-# ext/BrambleEnzymeExt/relations.jl can refuse a reverse derivative through it: Enzyme's
-# reverse mode gets the corner's derivative wrong when an operator coefficient is active
-# (#1180).
-@noinline _corner_entry(v) = v
 
 # The weights at the nodes `x₀`, `x₁`, `x₂` of the quadratic through them, evaluated at `x`:
 # the one-sided second-order difference of a corner, as `_one_sided_corner!` applies them,
