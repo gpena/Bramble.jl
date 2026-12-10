@@ -5,8 +5,8 @@ core and CSR-extension precompile times, and the first calls of `ilu_preconditio
 `ic_preconditioner` and their `ldiv!`.
 
 Two sides: main at `5e210020` ("before") and the branch `v4-9-0-ilu-ic` at `3016ba5d` plus the
-uncommitted S4.3 edit to `src/precompile/solver_sessions.jl` ("after"), the branch head when the
-run was made.
+S4.3 edit to `src/precompile/solver_sessions.jl` ("after"), the branch head when the run was
+made. The edit was committed afterwards as `bc3b7f47`.
 
 Summary:
 
