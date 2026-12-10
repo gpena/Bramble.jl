@@ -25,10 +25,26 @@ using LightXML: parse_file, root, find_element, child_elements, attribute, free
 # since v3.4.0, from a choice that depends on which packages happen to be loaded.
 const _NEWTON = NewtonRaphson(; autodiff = AutoForwardDiff())
 using LinearSolve: KrylovJL_GMRES, LUFactorization
+using SparseMatricesCSR: SparseMatrixCSR
+using AlgebraicMultigrid: AlgebraicMultigrid
+using ThreadTeams: ThreadTeams
+using ..TestUtils: _graded_mesh
 
 # A user struct as `p`, for the widening test: it has no element type to widen from.
 struct _ParamsG
     g::Float64
+end
+
+# A preconditioner that records what `solve` hands `_preconditioner_operator`: the stored
+# matrix and the policy, which no solution value can show (every engine gives the same bits).
+struct _OperatorProbe
+    seen::Base.RefValue{Any}
+end
+const _SciMLExt = Base.get_extension(Bramble, :BrambleSciMLExt)
+function _SciMLExt._preconditioner_operator(
+        p::_OperatorProbe, A::AbstractMatrix, policy::Bramble.ExecutionPolicy)
+    p.seen[] = (A, policy)
+    return nothing
 end
 
 # BrambleSciMLExt: the `ODEFunction`/`ODEProblem`/`LinearProblem` wrapping of a
@@ -353,9 +369,8 @@ end
         bc = :boundary => x -> 0.0
         expected = parent(solve(a, l; dirichlet = bc))
 
-        # The `:amg` hierarchy is never built: the refusal comes first (AlgebraicMultigrid is
-        # not loaded in this file), so reaching `ArgumentError` rather than the "requires
-        # AlgebraicMultigrid.jl" error shows the check runs before the builder.
+        # The refusal comes before the builder: AlgebraicMultigrid is loaded, so the `:amg`
+        # hierarchy could be built, and the direct solver would then ignore it without a word.
         e = try
             solve(a, l; dirichlet = bc, preconditioner = :amg)
             nothing
@@ -388,6 +403,84 @@ end
         @test parent(
             solve(a, l; dirichlet = bc, solver = KrylovJL_GMRES(), preconditioner = Identity)
         )≈expected rtol=1e-6
+    end
+
+    # `preconditioner = :ilu0` factors `prob.A` as stored under the trial space's policy;
+    # `:amg` keeps its CSC copy and an object passes through. The mesh is graded and the form
+    # unsymmetric, the case ILU(0) is for.
+    @testset "solve: :ilu0 storage and policy" begin
+        op = _SciMLExt._preconditioner_operator
+        bc = :boundary => x -> 0.0
+        # Fresh names inside: `a`, `l` and `Wₕ` of the enclosing testset must stay untouched.
+        function cd_form(be)
+            Zₕ = gridspace(_graded_mesh((17, 17); backend = be))
+            fz = Bramble.element(Zₕ)
+            avgₕ!(fz, x -> exp(x[1] + x[2]))
+            az = form(Zₕ, Zₕ, (u, v) -> 0.1 * inner₊(∇ₕ(u), ∇ₕ(v)) + inner₊(Mₕ(u), ∇ₕ(v)))
+            return az, form(Zₕ, v -> innerₕ(fz, v))
+        end
+        a_s, l_s = cd_form(backend())
+        A = assemble(a_s; dirichlet = bc)
+        ref = ilu_preconditioner(A)
+        @test ref isa Bramble.ILU0Preconditioner
+
+        # CSC, serial: the factors and the solve are the ones a built object gives.
+        P = op(:ilu0, A, Bramble.CpuSerial())
+        @test P isa Bramble.ILU0Preconditioner
+        @test Bramble._ilu_matrix(P) == Bramble._ilu_matrix(ref)
+        kw = (; dirichlet = bc, solver = KrylovJL_GMRES(), reltol = 1e-12, abstol = 1e-14)
+        @test parent(solve(a_s, l_s; preconditioner = :ilu0, kw...)) ==
+              parent(solve(a_s, l_s; preconditioner = ref, kw...))
+
+        # CSC, the space's policy picks the engine.
+        @test op(:ilu0, A, Bramble.CpuThreaded()) isa Bramble.ILU0Preconditioner
+        P_t = op(:ilu0, A, Bramble.CpuThreadTeams())
+        @test P_t isa Bramble.ILU0RowPreconditioner{Float64, Bramble.CpuThreadTeams}
+        @test Bramble._ilu_matrix(P_t) == Bramble._ilu_matrix(ref)
+        a_t, l_t = cd_form(backend(; policy = Bramble.CpuThreadTeams()))
+        @test Bramble.execution_policy(Bramble.trial_space(a_t)) isa Bramble.CpuThreadTeams
+        @test parent(solve(a_t, l_t; preconditioner = :ilu0, kw...)) ≈
+              parent(solve(a_s, l_s; dirichlet = bc)) rtol = 1e-8
+
+        # CSR: factored as stored, with no CSC copy, under the serial policy too.
+        a_r, l_r = cd_form(csr_backend())
+        A_r = assemble(a_r; dirichlet = bc)
+        @test A_r isa SparseMatrixCSR
+        P_r = op(:ilu0, A_r, Bramble.CpuSerial())
+        @test P_r isa Bramble.ILU0RowPreconditioner{Float64, Bramble.CpuSerial}
+        @test Bramble._ilu_matrix(P_r) == Bramble._ilu_matrix(ref)
+        @test parent(solve(a_r, l_r; preconditioner = :ilu0, kw...)) ≈
+              parent(solve(a_s, l_s; dirichlet = bc)) rtol = 1e-8
+
+        # `:amg` builds from the CSC copy, whatever the storage and policy.
+        b = collect(range(1.0, 2.0; length = size(A, 1)))
+        amg_ref = Bramble._amg_operator(A) \ b
+        @test op(:amg, A_r, Bramble.CpuThreadTeams()) \ b == amg_ref
+        @test op(:amg, A, Bramble.CpuSerial()) \ b == amg_ref
+
+        # `solve` passes `prob.A` as stored and the trial space's policy.
+        probe = _OperatorProbe(Ref{Any}(nothing))
+        solve(a_t, l_t; preconditioner = probe, kw...)
+        @test probe.seen[][1] isa SparseMatrixCSC
+        @test probe.seen[][2] isa Bramble.CpuThreadTeams
+        solve(a_r, l_r; preconditioner = probe, kw...)
+        @test probe.seen[][1] isa SparseMatrixCSR
+        @test probe.seen[][2] isa Bramble.CpuSerial
+        # A ghost form reads its policy off the ghost trial space too. The probe does not
+        # factor: with no Dirichlet rows this matrix has zero pivots.
+        Ω_g = _graded_mesh((9, 9); backend = backend(; policy = Bramble.CpuThreadTeams()))
+        W_g = gridspace(Ω_g; ghosts = :boundary)
+        a_g = form(W_g, W_g, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
+        @test a_g isa Bramble.GhostBilinearForm
+        probe.seen[] = nothing
+        solve(a_g, form(W_g, v -> innerₕ(Bramble.element(Bramble.padded_space(W_g), 1.0), v)); preconditioner = probe,
+            solver = KrylovJL_GMRES(), maxiters = 2)
+        @test probe.seen[][2] isa Bramble.CpuThreadTeams
+
+        # An object is used as is, `nothing` stays `nothing`, an unknown symbol throws.
+        @test op(ref, A_r, Bramble.CpuThreadTeams()) === ref
+        @test op(nothing, A, Bramble.CpuSerial()) === nothing
+        @test_throws ArgumentError op(:jacobi, A, Bramble.CpuSerial())
     end
 
     # nonlinear_problem carries the residual and jac_prototype, and copies u0.
