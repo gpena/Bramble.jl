@@ -115,8 +115,8 @@ sweep of [`smooth!`](@ref) updates the red points, then the black ones, each by
 of `A` couples two distinct points of one colour (checked by
 [`red_black_gauss_seidel`](@ref)), each half-sweep is exact Gauss-Seidel on its colour, and
 a sweep equals forward Gauss-Seidel in the red-then-black ordering. Each half-sweep forms
-`A x` on its colour's rows only, so a sweep costs at most about 1.5 products with `A` (0.65
-to 1.26 measured, 2D to serial 3D) and allocates nothing (a real `A` on complex or `Dual`
+`A x` on its colour's rows only, so a sweep costs at most about 1.5 products with `A` (measured
+at 0.65 in 2D and 1.26 in serial 3D) and allocates nothing (a real `A` on complex or `Dual`
 vectors aside, see [`smooth!`](@ref)): the product vector is stored in the smoother, so one
 smoother must not be used from two tasks at once. `smooth!(s, x, b; reverse = true)`
 updates the black points first, and that sweep is backward Gauss-Seidel in the red-then-black
