@@ -455,8 +455,9 @@ end
     w_cycle!(x, P::GMGPreconditioner, b) -> x
 
 One W-cycle for `A x = b` from the iterate `x`, in place: as [`v_cycle!`](@ref), but the
-coarse correction on every level below the finest runs two cycles in succession (the second
-from the first's result) instead of one. Allocates nothing on a [`CpuSerial`](@ref) policy.
+coarse correction on every level below the finest, except the coarsest, runs two cycles in
+succession (the second from the first's result) instead of one. The coarsest level is solved
+once per visit. Allocates nothing on a [`CpuSerial`](@ref) policy.
 
 A real `P` applied to a complex `x` or `b` runs the cycle on the real and imaginary parts of
 both separately and writes the two results back into `x`, which must be complex. That call
