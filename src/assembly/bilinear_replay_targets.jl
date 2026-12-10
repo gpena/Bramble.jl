@@ -206,7 +206,7 @@ end
 # `sp`, the band axis `ax` and `rest` as a `CpuPolyester` band hook takes them: themselves,
 # or a cut walk's lines and its bands for `nbands`.
 @inline _batch_walk(sp, ax, rest::Tuple, ::Int) = sp, ax, rest
-@inline function _batch_walk(rsp::_RowRestricted, ax::_CutAxis, rest::Tuple, nbands::Int)
+@inline function _batch_walk(rsp::_CutRestricted, ax::_CutAxis, rest::Tuple, nbands::Int)
     len = last(size(rsp.walk.points.grid))
     starts = _cut_starts(rsp.walk, nbands, ax.span)
     w = _WalkLines(rsp.space, rsp.walk.points, starts, len)

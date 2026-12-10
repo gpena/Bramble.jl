@@ -130,9 +130,10 @@ end
         return _NO_STARTS
     return @inbounds w.bands[span]
 end
-# A `_WalkCut` carries no `bands`: it is built only for the band pass and reaches only
-# `_mf_visit_band!`. This method gives the even split so inference sees no field miss.
-@inline _cut_starts(::_WalkCut, ::Int, ::Int) = _NO_STARTS
+# A `_WalkCut` or `_ColourRows` carries no `bands`: a `_WalkCut` is built only for the band
+# pass and reaches only `_mf_visit_band!`, and a colour walk holds no bands. This method gives
+# the even split so inference sees no field miss.
+@inline _cut_starts(::Union{_WalkCut, _ColourRows}, ::Int, ::Int) = _NO_STARTS
 const _NO_STARTS = Int[]
 
 # The band axis of a cut walk's replay (`_sweep_bilinear!`): its unit's row reach `span`.
@@ -145,6 +146,10 @@ struct _RowRestricted{S, W <: Union{_WalkRows, _WalkCut, _ColourRows}}
     space::S
     walk::W
 end
+# The leaf cut to a list of rows (`_WalkRows`, `_WalkCut`), which holds `points`, `rows` and
+# `starts`, as a `_ColourRows` does not. The methods that read those fields take this type,
+# so that inference does not follow a colour walk into them.
+const _CutRestricted = _RowRestricted{<:Any, <:Union{_WalkRows, _WalkCut}}
 @inline _restrict_walk(sp, ::Nothing) = sp
 @inline _restrict_walk(sp, w::Union{_WalkRows, _WalkCut, _ColourRows}) = _RowRestricted(sp, w)
 
@@ -156,15 +161,14 @@ end
 # The points a walk keeps: every one on a whole leaf or a colour walk, the walk's lines on
 # a cut one.
 @inline _walk_points(_) = nothing
-@inline _walk_points(rsp::_RowRestricted) = rsp.walk.points
-@inline _walk_points(::_RowRestricted{<:Any, _ColourRows}) = nothing
+@inline _walk_points(rsp::_CutRestricted) = rsp.walk.points
 @inline function _each_walked(f::F, _, region::CartesianIndices) where {F}
     for I in region
         f(I)
     end
     return nothing
 end
-@inline function _each_walked(f::F, rsp::_RowRestricted, region::CartesianIndices) where {F}
+@inline function _each_walked(f::F, rsp::_CutRestricted, region::CartesianIndices) where {F}
     _each_piece(region, rsp.walk.points) do piece
         for I in piece
             f(I)
