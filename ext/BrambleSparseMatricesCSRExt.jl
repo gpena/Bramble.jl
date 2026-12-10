@@ -34,6 +34,12 @@ using Bramble:
                Bramble,
                Backend,
                ExecutionPolicy,
+               CpuPolicy,
+               CpuSerial,
+               CpuPolyester,
+               CpuThreadTeams,
+               ILU0Preconditioner,
+               ILU0RowPreconditioner,
                csr_backend,
                domain,
                interval,
@@ -46,7 +52,7 @@ using Bramble:
                inner₊,
                ∇ₕ,
                boundary_symbols
-using LinearAlgebra: Factorization
+using LinearAlgebra: Factorization, ldiv!
 using SparseArrays: SparseArrays, SparseMatrixCSC
 using SparseMatricesCSR: SparseMatricesCSR, SparseMatrixCSR, sparsecsr
 using PrecompileTools: @setup_workload, @compile_workload
@@ -174,6 +180,124 @@ function Bramble.refactor!(fact::Factorization, A::SparseMatrixCSR)
 end
 function Bramble.accelerate_factorize(A::SparseMatrixCSR; kwargs...)
     return Bramble.accelerate_factorize(_csr_to_csc(A); kwargs...)
+end
+
+# --- ILU(0) by rows (solvers/ilu_rows.jl) ------------------------------------------- #
+
+# A one-based `SparseMatrixCSR` already holds the rows the row engine wants, so ILU(0) takes
+# its arrays as they are, with no CSC copy (gpena/Bramble.jl#1462). Slot `p` of the row
+# layout takes value `p`. Under `CpuPolyester` and `CpuThreadTeams` the rows go in level
+# order through `_ilu0_rows`; under every other policy they stay in natural order, one row per
+# level, so the factorization and both sweeps are a plain serial row loop. Either way the
+# factors and `ldiv!` equal the serial CSC ones bit for bit. A zero-based matrix takes the
+# `AbstractMatrix` method and converts to CSC.
+function Bramble.ilu_preconditioner(A::SparseMatrixCSR{1}; policy::ExecutionPolicy = CpuSerial())
+    return _ilu_csr(A, policy)
+end
+
+_ilu_csr(A, ::ExecutionPolicy) = _ilu0_rows_natural(A)
+_ilu_csr(A, policy::Union{CpuPolyester, CpuThreadTeams}) = Bramble._ilu0_rows(A, policy)
+
+function _ilu_csr_square(A::SparseMatrixCSR)
+    size(A, 1) == size(A, 2) ||
+        throw(DimensionMismatch("ilu_preconditioner needs a square matrix, got $(size(A))"))
+    return size(A, 1)
+end
+
+function Bramble._ilu0_rows(
+        A::SparseMatrixCSR{1}, policy::CpuPolicy; grain::Integer = Bramble._ILU_GRAIN
+)
+    n = _ilu_csr_square(A)
+    src = Base.OneTo(Int(A.rowptr[n + 1]) - 1)
+    return Bramble._ilu0_rows(n, A.rowptr, A.colval, src, A.nzval, policy; grain = grain)
+end
+
+# The natural-order layout: row `i` keeps its slots `rowptr[i]:(rowptr[i + 1] - 1)`, forward
+# level `l` is row `l` and backward level `l` is row `n + 1 - l`. The checks are those of
+# `_ilu0_rows`, without the level computation.
+function _ilu0_rows_natural(A::SparseMatrixCSR{1, Tv}) where {Tv}
+    n = _ilu_csr_square(A)
+    rowptr, colval = A.rowptr, A.colval
+    m = Int(rowptr[n + 1]) - 1
+    length(colval) == m || throw(DimensionMismatch(
+        "ilu_preconditioner: the row pointers do not match $n rows of $(length(colval)) entries"))
+    rlo, rhi, diagptr = Vector{Int}(undef, n), Vector{Int}(undef, n), zeros(Int, n)
+    for i in 1:n
+        rlo[i], rhi[i] = rowptr[i], rowptr[i + 1] - 1
+        prev = 0
+        for p in rlo[i]:rhi[i]
+            j = Int(colval[p])
+            (j > prev && j <= n) ||
+                Bramble._throw_ilu0_row("unsorted, repeated or out-of-range column indices", i)
+            prev = j
+            j == i && (diagptr[i] = p)
+        end
+        diagptr[i] == 0 && Bramble._throw_ilu0_row("no stored diagonal entry", i)
+    end
+    P = ILU0RowPreconditioner(n, rlo, rhi, Vector{Int}(colval), Vector{Tv}(undef, m), diagptr,
+        collect(1:m), m, collect(1:(n + 1)), collect(1:n), collect(1:(n + 1)), collect(n:-1:1),
+        CpuSerial(), Bramble._ILU_GRAIN)
+    return Bramble._ilu0_refactor!(P, A.nzval)
+end
+
+# Whether value `perm[q]` of `A` sits in slot `q`'s row and column, for every slot, and `A`
+# has no other entry: the check `ilu0!` makes against a CSC matrix, by rows.
+function _ilu_csr_same_slots(P::ILU0RowPreconditioner, A::SparseMatrixCSR{1})
+    (size(A) == (P.n, P.n) && Int(A.rowptr[P.n + 1]) - 1 == length(P.perm)) || return false
+    rowptr, colval = A.rowptr, A.colval
+    @inbounds for i in 1:(P.n), q in P.rlo[i]:P.rhi[i]
+
+        p = P.perm[q]
+        (rowptr[i] <= p < rowptr[i + 1] && colval[p] == P.colval[q]) || return false
+    end
+    return true
+end
+
+# Whether `A` has `P`'s pattern, whatever the slots point at.
+function _ilu_csr_same_pattern(P::ILU0RowPreconditioner, A::SparseMatrixCSR{1})
+    size(A) == (P.n, P.n) || return false
+    rowptr, colval = A.rowptr, A.colval
+    for i in 1:(P.n)
+        lo = Int(rowptr[i])
+        rowptr[i + 1] - lo == P.rhi[i] - P.rlo[i] + 1 || return false
+        for (k, q) in enumerate(P.rlo[i]:P.rhi[i])
+            colval[lo + k - 1] == P.colval[q] || return false
+        end
+    end
+    return true
+end
+
+# Same pattern, slots pointing elsewhere: `P` came from a CSC matrix.
+@noinline function _throw_ilu_csr_pattern(P::ILU0RowPreconditioner, A::SparseMatrixCSR{1})
+    _ilu_csr_same_pattern(P, A) && Bramble._throw_ilu0_storage("SparseMatrixCSC", "SparseMatrixCSR")
+    return Bramble._throw_ilu0_pattern()
+end
+
+function Bramble.ilu0!(P::ILU0RowPreconditioner{Tv}, A::SparseMatrixCSR{1, Tv}) where {Tv}
+    _ilu_csr_same_slots(P, A) || _throw_ilu_csr_pattern(P, A)
+    return Bramble._ilu0_refactor!(P, A.nzval)
+end
+
+# `ILU0Preconditioner` holds CSC column pointers, so it is only ever built from a CSC matrix:
+# a one-based CSR matrix with its pattern is the other storage, any other is another pattern.
+function Bramble.ilu0!(P::ILU0Preconditioner, A::SparseMatrixCSR{1})
+    B = _csr_to_csc(A)
+    (size(B) == (P.n, P.n) && SparseArrays.getcolptr(B) == P.colptr && SparseArrays.rowvals(B) == P.rowval) ||
+        Bramble._throw_ilu0_pattern()
+    return Bramble._throw_ilu0_storage("SparseMatrixCSC", "SparseMatrixCSR")
+end
+
+# A zero-based CSR matrix converts to CSC to build, so it converts to refactor too: a P built
+# from CSC refactors from it, and a row P built from a one-based CSR matrix gets the storage
+# error.
+function Bramble.ilu0!(P::ILU0Preconditioner, A::SparseMatrixCSR{0})
+    return Bramble.ilu0!(P, _csr_to_csc(A))
+end
+
+function Bramble.ilu0!(P::ILU0RowPreconditioner, A::SparseMatrixCSR{0})
+    B = _csr_to_csc(A)
+    Bramble._ilu_same_pattern(P, B) || Bramble._throw_ilu0_csc(P, B, "SparseMatrixCSR{0}")
+    return Bramble.ilu0!(P, B)
 end
 
 # `-A` into the CSC Jacobian `_ode_storage` built from `A`. Same pattern, so each stored
@@ -339,9 +463,9 @@ end
 # backend, and `assemble`/`assemble!`/`assemble(...; dirichlet)` of the Laplacian form
 # against a `SparseMatrixCSR` destination -- since the CSR-typed method instances of the
 # core assembly seam (`_allocate_from_pattern`, `_scatter_position`, `_scatter_add!`,
-# `_zero_stored!`, `_dirichlet_bc_rows!` above) are only reachable
-# once `SparseMatricesCSR` is loaded, so only this extension's own precompile pass reaches
-# them. Covers both 1D and 2D meshes since `assemble` specialises on the form/grid-space
+# `_zero_stored!`, `_dirichlet_bc_rows!` above) and the CSR methods of ILU(0) are only
+# reachable once `SparseMatricesCSR` is loaded, so only this extension's own precompile pass
+# reaches them. Covers both 1D and 2D meshes since `assemble` specialises on the form/grid-space
 # type, which depends on the mesh dimension, even though the assembled `SparseMatrixCSR{1,
 # Float64, Int}` itself does not.
 if Bramble.PRECOMPILE_WORKLOAD
@@ -365,7 +489,12 @@ if Bramble.PRECOMPILE_WORKLOAD
             for sys in systems
                 A = assemble(sys.a)
                 assemble!(A, sys.a)
-                assemble(sys.a; dirichlet = :boundary)
+                Ad = assemble(sys.a; dirichlet = :boundary)
+                P = Bramble.ilu_preconditioner(Ad)
+                Bramble.ilu0!(P, Ad)
+                x = ones(size(Ad, 1))
+                ldiv!(P, ldiv!(similar(x), P, x))
+                Bramble.ilu0!(Bramble._ilu0_rows(Ad, CpuSerial()), Ad)
             end
         end
     end

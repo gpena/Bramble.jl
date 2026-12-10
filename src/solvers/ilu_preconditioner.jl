@@ -93,10 +93,16 @@ end
 """
     ilu0!(P::ILU0Preconditioner, A::SparseMatrixCSC) -> ILU0Preconditioner
     ilu0!(P::ILU0RowPreconditioner, A::SparseMatrixCSC) -> ILU0RowPreconditioner
+    ilu0!(P::ILU0RowPreconditioner, A::SparseMatrixCSR) -> ILU0RowPreconditioner
 
-Refactor `P` in place from `A`, which must have the sparsity pattern `P` was built from.
-Allocation-free. Throws `DimensionMismatch` for a different pattern and `ArgumentError` for a
-zero pivot.
+Refactor `P` in place from `A`, which must have the sparsity pattern `P` was built from,
+in the same storage: a preconditioner built from a `SparseMatrixCSC` refactors only from
+one, and one built from a one-based `SparseMatrixCSR` (the third method, which needs
+SparseMatricesCSR.jl loaded) only from a one-based `SparseMatrixCSR`. A zero-based
+`SparseMatrixCSR` is converted to `SparseMatrixCSC` first, as when building, so it counts as
+CSC storage. Allocation-free, except for that conversion. Throws `DimensionMismatch` for a
+different pattern or size, `ArgumentError` for the same pattern in the other storage, and
+`ArgumentError` for a zero pivot.
 
 See also [`ilu_preconditioner`](@ref).
 """
@@ -156,15 +162,20 @@ The `BilinearForm` method matches `assemble(a::BilinearForm; ...)`'s own default
 symmetrize; ILU(0) does not assume symmetry, so this is the natural entry point for the
 unsymmetric, convection-dominated forms this preconditioner targets.
 
-A `BilinearForm` on a dense or CSR backend is converted to `SparseMatrixCSC` first.
-
-`policy` picks the engine. Under `CpuSerial`, `CpuThreaded` and any other policy the result
-is an [`ILU0Preconditioner`](@ref), factored and applied serially in natural order. Under
+`policy` picks the engine. For a `SparseMatrixCSC`, or a dense matrix converted to one, the
+result under `CpuSerial`, `CpuThreaded` and any other policy is an
+[`ILU0Preconditioner`](@ref), factored and applied serially in natural order. Under
 `CpuPolyester` and `CpuThreadTeams` it is an [`ILU0RowPreconditioner`](@ref): the rows are
 grouped into levels that depend only on earlier ones, and a level with enough rows runs on
 every thread. Both give the same factors and the same `ldiv!`, bit for bit. The matrix
 method defaults to `CpuSerial()`; the form method takes the policy of the form's trial
 space (of the padded space for a ghost form).
+
+A one-based `SparseMatrixCSR` (what a form on a [`csr_backend`](@ref) assembles; needs
+SparseMatricesCSR.jl loaded) is factored as it is stored, with no copy to CSC, and always
+gives an `ILU0RowPreconditioner`: its rows stay in natural order and run serially under
+every policy except `CpuPolyester` and `CpuThreadTeams`, which thread its levels as above.
+A zero-based `SparseMatrixCSR` is converted to `SparseMatrixCSC` first.
 
 A form on ghost spaces ([`GhostGridSpace`](@ref)) is assembled to its reduced matrix,
 `assemble(a; dirichlet, dirichlet_components)`, and factorised as any other.
@@ -190,7 +201,9 @@ function ilu_preconditioner(
         a::_AnyBilinearForm; dirichlet = nothing, dirichlet_components = nothing,
         policy::ExecutionPolicy = _default_policy(a)
 )
-    return _ilu_for(_assembled_csc(a; dirichlet = dirichlet, dirichlet_components = dirichlet_components), policy)
+    # through the matrix method, so a one-based CSR matrix reaches its row-engine method
+    return ilu_preconditioner(assemble(a; dirichlet = dirichlet, dirichlet_components = dirichlet_components);
+        policy = policy)
 end
 
 # `CpuPolyester` and `CpuThreadTeams` get the row engine (solvers/ilu_rows.jl); every other

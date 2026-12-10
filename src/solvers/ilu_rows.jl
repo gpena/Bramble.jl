@@ -27,10 +27,12 @@ const _ILU_GRAIN = 32
     ILU0RowPreconditioner{Tv, P <: CpuPolicy}
 
 Zero-fill incomplete LU factors stored by rows, built by [`ilu_preconditioner`](@ref) under
-`CpuPolyester` or `CpuThreadTeams`. The rows are grouped into levels from the sparsity
-pattern: no row reads another row of its own level, so the rows of a large level are
-factored and solved on several threads, and the result does not depend on how a level is
-split. The factors and `ldiv!` agree bit for bit with those of [`ILU0Preconditioner`](@ref).
+`CpuPolyester` or `CpuThreadTeams`, and from a one-based `SparseMatrixCSR` under any policy.
+Under those two policies the rows are grouped into levels from the sparsity pattern: no row
+reads another row of its own level, so the rows of a large level are factored and solved on
+several threads, and the result does not depend on how a level is split. Under any other
+policy a CSR matrix keeps its rows in natural order and runs serially. The factors and
+`ldiv!` agree bit for bit with those of [`ILU0Preconditioner`](@ref).
 
 `ldiv!(y, P, x)` and `ldiv!(P, x)` apply `(LU)⁻¹`; `ilu0!(P, A)` refactors a matrix with the
 same sparsity pattern in place. Both allocate nothing on a warm call.
@@ -305,9 +307,33 @@ function _ilu_same_pattern(P::ILU0RowPreconditioner, A::SparseMatrixCSC)
     return true
 end
 
+# `ilu0!` from a storage other than the one `P` was built from: the pattern may match while
+# the slots point at the other layout's values.
+@noinline function _throw_ilu0_storage(built::String, given::String)
+    throw(ArgumentError("ilu0!: P was built from a `$built` and cannot be refactored from a `$given`; " *
+                        "build a new preconditioner from the `$given`"))
+end
+
+@noinline function _throw_ilu0_pattern()
+    throw(DimensionMismatch("ilu0!: the sparsity pattern of A differs from the one P was built from"))
+end
+
+# `A` failed `_ilu_same_pattern`. If it still has `P`'s pattern, rows ascending in every
+# column, `P` was built from a `SparseMatrixCSR`. `given` names what the caller passed, which
+# a zero-based CSR matrix reaches as its CSC conversion.
+@noinline function _throw_ilu0_csc(P::ILU0RowPreconditioner, A::SparseMatrixCSC, given::String = "SparseMatrixCSC")
+    (size(A) == (P.n, P.n) && SparseArrays.nnz(A) == length(P.perm)) || _throw_ilu0_pattern()
+    I = Vector{Int}(undef, length(P.colval))
+    for i in 1:(P.n)
+        I[P.rlo[i]:P.rhi[i]] .= i
+    end
+    B = sparse(I, P.colval, ones(Bool, length(I)), P.n, P.n)
+    (SparseArrays.getcolptr(A) == SparseArrays.getcolptr(B) && rowvals(A) == rowvals(B)) || _throw_ilu0_pattern()
+    return _throw_ilu0_storage("SparseMatrixCSR", given)
+end
+
 function ilu0!(P::ILU0RowPreconditioner{Tv}, A::SparseMatrixCSC{Tv}) where {Tv}
-    _ilu_same_pattern(P, A) ||
-        throw(DimensionMismatch("ilu0!: the sparsity pattern of A differs from the one P was built from"))
+    _ilu_same_pattern(P, A) || _throw_ilu0_csc(P, A)
     return _ilu0_refactor!(P, nonzeros(A))
 end
 
