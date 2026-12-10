@@ -254,12 +254,15 @@ end
         i0 = first(r1) +
              mod(first(r1) - 1 + sum(Tuple(J); init = 0) - length(J) - live.colour, 2)
         if !isempty(c1) && all(map(in, Tuple(J), Base.tail(inner)))
-            run = (first(c1) + mod(first(c1) - i0, 2)):2:last(c1)
-            for i in i0:2:(first(run) - 1)
+            # The rows after the run start past its last one, or at its start when it is
+            # empty: `last` of an empty stride is `last(c1)`, which skips a row.
+            s = first(c1) + mod(first(c1) - i0, 2)
+            run = s:2:last(c1)
+            for i in i0:2:(s - 1)
                 _mf_guarded_row!(args..., box, CartesianIndex(i, Tuple(J)...))
             end
             _mf_gather_colour_line!(args..., run, J)
-            for i in (last(run) + 2):2:last(r1)
+            for i in (s + 2 * length(run)):2:last(r1)
                 _mf_guarded_row!(args..., box, CartesianIndex(i, Tuple(J)...))
             end
         else
