@@ -1275,6 +1275,9 @@ function check_cell(got, expected::Symbol, err::AbstractString, label)
     elseif got === nothing
         @test "$label: the child reported nothing" == ""
     elseif expected === :ok
+        # A failed @test shows only `wrong === ok`; name the cell.
+        got.status === :ok ||
+            @error "AD cell $label: $(got.status), relerr $(got.relerr)" got.detail
         @test got.status === :ok
     elseif expected === :throws
         @test got.status === :throws && occursin(err, got.detail)
