@@ -506,6 +506,41 @@ _mf_mat(a, dl) = dl === nothing ? assemble(a) : assemble(a; dirichlet = dl)
         end
     end
 
+    # The product on one colour's rows (`_mf_colour_mul!`, #875), the red-black sweep's: a row's
+    # colour is the parity of its zero-based index sum on the test grid, Dirichlet rows
+    # included. Every colour row must match `mul!`; the rest are left as they come, so `y`
+    # starts as NaN to catch a colour row never written.
+    @testset "matrix-free: one colour's rows (#875)" begin
+        Random.seed!(MF_SEED)
+        sizes = ((33, 29), (WITH_3D_TESTS ? ((17, 13, 15),) : ())...)
+        for n in sizes, pol in (Bramble.CpuSerial(), Parallel())
+
+            W = gridspace(_graded_mesh(n))
+            Wc = gridspace(_graded_mesh(map(k -> (k + 1) ÷ 2, n)))
+            κ = Rₕ(W, x -> 1 + sum(abs2, x))
+            forms = (("diffusion", form(W, W, (u, v) -> innerₕ(u, v) + inner₊(κ * ∇ₕ(u), ∇ₕ(v)))),
+                ("test interpolation", form(Wc, W, (u, v) -> innerₕ(D₋ₓ(πₕ(u)), v) + innerₕ(u, πₕ(v)))))
+            for (name, a) in forms, dl in (nothing, :boundary)
+
+                @testset "$(join(n, '×')) $name $(nameof(typeof(pol))) $(something(dl, :none))" begin
+                    op = dl === nothing ? matrix_free_operator(a; policy = pol) :
+                         matrix_free_operator(a; dirichlet = dl, policy = pol)
+                    @test (op.plan isa Bramble._MFFusedPlan) == (pol isa Parallel)
+                    x = randn(size(op, 2))
+                    ref = similar(x, size(op, 1))
+                    mul!(ref, op, x)
+                    I = CartesianIndices(size(Bramble.indices(mesh(W))))
+                    for c in (0, 1)
+                        rows = [q for (q, i) in enumerate(I) if mod(sum(Tuple(i)) - length(n), 2) == c]
+                        y = fill(NaN, size(op, 1))
+                        Bramble._mf_colour_mul!(y, op, x, c)
+                        @test isapprox(y[rows], ref[rows]; rtol = 1e-13)
+                    end
+                end
+            end
+        end
+    end
+
     # A sum of more than 32 terms, the `sum40` row of `benchmark/bool_audit.jl`: `_summands`
     # and the walk over it stay allocation-free past 32 entries (gpena/Bramble.jl#992).
     @testset "matrix-free: 40-term sum, 0 B (#992)" begin
