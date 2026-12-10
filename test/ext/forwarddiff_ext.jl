@@ -665,6 +665,14 @@ end
         sing = SparseMatrixCSC(2, 2, [1, 3, 5], [1, 2, 1, 2],
             D.([1.0, 1.0, 1.0, 1.0], [1.0, 0.0, 0.0, 0.0]))
         @test_throws SingularException pde_solve(sing, ones(2); solver = :default)
+        # The nonsingular indefinite swap has no LDLᵀ factor; `\` solves it by LU and so
+        # does the Dual route. Only the (1, 2) entry carries a partial, so with b = [1, 2]
+        # the value is x₀ = [2, 1] and the partial is -A₀⁻¹ [x₀[2], 0] = [0, -1].
+        swap = SparseMatrixCSC(2, 2, [1, 2, 3], [2, 1], D.([1.0, 1.0], [0.0, 1.0]))
+        x = pde_solve(swap, [1.0, 2.0]; solver = :default)
+        @test ForwardDiff.value.(x) ≈ sparse([0.0 1; 1 0]) \ [1.0, 2.0]
+        @test ForwardDiff.value.(x) ≈ [2.0, 1.0]
+        @test ForwardDiff.partials.(x, 1) ≈ [0.0, -1.0]
     end
 end
 
