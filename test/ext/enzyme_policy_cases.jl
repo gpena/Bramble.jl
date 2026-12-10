@@ -785,18 +785,9 @@ function _nested(f, x, ref, mode::Symbol)
     return got, [ref, ref]
 end
 
-# How many times a rule for `hook` has been entered, summed over the Bramble extensions that
-# count their rules' entries.
-function _rule_entries(hook::AbstractString)
-    n = 0
-    for name in (:BrambleEnzymePolyesterExt, :BrambleEnzymeExt)
-        ext = Base.get_extension(Bramble, name)
-        if ext !== nothing && isdefined(ext, :_rule_entries)
-            n += ext._rule_entries(Symbol(hook))
-        end
-    end
-    return n
-end
+# How many times a rule for `hook` has been entered: one table in Bramble, filled by both
+# Enzyme extensions.
+_rule_entries(hook::AbstractString) = Bramble._rule_entries(Symbol(hook))
 
 # The cases test/ext/enzyme_threaded_ext.jl and test/ext/enzyme_polyester_ext.jl share, each
 # a function of the parameters `p` and a `policy` that the two files differentiate under

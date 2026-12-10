@@ -22,7 +22,7 @@ fatal. Per hook:
 
 1. A reach pass. One direct reverse gradient of the case runs under `CpuPolyester`, with the
    extension's rule counters read before and after it: each hook's rule counts its entries
-   (`_entered!` in `ext/BrambleEnzymePolyesterExt/`, read through the harness's
+   (`_entered!` in `src/utils/graph_copy.jl`, shared by both extensions, read through
    `_rule_entries`). `hits` is the per-hook delta, and `reaches` is true when the case's own
    hook's delta is positive. A case whose own rule was not entered is measured again by a
    primal call (no Enzyme), counting the hook entries through `Bramble._late` (the route of

@@ -40,7 +40,9 @@ using ThreadTeams: ThreadTeams
 
     @testset "No implicit or stale imports" begin
         @test check_no_implicit_imports(Bramble) === nothing
-        @test check_no_stale_explicit_imports(Bramble) === nothing
+        # `_rule_entries` (BrambleEnzymeExt): imported only so the extension's tests read the
+        # shared rule counter as `ext._rule_entries`; the module itself never calls it.
+        @test check_no_stale_explicit_imports(Bramble; ignore = (:_rule_entries,)) === nothing
     end
 
     # `libblastrampoline` (BrambleKroneckerExt): `LinearAlgebra.BLAS` re-exports the library
@@ -273,7 +275,29 @@ using ThreadTeams: ThreadTeams
                 :_launch_fused_curl2d!,
                 :_launch_fused_curl3d!,
                 :_launch_fused_laplacian!,
-                :_launch_fused_strain_offdiag!
+                :_launch_fused_strain_offdiag!,
+                # BrambleEnzymeExt: the shared copy walkers of `src/utils/graph_copy.jl`, which
+                # its rules and the Polyester extension's run, and the `_shadow` and `_lanes`
+                # stubs it fills. None is public.
+                :_accumulate!,
+                :_copy_spacing,
+                :_entered!,
+                :_graph_copy,
+                :_has_float,
+                :_lanes,
+                :_shadow,
+                :_slab,
+                :_slab_block,
+                :_spacing_target,
+                :_zero_bits,
+                :_zero_lane!,
+                # BrambleEnzymePolyesterExt: the same walkers' wrapper types and leaf copies.
+                :_rule_entries,
+                :_Buffer,
+                :_Opaque,
+                :_add,
+                :_copy_value,
+                :_fill_copy!
             )
         ) === nothing
     end
@@ -426,6 +450,9 @@ using ThreadTeams: ThreadTeams
                 # `src/utils/linear_algebra.jl`, `src/assembly/bilinear_execution.jl` and
                 # `src/assembly/linear.jl`, extended here rather than called.
                 :_batch_for!,
+                # `_slab` (src/utils/graph_copy.jl): the shared per-lane copy BramblePolyesterExt's
+                # `batch_for.jl` calls. Not public.
+                :_slab,
                 :_batch_axis_for!,
                 :_batch_scatter_for!,
                 :_batch_dot,

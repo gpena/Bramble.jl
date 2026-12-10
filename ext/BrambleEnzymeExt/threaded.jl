@@ -58,9 +58,11 @@
 # forward thunk is batched, so each task runs every lane in one call; reverse runs every
 # lane in each task of one `Threads.@threads` loop.
 #
-# The shadow-copy helpers (`_graph_copy`, `_accumulate!`, `_add`, `_active_sum`) repeat
-# those of ext/BrambleEnzymePolyesterExt/sweeps.jl and engines.jl, since an extension
-# cannot load another; these add `keep`, the shadows a copy shares rather than zeroes.
+# The shadow-copy helpers (`_graph_copy`, `_accumulate!`, `_add`) are Bramble's
+# (src/utils/graph_copy.jl), shared with ext/BrambleEnzymePolyesterExt: they use nothing
+# from Enzyme, and `keep` names the shadows a copy shares rather than zeroes. `_shadow` and
+# `_lanes` dispatch on Enzyme's annotations, so they are stubs of src/utils/ad_hooks.jl that
+# this extension gives their methods, for both extensions to call. `_active_sum` stays in threaded_driver.jl.
 #
 # Accepted limits, as for the `CpuPolyester` rules: the closure route needs
 # `Enzyme.set_runtime_activity`, and a closure that reaches `out` only through a global gets
@@ -99,16 +101,9 @@ EnzymeRules.inactive(::typeof(Bramble._launch_band_colour!), args...) = nothing
 EnzymeRules.inactive(::typeof(Bramble._launch_colour!), args...) = nothing
 EnzymeRules.inactive(::typeof(Bramble._launch_cut_band_colour!), args...) = nothing
 
-# How many times each entry's rule has been entered (forward, or the augmented primal of
-# reverse). test/ext/enzyme_policy_cases.jl reads it to tell that the rule ran. The fixed
-# kernels count under `:_run_bands_fixed`, apart from `_run_bands!`'s closure route.
-const _ENTRIES = Dict{Symbol, Int}()
-const _ENTRIES_LOCK = ReentrantLock()
-function _entered!(hook::Symbol)
-    @lock _ENTRIES_LOCK _ENTRIES[hook] = get(_ENTRIES, hook, 0) + 1
-    return nothing
-end
-_rule_entries(hook::Symbol) = @lock _ENTRIES_LOCK get(_ENTRIES, hook, 0)
+# The rules count their entries with `_entered!` (src/utils/graph_copy.jl), which
+# test/ext/enzyme_policy_cases.jl reads to tell that a rule ran. The fixed kernels count
+# under `:_run_bands_fixed`, apart from `_run_bands!`'s closure route.
 
 # `ẋ`, the shadow of `x`, or `nothing` where it is the primal itself: under runtime activity a
 # value Enzyme proves constant gets itself as its shadow, a zero tangent and not a direction.
@@ -128,24 +123,8 @@ _rule_entries(hook::Symbol) = @lock _ENTRIES_LOCK get(_ENTRIES, hook, 0)
 
 # --- Fixed kernels: the difference and average bands --------------------------------- #
 
-# The linear indices of band `b`'s slab, the block a band kernel writes: a cut of the last
-# axis of a column-major grid is one contiguous block.
-@inline function _slab_block(dims::Tuple, n::Int, b::Int)
-    stride = prod(Base.front(dims))
-    band = _band_range(Base.OneTo(last(dims)), n, b)
-    return ((first(band) - 1) * stride + 1):(last(band) * stride)
-end
-
 @inline function _zero_slab!(d_out, dims, n, b)
     for i in _slab_block(dims, n, b)
-        @inbounds d_out[i] = zero(eltype(d_out))
-    end
-    return nothing
-end
-
-@inline function _zero_lane!(d_out, n, b)
-    d_out === nothing && return nothing
-    for i in _band_range(Base.OneTo(length(d_out)), n, b)
         @inbounds d_out[i] = zero(eltype(d_out))
     end
     return nothing
@@ -157,17 +136,6 @@ function _zero_outs!(d_outs::Tuple, n::Int)
     end
     return nothing
 end
-
-# Where a spacing cotangent gathers: `d_h` itself.
-@inline _spacing_target(::Nothing) = nothing
-@inline _spacing_target(d_h::AbstractVector) = d_h
-@noinline function _spacing_target(d_h)
-    throw(ArgumentError("the Enzyme rule for `_run_bands!` differentiates a vector \
-        spacing, not a $(typeof(d_h)); pass the spacing as a vector"))
-end
-
-@inline _copy_spacing(h) = h
-@inline _copy_spacing(h::AbstractVector) = copy(h)
 
 # One lane's difference tangent on band `b`: `A(h)` applied to the tangent of `in_ref` (zero
 # where `in_ref` is inactive), plus the term through the spacing tangent.

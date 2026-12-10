@@ -5,13 +5,13 @@
 # a crash is recorded, not fatal:
 #
 #   1. a reach pass per hook: one direct reverse gradient of the case under CpuPolyester, with
-#      the extension's own rule counter (`_rule_entries`, read for all 17 hooks before and after
-#      the call), so `hits` names every hook whose rule the builder's call entered
-#      (`reaches` is true when the case's own hook is among them). No stub rules are defined:
-#      they would replace the extension's rules, and the counter is what the rules keep. A
-#      hook whose rule the call never enters (zero hits) is repeated as a primal call (no
-#      Enzyme) that counts the hook entries through `Bramble._late`, and `reach_by` says
-#      "primal";
+#      Bramble's rule counter (`_rule_entries`, filled by the extensions, read for all 17
+#      hooks before and after the call), so `hits` names every hook whose rule the builder's
+#      call entered (`reaches` is true when the case's own hook is among them). No stub rules
+#      are defined: they would replace the extension's rules, and the counter is what the
+#      rules keep. A hook whose rule the call never enters (zero hits) is repeated as a
+#      primal call (no Enzyme) that counts the hook entries through `Bramble._late`, and
+#      `reach_by` says "primal";
 #   2. one status pass per mode (`reverse`, `di_reverse`, `forward`) under CpuPolyester, with
 #      the real hook rules;
 #   3. a serial control: the direct reverse gradient under CpuSerial.
@@ -94,8 +94,9 @@ function enzyme_env()
     return dir
 end
 
-# How many times each hook's rule has been entered so far: the harness reads the Bramble
-# Enzyme extensions' counters (`_rule_entries`). A reach pass takes the delta across one call.
+# How many times each hook's rule has been entered so far: the harness reads Bramble's
+# `_rule_entries`, which both Enzyme extensions fill. A reach pass takes the delta across one
+# call.
 function rule_entries_now(mod)
     ec = getfield(mod, :EnzymePolicyCases)
     return Dict{String, Int}(h => ec._rule_entries(get(RULE_KEYS, h, h)) for h in HOOKS)

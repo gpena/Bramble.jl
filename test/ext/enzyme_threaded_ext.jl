@@ -33,7 +33,7 @@ const TOL = 1e-10
 const DIMS = (11, 9)
 
 # How many times the rule for `hook` has run.
-_entries(hook::Symbol) = EnzymePolicyCases._rule_entries(String(hook))
+_entries(hook::Symbol) = Bramble._rule_entries(hook)
 
 _gradients(f, p) = EnzymePolicyCases.gradients(f, p, CpuThreaded())
 
@@ -393,6 +393,66 @@ _ghost_load_closure() = """
             @test parse(Float64, r[3]) <= TOL
             @test parse(Float64, r[4]) > 0
         end
+    end
+end
+
+struct _AddPair
+    a::Float64
+    n::Int
+end
+mutable struct _AddCell
+    a::Float64
+end
+struct _AddEmpty end
+
+# The copy walkers both extensions share (src/utils/graph_copy.jl) use no Enzyme. `_add` adds
+# the floats of an immutable value and keeps `x` for anything else; the CpuThreaded side's
+# guard `(isbitstype(T) || !ismutabletype(T)) && fieldcount(T) > 0` and the CpuPolyester
+# side's `!(ismutabletype(T) || fieldcount(T) == 0)` agree on every type, since a bits type
+# is never mutable. One case per branch pins the guard.
+@testset "Shadow copy walkers" begin
+    @testset "Add: immutable struct" begin
+        @test Bramble._add(_AddPair(1.0, 2), _AddPair(0.5, 7)) == _AddPair(1.5, 2)
+    end
+    @testset "Add: mutable struct kept" begin
+        x = _AddCell(1.0)
+        @test Bramble._add(x, _AddCell(2.0)) === x
+        @test x.a == 1.0
+    end
+    @testset "Add: no fields kept" begin
+        @test Bramble._add(_AddEmpty(), _AddEmpty()) === _AddEmpty()
+    end
+    @testset "Add: tuple and non-float" begin
+        @test Bramble._add((1.0, 2, (3.0, 4)), (0.5, 9, (1.0, 8))) == (1.5, 2, (4.0, 4))
+        @test Bramble._add(3, 4) == 3
+        @test Bramble._add(1.0 + 2im, 0.5 - 1im) == 1.5 + 1im
+    end
+    @testset "Graph copy: zero and keep" begin
+        shared = [1.0, 2.0]
+        cell = _AddCell(5.0)
+        x = (shared, shared, cell, _AddPair(3.0, 1))
+        y = Bramble._graph_copy(x, true)
+        @test y[1] == [0.0, 0.0] && y[1] === y[2] && y[1] !== shared
+        @test y[3].a == 0.0 && y[3] !== cell
+        @test y[4] == _AddPair(0.0, 1)
+        z = Bramble._graph_copy(x, false, (shared,))
+        @test z[1] === shared && z[2] === shared
+        @test z[3].a == 5.0 && z[3] !== cell
+    end
+    @testset "Accumulate: keep skipped" begin
+        a, b = [1.0, 2.0], [10.0, 20.0]
+        dst = (a, b, _AddCell(1.0))
+        src = ([1.0, 1.0], [1.0, 1.0], _AddCell(2.0))
+        primal = ([0.0, 0.0], [0.0, 0.0], _AddCell(0.0))
+        Bramble._accumulate!(dst, src, primal, (b,))
+        @test a == [2.0, 3.0]
+        @test b == [10.0, 20.0]
+        @test dst[3].a == 3.0
+    end
+    @testset "Rule entries count" begin
+        n = Bramble._rule_entries(:_graph_copy_test)
+        Bramble._entered!(:_graph_copy_test)
+        @test Bramble._rule_entries(:_graph_copy_test) == n + 1
     end
 end
 

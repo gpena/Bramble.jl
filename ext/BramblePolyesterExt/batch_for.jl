@@ -112,13 +112,6 @@ _splits_kernel(::Type{<:_MaskedKernel{K}}) where {K} = _splits_kernel(K)
     return _Whole(), raw
 end
 
-# Band `b` of `n` of `idxs`: a slab of a range, or of a `CartesianIndices`' last axis.
-@inline _slab(idxs::AbstractRange, n::Int, b::Int) = _band_range(idxs, n, b)
-@inline function _slab(idxs::CartesianIndices, n::Int, b::Int)
-    ax = idxs.indices
-    return CartesianIndices((Base.front(ax)..., _band_range(last(ax), n, b)))
-end
-
 # The store each sweep makes at index `i`: `v[i] = k(i)` for `_batch_for!` and
 # `_write_components!(mats, k(i), i)` for `_batch_scatter_for!`. One isbits tag names it, and
 # one set of tasks and runners below serves both sweeps (`_put!` one index, `_put_slab!` a
@@ -180,9 +173,9 @@ end
 @_task function _split_slab!(tag, skel, arrays, dst, idxs, n, b)
     w, k = Ref((dst, _rejoin(skel, arrays)))[]
     if _from_one(idxs)
-        _put_slab!(tag, w, k, _slab(Base.OneTo(last(idxs)), n, b))
+        _put_slab!(tag, w, k, Bramble._slab(Base.OneTo(last(idxs)), n, b))
     else
-        _put_slab!(tag, w, k, _slab(idxs, n, b))
+        _put_slab!(tag, w, k, Bramble._slab(idxs, n, b))
     end
     return nothing
 end

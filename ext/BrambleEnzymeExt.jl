@@ -4,7 +4,9 @@ using Base.ScopedValues: ScopedValue, @with
 using Bramble: Bramble, pde_solve, CpuThreaded, CpuThreadTeams, KroneckerLinearOperator,
                _band_range, _difference_band_adjoint!, _difference_spacing_adjoint!,
                _difference_band_spacing_tangent!
-import Bramble: _forward_result
+import Bramble: _forward_result, _shadow, _lanes
+using Bramble: _graph_copy, _accumulate!, _has_float, _zero_bits, _slab, _slab_block,
+               _zero_lane!, _spacing_target, _copy_spacing, _entered!, _rule_entries
 using Enzyme: Enzyme, Const, Annotation, Active, Duplicated, DuplicatedNoNeed,
               BatchDuplicated, BatchDuplicatedNoNeed, MixedDuplicated, BatchMixedDuplicated
 using Enzyme.EnzymeRules: EnzymeRules, RevConfig, FwdConfig, AugmentedReturn

@@ -229,17 +229,6 @@ function EnzymeRules.forward(config::FwdConfig, func::Const{_RunBands}, ::Type{R
     return nothing
 end
 
-# The shadow of an input (the kernel or a `rest` argument) in lane `w`: `nothing` where it
-# has none to write (`Const`, `Active`, runtime activity's primal-as-shadow), the shadow
-# `Ref` for an immutable value with active fields (`MixedDuplicated`).
-@inline function _bands_shadow(a, w::Int)
-    a isa Active && return nothing
-    s = _shadow(a, w)
-    return s === a.val ? nothing : s
-end
-@inline _bands_shadow(a::MixedDuplicated, w::Int) = a.dval
-@inline _bands_shadow(a::BatchMixedDuplicated, w::Int) = a.dval[w]
-
 # `out`'s shadow in each lane, `nothing` where it is `out` itself (runtime activity's
 # inactive data), and whether each lane has anything to differentiate: `out`'s shadow, or
 # the shadow of an input the kernel may write besides `out`.
@@ -249,7 +238,7 @@ end
 @inline function _bands_live(out, ins, V::Val{W}) where {W}
     d_outs = _bands_d_outs(out, V)
     return ntuple(w -> d_outs[w] !== nothing ||
-                       any(a -> _bands_shadow(a, w) !== nothing, ins), V)
+                       any(a -> _shadow(a, w) !== nothing, ins), V)
 end
 
 # A task's annotation of an input, given its per-task shadow copy `c`.
@@ -470,18 +459,6 @@ function _bands_merge_one!(d::T, d0, cs, q, seen, work) where {T}
     return nothing
 end
 
-# Two derivatives of one `Active` value added field by field: a number, or a tuple or an
-# immutable struct of them (the ghost operators' `_FacetFix` pairs), every field that is not
-# a float kept from `x`.
-_bands_add(x::T, y::T) where {T <: Union{AbstractFloat, Complex}} = x + y
-_bands_add(x::Tuple, y::Tuple) = map(_bands_add, x, y)
-function _bands_add(x::T, y::T) where {T}
-    (ismutabletype(T) || fieldcount(T) == 0) && return x
-    vals = Any[_bands_add(getfield(x, i), getfield(y, i)) for i in 1:fieldcount(T)]
-    return ccall(:jl_new_structv, Any, (Any, Ptr{Any}, UInt32), T, vals, fieldcount(T))::T
-end
-_bands_add(x, y) = x
-
 # What `Active` input `k`'s derivative is: the sum of its per-task derivatives, a lane each;
 # `nothing` for any other input. Dispatch on the annotation, unrolled over the inputs by
 # `_bands_actives`, keeps each slot's type its own: `ins[k]` under `ntuple(k -> ...)` is not
@@ -492,7 +469,7 @@ function _bands_active(lanes, a::Active{T}, k::Int, ::Val{W}) where {T, W}
     d = ntuple(Val(W)) do w
         lane = lanes[w]
         lane === nothing && return Enzyme.make_zero(a.val)::T
-        return reduce(_bands_add, (r[_bands_slot(k)]::T for r in lane.act))::T
+        return reduce(_add, (r[_bands_slot(k)]::T for r in lane.act))::T
     end
     return W == 1 ? only(d) : d
 end
@@ -589,7 +566,7 @@ function _bands_reverse!(handed::HD, take::TK, mode::M, n::Int, ins, vals0, out,
     end
     lanes = ntuple(V) do w
         live[w] || return nothing
-        shadows = map(a -> _bands_shadow(a, w), ins)
+        shadows = map(a -> _shadow(a, w), ins)
         copies = [map((s, a) -> s === nothing ? nothing : _bands_seeded(s, a.val), shadows,
                       ins)
                   for _ in 1:n]
@@ -603,7 +580,7 @@ function _bands_reverse!(handed::HD, take::TK, mode::M, n::Int, ins, vals0, out,
     outs = W == 1 ? out : _bands_outs(out, before, live)
     pres = ntuple(V) do w
         lanes[w] === nothing && return nothing
-        shadows = map(a -> _bands_shadow(a, w), ins)
+        shadows = map(a -> _shadow(a, w), ins)
         return map(s -> s === nothing ? nothing : _graph_copy(s, false), shadows)
     end
     p = _BandsReverse(ins, vals, outs, lanes, Vector{Any}(nothing, n))
@@ -612,7 +589,7 @@ function _bands_reverse!(handed::HD, take::TK, mode::M, n::Int, ins, vals0, out,
         lane = lanes[w]
         lane === nothing && continue
         for k in eachindex(ins)
-            s = _bands_shadow(ins[k], w)
+            s = _shadow(ins[k], w)
             s === nothing || _bands_merge_into!(handed, take, s, pres[w][k],
                 [c[k] for c in lane.copies], ins[k].val)
         end

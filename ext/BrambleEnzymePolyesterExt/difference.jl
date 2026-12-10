@@ -35,28 +35,7 @@ const _DifferenceKernel = Base.RefValue{typeof(Bramble._difference_band!)}
 # shadow of the value: a `MixedDuplicated` shadow is the `Ref` itself.
 @inline _unboxed(a) = Bramble._band_unbox(a.val)
 @inline _unboxed_lanes(a, ::Val{W}) where {W} = ntuple(
-    w -> Bramble._band_unbox(_bands_shadow(a, w)), Val(W))
-
-# Where the spacing cotangent gathers: `d_h` itself. A callable spacing has no shadow to
-# write.
-@inline _spacing_target(::Nothing) = nothing
-@inline _spacing_target(d_h::AbstractVector) = d_h
-@noinline function _spacing_target(d_h)
-    throw(ArgumentError("the Enzyme rule for the difference engine differentiates a \
-        vector spacing, not a $(typeof(d_h)); pass the spacing as a vector"))
-end
-
-# A copy of the spacing values, for a tape that must outlive a later overwrite.
-@inline _copy_spacing(h) = h
-@inline _copy_spacing(h::AbstractVector) = copy(h)
-
-# The linear indices of band `b`'s slab, the block `_difference_band!` writes: a cut of the
-# last axis of a column-major grid is one contiguous block.
-@inline function _slab_block(dims::Tuple, n::Int, b::Int)
-    stride = prod(Base.front(dims))
-    band = _band_range(Base.OneTo(last(dims)), n, b)
-    return ((first(band) - 1) * stride + 1):(last(band) * stride)
-end
+    w -> Bramble._band_unbox(_shadow(a, w)), Val(W))
 
 # One lane's tangent on band `b`: `A(h)` applied to the tangent of `in_ref` (zero when
 # `in_ref` is inactive in that lane), plus the term through the spacing tangent.
@@ -102,13 +81,6 @@ end
     return nothing
 end
 
-@inline function _zero_lane!(d_out, n, b)
-    d_out === nothing && return nothing
-    for i in _band_range(Base.OneTo(length(d_out)), n, b)
-        @inbounds d_out[i] = zero(eltype(d_out))
-    end
-    return nothing
-end
 @inline function _zero_band!(d_outs, n, b)
     map(o -> _zero_lane!(o, n, b), d_outs)
     return nothing

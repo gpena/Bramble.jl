@@ -31,6 +31,7 @@ include("utils/backend_profile.jl")
 include("utils/pretty_print.jl")
 include("utils/batch_split.jl")
 include("utils/ad_hooks.jl")
+include("utils/graph_copy.jl")
 
 include("geometry/set.jl")
 include("geometry/polygon.jl")

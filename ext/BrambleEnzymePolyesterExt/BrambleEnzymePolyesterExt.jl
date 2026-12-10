@@ -34,7 +34,10 @@
 module BrambleEnzymePolyesterExt
 
 using Bramble: Bramble, _band_range, _difference_band_adjoint!,
-               _difference_spacing_adjoint!, _difference_band_spacing_tangent!
+               _difference_spacing_adjoint!, _difference_band_spacing_tangent!,
+               _shadow, _lanes, _graph_copy, _accumulate!, _add, _copy_value, _fill_copy!,
+               _has_float, _Opaque, _Buffer, _slab, _slab_block, _zero_lane!,
+               _spacing_target, _copy_spacing, _entered!
 using Enzyme: Enzyme, Annotation, Const, Active, Duplicated, DuplicatedNoNeed,
               BatchDuplicated, BatchDuplicatedNoNeed, MixedDuplicated,
               BatchMixedDuplicated
@@ -42,32 +45,6 @@ using Enzyme.EnzymeRules: EnzymeRules, RevConfig, FwdConfig, AugmentedReturn
 using LinearAlgebra: Diagonal
 using Polyester: @batch
 using SparseArrays: SparseMatrixCSC, nonzeros, sparse
-
-# The shadow of `x` in lane `w`, or `nothing` where `x` is inactive: a `Const`, or under
-# runtime activity a shadow that is the primal itself, Enzyme's mark of inactive data.
-@inline _shadow(x::Const, w::Int) = nothing
-@inline function _shadow(x::Union{Duplicated, DuplicatedNoNeed}, w::Int)
-    return x.dval === x.val ? nothing : x.dval
-end
-@inline function _shadow(x::Union{BatchDuplicated, BatchDuplicatedNoNeed}, w::Int)
-    d = x.dval[w]
-    return d === x.val ? nothing : d
-end
-
-# The lanes of an argument's shadow, one per `EnzymeRules.width(config)`, `nothing` in a
-# lane where it is inactive.
-@inline _lanes(x, ::Val{W}) where {W} = ntuple(w -> _shadow(x, w), Val(W))
-
-# How many times each hook's rule has been entered (forward, or the augmented primal of
-# reverse). test/ext/enzyme_policy_cases.jl reads it to tell that the rule ran, not a route
-# around it. Rules run on the calling task, never inside a `@batch` task.
-const _ENTRIES = Dict{Symbol, Int}()
-const _ENTRIES_LOCK = ReentrantLock()
-function _entered!(hook::Symbol)
-    @lock _ENTRIES_LOCK _ENTRIES[hook] = get(_ENTRIES, hook, 0) + 1
-    return nothing
-end
-_rule_entries(hook::Symbol) = @lock _ENTRIES_LOCK get(_ENTRIES, hook, 0)
 
 include("difference.jl")
 include("engines.jl")
