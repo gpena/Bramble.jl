@@ -409,7 +409,8 @@ struct _AddEmpty end
 # the floats of an immutable value and keeps `x` for anything else; the CpuThreaded side's
 # guard `(isbitstype(T) || !ismutabletype(T)) && fieldcount(T) > 0` and the CpuPolyester
 # side's `!(ismutabletype(T) || fieldcount(T) == 0)` agree on every type, since a bits type
-# is never mutable. One case per branch pins the guard.
+# is never mutable. One case per branch pins the guard; the slab, lane and spacing helpers
+# each get a case of their own.
 @testset "Shadow copy walkers" begin
     @testset "Add: immutable struct" begin
         @test Bramble._add(_AddPair(1.0, 2), _AddPair(0.5, 7)) == _AddPair(1.5, 2)
@@ -448,6 +449,40 @@ struct _AddEmpty end
         @test a == [2.0, 3.0]
         @test b == [10.0, 20.0]
         @test dst[3].a == 3.0
+    end
+    @testset "Accumulate: primal as shadow skipped" begin
+        a = [1.0, 2.0]
+        Bramble._accumulate!((a,), ([5.0, 5.0],), (a,))
+        @test a == [1.0, 2.0]
+    end
+    @testset "Slabs cover their indices in order" begin
+        @test reduce(vcat, [collect(Bramble._slab(1:10, 3, b)) for b in 1:3]) == collect(1:10)
+        ci = CartesianIndices((3, 6))
+        slabs = [Bramble._slab(ci, 3, b) for b in 1:3]
+        @test all(s -> s.indices[1] == 1:3, slabs)
+        @test reduce(vcat, [vec(collect(s)) for s in slabs]) == vec(collect(ci))
+        v = collect(5:14)
+        @test reduce(vcat, [collect(Bramble._slab(v, 3, b)) for b in 1:3]) == v
+        @test_throws ArgumentError Bramble._slab(:a, 2, 1)
+        blocks = [Bramble._slab_block((3, 4), 2, b) for b in 1:2]
+        @test reduce(vcat, [collect(r) for r in blocks]) == collect(1:12)
+    end
+    @testset "Zero lane: only the band" begin
+        d = ones(8)
+        @test Bramble._zero_lane!(d, 2, 1) === nothing
+        @test count(iszero, d) == length(Bramble._band_range(Base.OneTo(8), 2, 1))
+        @test d[(8 - count(isone, d) + 1):end] == ones(count(isone, d))
+        @test Bramble._zero_lane!(nothing, 2, 1) === nothing
+    end
+    @testset "Spacing target and copy" begin
+        h = [1.0, 2.0]
+        @test Bramble._spacing_target(nothing) === nothing
+        @test Bramble._spacing_target(h) === h
+        @test_throws ArgumentError Bramble._spacing_target(x -> x)
+        c = Bramble._copy_spacing(h)
+        @test c == h && c !== h
+        f = x -> x
+        @test Bramble._copy_spacing(f) === f
     end
     @testset "Rule entries count" begin
         n = Bramble._rule_entries(:_graph_copy_test)

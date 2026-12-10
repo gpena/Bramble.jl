@@ -291,8 +291,9 @@ using ThreadTeams: ThreadTeams
                 :_spacing_target,
                 :_zero_bits,
                 :_zero_lane!,
-                # BrambleEnzymePolyesterExt: the same walkers' wrapper types and leaf copies.
+                # `_rule_entries` (BrambleEnzymeExt): the shared rule counter its tests read.
                 :_rule_entries,
+                # BrambleEnzymePolyesterExt: the same walkers' wrapper types and leaf copies.
                 :_Buffer,
                 :_Opaque,
                 :_add,
