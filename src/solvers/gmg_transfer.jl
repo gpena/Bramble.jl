@@ -212,7 +212,8 @@ end
 end
 
 # Sweep `d`: the points even along `d` and odd along every later axis, from their neighbours
-# along `d` (odd along `d`, so written by the injection or an earlier sweep).
+# along `d` (odd along `d`, so written by the injection or an earlier sweep). The loop runs by
+# lines along axis 1; for `d ≥ 2` the weights are the same along a line, so read once per line.
 @inline function _gmg_axis_band!(
         fd, x::AbstractVector, nf::NTuple{D, Int}, d::Int, nbands::Int, b::Int
 ) where {D}
@@ -220,10 +221,20 @@ end
     R = _gmg_band_last(R, nbands, b)
     lf = LinearIndices(nf)
     s = prod(ntuple(k -> k < d ? nf[k] : 1, Val(D)))
-    @inbounds for I in CartesianIndices(R)
-        q = lf[I]
-        w₋, w₊ = _gmg_weights(x, I[d])
-        fd[q] = w₋ * fd[q - s] + w₊ * fd[q + s]
+    @inbounds for K in CartesianIndices(Base.tail(R))
+        if D == 1 || d == 1
+            for i₁ in R[1]
+                q = lf[CartesianIndex(i₁, Tuple(K)...)]
+                w₋, w₊ = _gmg_weights(x, i₁)
+                fd[q] = w₋ * fd[q - s] + w₊ * fd[q + s]
+            end
+        else
+            w₋, w₊ = _gmg_weights(x, K[d - 1])
+            for i₁ in R[1]
+                q = lf[CartesianIndex(i₁, Tuple(K)...)]
+                fd[q] = w₋ * fd[q - s] + w₊ * fd[q + s]
+            end
+        end
     end
     return nothing
 end
@@ -236,25 +247,89 @@ end
     return (w₋, one(T), w₊)
 end
 
+# Lines along axis 1: the weights of the other axes are read once per line, and those of
+# axis 1 carried from one coarse point to the next (the right weight of fine point `i + 1`
+# and the left one of the next coarse point come from the same `_gmg_weights` call). A point
+# whose 3^D fine neighbours are all on the grid takes the unrolled sum; the rest the loop
+# that skips the missing ones. Both add the terms in the same order, so the result does not
+# depend on which one a point takes.
 @inline function _gmg_coarsen_band!(
         cd, fd, xs::NTuple{D, Any}, nf::NTuple{D, Int}, nbands::Int, b::Int
 ) where {D}
     nc = _gmg_coarse_npoints(nf)
     lf, lc = LinearIndices(nf), LinearIndices(nc)
     R = _gmg_band_last(ntuple(k -> 1:1:nc[k], Val(D)), nbands, b)
-    offsets = CartesianIndices(ntuple(_ -> -1:1, Val(D)))
+    isempty(R[1]) && return nothing
     S = promote_type(eltype(fd), eltype(first(xs)))
-    @inbounds for J in CartesianIndices(R)
-        i = map(j -> 2j - 1, Tuple(J))
-        w = ntuple(k -> _gmg_coarse_weights(xs[k], i[k], nf[k]), Val(D))
-        acc = zero(S)
-        for O in offsets
-            o = Tuple(O)
-            all(ntuple(k -> 1 <= i[k] + o[k] <= nf[k], Val(D))) || continue
-            ω = prod(ntuple(k -> w[k][o[k] + 2], Val(D)))
-            acc += ω * fd[lf[CartesianIndex(i .+ o)]]
+    s = ntuple(k -> prod(ntuple(m -> m < k ? nf[m] : 1, Val(D))), Val(D))
+    x₁, r = first(xs), R[1]
+    @inbounds for K in CartesianIndices(Base.tail(R))
+        iₜ = map(j -> 2j - 1, Tuple(K))
+        wₜ = ntuple(k -> _gmg_coarse_weights(xs[k + 1], iₜ[k], nf[k + 1]), Val(D - 1))
+        insideₜ = all(ntuple(k -> 1 < iₜ[k] < nf[k + 1], Val(D - 1)))
+        # The line splits into a boundary head `first(r):(a - 1)`, the interior `a:z` (the
+        # `j₁` with `1 < 2j₁ - 1 < nf[1]`, none off an interior line) and a boundary tail.
+        a = min(insideₜ ? max(first(r), 2) : last(r) + 1, last(r) + 1)
+        z = max(insideₜ ? min(last(r), nf[1] ÷ 2) : last(r), a - 1)
+        i₁ = 2first(r) - 1
+        w₋ = i₁ > 1 ? _gmg_weights(x₁, i₁ - 1)[2] : zero(eltype(x₁))
+        for j₁ in first(r):(a - 1)
+            w₋ = _gmg_coarsen_point!(cd, fd, x₁, nf, lf, lc, s, wₜ, K, j₁, w₋, Val(false), S)
         end
-        cd[lc[J]] = acc
+        for j₁ in a:z
+            w₋ = _gmg_coarsen_point!(cd, fd, x₁, nf, lf, lc, s, wₜ, K, j₁, w₋, Val(true), S)
+        end
+        for j₁ in (z + 1):last(r)
+            w₋ = _gmg_coarsen_point!(cd, fd, x₁, nf, lf, lc, s, wₜ, K, j₁, w₋, Val(false), S)
+        end
     end
     return nothing
+end
+
+# The coarse value at `(j₁, K)`, from the left weight `w₋` along axis 1 and those of the
+# other axes `wₜ`; returns the left weight along axis 1 of the next coarse point.
+@inline function _gmg_coarsen_point!(
+        cd, fd, x₁, nf::NTuple{D, Int}, lf, lc, s, wₜ, K, j₁::Int, w₋, ::Val{inside}, ::Type{S}
+) where {D, inside, S}
+    T₁ = eltype(x₁)
+    i₁ = 2j₁ - 1
+    w₊, w₋next = i₁ < nf[1] ? _gmg_weights(x₁, i₁ + 1) : (zero(T₁), zero(T₁))
+    w = ((w₋, one(T₁), w₊), wₜ...)
+    i = (i₁, map(j -> 2j - 1, Tuple(K))...)
+    acc = inside ? _gmg_gather_interior(fd, lf[CartesianIndex(i)], s, w, S) :
+          _gmg_gather_boundary(fd, i, nf, lf, w, S)
+    @inbounds cd[lc[CartesianIndex(j₁, Tuple(K)...)]] = acc
+    return w₋next
+end
+
+# The sum over the 3^D fine neighbours of an interior coarse point at linear fine index `q`,
+# unrolled, in the order of `CartesianIndices(ntuple(_ -> -1:1, D))`.
+@generated function _gmg_gather_interior(
+        fd, q::Int, s::NTuple{D, Int}, w::NTuple{D, NTuple{3, Any}}, ::Type{S}
+) where {D, S}
+    body = Expr(:block, :(acc = zero(S)))
+    for O in CartesianIndices(ntuple(_ -> -1:1, D))
+        o = Tuple(O)
+        ω = :(prod(($((:(w[$k][$(o[k] + 2)]) for k in 1:D)...),)))
+        Δ = :(+($((:($(o[k]) * s[$k]) for k in 1:D)...)))
+        push!(body.args, :(acc += $ω * fd[q + $Δ]))
+    end
+    return Expr(:block, Expr(:meta, :inline), :(@inbounds begin
+        $body
+        acc
+    end))
+end
+
+# The same sum at a coarse point on the boundary shell: the neighbours off the grid skipped.
+@inline function _gmg_gather_boundary(
+        fd, i::NTuple{D, Int}, nf::NTuple{D, Int}, lf, w, ::Type{S}
+) where {D, S}
+    acc = zero(S)
+    @inbounds for O in CartesianIndices(ntuple(_ -> -1:1, Val(D)))
+        o = Tuple(O)
+        all(ntuple(k -> 1 <= i[k] + o[k] <= nf[k], Val(D))) || continue
+        ω = prod(ntuple(k -> w[k][o[k] + 2], Val(D)))
+        acc += ω * fd[lf[CartesianIndex(i .+ o)]]
+    end
+    return acc
 end

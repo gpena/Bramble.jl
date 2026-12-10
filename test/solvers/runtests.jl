@@ -8,6 +8,8 @@ isdefined(Main, :TestUtils) || include(joinpath(@__DIR__, "..", "TestUtils.jl"))
     include("preconditioners.jl")
     # Geometric multigrid: nested hierarchies.
     include("multigrid.jl")
+    # The unrolled transfer kernels against the ones they replaced, bit for bit (#870).
+    include("gmg_transfer_kernels.jl")
     # The mean-zero constraint on a singular (pure Neumann) solve.
     include("mean_zero.jl")
     # The ghost-only kernel, the gauge solve and the Neumann compatibility check (v4.0.0).
