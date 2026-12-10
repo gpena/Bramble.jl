@@ -829,6 +829,19 @@ using ThreadTeams: ThreadTeams
                 :_is_polygon_trial,
                 :_polygon_element,
                 :_physical_values,
+                # `_ilu0_rows`, `_ilu0_refactor!`, `_ilu_same_pattern`, `_ILU_GRAIN`,
+                # `_throw_ilu0_row`, `_throw_ilu0_csc`, `_throw_ilu0_pattern`,
+                # `_throw_ilu0_storage` (BrambleSparseMatricesCSRExt): the row-engine
+                # constructor, refactor and pattern check, and the shared error helpers a
+                # one-based CSR matrix reaches so it skips the CSC copy.
+                :_ilu0_rows,
+                :_ilu0_refactor!,
+                :_ilu_same_pattern,
+                :_ILU_GRAIN,
+                :_throw_ilu0_row,
+                :_throw_ilu0_csc,
+                :_throw_ilu0_pattern,
+                :_throw_ilu0_storage,
                 # `Base.CoreLogging` (BrambleMeshesExt): silences `Meshes.viz` in the
                 # precompile workload with `with_logger(NullLogger())`.
                 :CoreLogging

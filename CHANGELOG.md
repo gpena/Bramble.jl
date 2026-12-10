@@ -14,6 +14,11 @@ refactors that keep behaviour do not.
 
 - `export_vtk(filename, Wₕ, sol, fields...; name, times)` writes an ODE solution as a ParaView
   time series, with extra fixed or per-step fields and per-component names (#1458).
+- `ilu_preconditioner` threads its factors and solves under `CpuPolyester` and `CpuThreadTeams`
+  and takes a `SparseMatrixCSR` as stored, returning an `ILU0RowPreconditioner` bit for bit
+  equal to the serial `ILU0Preconditioner`; `:ilu0` follows the policy of the trial space (#1462).
+- `ic_preconditioner(A)` builds a zero-fill incomplete Cholesky preconditioner for CG on a
+  symmetric positive definite matrix, with `IC0Preconditioner` and `ic0!` (#1463).
 
 ### Removed
 

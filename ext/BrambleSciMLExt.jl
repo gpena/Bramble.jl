@@ -205,7 +205,10 @@ entries are the space's [`ndofs`](@ref), not the mesh's points. The keywords are
   [AlgebraicMultigrid.jl](https://github.com/JuliaLinearAlgebra/AlgebraicMultigrid.jl)),
   `:ilu0` for [`ilu_preconditioner`](@ref) (a better fit than `:amg` for
   unsymmetric, convection-dominated forms, see [`ilu_preconditioner`](@ref)), an
-  already-built object with `ldiv!` to use as-is, or `nothing` (default) for none. Passed as
+  already-built object with `ldiv!` to use as-is, or `nothing` (default) for none. `:ilu0`
+  factors the assembled matrix as stored (CSR on a [`csr_backend`](@ref) mesh) under the
+  execution policy of `a`'s trial space; for another engine, pass the object that
+  `ilu_preconditioner(A; policy)` builds. Passed as
   `LinearSolve`'s `Pl` -- a `LinearProblem`'s own `Pl`/`Pr` keywords are not honoured by its
   Krylov algorithms, only ones given to `solve` itself, so this keyword lives here rather
   than on [`linear_problem`](@ref). A direct `solver`, and the default `solver = nothing`,
@@ -239,7 +242,7 @@ function SciMLBase.solve(
         a, l; dirichlet = dirichlet, dirichlet_components = dirichlet_components,
         symmetrize = symmetrize
     )
-    Pl = _preconditioner_operator(preconditioner, prob.A)
+    Pl = _preconditioner_operator(preconditioner, prob.A, Bramble.execution_policy(trial_space(a)))
     solve_kwargs = Pl === nothing ? kwargs : (; Pl = Pl, kwargs...)
     sol = solver === nothing ? solve(prob; solve_kwargs...) : solve(prob, solver; solve_kwargs...)
     return Bramble.element(trial_space(a), sol)
@@ -275,23 +278,23 @@ end
 # solve; only a `Pl` given to `solve` itself does, verified against `LinearSolve` directly.
 # `:amg` reaches AMG through `Bramble._amg_operator` (`BrambleAlgebraicMultigridExt`'s
 # fallback-idiom counterpart to `_amg_preconditioner`, solvers/amg_preconditioner.jl) without
-# this extension depending on `AlgebraicMultigrid`; `:ilu0` calls `Bramble.ilu_preconditioner`.
-# `prob.A` is CSR on a `csr_backend()` mesh, which
-# neither takes, so a `Symbol` preconditioner is built from its `SparseMatrixCSC` copy.
-_preconditioner_operator(::Nothing, ::AbstractMatrix) = nothing
-function _preconditioner_operator(preconditioner::Symbol, A::AbstractMatrix)
-    A = Bramble._as_csc(A)
+# this extension depending on `AlgebraicMultigrid`, from a `SparseMatrixCSC` copy of `prob.A`
+# (CSR on a `csr_backend()` mesh, which AMG does not take). `:ilu0` calls
+# `Bramble.ilu_preconditioner` on `prob.A` as stored, under the trial space's policy: CSR goes
+# to the row engine without a copy, and the policy picks serial or threaded factors.
+_preconditioner_operator(::Nothing, ::AbstractMatrix, ::Bramble.ExecutionPolicy) = nothing
+function _preconditioner_operator(preconditioner::Symbol, A::AbstractMatrix, policy::Bramble.ExecutionPolicy)
     if preconditioner === :amg
-        return Bramble._amg_operator(A)
+        return Bramble._amg_operator(Bramble._as_csc(A))
     elseif preconditioner === :ilu0
-        return Bramble.ilu_preconditioner(A)
+        return Bramble.ilu_preconditioner(A; policy = policy)
     else
         throw(
             ArgumentError("Unknown preconditioner: $preconditioner. Expected :amg, :ilu0, or nothing."),
         )
     end
 end
-_preconditioner_operator(preconditioner, ::AbstractMatrix) = preconditioner
+_preconditioner_operator(preconditioner, ::AbstractMatrix, ::Bramble.ExecutionPolicy) = preconditioner
 
 # A `JacobianForm` from `jacobian_form` is Bramble's own exact Jacobian, so it becomes `jac`
 # here, in the convention `residual` uses: `isinplace(residual, 3)` is the test

@@ -31,10 +31,30 @@ amg_preconditioner
 
 ## Zero-fill ILU preconditioning
 
+`ilu_preconditioner(A; policy)` returns the factors of ILU(0) and reuses the sparsity pattern of `A`. The type it returns follows the matrix and the execution policy:
+
+| Matrix | `CpuSerial`, `CpuThreaded` and other policies | `CpuPolyester`, `CpuThreadTeams` |
+|---|---|---|
+| `SparseMatrixCSC` | [`ILU0Preconditioner`](@ref), serial | [`ILU0RowPreconditioner`](@ref), level-scheduled, threaded |
+| `SparseMatrixCSR` (one-based) | [`ILU0RowPreconditioner`](@ref), serial | [`ILU0RowPreconditioner`](@ref), level-scheduled, threaded |
+
+The rows of the threaded engine are grouped into levels that depend only on earlier levels, and a level with enough rows runs on every thread. Its factors and `ldiv!` equal those of the serial `ILU0Preconditioner` bit for bit, and a warm `ldiv!` or `ilu0!` allocates nothing.
+
 ```@docs
 ilu_preconditioner
 ILU0Preconditioner
+ILU0RowPreconditioner
 ilu0!
+```
+
+## Zero-fill incomplete Cholesky
+
+`ic_preconditioner` factors a symmetric positive definite `SparseMatrixCSC` as ``L L^T`` with the sparsity pattern of its lower triangle, for conjugate gradients. It runs serially. A pivot that is not positive and finite throws an `ArgumentError` naming the column: no diagonal shift is applied, and the caller passes `A + αI` for a shift. A full matrix must be symmetric to `sqrt(eps)` relative to its largest entry, or the call throws; a `Symmetric` or `Hermitian` wrapper of a `SparseMatrixCSC` skips that check and reads only its stored triangle, and a wrapper of any other matrix type throws an `ArgumentError`. Assemble with `symmetrize = true` to get a symmetric matrix with Dirichlet conditions.
+
+```@docs
+ic_preconditioner
+IC0Preconditioner
+ic0!
 ```
 
 ## Matrix-free preconditioners
