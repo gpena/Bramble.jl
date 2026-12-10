@@ -17,4 +17,7 @@ isdefined(Main, :TestUtils) || include(joinpath(@__DIR__, "..", "TestUtils.jl"))
     include("rank_one_solve.jl")
     # ILU(0) factors, refactor and apply, against dense references.
     include("ilu_preconditioner.jl")
+    # ILU(0) on CSR rows and IC(0), against dense references.
+    include("ilu_rows.jl")
+    include("ic_preconditioner.jl")
 end
