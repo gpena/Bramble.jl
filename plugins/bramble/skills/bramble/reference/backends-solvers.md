@@ -56,6 +56,9 @@ pde_solve(A, F)                              # A \ F with a ChainRulesCore adjoi
 pde_solve(A, F; mean_zero = w)               # pure Neumann: solution with wᵀu = 0 (w: cell measures)
 pde_solve(K, F)                              # K a Bramble.RankOneUpdate: bordered system, not A + σwwᵀ
 amg_preconditioner(A), ilu_preconditioner(A) # multigrid / ILU(0), each its own package
+ilu_preconditioner(A; policy = Bramble.CpuPolyester())  # CSC or CSR; threaded levels under CpuPolyester/CpuThreadTeams, serial otherwise
+ic_preconditioner(A)                         # IC(0) for CG: A symmetric (symmetrize = true), SparseMatrixCSC, serial
+# Pl = ic_preconditioner(A) in solve(LinearProblem(A, F), KrylovJL_CG(); Pl); ic0!(P, A) refactors in place
 
 Bramble.sparse_factorize(A; solver = :default, sym = :auto)   # dispatches to a backend below
 Bramble.refactor!(fact, A)                           # reuse a factorization's symbolic structure

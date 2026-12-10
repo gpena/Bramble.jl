@@ -10,6 +10,7 @@ CurrentModule = Bramble
 |---|---|
 | Symmetric positive definite, one solve | `pde_solve(sparse_factorize(A; sym = :spd), F)` |
 | Symmetric positive definite, many solves with one sparsity pattern | `sparse_factorize` once, then `refactor!` |
+| Symmetric positive definite, iterative | CG with [`ic_preconditioner`](@ref) |
 | Symmetric positive definite, 3D with many unknowns | CG with [`amg_preconditioner`](@ref) |
 | Non-symmetric, for example convection-dominated | `pde_solve(A, F)`, or GMRES with [`ilu_preconditioner`](@ref) |
 | Pure Neumann | `pde_solve(A, F; mean_zero = w)` |
@@ -73,13 +74,30 @@ refactor!(fact, A_next)
 relres(A_next, fact \ F, F)
 ```
 
+## Symmetric positive definite: CG with IC(0)
+
+For an iterative solve of a symmetric positive definite matrix, [`ic_preconditioner`](@ref) builds a zero-fill incomplete Cholesky factor `L` with the sparsity pattern of the lower triangle of `A`, and CG applies ``(L L^T)^{-1}``. It applies the operator of [`ilu_preconditioner`](@ref) on a symmetric matrix with half the storage, and keeps the preconditioned system symmetric, as CG needs. The matrix must be symmetric, so assemble with `symmetrize = true`:
+
+```@example howto_solvers
+using LinearSolve
+
+problem = LinearProblem(A, F)
+plain_cg = solve(problem, KrylovJL_CG(); reltol = 1e-10, abstol = 1e-10)
+with_ic = solve(problem, KrylovJL_CG(); Pl = ic_preconditioner(A),
+    reltol = 1e-10, abstol = 1e-10)
+@assert relres(A, with_ic.u, F) < 1e-8
+@assert norm(with_ic.u - u) < 1e-8 * norm(u)   # against the CHOLMOD solution above
+@assert with_ic.iters < plain_cg.iters
+plain_cg.iters, with_ic.iters
+```
+
+`ic_preconditioner` throws an `ArgumentError` for a matrix that is not symmetric and for a pivot that is not positive; it applies no shift. `ic0!` refactors in place when the sparsity pattern stays the same. The `preconditioner` keyword of `solve(a, l; ...)` takes the symbols `:amg` and `:ilu0`, or an already-built factor, so pass the IC(0) factor as that object or as `Pl`, as above.
+
 ## Non-symmetric systems
 
 Advection makes the matrix non-symmetric. The default `pde_solve` factors it with UMFPACK, and `sparse_factorize` with `sym = :unsymmetric` selects UMFPACK without a symmetry test. For an iterative solve, GMRES takes the place of CG, and ILU(0) preconditions it. Convection-dominated matrices are far from an M-matrix, and algebraic multigrid degrades on them ([#244](https://github.com/gpena/Bramble.jl/issues/244)), so ILU(0) is the preconditioner here.
 
 ```@example howto_solvers
-using LinearSolve
-
 function convection_diffusion_system(Ω, n; ε = 1.0e-2)
     Ωₕ = mesh(Ω, n, (false, false))
     Wₕ = gridspace(Ωₕ)

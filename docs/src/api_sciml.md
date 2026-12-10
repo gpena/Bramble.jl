@@ -36,7 +36,8 @@ right-hand side for explicit steppers.
 `solve(a::BilinearForm, l::LinearForm; dirichlet, dirichlet_components, symmetrize, solver,
 preconditioner)` extends `SciMLBase.solve`: it assembles, solves with `LinearSolve` and
 returns a [`VectorElement`](@ref). `preconditioner` is `:amg`, `:ilu0` or an object with
-`ldiv!`; see [Solvers and preconditioners](api/solvers.md). `element(Wₕ, sol)` and
+`ldiv!`; see [Solvers and preconditioners](api/solvers.md). `:ilu0` factors the matrix as stored
+(CSR stays CSR) under the execution policy of the trial space. `element(Wₕ, sol)` and
 `VectorElement(sol, Wₕ)` do the unwrapping step alone, for a `LinearSolution` already in
 hand.
 
