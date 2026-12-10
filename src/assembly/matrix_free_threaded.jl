@@ -81,6 +81,18 @@ end
 # Whether `plan` was built for `a`.
 @inline _mf_plan_for(plan::_MFFusedPlan, a::BilinearForm) = plan.built_for == _mf_form_id(a)
 
+# A deepcopy copies the form's cache, so the copied plan's `built_for` would name the
+# original's: the copy would walk per unit. A plan built for the original's form is keyed to
+# the copy's instead, the rest of it fitting the copy as it fits the original. A plan built
+# for another form stays as it was. A ghost operator's padded operator comes through here.
+function Base.deepcopy_internal(op::MatrixFreeOperator, dict::IdDict)
+    c = invoke(Base.deepcopy_internal, Tuple{Any, IdDict}, op, dict)::typeof(op)
+    p = c.plan
+    (p isa _MFFusedPlan && _mf_plan_for(op.plan, op.form)) || return c
+    plan = _MFFusedPlan(p.dims, p.omin, p.omax, p.policy, p.interp, _mf_form_id(c.form), p.geom)
+    return typeof(c)(c.form, c.labels, c.mask, c.policy, plan, c.nrows, c.ncols, c.geom)
+end
+
 # What the build-time walk collects: every fused unit's row offsets, the grid size and
 # effective policy of the first fused unit's leaf, whether every other one agrees, and
 # whether some unit walks serially. `forced`, when not `nothing`, is the effective policy of
