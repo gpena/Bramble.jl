@@ -406,6 +406,17 @@ end
 matrix_free(W) = matrix_free_operator(form(W, W, mass_stiffness))
 kronecker(W) = kronecker_operator(form(W, W, mass_stiffness))
 
+# The matrix-free product on the black rows alone (`_mf_colour_mul!`, #875), Dirichlet rows
+# included: the red-black sweep's product.
+function colour_mul_case(D)
+    return Case("_mf_colour_mul! matrix-free $(D)D", D) do policy
+        W = space(policy, D)
+        n = ndofs(W)
+        op = matrix_free_operator(form(W, W, mass_stiffness); dirichlet = :boundary)
+        (Bramble._mf_colour_mul!, zeros(n), op, fill(0.5, n), 1)
+    end
+end
+
 # `πₕ!` onto a coarser graded space, by pointwise interpolation and through the matrix.
 function interpolation_case(D, with_matrix)
     return Case("πₕ! $(with_matrix ? "matrix " : "")$(D)D", D) do policy
@@ -490,7 +501,8 @@ function build_cases()
             fmg_case(D), prolongate_case(D), multigrid_ldiv_case(D),
             ldiv_case("jacobi", D, jacobi_ldiv), ldiv_case("chebyshev", D, chebyshev_ldiv),
             ldiv_case("ilu0", D, ilu_ldiv), ilu0_refactor_case(D),
-            mul_case("matrix-free", D, matrix_free), mul_case("Kronecker", D, kronecker),
+            mul_case("matrix-free", D, matrix_free), colour_mul_case(D),
+            mul_case("Kronecker", D, kronecker),
             interpolation_case(D, false), interpolation_case(D, true), project_case(D),
             jacobian_form_case(D), jacobian_semidiscrete_case(D))
     end

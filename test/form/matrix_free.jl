@@ -506,6 +506,77 @@ _mf_mat(a, dl) = dl === nothing ? assemble(a) : assemble(a; dirichlet = dl)
         end
     end
 
+    # The product on one colour's rows (`_mf_colour_mul!`, #875), the red-black sweep's: a row's
+    # colour is the parity of its zero-based index sum on the test grid, Dirichlet rows
+    # included. Every colour row must match `mul!`; the rest are left as they come, so `y`
+    # starts as NaN to catch a colour row never written.
+    @testset "matrix-free: one colour's rows (#875)" begin
+        Random.seed!(MF_SEED)
+        sizes = ((33, 29), (WITH_3D_TESTS ? ((17, 13, 15),) : ())...)
+        for n in sizes, pol in (Bramble.CpuSerial(), Parallel())
+
+            W = gridspace(_graded_mesh(n))
+            Wc = gridspace(_graded_mesh(map(k -> (k + 1) ÷ 2, n)))
+            κ = Rₕ(W, x -> 1 + sum(abs2, x))
+            forms = (("diffusion", form(W, W, (u, v) -> innerₕ(u, v) + inner₊(κ * ∇ₕ(u), ∇ₕ(v)))),
+                ("test interpolation", form(Wc, W, (u, v) -> innerₕ(D₋ₓ(πₕ(u)), v) + innerₕ(u, πₕ(v)))))
+            for (name, a) in forms, dl in (nothing, :boundary)
+
+                @testset "$(join(n, '×')) $name $(nameof(typeof(pol))) $(something(dl, :none))" begin
+                    op = dl === nothing ? matrix_free_operator(a; policy = pol) :
+                         matrix_free_operator(a; dirichlet = dl, policy = pol)
+                    @test (op.plan isa Bramble._MFFusedPlan) == (pol isa Parallel)
+                    x = randn(size(op, 2))
+                    ref = similar(x, size(op, 1))
+                    mul!(ref, op, x)
+                    I = CartesianIndices(size(Bramble.indices(mesh(W))))
+                    for c in (0, 1)
+                        rows = [q for (q, i) in enumerate(I) if mod(sum(Tuple(i)) - length(n), 2) == c]
+                        y = fill(NaN, size(op, 1))
+                        Bramble._mf_colour_mul!(y, op, x, c)
+                        @test isapprox(y[rows], ref[rows]; rtol = 1e-13)
+                    end
+                end
+            end
+        end
+        # Five to seven points along axis 1 leave at most one unguarded point per line, serially
+        # or in a band cut, of either colour: an empty run of the other colour must still leave
+        # the rows after it to the guarded walk. The forms with κ and with `D₊ₓ` gather live
+        # weights; the plain `D₋ₓ` one reads the cached geometry.
+        @testset "one unguarded point per line" begin
+            sizes = ((5,), (6,), (7,), (5, 5), (5, 6), (5, 17), (WITH_3D_TESTS ? ((5, 5, 5),) : ())...)
+            for n in sizes, pol in (Bramble.CpuSerial(), Parallel())
+
+                D = length(n)
+                Ω = D == 1 ? mesh(domain(interval(0.0, 1.0)), n[1], true) :
+                    mesh(domain(reduce(×, ntuple(_ -> interval(0.0, 1.0), D))), n, ntuple(_ -> true, D))
+                pts = ntuple(d -> range(0.0, 1.0; length = n[d]) .^ (1 + 0.25d), D)
+                Bramble.change_points!(Ω, D == 1 ? pts[1] : pts)
+                W = gridspace(Ω)
+                κ = Rₕ(W, x -> 1 + sum(abs2, x))
+                forms = (("D₋ₓ", form(W, W, (u, v) -> innerₕ(D₋ₓ(u), v))),
+                    ("κ diffusion", form(W, W, (u, v) -> innerₕ(u, v) + inner₊(κ * ∇ₕ(u), ∇ₕ(v)))),
+                    ("D₊ₓ pair", form(W, W, (u, v) -> innerₕ(D₊ₓ(u), D₊ₓ(v)) + innerₕ(u, v))))
+                for (name, a) in forms, dl in (nothing, :boundary)
+
+                    @testset "$(join(n, '×')) $name $(nameof(typeof(pol))) $(something(dl, :none))" begin
+                        op = dl === nothing ? matrix_free_operator(a; policy = pol) :
+                             matrix_free_operator(a; dirichlet = dl, policy = pol)
+                        x = collect(1.0:size(op, 2)) .^ 2
+                        ref = op * x
+                        I = CartesianIndices(n)
+                        for c in (0, 1)
+                            rows = [q for (q, i) in enumerate(I) if mod(sum(Tuple(i)) - D, 2) == c]
+                            y = fill(NaN, size(op, 1))
+                            Bramble._mf_colour_mul!(y, op, x, c)
+                            @test all(isapprox.(y[rows], ref[rows]; rtol = 1e-13))
+                        end
+                    end
+                end
+            end
+        end
+    end
+
     # A sum of more than 32 terms, the `sum40` row of `benchmark/bool_audit.jl`: `_summands`
     # and the walk over it stay allocation-free past 32 entries (gpena/Bramble.jl#992).
     @testset "matrix-free: 40-term sum, 0 B (#992)" begin
