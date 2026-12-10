@@ -452,6 +452,76 @@ _mg_checkerboard(dims) = [(-1.0)^sum(Tuple(I)) for I in CartesianIndices(dims)][
     @test_throws DimensionMismatch jacobi_smoother(rect)
 end
 
+# Red-black Gauss-Seidel from the full residual `b - A x` through `mul!`, the reference for
+# the colour-restricted products of `RedBlackGaussSeidel` (#875). A cycle post-smooths it
+# reversed, as it does red-black.
+struct _MGRefRBGS{T, Op, V <: AbstractVector{T}} <: AbstractSmoother{T}
+    op::Op
+    inv_diagonal::V
+    colours::Vector{Int}
+    sweeps::Int
+    r::V
+end
+
+function _MGRefRBGS(op; sweeps = 1)
+    d = jacobi_preconditioner(op).inv_diagonal
+    colours = _mg_colours(npoints(mesh(trial_space(op.form)), Tuple))
+    return _MGRefRBGS{eltype(d), typeof(op), typeof(d)}(op, d, colours, sweeps, similar(d))
+end
+
+function Bramble.smooth!(s::_MGRefRBGS, x::AbstractVector, b::AbstractVector; reverse::Bool = false)
+    for _ in 1:(s.sweeps), c in (reverse ? (1, 0) : (0, 1))
+
+        copyto!(s.r, b)
+        LinearAlgebra.mul!(s.r, s.op, x, -1, 1)
+        for q in eachindex(x)
+            s.colours[q] == c && (x[q] += s.inv_diagonal[q] * s.r[q])
+        end
+    end
+    return x
+end
+
+Bramble._gmg_post_smooth!(s::_MGRefRBGS, x, b) = smooth!(s, x, b; reverse = true)
+
+# A mesh graded along each axis, `x_d = t^(1 + d/4)` on uniform `t`.
+function _mg_graded_mesh(n, policy)
+    D = length(n)
+    Ω = mesh(domain(reduce(×, ntuple(_ -> interval(0.0, 1.0), D))), n, ntuple(_ -> false, D);
+        backend = backend(; policy))
+    Bramble.change_points!(Ω, ntuple(d -> collect(range(0.0, 1.0; length = n[d])) .^ (1 + 0.25d), D))
+    return Ω
+end
+
+@testset "gmg: red-black colour products (#875)" begin
+    shapes = filter(n -> length(n) in TEST_DIMS, ((33, 29), (17, 13, 15)))
+    for n in shapes, policy in (Bramble.CpuSerial(), Bramble.CpuThreaded()), dl in (nothing, :boundary)
+        W = gridspace(_mg_graded_mesh(n, policy))
+        op = matrix_free_operator(_mg_spd(W); dirichlet = dl)
+        @test op.policy == policy
+        N = size(op, 1)
+        x0, b = sin.(1:N), cos.(1:N)
+        for sweeps in (1, 2), reverse in (false, true)
+
+            x = smooth!(red_black_gauss_seidel(op; sweeps), copy(x0), b; reverse)
+            xr = smooth!(_MGRefRBGS(op; sweeps), copy(x0), b; reverse)
+            @test isapprox(x, xr; rtol = 1e-13)
+            @test norm(x - x0) > 1e-3 * norm(x0)
+        end
+    end
+
+    # A V-cycle smoothed by red-black matches one smoothed by the reference.
+    for n in filter(n -> length(n) in TEST_DIMS, ((33, 33), (17, 17, 17))),
+        policy in (Bramble.CpuSerial(), Bramble.CpuThreaded())
+
+        Ω = _mg_graded_mesh(n, policy)
+        b = cos.(1:npoints(Ω))
+        P = gmg_preconditioner(_mg_spd, Ω; smoother = op -> red_black_gauss_seidel(op))
+        Pr = gmg_preconditioner(_mg_spd, Ω; smoother = op -> _MGRefRBGS(op))
+        @test length(P.hierarchy) >= 3
+        @test isapprox(P \ b, Pr \ b; rtol = 1e-13)
+    end
+end
+
 # Cycles: mass plus variable diffusion with natural boundary conditions, SPD, on
 # non-uniform meshes, against dense references built from `assemble` and
 # `interpolation_matrix`.
