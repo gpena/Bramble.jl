@@ -137,6 +137,7 @@ struct RedBlackGaussSeidel{T, Op, V <: AbstractVector{T}, D} <: AbstractSmoother
     dims::NTuple{D, Int}
     sweeps::Int
     r::V
+    sink::Int
 end
 
 # --- Construction ------------------------------------------------------------------- #
@@ -423,9 +424,40 @@ function red_black_gauss_seidel(op::MatrixFreeOperator{T}; sweeps::Integer = 1) 
     J = jacobi_preconditioner(op)
     d = J.inv_diagonal
     return RedBlackGaussSeidel{T, typeof(op), typeof(d), length(dims)}(
-        op, d, dims, Int(sweeps), similar(d)
+        op, d, dims, Int(sweeps), similar(d), _rb_sink_unit(op)
     )
 end
+
+# The unit whose rows a serial half-sweep updates in place (`_mf_colour_update!`): the last,
+# when it is a single term of the last summand's type whose weights the cached geometry
+# answers, so that no shell adds into its rows after the gather; `0` otherwise, and under a
+# threaded policy.
+function _rb_sink_unit(op::MatrixFreeOperator)
+    _rb_may_sink(typeof(op)) || return 0
+    a = op.form
+    L = typeof(last(_summands(a.ast)))
+    n, ok = Ref(0), Ref(false)
+    _foreach_unit(trial_space(a), test_space(a), a.ast) do term, sp, _, _, _, _, half
+        n[] += 1
+        ok[] = half == -1 && term isa L && _mf_gathers(term) && _mf_whole(op.geom, term, sp)
+    end
+    return ok[] ? n[] : 0
+end
+
+# Whether an operator of this type can have an updating unit, from its type alone: serial,
+# with cached geometry, and the last summand a `_MFSeparableTerm` (the only term the cached
+# geometry answers). A `false` folds `_rb_half_sweep!` to the colour product at compile time,
+# so that a smoother on live weights never compiles `_mf_colour_update!`.
+_rb_may_sink(::Type) = false
+function _rb_may_sink(::Type{O}) where {O <: MatrixFreeOperator}
+    EP, G = fieldtype(O, :policy), fieldtype(O, :geom)
+    AST = fieldtype(fieldtype(O, :form), :ast)
+    return EP <: CpuSerial && G <: _MFGeometry && _rb_last_summand(AST) <: _MFSeparableTerm
+end
+
+# The type of `last(_summands(op))` for an `op` of type `T`.
+_rb_last_summand(::Type{<:OperatorAdd{D, <:Any, R}}) where {D, R} = _rb_last_summand(R)
+_rb_last_summand(::Type{T}) where {T} = T
 
 # The dimension of the operator's test space, for the default Jacobi weight.
 @inline _smoother_dim(op::MatrixFreeOperator) = dim(test_space(op.form))
@@ -563,14 +595,45 @@ function smooth!(
 end
 
 function _rb_sweeps!(s::RedBlackGaussSeidel, xd, bd, reverse::Bool)
-    op, dinv, r = s.op, s.inv_diagonal, s.r
+    op = s.op
     order = reverse ? (1, 0) : (0, 1)
     for _ in 1:(s.sweeps), colour in order
 
-        _mf_colour_mul!(r, op, xd, colour)
-        _rb_update!(xd, dinv, bd, r, s.dims, colour)
+        _rb_half_sweep!(op.policy, s, xd, bd, colour)
     end
     return xd
+end
+
+# One colour: its product then `_rb_update!`, or, serially with an updating unit
+# (`s.sink`), the product with the update written into that unit's rows
+# (`_mf_colour_update!`), then the Dirichlet rows.
+@inline function _rb_half_sweep!(_, s::RedBlackGaussSeidel, xd, bd, colour::Int)
+    _mf_colour_mul!(s.r, s.op, xd, colour)
+    _rb_update!(xd, s.inv_diagonal, bd, s.r, s.dims, colour)
+    return nothing
+end
+@inline function _rb_half_sweep!(::CpuSerial, s::RedBlackGaussSeidel, xd, bd, colour::Int)
+    _rb_may_sink(typeof(s.op)) && s.sink != 0 ||
+        return _rb_half_sweep!(nothing, s, xd, bd, colour)
+    op, dinv, r = s.op, s.inv_diagonal, s.r
+    _mf_colour_update!(r, op, xd, bd, dinv, colour, s.sink)
+    _rb_identity_update!(xd, dinv, bd, r, _mf_mask(op), s.dims, colour)
+    return nothing
+end
+
+# The Dirichlet rows of `colour` after an in-place half-sweep: each the identity row's value
+# `0 + x[i]` (`_mf_identity_rows!`), then `_rb_update!`'s step.
+@inline _rb_identity_update!(_, _, _, _, ::Nothing, _, ::Int) = nothing
+function _rb_identity_update!(xd, dinv, bd, r, mask::BitVector, dims::NTuple{D, Int},
+        colour::Int) where {D}
+    ci = CartesianIndices(dims)
+    _each_marked(mask, 0) do i
+        if mod(sum(Tuple(@inbounds ci[i]); init = 0) - D, 2) == colour
+            @inbounds r[i] += true * xd[i]
+            @inbounds xd[i] += dinv[i] * (bd[i] - r[i])
+        end
+    end
+    return nothing
 end
 
 # `sweep!(s, xd, bd, extra...)` on the raw storage of `x` and `b`. A complex or `Dual` pair

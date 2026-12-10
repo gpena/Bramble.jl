@@ -522,6 +522,70 @@ end
     end
 end
 
+# The sweep main shipped at 02170d2b: each colour's product, then `_rb_update!`.
+function _mg_colour_product_sweep!(s::RedBlackGaussSeidel, x, b, reverse::Bool)
+    for _ in 1:(s.sweeps), c in (reverse ? (1, 0) : (0, 1))
+
+        Bramble._mf_colour_mul!(s.r, s.op, x, c)
+        Bramble._rb_update!(x, s.inv_diagonal, b, s.r, s.dims, c)
+    end
+    return x
+end
+
+@testset "gmg: red-black update sink (#875)" begin
+    shapes = filter(n -> length(n) in TEST_DIMS, ((33, 29), (17, 13, 15)))
+    # `lap`'s last unit reads the cached geometry, so the gather updates every row; so do
+    # `kmass`'s, after a unit on live weights, and `twice`'s, whose last term's type is also
+    # an earlier unit's. The others keep the colour product: `_mg_spd`'s last unit is
+    # κ-scaled, its weights live, and `nested`'s, a tap over a tap, does not gather.
+    lap(W) = form(W, W, (u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
+    kmass(W) = (κ = Rₕ(W, x -> 1 + sum(abs2, x));
+        form(W, W, (u, v) -> innerₕ(κ * u, v) + inner₊(∇ₕ(u), ∇ₕ(v))))
+    twice(W) = form(W, W, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)) + innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
+    nested(W) = form(W, W, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)) + innerₕ(D₋ₓ(Bramble.D₊ₓ(u)), v))
+    forms = (("lap", lap), ("kmass", kmass), ("twice", twice), ("spd", _mg_spd),
+        ("nested", nested))
+    for n in shapes, (name, f) in forms, dl in (nothing, :boundary)
+        W = gridspace(_mg_graded_mesh(n, Bramble.CpuSerial()))
+        op = matrix_free_operator(f(W); dirichlet = dl)
+        N = size(op, 1)
+        x0, b = sin.(1:N), cos.(1:N)
+        for sweeps in (1, 2), reverse in (false, true)
+
+            s = red_black_gauss_seidel(op; sweeps)
+            @test (s.sink > 0) == (name in ("lap", "kmass", "twice"))
+            x = smooth!(s, copy(x0), b; reverse)
+            @test x == _mg_colour_product_sweep!(s, copy(x0), b, reverse)
+            @test norm(x - x0) > 1e-3 * norm(x0)
+            @test alloc_test(smooth!, s, copy(x0), b) == 0
+        end
+    end
+    # Meshes whose every row lies next to a face.
+    for n in ((5, 4), (3, 3)), dl in (nothing, :boundary)
+
+        W = gridspace(_mg_graded_mesh(n, Bramble.CpuSerial()))
+        s = red_black_gauss_seidel(matrix_free_operator(lap(W); dirichlet = dl))
+        x0, b = sin.(1:ndofs(W)), cos.(1:ndofs(W))
+        @test s.sink > 0
+        @test smooth!(s, copy(x0), b) == _mg_colour_product_sweep!(s, copy(x0), b, false)
+    end
+    # Points moved after the smoother was built: the space's weights are stale, so the sweep
+    # throws, as the colour product does, before the updating unit reads stale geometry.
+    for n in shapes
+        Ω = _mg_graded_mesh(n, Bramble.CpuSerial())
+        s = red_black_gauss_seidel(matrix_free_operator(lap(gridspace(Ω))))
+        Bramble.change_points!(Ω, ntuple(d -> collect(range(0.0, 1.0; length = n[d])) .^ 2,
+            length(n)))
+        x0, b = sin.(1:size(s.op, 1)), cos.(1:size(s.op, 1))
+        @test s.sink > 0
+        @test_throws ArgumentError smooth!(s, copy(x0), b)
+        @test_throws ArgumentError _mg_colour_product_sweep!(s, copy(x0), b, false)
+    end
+    # A threaded policy keeps the colour product.
+    W = gridspace(_mg_graded_mesh((17, 15), Bramble.CpuThreaded()))
+    @test red_black_gauss_seidel(_mg_spd(W)).sink == 0
+end
+
 # Cycles: mass plus variable diffusion with natural boundary conditions, SPD, on
 # non-uniform meshes, against dense references built from `assemble` and
 # `interpolation_matrix`.
