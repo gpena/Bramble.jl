@@ -418,7 +418,6 @@ end
 const _MFSink = Annotation{<:Base.RefValue{<:Bramble.ActionSink}}
 const _MFParts = Annotation{<:Base.RefValue{<:Tuple{Bramble._MFFusedPlan, Any}}}
 const _MFForm = Annotation{<:Base.RefValue{<:Tuple}}
-const _ActTarget = Annotation{<:Base.RefValue{<:Bramble._ActionTarget}}
 
 # A `CpuPolyester` operator's plan is structure: its grid, row reach and policy, fixed when
 # the operator is built, with the form it was built for. Its build walks the form with
@@ -543,68 +542,4 @@ function EnzymeRules.reverse(config::RevConfig, func::Const{_MFBands}, ::Type{RT
     _act_reverse!(config, _mf_bands_slab!, n, n, s, form, tape,
         (_mf_bands_info(parts.val), nbands.val))
     return (nothing, nothing, nothing, nothing)
-end
-
-# The per-unit replays with an action target: the slabs of assembly.jl, which call
-# `_replay_point!` on whatever target the `Ref` holds.
-
-function EnzymeRules.forward(config::FwdConfig, func::Const{_AsmBandReplay}, ::Type{RT},
-        target::_ActTarget, parts::_AsmParts, ax::Annotation, bidx::Annotation,
-        nbands::Annotation, rest::Annotation, lin_indices::Annotation,
-        row_offset::Annotation, col_offset::Annotation) where {RT}
-    _entered!(:_batch_bilinear_band_replay!)
-    len = length(bidx.val)
-    _asm_forward!(config, _asm_replay_bands!, len, len, target, parts,
-        ax, bidx, nbands, rest, lin_indices, row_offset, col_offset)
-    return nothing
-end
-
-function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_AsmBandReplay},
-        ::Type{RT}, target::_ActTarget, parts::_AsmParts, ax::Annotation, bidx::Annotation,
-        nbands::Annotation, rest::Annotation, lin_indices::Annotation,
-        row_offset::Annotation, col_offset::Annotation) where {RT}
-    _entered!(:_batch_bilinear_band_replay!)
-    tape = _act_tape(config, target, parts)
-    func.val(target.val, parts.val, ax.val, bidx.val, nbands.val, rest.val, lin_indices.val,
-        row_offset.val, col_offset.val)
-    return AugmentedReturn(nothing, nothing, tape)
-end
-
-function EnzymeRules.reverse(config::RevConfig, func::Const{_AsmBandReplay}, ::Type{RT},
-        tape, target::_ActTarget, parts::_AsmParts, ax::Annotation, bidx::Annotation,
-        nbands::Annotation, rest::Annotation, lin_indices::Annotation,
-        row_offset::Annotation, col_offset::Annotation) where {RT}
-    len = length(bidx.val)
-    _act_reverse!(config, _asm_replay_bands!, len, len, target, parts,
-        tape, (ax.val, bidx.val, nbands.val, rest.val, lin_indices.val, row_offset.val,
-            col_offset.val))
-    return ntuple(_ -> nothing, Val(9))
-end
-
-function EnzymeRules.forward(config::FwdConfig, func::Const{_AsmColourReplay}, ::Type{RT},
-        target::_ActTarget, parts::_AsmParts, idxs::Annotation, lin_indices::Annotation,
-        row_offset::Annotation, col_offset::Annotation) where {RT}
-    _entered!(:_batch_bilinear_colour_replay!)
-    _asm_forward!(config, _asm_replay_points!, Threads.nthreads(),
-        length(idxs.val), target, parts, idxs, lin_indices, row_offset, col_offset)
-    return nothing
-end
-
-function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_AsmColourReplay},
-        ::Type{RT}, target::_ActTarget, parts::_AsmParts, idxs::Annotation,
-        lin_indices::Annotation, row_offset::Annotation, col_offset::Annotation) where {RT}
-    _entered!(:_batch_bilinear_colour_replay!)
-    tape = _act_tape(config, target, parts)
-    func.val(target.val, parts.val, idxs.val, lin_indices.val, row_offset.val,
-        col_offset.val)
-    return AugmentedReturn(nothing, nothing, tape)
-end
-
-function EnzymeRules.reverse(config::RevConfig, func::Const{_AsmColourReplay}, ::Type{RT},
-        tape, target::_ActTarget, parts::_AsmParts, idxs::Annotation,
-        lin_indices::Annotation, row_offset::Annotation, col_offset::Annotation) where {RT}
-    _act_reverse!(config, _asm_replay_points!, Threads.nthreads(),
-        length(idxs.val), target, parts, tape,
-        (idxs.val, lin_indices.val, row_offset.val, col_offset.val))
-    return ntuple(_ -> nothing, Val(6))
 end

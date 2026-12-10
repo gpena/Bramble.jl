@@ -49,6 +49,7 @@ EnzymeRules.inactive(::typeof(Bramble._launch_band_replay!), args...) = nothing
 EnzymeRules.inactive(::typeof(Bramble._launch_colour_replay!), args...) = nothing
 
 const _AsmTarget = Annotation{<:Base.RefValue{<:Bramble._ReplayTarget}}
+const _ActTarget = Annotation{<:Base.RefValue{<:Bramble._ActionTarget}}
 const _AsmParts = Annotation{<:Base.RefValue{<:Tuple}}
 
 # --- Slabs: a serial run of each hook's loop over the items `r` ---------------------- #
@@ -280,13 +281,25 @@ end
     return isempty(_asm_live(config, out, parts)) ? nothing : _graph_copy(parts.val, false)
 end
 
+# The per-unit replays take an assembly target or an action target: the rules below serve
+# both, and only the tape and the reverse differ (`_asm_*` here, `_act_*` in operators.jl).
+# The slabs call `_replay_point!` on whatever target the `Ref` holds.
+@inline _replay_tape(config, target::_AsmTarget, parts) = _asm_tape(config, target, parts)
+@inline _replay_tape(config, target::_ActTarget, parts) = _act_tape(config, target, parts)
+@inline function _replay_reverse!(config, slab, n, len, target::_AsmTarget, parts, tape, rest)
+    return _asm_reverse!(config, slab, n, len, target, parts, tape, rest)
+end
+@inline function _replay_reverse!(config, slab, n, len, target::_ActTarget, parts, tape, rest)
+    return _act_reverse!(config, slab, n, len, target, parts, tape, rest)
+end
+
 # --- The rules ----------------------------------------------------------------------- #
 #
 # Every hook's reverse returns no derivative for an argument: the output and the parts are
 # shadowed, and the rest are indices and offsets.
 
 function EnzymeRules.forward(config::FwdConfig, func::Const{_AsmBandReplay}, ::Type{RT},
-        target::_AsmTarget, parts::_AsmParts, ax::Annotation, bidx::Annotation,
+        target::Union{_AsmTarget, _ActTarget}, parts::_AsmParts, ax::Annotation, bidx::Annotation,
         nbands::Annotation, rest::Annotation, lin_indices::Annotation,
         row_offset::Annotation, col_offset::Annotation) where {RT}
     _entered!(:_batch_bilinear_band_replay!)
@@ -297,29 +310,29 @@ function EnzymeRules.forward(config::FwdConfig, func::Const{_AsmBandReplay}, ::T
 end
 
 function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_AsmBandReplay},
-        ::Type{RT}, target::_AsmTarget, parts::_AsmParts, ax::Annotation, bidx::Annotation,
+        ::Type{RT}, target::Union{_AsmTarget, _ActTarget}, parts::_AsmParts, ax::Annotation, bidx::Annotation,
         nbands::Annotation, rest::Annotation, lin_indices::Annotation,
         row_offset::Annotation, col_offset::Annotation) where {RT}
     _entered!(:_batch_bilinear_band_replay!)
-    tape = _asm_tape(config, target, parts)
+    tape = _replay_tape(config, target, parts)
     func.val(target.val, parts.val, ax.val, bidx.val, nbands.val, rest.val, lin_indices.val,
         row_offset.val, col_offset.val)
     return AugmentedReturn(nothing, nothing, tape)
 end
 
 function EnzymeRules.reverse(config::RevConfig, func::Const{_AsmBandReplay}, ::Type{RT},
-        tape, target::_AsmTarget, parts::_AsmParts, ax::Annotation, bidx::Annotation,
+        tape, target::Union{_AsmTarget, _ActTarget}, parts::_AsmParts, ax::Annotation, bidx::Annotation,
         nbands::Annotation, rest::Annotation, lin_indices::Annotation,
         row_offset::Annotation, col_offset::Annotation) where {RT}
     len = length(bidx.val)
-    _asm_reverse!(config, _asm_replay_bands!, len, len, target,
+    _replay_reverse!(config, _asm_replay_bands!, len, len, target,
         parts, tape, (ax.val, bidx.val, nbands.val, rest.val, lin_indices.val,
             row_offset.val, col_offset.val))
     return ntuple(_ -> nothing, Val(9))
 end
 
 function EnzymeRules.forward(config::FwdConfig, func::Const{_AsmColourReplay}, ::Type{RT},
-        target::_AsmTarget, parts::_AsmParts, idxs::Annotation, lin_indices::Annotation,
+        target::Union{_AsmTarget, _ActTarget}, parts::_AsmParts, idxs::Annotation, lin_indices::Annotation,
         row_offset::Annotation, col_offset::Annotation) where {RT}
     _entered!(:_batch_bilinear_colour_replay!)
     _asm_forward!(config, _asm_replay_points!, Threads.nthreads(),
@@ -328,19 +341,19 @@ function EnzymeRules.forward(config::FwdConfig, func::Const{_AsmColourReplay}, :
 end
 
 function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_AsmColourReplay},
-        ::Type{RT}, target::_AsmTarget, parts::_AsmParts, idxs::Annotation,
+        ::Type{RT}, target::Union{_AsmTarget, _ActTarget}, parts::_AsmParts, idxs::Annotation,
         lin_indices::Annotation, row_offset::Annotation, col_offset::Annotation) where {RT}
     _entered!(:_batch_bilinear_colour_replay!)
-    tape = _asm_tape(config, target, parts)
+    tape = _replay_tape(config, target, parts)
     func.val(target.val, parts.val, idxs.val, lin_indices.val, row_offset.val,
         col_offset.val)
     return AugmentedReturn(nothing, nothing, tape)
 end
 
 function EnzymeRules.reverse(config::RevConfig, func::Const{_AsmColourReplay}, ::Type{RT},
-        tape, target::_AsmTarget, parts::_AsmParts, idxs::Annotation,
+        tape, target::Union{_AsmTarget, _ActTarget}, parts::_AsmParts, idxs::Annotation,
         lin_indices::Annotation, row_offset::Annotation, col_offset::Annotation) where {RT}
-    _asm_reverse!(config, _asm_replay_points!, Threads.nthreads(),
+    _replay_reverse!(config, _asm_replay_points!, Threads.nthreads(),
         length(idxs.val), target, parts, tape,
         (idxs.val, lin_indices.val, row_offset.val, col_offset.val))
     return ntuple(_ -> nothing, Val(6))
