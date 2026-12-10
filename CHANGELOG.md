@@ -50,6 +50,10 @@ refactors that keep behaviour do not.
   destination array lives, not by the space's policy. A host array on a device space gets an
   `ArgumentError` naming the operator, and a device array handed to a host-mesh space now
   errors (#1070).
+- A GMG W-cycle solves the coarsest level once per visit instead of twice (#1190), and
+  restriction runs an unrolled interior loop (#870). A 2D W-cycle on 4 levels runs 1.6 times
+  faster. The red-black Gauss-Seidel smoother updates each colour from a colour-restricted
+  product (#875), 1.5 to 2.8 times faster on operators with Dirichlet rows.
 
 ### Fixed
 

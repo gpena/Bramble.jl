@@ -28,7 +28,7 @@
 #   linear and bilinear assembly (band, colour) assemble! rows, restricted, Ref, linear
 #   `_jf_values!`, `_jf_betas!`                 jacobian! rows
 #   `_rhs_csr`, `_csr_spmv!`                    csr rows
-#   `_mf_run_bands!`, `_mf_target`, ghost walk  mf rows, ghost rows
+#   `_mf_run_bands!`, `_mf_target`, ghost walk  mf rows, ghost rows, the colour product
 #   Kronecker `mul!`                            Kronecker rows
 #
 # Gated like every other ext/*.jl file (test/runtests.jl reaches this group under
@@ -188,7 +188,7 @@ end
 # policies, such as a factorisation, is left out).
 const _ENGINES = ("D₋ₓ!", "Mₓ!", "Mcₓ!", "S₊ₓ!", "divₕ!", "curlₕ!", "εₕ!", "Rₕ!", "avgₕ!",
     "assemble!", "assemble! linear", "assemble_parallel!", "mul! matrix-free",
-    "mul! Kronecker", "v_cycle!")
+    "_mf_colour_mul! matrix-free", "mul! Kronecker", "v_cycle!")
 const _THREADING = vcat(_TABLE, _EXTRA,
     [(c.name, _row(c.setup))
      for c in vcat(CASES, THREADED_CASES)

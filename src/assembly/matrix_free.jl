@@ -382,8 +382,8 @@ end
 # zero or a sum of some of its entries, which no reader of `y` reads. The whole grid
 # (`nothing`) takes `mul!`.
 _mf_walked_mul!(y, op::MatrixFreeOperator, x, ::Nothing) = mul!(y, op, x, true, false)
-function _mf_walked_mul!(y, op::MatrixFreeOperator, x, walk::_WalkRows)
-    walk.whole && return mul!(y, op, x, true, false)
+function _mf_walked_mul!(y, op::MatrixFreeOperator, x, walk::Union{_WalkRows, _ColourRows})
+    walk isa _WalkRows && walk.whole && return mul!(y, op, x, true, false)
     (length(x) == op.ncols && length(y) == op.nrows) ||
         _throw_mul_dimmismatch("MatrixFreeOperator", op, x, y)
     fill!(y, zero(eltype(y)))
@@ -400,6 +400,13 @@ function _mf_walked_mul!(y, op::MatrixFreeOperator, x, walk::_WalkRows)
     _mf_identity_rows!(y, x, true, mask)
     return y
 end
+
+# `(A * x)[q]` into `y[q]` on the rows `q` of `colour` alone (`_ColourRows`: `0` red, `1`
+# black), identity rows included, for a red-black sweep. A gathered unit sums only those
+# rows; a unit that scatters (the boundary shell, an interpolation) still walks every point,
+# so the other rows of `y` hold partial sums, which no reader of `y` reads.
+_mf_colour_mul!(y, op::MatrixFreeOperator, x, colour::Int) = _mf_walked_mul!(
+    y, op, x, _ColourRows(colour))
 
 # A Dirichlet row of `α * A * x + β * y` is `α * x[i] + β * y[i]`; `β * y[i]` is already in
 # place, since the walk skipped the row. A row past the last column (a rectangular form, say
@@ -542,10 +549,16 @@ end
     if _has_test_interp(term)
         visit_bilinear_stencil(s, term, sp, ro, co)
     else
-        _sweep_bilinear!(_mf_target(p, s), sp, term, _term_colour_strides(term), ro, co)
+        _sweep_bilinear!(
+            _mf_target(p, s), _mf_swept(sp), term, _term_colour_strides(term), ro, co)
     end
     return nothing
 end
+
+# The leaf a per-unit sweep walks: a colour walk's whole leaf, since the sweep cuts only to
+# a walk's points and a colour walk keeps every point; any other leaf as it is.
+@inline _mf_swept(sp) = sp
+@inline _mf_swept(rsp::_RowRestricted{<:Any, _ColourRows}) = rsp.space
 
 # A pair's entry writes its transpose too, so the serial fallback also takes an absolute
 # column of `p1` (a trial-side interpolation, which becomes a transposed row), as
@@ -560,7 +573,8 @@ end
     if _has_test_interp(p1) || _has_trial_interp(p1) || _has_test_interp(p2)
         visit_bilinear_stencil(s, p1, sp, ro, co)
     else
-        _sweep_bilinear!(_mf_target(p, s), sp, p1, _term_colour_strides(p1, p2), ro, co)
+        _sweep_bilinear!(
+            _mf_target(p, s), _mf_swept(sp), p1, _term_colour_strides(p1, p2), ro, co)
     end
     return nothing
 end

@@ -80,6 +80,16 @@ end
 @inline _walk_cut(::Nothing) = nothing
 @inline _walk_cut(w::_WalkRows) = _WalkCut(w.points, w.rows, w.starts)
 
+# The rows of one colour of the grid, the parity of their zero-based index sum (`0` red,
+# `1` black, as `_rb_update!` reads it in gmg_smoothers.jl): the walk of a red-black sweep's
+# product (`_mf_colour_mul!`). It visits every point and gathers only the colour's rows,
+# stepping by 2 along axis 1 (`_mf_gather_rows!`), so it holds no lines and no bands: an
+# isbits value, which a `CpuPolyester` task takes as it is.
+struct _ColourRows
+    colour::Int
+end
+@inline _walk_cut(w::_ColourRows) = w
+
 # The slices of the last axis a fused product's band owns on a cut walk: its even share
 # `own` (`_band_range`) moved by the walk's `starts`, which `_ghost_walk` sets for
 # `min(Threads.nthreads(), len)` bands so that each holds as many walked points. An even
@@ -131,21 +141,23 @@ struct _CutAxis
 end
 
 # The walked leaf `sp` with the walk `w` it is cut to, or `sp` itself.
-struct _RowRestricted{S, W <: Union{_WalkRows, _WalkCut}}
+struct _RowRestricted{S, W <: Union{_WalkRows, _WalkCut, _ColourRows}}
     space::S
     walk::W
 end
 @inline _restrict_walk(sp, ::Nothing) = sp
-@inline _restrict_walk(sp, w::Union{_WalkRows, _WalkCut}) = _RowRestricted(sp, w)
+@inline _restrict_walk(sp, w::Union{_WalkRows, _WalkCut, _ColourRows}) = _RowRestricted(sp, w)
 
 # The leaf a walk is cut from, and `f(I)` for each point `I` of `region` the walk keeps:
 # all of them on a whole leaf, the pieces of a cut one (`_each_piece`) in the region's
 # order. The `CpuThreaded` sweeps' bands go through it (`_static_cut_band_colour!`).
 @inline _unwalk(sp) = sp
 @inline _unwalk(rsp::_RowRestricted) = rsp.space
-# The points a walk keeps: every one on a whole leaf, the walk's lines on a cut one.
+# The points a walk keeps: every one on a whole leaf or a colour walk, the walk's lines on
+# a cut one.
 @inline _walk_points(_) = nothing
 @inline _walk_points(rsp::_RowRestricted) = rsp.walk.points
+@inline _walk_points(::_RowRestricted{<:Any, _ColourRows}) = nothing
 @inline function _each_walked(f::F, _, region::CartesianIndices) where {F}
     for I in region
         f(I)

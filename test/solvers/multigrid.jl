@@ -452,6 +452,76 @@ _mg_checkerboard(dims) = [(-1.0)^sum(Tuple(I)) for I in CartesianIndices(dims)][
     @test_throws DimensionMismatch jacobi_smoother(rect)
 end
 
+# Red-black Gauss-Seidel from the full residual `b - A x` through `mul!`, the reference for
+# the colour-restricted products of `RedBlackGaussSeidel` (#875). A cycle post-smooths it
+# reversed, as it does red-black.
+struct _MGRefRBGS{T, Op, V <: AbstractVector{T}} <: AbstractSmoother{T}
+    op::Op
+    inv_diagonal::V
+    colours::Vector{Int}
+    sweeps::Int
+    r::V
+end
+
+function _MGRefRBGS(op; sweeps = 1)
+    d = jacobi_preconditioner(op).inv_diagonal
+    colours = _mg_colours(npoints(mesh(trial_space(op.form)), Tuple))
+    return _MGRefRBGS{eltype(d), typeof(op), typeof(d)}(op, d, colours, sweeps, similar(d))
+end
+
+function Bramble.smooth!(s::_MGRefRBGS, x::AbstractVector, b::AbstractVector; reverse::Bool = false)
+    for _ in 1:(s.sweeps), c in (reverse ? (1, 0) : (0, 1))
+
+        copyto!(s.r, b)
+        LinearAlgebra.mul!(s.r, s.op, x, -1, 1)
+        for q in eachindex(x)
+            s.colours[q] == c && (x[q] += s.inv_diagonal[q] * s.r[q])
+        end
+    end
+    return x
+end
+
+Bramble._gmg_post_smooth!(s::_MGRefRBGS, x, b) = smooth!(s, x, b; reverse = true)
+
+# A mesh graded along each axis, `x_d = t^(1 + d/4)` on uniform `t`.
+function _mg_graded_mesh(n, policy)
+    D = length(n)
+    Ω = mesh(domain(reduce(×, ntuple(_ -> interval(0.0, 1.0), D))), n, ntuple(_ -> false, D);
+        backend = backend(; policy))
+    Bramble.change_points!(Ω, ntuple(d -> collect(range(0.0, 1.0; length = n[d])) .^ (1 + 0.25d), D))
+    return Ω
+end
+
+@testset "gmg: red-black colour products (#875)" begin
+    shapes = filter(n -> length(n) in TEST_DIMS, ((33, 29), (17, 13, 15)))
+    for n in shapes, policy in (Bramble.CpuSerial(), Bramble.CpuThreaded()), dl in (nothing, :boundary)
+        W = gridspace(_mg_graded_mesh(n, policy))
+        op = matrix_free_operator(_mg_spd(W); dirichlet = dl)
+        @test op.policy == policy
+        N = size(op, 1)
+        x0, b = sin.(1:N), cos.(1:N)
+        for sweeps in (1, 2), reverse in (false, true)
+
+            x = smooth!(red_black_gauss_seidel(op; sweeps), copy(x0), b; reverse)
+            xr = smooth!(_MGRefRBGS(op; sweeps), copy(x0), b; reverse)
+            @test isapprox(x, xr; rtol = 1e-13)
+            @test norm(x - x0) > 1e-3 * norm(x0)
+        end
+    end
+
+    # A V-cycle smoothed by red-black matches one smoothed by the reference.
+    for n in filter(n -> length(n) in TEST_DIMS, ((33, 33), (17, 17, 17))),
+        policy in (Bramble.CpuSerial(), Bramble.CpuThreaded())
+
+        Ω = _mg_graded_mesh(n, policy)
+        b = cos.(1:npoints(Ω))
+        P = gmg_preconditioner(_mg_spd, Ω; smoother = op -> red_black_gauss_seidel(op))
+        Pr = gmg_preconditioner(_mg_spd, Ω; smoother = op -> _MGRefRBGS(op))
+        @test length(P.hierarchy) >= 3
+        @test isapprox(P \ b, Pr \ b; rtol = 1e-13)
+    end
+end
+
 # Cycles: mass plus variable diffusion with natural boundary conditions, SPD, on
 # non-uniform meshes, against dense references built from `assemble` and
 # `interpolation_matrix`.
@@ -701,6 +771,58 @@ _mg_dense_inverse(P) = (n = first(size(P)); reduce(hcat, [P \ [Float64(i == j) f
     # A 3-point axis allows no coarser level, so the message does not suggest more levels.
     err = thrown(() -> gmg_preconditioner(_mg_spd, mesh(domain(_mg_box(2)), (2049, 3), (true, true))))
     @test err isa ArgumentError && occursin("if the hierarchy allows them", sprint(showerror, err))
+end
+
+# A coarsest factorisation that counts its solves.
+mutable struct _MGCountedCoarse{F}
+    f::F
+    n::Int
+end
+LinearAlgebra.ldiv!(c::_MGCountedCoarse, x::AbstractVector) = (c.n += 1; ldiv!(c.f, x))
+
+# `P` with its coarsest solves counted in `coarse.n`.
+function _mg_counted(P)
+    return GMGPreconditioner(P.hierarchy, P.ops, P.smoothers, _MGCountedCoarse(P.coarse, 0), P.x, P.b, P.r,
+        P.cycle, P.ν₁, P.ν₂, P.transfer)
+end
+
+# The cycle as it was before #1190: `γ` cycles on every coarser level, the coarsest included.
+function _mg_cycle_before!(P, l, x, b, γ)
+    l == 1 && return Bramble._gmg_coarse_solve!(P, x, b)
+    s, op, r = P.smoothers[l], P.ops[l], P.r[l]
+    xc, bc = P.x[l - 1], P.b[l - 1]
+    foreach(_ -> smooth!(s, x, b), 1:(P.ν₁))
+    Bramble._residual!(r, op, x, b)
+    Bramble._gmg_restrict!(P.transfer, bc, P.hierarchy, l, r)
+    fill!(xc, 0.0)
+    foreach(_ -> _mg_cycle_before!(P, l - 1, xc, bc, γ), 1:γ)
+    Bramble._gmg_prolongate!(P.transfer, r, P.hierarchy, l, xc)
+    x .+= r
+    foreach(_ -> Bramble._gmg_post_smooth!(s, x, b), 1:(P.ν₂))
+    return x
+end
+
+@testset "gmg: W-cycle, one coarse solve (#1190)" begin
+    # Level 2 visits the coarsest once, and every finer level twice.
+    Ω = _mg_jitter_mesh(2, 33)
+    n = npoints(Ω)
+    for L in 3:5
+        Q = _mg_counted(gmg_preconditioner(_mg_spd, Ω; levels = L))
+        w_cycle!(zeros(n), Q, fill(0.5, n))
+        @test Q.coarse.n == 2^(L - 2)
+    end
+    # The coarsest solve ignores its iterate, so the second visit changed no bit.
+    for policy in (Serial(), Parallel()), uniform in (true, false),
+        sm in (op -> chebyshev_smoother(op), op -> red_black_gauss_seidel(op))
+        bk = backend(; policy)
+        Ωp = uniform ? mesh(domain(_mg_box(2)), (33, 33), (true, true); backend = bk) : _mg_jitter_mesh(2, 33; bk)
+        x0, b = randn(n), randn(n)
+        P = gmg_preconditioner(_mg_spd, Ωp; cycle = :W, smoother = sm)
+        L = length(P.hierarchy)
+        @test L == 5
+        @test isequal(w_cycle!(copy(x0), P, b), _mg_cycle_before!(P, L, copy(x0), b, 2))
+        @test isequal(ldiv!(zeros(n), P, b), _mg_cycle_before!(P, L, zeros(n), copy(b), 2))
+    end
 end
 
 @testset "gmg: preconditioner infers (#708)" begin
