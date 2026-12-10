@@ -703,6 +703,58 @@ _mg_dense_inverse(P) = (n = first(size(P)); reduce(hcat, [P \ [Float64(i == j) f
     @test err isa ArgumentError && occursin("if the hierarchy allows them", sprint(showerror, err))
 end
 
+# A coarsest factorisation that counts its solves.
+mutable struct _MGCountedCoarse{F}
+    f::F
+    n::Int
+end
+LinearAlgebra.ldiv!(c::_MGCountedCoarse, x::AbstractVector) = (c.n += 1; ldiv!(c.f, x))
+
+# `P` with its coarsest solves counted in `coarse.n`.
+function _mg_counted(P)
+    return GMGPreconditioner(P.hierarchy, P.ops, P.smoothers, _MGCountedCoarse(P.coarse, 0), P.x, P.b, P.r,
+        P.cycle, P.ν₁, P.ν₂, P.transfer)
+end
+
+# The cycle as it was before #1190: `γ` cycles on every coarser level, the coarsest included.
+function _mg_cycle_before!(P, l, x, b, γ)
+    l == 1 && return Bramble._gmg_coarse_solve!(P, x, b)
+    s, op, r = P.smoothers[l], P.ops[l], P.r[l]
+    xc, bc = P.x[l - 1], P.b[l - 1]
+    foreach(_ -> smooth!(s, x, b), 1:(P.ν₁))
+    Bramble._residual!(r, op, x, b)
+    Bramble._gmg_restrict!(P.transfer, bc, P.hierarchy, l, r)
+    fill!(xc, 0.0)
+    foreach(_ -> _mg_cycle_before!(P, l - 1, xc, bc, γ), 1:γ)
+    Bramble._gmg_prolongate!(P.transfer, r, P.hierarchy, l, xc)
+    x .+= r
+    foreach(_ -> Bramble._gmg_post_smooth!(s, x, b), 1:(P.ν₂))
+    return x
+end
+
+@testset "gmg: W-cycle, one coarse solve (#1190)" begin
+    # Level 2 visits the coarsest once, and every finer level twice.
+    Ω = _mg_jitter_mesh(2, 33)
+    n = npoints(Ω)
+    for L in 3:5
+        Q = _mg_counted(gmg_preconditioner(_mg_spd, Ω; levels = L))
+        w_cycle!(zeros(n), Q, fill(0.5, n))
+        @test Q.coarse.n == 2^(L - 2)
+    end
+    # The coarsest solve ignores its iterate, so the second visit changed no bit.
+    for policy in (Serial(), Parallel()), uniform in (true, false),
+        sm in (op -> chebyshev_smoother(op), op -> red_black_gauss_seidel(op))
+        bk = backend(; policy)
+        Ωp = uniform ? mesh(domain(_mg_box(2)), (33, 33), (true, true); backend = bk) : _mg_jitter_mesh(2, 33; bk)
+        x0, b = randn(n), randn(n)
+        P = gmg_preconditioner(_mg_spd, Ωp; cycle = :W, smoother = sm)
+        L = length(P.hierarchy)
+        @test L == 5
+        @test isequal(w_cycle!(copy(x0), P, b), _mg_cycle_before!(P, L, copy(x0), b, 2))
+        @test isequal(ldiv!(zeros(n), P, b), _mg_cycle_before!(P, L, zeros(n), copy(b), 2))
+    end
+end
+
 @testset "gmg: preconditioner infers (#708)" begin
     # The κ-weighted form infers, and with it the preconditioner and the solve.
     Ω = _mg_jitter_mesh(2, 9)

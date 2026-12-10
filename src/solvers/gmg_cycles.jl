@@ -607,7 +607,8 @@ end
 end
 
 # One cycle on level `l` for `A_l x = b` from the iterate `x`, with `γ` coarse cycles per
-# level (`1` a V-cycle, `2` a W-cycle). The coarsest level is solved exactly.
+# level (`1` a V-cycle, `2` a W-cycle). The coarsest level is solved exactly, once: its
+# solve ignores the iterate, so a second pass would rewrite the same bits.
 function _gmg_cycle!(P::GMGPreconditioner, l::Int, x, b, γ::Int)
     if l == 1
         _gmg_coarse_solve!(P, x, b)
@@ -621,7 +622,7 @@ function _gmg_cycle!(P::GMGPreconditioner, l::Int, x, b, γ::Int)
     _residual!(r, op, x, b)
     _gmg_restrict!(P.transfer, bc, P.hierarchy, l, r)
     fill!(xc, zero(eltype(xc)))
-    for _ in 1:γ
+    for _ in 1:(l - 1 == 1 ? 1 : γ)
         _gmg_cycle!(P, l - 1, xc, bc, γ)
     end
     _gmg_prolongate!(P.transfer, r, P.hierarchy, l, xc)
