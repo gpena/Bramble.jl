@@ -21,9 +21,11 @@ using ExplicitImports: check_all_explicit_imports_are_public,
 
 # The two extensions as `name => module`, in the order the child reports them. A module is
 # `nothing` when its triggers are not loaded.
-enzyme_extensions() = (
-    :BrambleEnzymeExt => Base.get_extension(Bramble, :BrambleEnzymeExt),
-    :BrambleEnzymePolyesterExt => Base.get_extension(Bramble, :BrambleEnzymePolyesterExt))
+function enzyme_extensions()
+    (
+        :BrambleEnzymeExt => Base.get_extension(Bramble, :BrambleEnzymeExt),
+        :BrambleEnzymePolyesterExt => Base.get_extension(Bramble, :BrambleEnzymePolyesterExt))
+end
 
 # Every name below is a deliberate reach into a module's internals. None is public there, and
 # none should be: the extensions run Bramble's own sweeps band by band to differentiate them,
