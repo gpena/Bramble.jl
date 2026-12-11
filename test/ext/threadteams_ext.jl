@@ -229,6 +229,30 @@ end
     end
 end
 
+# The red-black sweep under the team, bitwise the CpuSerial one (#875). On the plain form
+# (cached geometry) each band updates its own rows inside the product; with `κ` (live
+# weights) the colour product runs, then the update in bands.
+_rb_plain(W) = form(W, W, (u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
+_rb_live(W) = (κ = Rₕ(W, f_of_x); form(W, W, (u, v) -> innerₕ(u, v) + inner₊(κ * ∇ₕ(u), ∇ₕ(v))))
+
+@testset "Red-black sweep equals CpuSerial" begin
+    for (name, f) in (("plain", _rb_plain), ("live", _rb_live))
+        ops = matrix_free_operator(f(gridspace(graded_mesh(CpuSerial(), (33, 29)))))
+        opt = matrix_free_operator(f(gridspace(graded_mesh(CpuThreadTeams(), (33, 29)))))
+        ss = red_black_gauss_seidel(ops; sweeps = 2)
+        st = red_black_gauss_seidel(opt; sweeps = 2)
+        @test opt.plan !== nothing
+        @test (st.sink > 0) == (name == "plain")
+        n = size(ops, 1)
+        x0, b = sin.(1:n), cos.(1:n)
+        for reverse in (false, true)
+            x = smooth!(st, copy(x0), b; reverse)
+            @test x == smooth!(ss, copy(x0), b; reverse)
+            @test x != x0
+        end
+    end
+end
+
 @testset "From a user's loop and from tasks" begin
     @testset "$name" for (name, make) in _THREADING
         ref = make(_oracle(name))
@@ -338,6 +362,21 @@ _polyester_op(name) = startswith(name, "mf, Polyester") || startswith(name, "mf 
             @test _REGIONS[] > regions
             @test _threads_seen() >= 2
         end
+    end
+end
+
+# A red-black half-sweep is one team region with the cached-geometry sink, the update inside
+# the product's bands, and two on live weights: the colour product, then the banded update.
+@testset "Red-black regions per half-sweep" begin
+    for (f, per) in ((_rb_plain, 1), (_rb_live, 2))
+        op = matrix_free_operator(f(gridspace(graded_mesh(CpuThreadTeams(), (33, 29)))))
+        s = red_black_gauss_seidel(op; sweeps = 2)
+        n = size(op, 1)
+        x, b = ones(n), fill(0.5, n)
+        smooth!(s, x, b)
+        regions = _REGIONS[]
+        smooth!(s, x, b)
+        @test _REGIONS[] - regions == 2 * 2 * per
     end
 end
 
