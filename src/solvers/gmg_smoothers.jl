@@ -6,8 +6,12 @@
 # a form on ghost spaces, whose reduced diagonal `jacobi_preconditioner` reads off one walk.
 #
 # Red-black Gauss-Seidel is two masked Jacobi updates per sweep: `A x` on one colour's rows
-# (`_mf_colour_mul!`), then an update of that colour's points only; the two half-products
-# cost 0.65 to 1.26 of one `mul!` (#875). A row cannot be read off the walk, which
+# (`_mf_colour_mul!`), then an update of that colour's points only. Against a sweep that
+# runs the colour product and then a separate serial update, `smooth!` takes 0.89 (2D) and
+# 0.95 (3D) of the time serially and 0.70 and 0.84 on two threads when the form has cached
+# geometry, where the update runs inside the product. A form with live weights cannot take
+# that update: its serial sweep is the old one (1.00), and on two threads the banded update
+# gives 0.94 (2D) and 0.98 (3D) (#875). A row cannot be read off the walk, which
 # scatters each stencil entry to its row, so a lexicographic Gauss-Seidel is not available
 # matrix-free; the masked update is exact Gauss-Seidel in the red-then-black ordering when no
 # entry of `A` couples two distinct points of one colour, which the constructor checks on the
@@ -115,10 +119,17 @@ sweep of [`smooth!`](@ref) updates the red points, then the black ones, each by
 of `A` couples two distinct points of one colour (checked by
 [`red_black_gauss_seidel`](@ref)), each half-sweep is exact Gauss-Seidel on its colour, and
 a sweep equals forward Gauss-Seidel in the red-then-black ordering. Each half-sweep forms
-`A x` on its colour's rows only, so a sweep costs at most about 1.5 products with `A` (measured
-at 0.65 in 2D and 1.26 in serial 3D) and allocates nothing (a real `A` on complex or `Dual`
-vectors aside, see [`smooth!`](@ref)): the product vector is stored in the smoother, so one
-smoother must not be used from two tasks at once. `smooth!(s, x, b; reverse = true)`
+`A x` on its colour's rows only. Against a sweep that forms that product and then updates in
+a separate serial pass, on graded 449² and 57³ meshes, a sweep on a form with cached geometry
+takes 0.89 (2D) and 0.95 (3D) of the time serially and 0.70 and 0.84 on two threads, since
+the update runs inside the product. A form with live weights, such as one with a coefficient
+function, cannot take it. Serially its sweep is the old one (1.00), and on two threads the
+banded update gives 0.94 (2D) and 0.98 (3D). So a V-cycle (2D 449², four levels, two sweeps
+before and after, live weights) is no faster, at 1.01 of the old time serially and 1.00 on two
+threads, smoothing being about 3.1 of its 8.7 ms threaded. A sweep allocates nothing (a real
+`A` on complex or `Dual` vectors aside, see [`smooth!`](@ref)). The product vector is stored in
+the smoother, so one smoother must not be used from two tasks at once.
+`smooth!(s, x, b; reverse = true)`
 updates the black points first, and that sweep is backward Gauss-Seidel in the red-then-black
 ordering, the adjoint of the forward one, and is what a symmetric multigrid cycle
 post-smooths with. The two-grid factors quoted below are for red then black on both sides.
@@ -137,6 +148,7 @@ struct RedBlackGaussSeidel{T, Op, V <: AbstractVector{T}, D} <: AbstractSmoother
     dims::NTuple{D, Int}
     sweeps::Int
     r::V
+    sink::Int
 end
 
 # --- Construction ------------------------------------------------------------------- #
@@ -423,9 +435,48 @@ function red_black_gauss_seidel(op::MatrixFreeOperator{T}; sweeps::Integer = 1) 
     J = jacobi_preconditioner(op)
     d = J.inv_diagonal
     return RedBlackGaussSeidel{T, typeof(op), typeof(d), length(dims)}(
-        op, d, dims, Int(sweeps), similar(d)
+        op, d, dims, Int(sweeps), similar(d), _rb_sink_unit(op)
     )
 end
+
+# The unit whose rows a half-sweep updates in place (`_mf_colour_update!`): the last, when it
+# is a single term of the last summand's type whose weights the cached geometry answers, so
+# that no shell adds into its rows after the gather; `0` otherwise, and under a threaded
+# policy whose fused sweep cannot take the update (`_rb_plan_takes_sink`).
+function _rb_sink_unit(op::MatrixFreeOperator)
+    _rb_may_sink(typeof(op)) || return 0
+    a = op.form
+    _rb_plan_takes_sink(op.plan, a) || return 0
+    L = typeof(last(_summands(a.ast)))
+    n, ok = Ref(0), Ref(false)
+    _foreach_unit(trial_space(a), test_space(a), a.ast) do term, sp, _, _, _, _, half
+        n[] += 1
+        ok[] = half == -1 && term isa L && _mf_gathers(term) && _mf_whole(op.geom, term, sp)
+    end
+    return ok[] ? n[] : 0
+end
+
+# Whether the fused sweep's bands can carry the sink: a plan for this very form, with no unit
+# walked serially after the bands (`interp`), whose rows the bands would not have finished.
+_rb_plan_takes_sink(::Nothing, _) = true
+_rb_plan_takes_sink(plan::_MFFusedPlan, a) = plan.form === a && !plan.interp
+
+# Whether an operator of this type can have an updating unit, from its type alone: serial
+# or with a fused sweep's plan (`_MFFusedPlan`), with cached geometry, and the last summand a
+# `_MFSeparableTerm` (the only term the cached geometry answers). A `false` folds
+# `_rb_half_sweep!` to the colour product at compile time, so that a smoother on live
+# weights never compiles `_mf_colour_update!`.
+_rb_may_sink(::Type) = false
+function _rb_may_sink(::Type{O}) where {O <: MatrixFreeOperator}
+    EP, G, PL = fieldtype(O, :policy), fieldtype(O, :geom), fieldtype(O, :plan)
+    AST = fieldtype(fieldtype(O, :form), :ast)
+    return (EP <: CpuSerial || PL <: _MFFusedPlan) && G <: _MFGeometry &&
+           _rb_last_summand(AST) <: _MFSeparableTerm
+end
+
+# The type of `last(_summands(op))` for an `op` of type `T`.
+_rb_last_summand(::Type{<:OperatorAdd{D, <:Any, R}}) where {D, R} = _rb_last_summand(R)
+_rb_last_summand(::Type{T}) where {T} = T
 
 # The dimension of the operator's test space, for the default Jacobi weight.
 @inline _smoother_dim(op::MatrixFreeOperator) = dim(test_space(op.form))
@@ -481,8 +532,9 @@ end
 Apply the smoother `s` to the iterate `x` for `A x = b`, in place: the sweeps of a
 [`JacobiSmoother`](@ref) or [`RedBlackGaussSeidel`](@ref), the Chebyshev steps of a
 [`ChebyshevSmoother`](@ref). Allocates nothing on a [`CpuSerial`](@ref) policy; on a threaded
-one, only the task launches of each product with `A`. The work vectors live in `s`, so one
-smoother must not be used from two tasks at once.
+one, only its task launches: each product with `A`, and a red-black sweep's banded update
+on a form with live weights. The work vectors live in `s`, so one smoother must not be used
+from two tasks at once.
 
 The Jacobi and Chebyshev error propagators are polynomials in `D⁻¹A`, self-adjoint in the
 `A` inner product. A red-black sweep is forward Gauss-Seidel in the red-then-black ordering,
@@ -563,14 +615,74 @@ function smooth!(
 end
 
 function _rb_sweeps!(s::RedBlackGaussSeidel, xd, bd, reverse::Bool)
-    op, dinv, r = s.op, s.inv_diagonal, s.r
+    op = s.op
     order = reverse ? (1, 0) : (0, 1)
     for _ in 1:(s.sweeps), colour in order
 
-        _mf_colour_mul!(r, op, xd, colour)
-        _rb_update!(xd, dinv, bd, r, s.dims, colour)
+        _rb_half_sweep!(op.policy, s, xd, bd, colour)
     end
     return xd
+end
+
+# One colour: with an updating unit (`s.sink`), the product with the update written into
+# that unit's rows (`_mf_colour_update!`), then the Dirichlet rows; otherwise its product
+# then `_rb_update!`, in bands under a threaded policy (`_rb_update_pass!`).
+@inline function _rb_half_sweep!(policy, s::RedBlackGaussSeidel, xd, bd, colour::Int)
+    op, dinv, r = s.op, s.inv_diagonal, s.r
+    if _rb_may_sink(typeof(op)) && s.sink != 0
+        _mf_colour_update!(r, op, xd, bd, dinv, colour, s.sink)
+        _rb_identity_update!(xd, dinv, bd, r, _mf_mask(op), s.dims, colour)
+    else
+        _mf_colour_mul!(r, op, xd, colour)
+        _rb_update_pass!(policy, xd, dinv, bd, r, s.dims, colour)
+    end
+    return nothing
+end
+
+# `_rb_update!`, serially or, under a threaded policy, in `_run_bands!`'s bands of the last
+# axis. The rows of a colour read only their own `r`, `b` and `x`, so the bands are
+# independent and each row takes the serial step.
+@inline _rb_update_pass!(_, xd, dinv, bd, r, dims::Tuple, colour::Int) = _rb_update!(
+    xd, dinv, bd, r, dims, colour)
+@inline function _rb_update_pass!(p::Union{CpuThreaded, CpuThreadTeams, CpuPolyester}, xd,
+        dinv, bd, r, dims::NTuple{D, Int}, colour::Int) where {D}
+    D == 1 && return _rb_update!(xd, dinv, bd, r, dims, colour)
+    _run_bands!(p, _rb_update_band!, xd, dinv, bd, r, dims, colour)
+    return nothing
+end
+
+# Band `b` of `nbands` of `_rb_update!`: the lines whose last index lies in the band's
+# slices.
+@inline function _rb_update_band!(xd, dinv, bd, r, dims::NTuple{D, Int}, colour::Int,
+        nbands::Int, b::Int) where {D}
+    n₁ = dims[1]
+    rest = Base.tail(dims)
+    lin = LinearIndices(rest)
+    cut = _band_range(1:last(rest), nbands, b)
+    @inbounds for J in CartesianIndices((map(Base.OneTo, Base.front(rest))..., cut))
+        base = n₁ * (lin[J] - 1)
+        first_i = 1 + mod(sum(Tuple(J); init = 0) - length(rest) + colour, 2)
+        for i in first_i:2:n₁
+            q = base + i
+            xd[q] += dinv[q] * (bd[q] - r[q])
+        end
+    end
+    return nothing
+end
+
+# The Dirichlet rows of `colour` after an in-place half-sweep: each the identity row's value
+# `0 + x[i]` (`_mf_identity_rows!`), then `_rb_update!`'s step.
+@inline _rb_identity_update!(_, _, _, _, ::Nothing, _, ::Int) = nothing
+function _rb_identity_update!(xd, dinv, bd, r, mask::BitVector, dims::NTuple{D, Int},
+        colour::Int) where {D}
+    ci = CartesianIndices(dims)
+    _each_marked(mask, 0) do i
+        if mod(sum(Tuple(@inbounds ci[i]); init = 0) - D, 2) == colour
+            @inbounds r[i] += true * xd[i]
+            @inbounds xd[i] += dinv[i] * (bd[i] - r[i])
+        end
+    end
+    return nothing
 end
 
 # `sweep!(s, xd, bd, extra...)` on the raw storage of `x` and `b`. A complex or `Dual` pair
