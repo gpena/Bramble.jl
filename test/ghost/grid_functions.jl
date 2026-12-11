@@ -350,11 +350,12 @@ end
         @test norminf(cg) === 1.0
     end
 
-    # #1069: a ghost norm is the plain norm of the physical grid function, so it equals the
-    # plain one bit for bit, and under a threaded policy it allocates what the plain norm of
-    # a view of the values does: its partials buffer, which grows with the thread count, and
-    # the tasks' closure, which holds views (1040 B against 976 B for a plain `Vector` at
+    # Since #1069 a ghost norm is the plain norm of the physical grid function, so it equals
+    # the plain one bit for bit. Under a threaded policy it allocates what the plain norm of a
+    # view of the values does, its partials buffer (which grows with the thread count) and the
+    # tasks' closure, which holds views (1040 B against 976 B for a plain `Vector` at
     # 2 threads, measured). Before #1069 it looped on one thread and allocated 0 B.
+    #
     # #1486: the `===` identities held on most meshes and failed on about 1 in 7 at -O1.
     # The seminorm's and the serial `_dot`'s @simd/muladd loops rounded differently when
     # compiled at -O2 (package image, `Vector`) and at -O1 (run-time `SubArray`
