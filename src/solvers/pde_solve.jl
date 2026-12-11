@@ -286,21 +286,37 @@ pde_solve(fact::Factorization, F::AbstractVector) = _solve_by_parts(b -> fact \ 
 # order. BrambleForwardDiffExt adds the `Dual` method; with no ForwardDiff this is a no-op.
 _check_tag_order(::Type, what::AbstractString = "load") = nothing
 
+# The factorization that `A \ F` takes for a sparse `A` (SparseArrays' `\`): a Hermitian
+# `A` that is not triangular and whose element type CHOLMOD takes is tried by Cholesky and,
+# when that fails, factored by LU, so a singular `A` throws `SingularException` and an
+# indefinite one solves. `factorize` would try LDLᵀ before LU, which fails on a zero pivot
+# where `\` does not. Every other `A` takes `factorize`, which agrees with `\` there.
+const _CholmodEltype = Union{Float64, Float32, Float16, Complex{Float64}, Complex{Float32}, Complex{Float16}}
+
+function _backslash_factorize(A::SparseMatrixCSC)
+    m, n = size(A)
+    if m == n && eltype(A) <: _CholmodEltype && !istril(A) && !istriu(A) && ishermitian(A)
+        F = cholesky(Hermitian(A); check = false)
+        return issuccess(F) ? F : lu(A)
+    end
+    return factorize(A)
+end
+
 # The factorization that the `Float64` solve of `A` takes with the same keywords, route for
 # route: `:default` takes Accelerate on macOS for a symmetric `A` (the test of the routing
-# above, with `S`, the element type of the load, in place of `F`'s) and `factorize`, the
-# structure-aware factorization that `A \ F` uses, otherwise. `BrambleForwardDiffExt` factors
-# the values of a `Dual` matrix here once, and solves each partial against the result.
+# above, with `S`, the element type of the load, in place of `F`'s) and the factorization
+# of `A \ F` (`_backslash_factorize`) otherwise. `BrambleForwardDiffExt` factors the values
+# of a `Dual` matrix here once, and solves each partial against the result.
 function _primal_factorize(A::SparseMatrixCSC, ::Type{S}, solver::Symbol, sym, kwargs) where {S}
     if solver === :default
         _reject_unknown_kwargs(:pde_solve, "solver = :default", kwargs, (:kind,))
-        # An empty system goes to `factorize`, as in `_solve_promoted`.
+        # An empty system goes to `_backslash_factorize`, as in `_solve_promoted`.
         if Sys.isapple() && _ext_loaded(:BrambleAppleAccelerateExt) && size(A, 1) > 0 &&
            _default_accelerate_eltypes(eltype(A), float(promote_type(eltype(A), S))) &&
            _default_wants_accelerate(A, sym)
             return accelerate_factorize(A; sym = sym, kwargs...)
         end
-        return factorize(A)
+        return _backslash_factorize(A)
     elseif solver === :accelerate
         return accelerate_factorize(A; sym = sym, kwargs...)
     elseif solver === :mumps
