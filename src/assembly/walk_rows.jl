@@ -166,12 +166,13 @@ end
 @inline _walk_stamp(stamp::UInt64, ::Nothing) = stamp
 @inline _walk_stamp(stamp::UInt64, w::_WalkRows) = hash(w.salt, stamp)
 
-# `f(piece)` for each piece of `region` (`CartesianIndices` of `UnitRange{Int}`s) in `g`:
+# `f(piece)` for each piece of `region` (`CartesianIndices` of `UnitRange{Int}`s) in `g`,
 # the ranges of each line along axis 1 cut to `region`, in the region's own order.
 # The tail of the region is walked as one loop over its linear index, in the same
-# column-major order: in 3D the nested loop's inner trip count changes with each slab,
-# and Enzyme's reverse of that nest fails LLVM verification ("Instruction does not
-# dominate all uses!", gpena/Bramble.jl#1177).
+# column-major order, because in 3D the nested loop's inner trip count changes with each
+# slab, and Enzyme's reverse of that nest fails LLVM verification ("Instruction does not
+# dominate all uses!"). The failure comes and goes between builds.
+# #1177 upstream: not filed, draft in docs/notes/internals/ad_reductions/1281_upstream.md
 @inline function _each_piece(f::F, region::CartesianIndices, g::_GridLines) where {F}
     r1 = first(region.indices)
     tail = CartesianIndices(Base.tail(region.indices))
@@ -186,23 +187,11 @@ end
     return nothing
 end
 
-# `_each_piece` with `visit(sink, term, wsp, …, piece, …)` for `f`, its arguments passed
-# and not captured: a `do` block holding the walk space by value is an aggregate of ~750
-# bytes for a ghost space, whose pieces past Enzyme's 512-byte type offset it cannot type
-# ("Cannot deduce type of copy", `CpuSerial`, gpena/Bramble.jl#1152). Its tail loop is
-# `_each_piece`'s, one loop over the linear index, for the same reason (#1177).
+# `_each_piece` with `visit(sink, term, wsp, …, piece, …)` for `f`.
 @inline function _visit_pieces!(visit::V, sink, term, wsp, mesh_markers, lin_indices,
         region::CartesianIndices, g::_GridLines, row_offset::Int, col_offset::Int) where {V}
-    r1 = first(region.indices)
-    tail = CartesianIndices(Base.tail(region.indices))
-    for k in 1:length(tail)
-        J = @inbounds tail[k]
-        l = @inbounds g.lines[J]
-        for s in @inbounds(g.ptr[l]:(g.ptr[l + 1] - 1))
-            r = max(first(r1), @inbounds g.lo[s]):min(last(r1), @inbounds g.hi[s])
-            isempty(r) || visit(sink, term, wsp, mesh_markers, lin_indices,
-                CartesianIndices((r, map(j -> j:j, Tuple(J))...)), row_offset, col_offset)
-        end
+    _each_piece(region, g) do piece
+        visit(sink, term, wsp, mesh_markers, lin_indices, piece, row_offset, col_offset)
     end
     return nothing
 end

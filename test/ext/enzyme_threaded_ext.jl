@@ -1,16 +1,20 @@
 module ExtEnzymeThreadedExtTests
 
-# BrambleEnzymeExt's rules for the `CpuThreaded` engine entries (gpena/Bramble.jl#369).
+# Enzyme on the `CpuThreaded` engine entries (gpena/Bramble.jl#369).
 # Enzyme is not in test/Project.toml: load it first, through a temporary environment
 # (test/ext/enzyme_policy_cases.jl says how), with at least 2 threads. Without it the file
 # runs nothing.
 #
-# Every derivative is checked against ForwardDiff, on seeded non-uniform spacings, and the
-# entry's rule must have run: Enzyme cannot differentiate the entries' `Threads.@threads`
-# loops itself (with the rules deleted, Enzyme 0.13.220 aborts in LLVM verification), so a
-# route around the rule would abort. The small cases run here, against
-# ForwardDiff through the `CpuSerial` path; the cases of test/ext/enzyme_policy_cases.jl run
-# in child processes (`run_isolated`), against ForwardDiff under `CpuThreaded`.
+# Every derivative is checked against ForwardDiff, on seeded non-uniform spacings. Enzyme
+# 0.13.221 differentiates the `Threads.@threads :static` loops of `_run_bands!` and
+# `_static_partials!` itself (docs/notes/internals/ad_reductions/1281_threaded_rules.md),
+# so those cases are judged on the gradient alone. The other entries keep a `CpuThreaded`
+# rule (`_static_bands!`, `_mf_run_bands!`, `_static_for!`, `_static_scatter_for!`, the
+# colour runners, `_kron_fused!`): without one a batch reverse or a closure capture aborts
+# Enzyme's LLVM verification, and the cases that reach them must have entered it. The small
+# cases run here, against ForwardDiff through the `CpuSerial` path; the cases of
+# test/ext/enzyme_policy_cases.jl run in child processes (`run_isolated`), against
+# ForwardDiff under `CpuThreaded`.
 
 using Test
 using Bramble
@@ -164,11 +168,8 @@ end
             for D in 1:2
                 data = _engine_data(D)
                 for (dir, kind) in STENCILS
-                    n, m = _entries(:_run_bands_fixed), _entries(:_run_bands!)
                     case = (q, pol) -> _engine_case(q, pol, dir, kind, Val(D), data)
                     @test all(<=(TOL), _gradients(case, p))
-                    @test _entries(:_run_bands_fixed) > n
-                    @test _entries(:_run_bands!) == m
                 end
             end
         end
@@ -182,10 +183,7 @@ end
                 f = (y, pol) -> _points_case(y, pol, dir, Val(D), data)
                 grad(pol) = Enzyme.gradient(set_runtime_activity(Enzyme.Reverse),
                     Const(y -> f(y, pol)), x)[1]
-                n, m = _entries(:_run_bands_fixed), _entries(:_run_bands!)
                 got = grad(CpuThreaded())
-                @test _entries(:_run_bands_fixed) > n
-                @test _entries(:_run_bands!) > m
                 ref = grad(CpuSerial())
                 @test _relerr(got, ref) <= TOL
                 @test _relerr(ref, ForwardDiff.gradient(y -> f(y, CpuSerial()), x)) <= TOL
@@ -198,10 +196,7 @@ end
                 grad(W) = Enzyme.gradient(set_runtime_activity(Enzyme.Reverse),
                     Const(q -> _divergence_case(q, W, op)), p)[1]
                 Ws = _divergence_space(CpuSerial())
-                n, m = _entries(:_run_bands_fixed), _entries(:_run_bands!)
                 got = grad(_divergence_space(CpuThreaded()))
-                @test _entries(:_run_bands_fixed) == n
-                @test _entries(:_run_bands!) > m
                 ref = grad(Ws)
                 @test _relerr(got, ref) <= TOL
                 fd = ForwardDiff.gradient(q -> _divergence_case(q, Ws, op), p)
@@ -211,19 +206,15 @@ end
 
         @testset "Band: input overwritten after the call" begin
             data = _engine_data(1)
-            n = _entries(:_run_bands_fixed)
             case = (q, pol) -> _overwritten_case(q, pol, data)
             @test all(<=(TOL), _gradients(case, [0.3, -0.6]))
-            @test _entries(:_run_bands_fixed) > n
         end
 
         @testset "Views changed between calls" begin
             data = _view_data()
             for (hk, xk) in _VIEW_KINDS
-                n = _entries(:_run_bands_fixed)
                 case = (q, pol) -> _view_case(q, pol, hk, xk, data)
                 @test all(<=(TOL), _gradients(case, [0.3, -0.2, 0.7]))
-                @test _entries(:_run_bands_fixed) > n
             end
         end
 

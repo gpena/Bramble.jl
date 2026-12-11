@@ -211,16 +211,18 @@ Polyester; `BramblePolyesterExt` defines the one that runs.
 end
 
 # `_sweep_for!` hands `_batch_for!` its kernel behind a `Ref`. An Enzyme rule cannot take a
-# by-value closure that mixes arrays with plain numbers (`i -> a * p[i]`, `a::Float64`): the
-# call fails Enzyme's calling convention before the rule runs, and a `Ref` passes it
-# (BrambleEnzymePolyesterExt). This method unwraps it for `BramblePolyesterExt`'s sweep. It
-# inlines, so a plain call builds no `Ref` and allocates nothing; Enzyme does not inline a
-# call that has a rule, so a differentiated call reaches the rule with the `Ref`.
+# by-value closure that mixes arrays with plain numbers (`i -> a * p[i]`, `a::Float64`). The
+# call fails Enzyme's calling convention before the rule runs (EnzymeAD/Enzyme.jl#3875), and
+# a `Ref` passes it (BrambleEnzymePolyesterExt). This method unwraps it for
+# `BramblePolyesterExt`'s sweep. It inlines, so a plain call builds no `Ref` and allocates
+# nothing; Enzyme does not inline a call that has a rule, so a differentiated call reaches
+# the rule with the `Ref`.
 # The `CpuPolyester` methods of `_sweep_for!` and `_sweep_scatter_for!` inline too, so the
 # `Ref` is built in their caller. Built inside a non-inlined method that took the closure by
 # value, a closure capturing a `Float32` beside an array stops Enzyme's compiler ("Illegal
 # replace ficticious phi"), or loses its derivative: `Rₕ!`'s kernel on a `Float32` space
 # got a zero reverse gradient through the scatter and `CartesianIndices` methods.
+# Float32 closure upstream: not filed, draft in docs/notes/internals/ad_reductions/1281_upstream.md
 @inline _batch_for!(v::AbstractArray, idxs, r::Base.RefValue) = _late(_batch_for!, v, idxs, r[])
 
 """

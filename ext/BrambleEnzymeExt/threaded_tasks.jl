@@ -11,7 +11,7 @@
     return nothing
 end
 
-# `_run_bands!(::CpuThreaded, f, args...)`'s band `b` of `n`.
+# `_run_bands!(::CpuThreadTeams, f, args...)`'s band `b` of `n`.
 @inline function _run_bands_task(n::Int, b::Int, policy, f::F, args::Vararg{Any, N}) where {F, N}
     f(args..., n, b)
     return nothing

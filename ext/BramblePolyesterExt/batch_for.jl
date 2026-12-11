@@ -7,7 +7,8 @@
 # An exception thrown inside a `@batch` task must not leave it. When the host's own chunk
 # throws, Polyester's `batch.jl` skips waiting on the worker tasks and ends the
 # `GC.@preserve` around their `PtrArray`s while they still run (a segfault in 8 of 12 runs of
-# a missing-pattern sweep), and never frees the threads it reserved. So each split hook's
+# a missing-pattern sweep), and never frees the threads it reserved
+# (JuliaSIMD/Polyester.jl#31). So each split hook's
 # task body catches, records the failure in an isbits `|` reduction (a scalar Polyester
 # keeps in its task buffers, so success allocates nothing, where a flag array would be one
 # allocation per call), and once `@batch` has joined every task the host reruns the same

@@ -475,11 +475,11 @@ end
 @inline _unit(m::_MFUnits, ::Nothing, term, sp, ro::Int, co::Int) = (
     _mf_visit!(m.policy, m.s, term, sp, ro, co); nothing)
 @inline function _pair_unit(
-        m::_MFUnits{P, <:ActionSink}, ::Nothing, s1, s2, p1, p2, sp, ro::Int, co::Int,
+        m::_MFUnits{P, <:ActionSink}, ::Nothing, t1, t2, p1, p2, sp, ro::Int, co::Int,
         dr::Int, dc::Int, half::Int
 ) where {P}
     s = m.s
-    sink = _pair_action_sink(s, s.α * s1, s.α * s2, dr, dc, half)
+    sink = _pair_action_sink(s, s.α * _term_scale(t1), s.α * _term_scale(t2), dr, dc, half)
     _mf_visit_pair!(m.policy, sink, p1, p2, sp, ro, co)
     return nothing
 end

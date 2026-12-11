@@ -1,26 +1,35 @@
 # threaded.jl: Enzyme rules for the `CpuThreaded` engine entries (gpena/Bramble.jl#369).
 #
-# Enzyme cannot differentiate these entries' `Threads.@threads` loops (an LLVM verifier
-# abort; docs/notes/internals/enzyme_threaded.md). Each `CpuThreaded` engine entry, the
-# function whose only work is that loop (`_static_bands!`, `_static_for!`,
-# `_static_scatter_for!`, `_static_partials!`, the three bilinear and linear colour
-# runners, `_kron_fused!`, and the `Threads.@spawn` runners `_mf_run_bands!` and
-# `_spawn_bands!`), gets rules here whose own derivative loops run under
-# `Threads.@threads :static`. No derivative loop calls a `_serial_*` engine or
+# Enzyme 0.13.221 differentiates the loops of two `CpuThreaded` entries itself,
+# `_run_bands!` and `_static_partials!`, which have no `CpuThreaded` rule here
+# (docs/notes/internals/ad_reductions/1281_threaded_rules.md). On the others' loops it fails
+# in some mode: an LLVM verifier abort for the closure captures of `_static_for!` and
+# `_static_scatter_for!` and for a batch reverse through the colour runners
+# (docs/notes/internals/enzyme_threaded.md), and for the reverse of `_kron_fused!` an
+# `UndefVarError` in the closure route's `_active_sum`. Each of those entries, the function
+# whose only work is that loop (`_static_bands!`, `_static_for!`, `_static_scatter_for!`,
+# the three bilinear and linear colour runners, `_kron_fused!`, and the `Threads.@spawn`
+# runners `_mf_run_bands!` and `_spawn_bands!`), gets rules here whose own derivative loops
+# run under `Threads.@threads :static`. No derivative loop calls a `_serial_*` engine or
 # `_static_or_serial`; a rule's primal is the entry's own call.
+# Upstream: the `Threads.@spawn` runners' abort has a draft in
+# docs/notes/internals/ad_reductions/1281_upstream.md; the loops' aborts have no issue and no
+# draft yet.
 #
 # This file holds the runner types, the helpers every route shares and the fixed kernels'
 # rules. The closure route's tasks and shadow copies are in threaded_tasks.jl, its forward
 # and reverse driver in threaded_driver.jl, and the rules of every runner in
 # threaded_rules.jl, included after this file in that order.
 #
-# `CpuThreadTeams` (gpena/Bramble.jl#1293) shares these rules. Each `_team_*` runner takes its
+# `CpuThreadTeams` (gpena/Bramble.jl#1293) shares these rules, and has the ones for
+# `_run_bands!` and `_static_partials!` of its own. Each `_team_*` runner takes its
 # `_static_*` namesake's arguments, and the `Annotation{CpuThreaded}` rules take either
 # policy, so a team method is `CpuThreaded`'s task under one rule. The derivative loops run
 # on the team (`_each_task`, through Bramble's `_team_chunks!` hook) when the primal did.
 #
 # `_threaded_bands_ref!`, the band runner's caller around `_static_or_serial`, gets the
-# runner's rules too, so Enzyme never compiles that `try` around the sweep's point (#1179).
+# runner's rules too, so Enzyme never compiles that `try` around the sweep's point.
+# #1179 upstream: not filed, no draft yet in docs/notes/internals/ad_reductions/1281_upstream.md
 #
 # Two routes, as `BrambleEnzymePolyesterExt` takes them for its `@batch` hooks:
 #
@@ -77,8 +86,7 @@ const _StaticBands = Union{typeof(Bramble._static_bands!), typeof(Bramble._team_
 const _StaticFor = Union{typeof(Bramble._static_for!), typeof(Bramble._team_for!)}
 const _StaticScatter = Union{typeof(Bramble._static_scatter_for!),
     typeof(Bramble._team_scatter_for!)}
-const _StaticPartials = Union{typeof(Bramble._static_partials!),
-    typeof(Bramble._team_partials!)}
+const _StaticPartials = typeof(Bramble._team_partials!)
 const _StaticBandColour = Union{typeof(Bramble._static_band_colour!),
     typeof(Bramble._team_band_colour!)}
 const _StaticColour = Union{typeof(Bramble._static_colour!), typeof(Bramble._team_colour!)}

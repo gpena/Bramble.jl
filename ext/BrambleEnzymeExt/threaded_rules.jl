@@ -30,19 +30,17 @@ function EnzymeRules.reverse(config::RevConfig, func::Const{<:_StaticBands}, ::T
     end
 end
 
-# `_run_bands!(::CpuThreaded, f, out, args...)`, the difference, average, accumulating,
-# shift, ghost and multigrid band engines: a rule above `_static_or_serial`, so Enzyme never
-# compiles that function's `try`/`catch` around these arguments (the ghost operators'
-# `Active` `_FacetFix` tuples there fail LLVM's verifier, "PHI nodes not grouped at top of
-# basic block"). One band per thread, `out` the written array: a fixed kernel takes the
-# fixed route (`_fixed_route`), every other `f` the closure route, as `_static_bands!`
-# does. An accumulating difference band, `_difference_band!` with a writer, is not fixed.
+# `_run_bands!(::CpuThreadTeams, f, out, args...)`, the difference, average, accumulating,
+# shift, ghost and multigrid band engines, ruled above the team's `_team_bands!`. One band
+# per thread, `out` the written array: a fixed kernel takes the fixed route
+# (`_fixed_route`), every other `f` the closure route, as `_static_bands!` does. An
+# accumulating difference band, `_difference_band!` with a writer, is not fixed.
 const _RunBands = typeof(Bramble._run_bands!)
 const _RUN = Val(:run)
 
 function EnzymeRules.forward(config::FwdConfig, func::Const{_RunBands}, ::Type{RT},
-        policy::Annotation{<:_Threaded}, f::Annotation, args::Vararg{Annotation, N}) where {
-        RT, N}
+        policy::Annotation{CpuThreadTeams}, f::Annotation,
+        args::Vararg{Annotation, N}) where {RT, N}
     @with _ON_TEAM => _on_team(policy.val) begin
         ins = (policy, f, args...)
         if _fixed_route(f, args)
@@ -59,7 +57,7 @@ function EnzymeRules.forward(config::FwdConfig, func::Const{_RunBands}, ::Type{R
 end
 
 function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_RunBands},
-        ::Type{RT}, policy::Annotation{<:_Threaded}, f::Annotation,
+        ::Type{RT}, policy::Annotation{CpuThreadTeams}, f::Annotation,
         args::Vararg{Annotation, N}) where {RT, N}
     ins = (policy, f, args...)
     if _fixed_route(f, args)
@@ -73,8 +71,8 @@ function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_RunBands},
 end
 
 function EnzymeRules.reverse(config::RevConfig, func::Const{_RunBands}, ::Type{RT}, tape,
-        policy::Annotation{<:_Threaded}, f::Annotation, args::Vararg{Annotation, N}) where {
-        RT, N}
+        policy::Annotation{CpuThreadTeams}, f::Annotation,
+        args::Vararg{Annotation, N}) where {RT, N}
     @with _ON_TEAM => _on_team(policy.val) begin
         if _fixed_route(f, args)
             _fixed_reverse(config, f, Threads.nthreads(), args, tape)
@@ -147,7 +145,7 @@ function EnzymeRules.reverse(config::RevConfig, func::Const{typeof(Bramble._part
     return (nothing,)
 end
 
-# `_static_partials!(partials, n, band, args...)`: `partials[k] = band(args..., k)`, one `k`
+# `_team_partials!(partials, n, band, args...)`: `partials[k] = band(args..., k)`, one `k`
 # per task.
 const _PARTIALS = Val(:partials)
 
@@ -180,11 +178,12 @@ function EnzymeRules.reverse(config::RevConfig, func::Const{<:_StaticPartials}, 
     end
 end
 
-# The bilinear and linear sweeps' runners: `point` holds the written storage and the term,
+# The bilinear and linear sweeps' runners. `point` holds the written storage and the term,
 # and arrives behind a `Ref` (`_threaded_bands!`, src/assembly/bilinear_sweep.jl).
 # `_threaded_bands_ref!` is the band runner's caller, ruled as the runner is, so Enzyme
-# never compiles `_static_or_serial`'s `try` around the point: a facet weight's `Bool`
-# mask spilled there with its padding stopped it with `EnzymeNoTypeError` (#1179).
+# never compiles `_static_or_serial`'s `try` around the point. A facet weight's `Bool`
+# mask spilled there with its padding stopped it with `EnzymeNoTypeError`.
+# #1179 upstream: not filed, no draft yet in docs/notes/internals/ad_reductions/1281_upstream.md
 const _POINT = Val(:point)
 
 for (F, task, ntasks) in (

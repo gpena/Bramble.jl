@@ -5,8 +5,9 @@ using Bramble: Bramble, pde_solve, CpuThreaded, CpuThreadTeams, KroneckerLinearO
                _band_range, _difference_band_adjoint!, _difference_spacing_adjoint!,
                _difference_band_spacing_tangent!
 import Bramble: _forward_result, _shadow, _lanes
-using Bramble: _graph_copy, _accumulate!, _has_float, _zero_bits, _slab, _slab_block,
-               _zero_lane!, _spacing_target, _copy_spacing, _entered!, _rule_entries
+using Bramble: _graph_copy, _accumulate!, _add, _has_float, _zero_bits, _slab,
+               _slab_block, _zero_lane!, _spacing_target, _copy_spacing, _entered!,
+               _rule_entries
 using Enzyme: Enzyme, Const, Annotation, Active, Duplicated, DuplicatedNoNeed,
               BatchDuplicated, BatchDuplicatedNoNeed, MixedDuplicated, BatchMixedDuplicated
 using Enzyme.EnzymeRules: EnzymeRules, RevConfig, FwdConfig, AugmentedReturn
@@ -197,7 +198,8 @@ end
 # built inside the differentiated function keeps its geometry derivatives. Without this
 # rule, an assembly into a constant buffer is an inactive call whose nofree copies reach
 # the marker warning's `@warn`, whose logger lookup calls `strcmp`, which Enzyme cannot
-# copy (#1127).
+# copy.
+# #1127 upstream: not filed, draft in docs/notes/internals/ad_reductions/1281_upstream.md
 EnzymeRules.inactive(::typeof(Bramble._refresh!), args...) = nothing
 
 # A mesh `copy` deep-copies its markers, which are `BitVector`s and carry no derivative.
@@ -207,7 +209,7 @@ EnzymeRules.inactive(::typeof(Bramble._refresh!), args...) = nothing
 # inactive: the points `copy` takes keep their derivatives.
 EnzymeRules.inactive(::typeof(Bramble._copy_markers), args...) = nothing
 
-# The `CpuThreaded` engine entries' rules, which `CpuThreadTeams`'s runners share.
+# The rules of the `CpuThreaded` entries that need one and of `CpuThreadTeams`'s runners.
 include("BrambleEnzymeExt/threaded.jl")
 include("BrambleEnzymeExt/threaded_tasks.jl")
 include("BrambleEnzymeExt/threaded_driver.jl")

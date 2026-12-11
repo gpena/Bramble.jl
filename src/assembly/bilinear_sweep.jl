@@ -104,8 +104,10 @@ end
 # `_static_or_serial` behind a `Ref` on both sides (`_threaded_bands_ref!` before its
 # `try`, `_static_band_colour_ref!` after), each unwrapped inline so a plain call allocates
 # nothing. `BrambleEnzymeExt` rules both: Enzyme's calling convention refuses a by-value
-# point mixing arrays with plain values, and compiling the `try` puts the point in a
-# volatile slot whose `Bool` padding Enzyme cannot type (gpena/Bramble.jl#1179).
+# point mixing arrays with plain values (EnzymeAD/Enzyme.jl#3875), and compiling the `try`
+# puts the point in a volatile slot whose `Bool` padding Enzyme cannot type. Reverse and
+# forward differentiate without the rules, but a batch reverse aborts in LLVM verification.
+# #1179 upstream: not filed, no draft yet in docs/notes/internals/ad_reductions/1281_upstream.md
 @inline _threaded_bands!(point::P, ax, bidx, nbands::Int, rest) where {P} = _threaded_bands_ref!(
     Ref(point), ax, bidx, nbands, rest)
 @inline _threaded_bands_ref!(r::Base.RefValue, ax, bidx, nbands::Int, rest) = _static_or_serial(

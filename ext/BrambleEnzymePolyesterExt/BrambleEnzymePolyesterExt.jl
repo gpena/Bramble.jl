@@ -1,8 +1,8 @@
 # ext/BrambleEnzymePolyesterExt/BrambleEnzymePolyesterExt.jl: Enzyme rules for the
 # `CpuPolyester` hooks (gpena/Bramble.jl#369).
 #
-# Enzyme cannot differentiate a `Polyester.@batch` loop: every `_batch_*` hook that
-# `BramblePolyesterExt` fills throws `IllegalTypeAnalysisException` in every mode
+# Enzyme cannot differentiate a `Polyester.@batch` loop (EnzymeAD/Enzyme.jl#392): every
+# `_batch_*` hook that `BramblePolyesterExt` fills throws `IllegalTypeAnalysisException` in every mode
 # (docs/notes/internals/enzyme_policies.md). This extension gives the hooks `EnzymeRules`
 # rules whose derivative loops run under `@batch` themselves. No rule falls back to the
 # serial engine or to a `CpuSerial` path.

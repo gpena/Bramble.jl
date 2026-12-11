@@ -342,8 +342,7 @@ end
 end
 
 # One piece of the whole-grid walk (`front` by `r`), cut to the last-axis range `cut`, and
-# to the line pieces of the walk's points `pts` (`_GridLines`) unless it is `nothing`. The
-# pieces' arguments are passed, not captured (`_visit_pieces!`).
+# to the line pieces of the walk's points `pts` (`_GridLines`) unless it is `nothing`.
 @inline function _mf_piece!(
         sink, term, sp, mesh_markers, lin_indices, front, r, cut, ro, co, unguarded::Bool,
         pts
@@ -496,7 +495,7 @@ end
 # The sink, the plan with its walk, and the form's walked parts (its spaces and AST) each
 # cross behind a `Ref`: an Enzyme rule cannot take a by-value struct that mixes arrays with
 # plain values (the sink, the plan), which fails Enzyme's calling convention before the rule
-# runs (BrambleEnzymePolyesterExt). The form's parts cross on their own so that a rule reads
+# runs (EnzymeAD/Enzyme.jl#3875, BrambleEnzymePolyesterExt). The form's parts cross on their own so that a rule reads
 # the coefficients through the form's derivative, and never copies the whole form (its
 # assembly cache). The `Ref` method below unwraps them and inlines, so a plain call
 # allocates nothing.
@@ -525,7 +524,7 @@ end
 
 # The sink, the plan with its walk, and the form's walked parts (its spaces and AST) each
 # reach the `CpuThreaded` method behind a `Ref`, as `_batch_mf_bands!`'s do above: an Enzyme
-# rule cannot take the sink or the plan by value (Enzyme's calling convention), and
+# rule cannot take the sink or the plan by value (EnzymeAD/Enzyme.jl#3875), and
 # `BrambleEnzymeExt`'s rule reads the coefficients through the form's parts, the plan's
 # build being inactive. The bands take the form from the parts' `Ref`, never from the plan,
 # which holds only the form's identity (`_MFFusedPlan`), so the method that makes the `Ref`s

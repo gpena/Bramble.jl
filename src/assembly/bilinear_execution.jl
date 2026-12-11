@@ -267,9 +267,7 @@ _all_test_interp(op) = _has_test_interp(op)
 #   `_fuses_pairs(f)`      whether a transposed pair is one unit (`true` unless overridden):
 #                          unfused, its two terms are walked in turn, in that order;
 #   `_unit(f, acc, term, sp, ro, co)` and
-#   `_pair_unit(f, acc, s1, s2, p1, p2, sp, ro, co, dr, dc, half)`, each returning `acc`.
-# `s1`/`s2` are the terms' scales (`_term_scale`), taken before any closure so none
-# captures a term itself (an `OperatorScale` may hold a `Ref` or an active scalar, #1152).
+#   `_pair_unit(f, acc, t1, t2, p1, p2, sp, ro, co, dr, dc, half)`, each returning `acc`.
 # `half` is `0`, `1` or `2` as `_PairReplaySink` reads it, and `dr`/`dc` move an entry from
 # the first term's block to the second's.
 @inline _fuses_pairs(_) = true
@@ -313,8 +311,7 @@ end
     _fuses_pairs(f) ||
         return _fold_summands(f, _fold_summands(f, acc, t1, sp, sp), t2, sp, sp)
     return _pair_unit(
-        f, acc, _term_scale(t1), _term_scale(t2), _bare_product(t1), _bare_product(t2), sp,
-        0, 0, 0, 0, 0)
+        f, acc, t1, t2, _bare_product(t1), _bare_product(t2), sp, 0, 0, 0, 0, 0)
 end
 
 @noinline function _fold_blocks(
@@ -364,8 +361,6 @@ end
         test_leaves)
     p1 = _bare_product(t1)
     p2 = _bare_product(t2)
-    s1 = _term_scale(t1)
-    s2 = _term_scale(t2)
     b1 = _component_blocks(
         trial_component_or_nothing(p1), test_component_or_nothing(p1), trial_leaves,
         test_leaves
@@ -384,10 +379,10 @@ end
             ro, co = blk.row_offset, blk.col_offset
             # The identity test on the leaves themselves; `_block_leaf` only after it.
             sp === blk2.test_leaf && return _pair_unit(
-                f, a, s1, s2, bound, p2, _block_leaf(f, sp), ro, co, dr, dc, 0)
-            a = _pair_unit(f, a, s1, s2, bound, p2, _block_leaf(f, sp), ro, co, dr, dc, 1)
+                f, a, t1, t2, bound, p2, _block_leaf(f, sp), ro, co, dr, dc, 0)
+            a = _pair_unit(f, a, t1, t2, bound, p2, _block_leaf(f, sp), ro, co, dr, dc, 1)
             return _pair_unit(
-                f, a, s1, s2, bound, p2, _block_leaf(f, blk2.test_leaf), ro, co, dr, dc, 2)
+                f, a, t1, t2, bound, p2, _block_leaf(f, blk2.test_leaf), ro, co, dr, dc, 2)
         end
         _block_run(b1) && _block_run(b2) || return _foldl_block_pairs(unit, acc, b1, b2)
         for (blk, blk2) in zip(b1, b2)
@@ -409,7 +404,7 @@ end
 @inline _block_leaf(::_RecordUnits, s) = s
 @inline _unit(r::_RecordUnits, ::Nothing, term, sp, ro::Int, co::Int) = (
     r.f(term, sp, ro, co, 0, 0, -1); nothing)
-@inline _pair_unit(r::_RecordUnits, ::Nothing, _s1, _s2, p1, _p2, sp, ro::Int, co::Int,
+@inline _pair_unit(r::_RecordUnits, ::Nothing, _t1, _t2, p1, _p2, sp, ro::Int, co::Int,
     dr::Int, dc::Int, half::Int) = (r.f(p1, sp, ro, co, dr, dc, half); nothing)
 
 # The replay's units: `next`, the segment index the next unit consumes, is the fold's `acc`.
@@ -433,12 +428,13 @@ end
     return n
 end
 @inline function _pair_unit(
-        r::_ReplayUnits, n::Int, s1, s2, p1, p2, sp, ro::Int, co::Int, _dr::Int, _dc::Int,
+        r::_ReplayUnits, n::Int, t1, t2, p1, p2, sp, ro::Int, co::Int, _dr::Int, _dc::Int,
         half::Int
 )
     n += 1
     _replay_pair_unit!(
-        r.mode, r.A, p1, p2, sp, ro, co, r.segments[n], r.α * s1, r.α * s2, half
+        r.mode, r.A, p1, p2, sp, ro, co, r.segments[n], r.α * _term_scale(t1),
+        r.α * _term_scale(t2), half
     )
     return n
 end

@@ -696,10 +696,9 @@ Base.@nospecializeinfer @inline _walk_space(sp, @nospecialize(T::Type)) = _walk_
 # one for the boundary shell: one method instance per (sink, term) where
 # `visit_bilinear_stencil` above, calling it, compiled two. The recording walks through it
 # too (`_coord_walk!`). A cut leaf (`_RowRestricted`) walks the same regions, each cut into
-# the walk's pieces by `_visit_pieces!`, which passes its arguments and captures none
-# (#1152, #1177). A whole leaf's region goes to its visit in one call, written out at each
-# site, since a helper would add one method instance per (sink, term) to the first
-# `assemble`.
+# the walk's pieces by `_visit_pieces!`. A whole leaf's region goes to its visit in one
+# call, written out at each site, since a helper would add one method instance per (sink,
+# term) to the first `assemble`.
 # This one body replaced four copies (plain and cut, replay and recording; #1042). Results
 # stayed bitwise. The merge costs 23 instances at the first `assemble` of 3D elasticity
 # (2753 to 2776, bound 2800 in test/form/compile_assembly.jl); a separate region-walk
