@@ -847,11 +847,10 @@ Instruction does not dominate all uses!
 ```
 
 The verifier message names the function `diffejulia__replay_segment`. The load carries
-`!invariant.group`, which is the family of Enzyme.jl #4153 and #4074 (open: a post-AD GVN
-that takes an `invariant.group` load across functions or breaks the module). #3568 is
-closed and is a loop-unrolling segfault, not a verifier failure. #3574 (open) prints the
-same "Instruction does not dominate all uses!" message, in a forward-over-reverse Hessian on
-Julia 1.10. This may be a duplicate of one of those, and with no reproduction it is
+`!invariant.group`, which is the family of Enzyme.jl #4153 and #4074 (both open, about
+GVN and `invariant.group`). #3568 is closed and is a loop-unrolling segfault on
+`invariant.group` cache loads, not a verifier failure. #3574 (open) prints the same
+"Instruction does not dominate all uses!" message, in a forward-over-reverse Hessian. This may be a duplicate of one of those, and with no reproduction it is
 probably not worth posting.
 
 Reruns here (S9.3), the same patch on a copy of the S9.1 tree at `f5afe98c`, the same flags,
