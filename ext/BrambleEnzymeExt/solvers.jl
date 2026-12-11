@@ -26,16 +26,12 @@ function _rank_one_check(K::Annotation)
     return nothing
 end
 
-# Under runtime activity a field Enzyme proves constant gets its own array as its shadow, so a
-# shadow that is the primal is a zero tangent, not a direction.
-_rank_one_tangent(x, ẋ) = ẋ === x ? nothing : ẋ
-
 # `K̇ u` for one lane's shadow `K̇` of `K = A + σ wₛ wₜᵀ`:
 # `Ȧ u + σ̇ wₛ (wₜᵀu) + σ ẇₛ (wₜᵀu) + σ wₛ (ẇₜᵀu)`.
 function _rank_one_apply(K, K̇, u)
-    Ȧ = _rank_one_tangent(K.A, K̇.A)
-    ẇₛ = _rank_one_tangent(K.ws, K̇.ws)
-    ẇₜ = _rank_one_tangent(K.wt, K̇.wt)
+    Ȧ = _shadow_value(K.A, K̇.A)
+    ẇₛ = _shadow_value(K.ws, K̇.ws)
+    ẇₜ = _shadow_value(K.wt, K̇.wt)
     tu = transpose(K.wt) * u
     r = zero(u)
     r .+= (K̇.σ * tu) .* K.ws
@@ -64,16 +60,11 @@ function EnzymeRules.forward(
     RT <: Const && return EnzymeRules.needs_primal(config) ? u : nothing
     W = EnzymeRules.width(config)
     shadows = ntuple(Val(W)) do i
-        K̇ = _rank_one_tangent(K.val, _lane(K, i))
+        K̇ = _shadow(K, i)
         rhs = _rank_one_rhs(K.val, K̇, _lane(F, i), u)
         return pde_solve(K.val, rhs; kwargs...)
     end
-    needs_primal = EnzymeRules.needs_primal(config)
-    needs_shadow = EnzymeRules.needs_shadow(config)
-    needs_shadow || return needs_primal ? u : nothing
-    shadow = W == 1 ? only(shadows) : shadows
-    return needs_primal ?
-           (W == 1 ? Duplicated(u, shadow) : BatchDuplicated(u, shadow)) : shadow
+    return _forward_result(config, RT, u, W == 1 ? only(shadows) : shadows)
 end
 
 function EnzymeRules.augmented_primal(
@@ -105,7 +96,7 @@ end
 
 # `x += y` into a shadow that is not the primal itself. A real shadow takes the real part.
 function _accumulate_shadow!(x, ẋ, y)
-    ẋ === x || (ẋ .+= _entry_cotangent.(eltype(ẋ), y))
+    _shadow_value(x, ẋ) === nothing || (ẋ .+= _entry_cotangent.(eltype(ẋ), y))
     return nothing
 end
 
@@ -121,14 +112,14 @@ function EnzymeRules.reverse(
     Kₜ, u, ū = tape
     λ = Bramble._pde_solve_adjoint(Kₜ, ū; kwargs...)
 
-    if !(K isa Const) && K.dval !== K.val
+    if _has_shadow(K)
         K̄ = K.dval
         σ = Kₜ.σ
         # `K̄ = −λ uᴴ`: on `A`'s stored pattern entry by entry, and by the product rule on
         # `σ`, `wₛ` and `wₜ`, with `wₛᴴλ` and `conj(wₜᵀu)` the two scalars of the rank-one
         # term (#1249).
         # A real `K` with a complex `F` has real shadows, which get the real part (#1238).
-        if K̄.A !== K.val.A
+        if _shadow_value(K.val.A, K̄.A) !== nothing
             Āv = nonzeros(K̄.A)
             rows = rowvals(Kₜ.A)
             @inbounds for j in axes(Kₜ.A, 2), k in nzrange(Kₜ.A, j)
@@ -215,23 +206,13 @@ _adjoint_factor(::Bramble.MUMPSFactorization) = nothing
 
 _adjoint_solve(fact, ū) = _adjoint_factor(fact)' \ ū
 
-# Whether `x` carries a shadow that is not the primal itself (see `_rank_one_tangent`).
-_has_shadow(::Const) = false
-_has_shadow(x::Annotation) = x.dval !== x.val
+# Whether `x` carries a shadow that is not the primal itself (see `_shadow`).
+_has_shadow(x::Annotation) = _shadow(x, 1) !== nothing
 
-# Whether any lane's shadow of `A`, a matrix or a factorization, is not `A` itself.
-_active_shadow(::Const, _) = false
-_active_shadow(A::Annotation, W) = any(i -> _lane(A, i) !== A.val, 1:W)
-
-# What a forward rule returns, from the primal and the shadow it computed.
-# `RT`, the annotation Enzyme expects back, builds the pair: a value of a `Union` type must
-# come back as that `Union`'s annotation.
-function _forward_result(config::FwdConfig, ::Type{RT}, primal, shadow) where {RT}
-    needs_primal = EnzymeRules.needs_primal(config)
-    EnzymeRules.needs_shadow(config) || return needs_primal ? primal : nothing
-    needs_primal || return shadow
-    return RT(primal, shadow)
-end
+# Whether any lane's shadow of `A`, a matrix or a factorization, is not `A` itself. An
+# `Active` value is the derivative's own, so it counts.
+_active_shadow(::Active, _) = true
+_active_shadow(A::Annotation, W) = any(i -> _shadow(A, i) !== nothing, 1:W)
 
 # `fact \ Ḟ` for one lane, zero when the load has no tangent.
 _load_tangent(fact, ::Nothing, u) = zero(u)
@@ -249,7 +230,7 @@ function EnzymeRules.forward(
     RT <: Const && return EnzymeRules.needs_primal(config) ? u : nothing
     W = EnzymeRules.width(config)
     shadows = ntuple(Val(W)) do i
-        return _load_tangent(fact.val, _rank_one_tangent(F.val, _lane(F, i)), u)
+        return _load_tangent(fact.val, _shadow(F, i), u)
     end
     return _forward_result(config, RT, u, W == 1 ? only(shadows) : shadows)
 end
@@ -304,9 +285,9 @@ function EnzymeRules.forward(
     # The destination's tangents are written before any return: a `Const` return still
     # leaves the caller reading `ẋ`, which would otherwise hold whatever it held before.
     for i in 1:EnzymeRules.width(config)
-        ẋ = _rank_one_tangent(x.val, _lane(x, i))
+        ẋ = _shadow(x, i)
         ẋ === nothing && continue
-        Ḟ = _rank_one_tangent(F.val, _lane(F, i))
+        Ḟ = _shadow(F, i)
         copyto!(parent(ẋ), _load_tangent(fact.val, Ḟ, parent(ẋ)))
     end
     RT <: Const && return EnzymeRules.needs_primal(config) ? x.val : nothing
@@ -460,9 +441,6 @@ end
     )
 end
 
-# The route `fdm_solve` takes is the factorization's type, internal to `BrambleKroneckerExt`.
-_fdm_symmetric_route(f) = nameof(typeof(f)) !== :_SchurFactorization
-
 # Forward mode is width 1. `fdm_solve` infers a `Vector` of unknown element type (the
 # operator's `T` is not in the form's type), and Enzyme asserts in LLVM, aborting the process,
 # when it builds a batched forward call to a rule whose return type is not concrete. A wider
@@ -478,7 +456,7 @@ function EnzymeRules.forward(
     _active_shadow(a, 1) && _throw_active_operator(get(kwargs, :dirichlet, nothing))
     u = Bramble.fdm_solve(a.val, F.val; kwargs...)
     RT <: Const && return EnzymeRules.needs_primal(config) ? u : nothing
-    Ḟ = _rank_one_tangent(F.val, _lane(F, 1))
+    Ḟ = _shadow(F, 1)
     u̇ = Ḟ === nothing ? zero(u) : Bramble.fdm_solve(a.val, Ḟ; kwargs...)
     return _forward_result(config, RT, u, u̇)
 end
@@ -511,7 +489,7 @@ function EnzymeRules.augmented_primal(
 
     fact = Bramble.fdm_factorize(a.val; kwargs...)
     # The adjoint is the same solve only on the symmetric route.
-    _has_shadow(F) && !_fdm_symmetric_route(fact) &&
+    _has_shadow(F) && !Bramble._fdm_adjoint_symmetric(fact) &&
         _throw_schur_adjoint(get(kwargs, :dirichlet, nothing))
     u = Bramble.fdm_solve!(Vector{typeof(fact).parameters[1]}(undef, size(fact, 1)), fact,
         F.val)::Vector
@@ -614,7 +592,7 @@ _zero_shadow(_, ::Union{Symbol, AbstractString, Module, Type}, _) = true
 # user's `Real` wrapping a `Float64`, is read field by field.
 _zero_shadow(x, ẋ::Number, seen) = !_holds_floats(typeof(ẋ)) || _zero_fields(x, ẋ, seen)
 function _zero_shadow(x, ẋ::DenseArray, seen)
-    ẋ === x && return true
+    _shadow_value(x, ẋ) === nothing && return true
     _holds_floats(eltype(ẋ)) || return true
     (ẋ in seen || (push!(seen, ẋ); false)) && return true
     paired = x isa DenseArray && size(x) == size(ẋ)
@@ -626,7 +604,7 @@ function _zero_shadow(x, ẋ::DenseArray, seen)
 end
 _zero_shadow(x, ẋ, seen) = _zero_fields(x, ẋ, seen)
 function _zero_fields(x, ẋ::T, seen) where {T}
-    ismutable(ẋ) && ẋ === x && return true
+    ismutable(ẋ) && _shadow_value(x, ẋ) === nothing && return true
     ismutable(ẋ) && (ẋ in seen || (push!(seen, ẋ); false)) && return true
     paired = typeof(x) === T
     return all(1:fieldcount(T)) do i
@@ -668,19 +646,8 @@ end
 # differentiated in. A `tol` held in a variable would otherwise reach the rules as active.
 EnzymeRules.inactive_kwarg(::typeof(Bramble.gmg_solve), build, Ωₕ, b; kwargs...) = nothing
 
-# The preconditioner and the loop's arguments, with `gmg_solve`'s own keywords and checks.
-function _gmg_rule_setup(build, Ωₕ; levels = nothing, cycle::Symbol = :V, ν₁::Integer = 2,
-        ν₂::Integer = 2, smoother = Bramble.chebyshev_smoother, tol = nothing,
-        maxiters::Integer = 100)
-    (tol === nothing || (tol isa Real && tol > 0)) ||
-        throw(ArgumentError("gmg_solve needs tol > 0, got $tol"))
-    maxiters >= 1 || throw(ArgumentError("gmg_solve needs maxiters >= 1, got $maxiters"))
-    P = Bramble.gmg_preconditioner(build, Ωₕ; levels, cycle, ν₁, ν₂, smoother)
-    return P, (cycle, tol, Int(maxiters))
-end
-
 _gmg_rule_solve(P, b, (cycle, tol, maxiters)) = Bramble._gmg_solve_loop(P, b, cycle, tol,
-    maxiters)
+    Int(maxiters))
 
 _gmg_zero(u) = (z = similar(u); fill!(parent(z), zero(eltype(z))); z)
 
@@ -764,7 +731,7 @@ function EnzymeRules.forward(
 ) where {RT}
     W = EnzymeRules.width(config)
     _moving_shadow(Ωₕ, W) && _throw_active_gmg(:Ωₕ)
-    P, loop = _gmg_rule_setup(build.val, Ωₕ.val; kwargs...)
+    P, loop, _ = Bramble._gmg_setup(build.val, Ωₕ.val; kwargs...)
     if _moving_shadow(build, W)
         _gmg_build_check(P)
         _throw_forward_build_gmg()
@@ -772,7 +739,7 @@ function EnzymeRules.forward(
     u = _gmg_rule_solve(P, b.val, loop)
     RT <: Const && return EnzymeRules.needs_primal(config) ? u : nothing
     shadows = ntuple(Val(W)) do i
-        ḃ = _rank_one_tangent(b.val, _lane(b, i))
+        ḃ = _shadow(b, i)
         return ḃ === nothing ? _gmg_zero(u) : _gmg_rule_solve(P, ḃ, loop)
     end
     return _forward_result(config, RT, u, W == 1 ? only(shadows) : shadows)
@@ -796,7 +763,7 @@ function EnzymeRules.augmented_primal(
     EnzymeRules.width(config) == 1 || _throw_batched("gmg_solve", "reverse", EnzymeRules.width(config))
     Ωₕ isa Active && _throw_active_gmg(:Ωₕ)
     _active_shadow(Ωₕ, 1) && _throw_active_gmg(:Ωₕ)
-    P, loop = _gmg_rule_setup(build.val, Ωₕ.val; kwargs...)
+    P, loop, _ = Bramble._gmg_setup(build.val, Ωₕ.val; kwargs...)
     moves = _gmg_build_moves(build)
     moves && _gmg_build_check(P)
     probe = _has_shadow(b) || moves ? _gmg_hermitian_check(P, build.val, Ωₕ.val) : nothing

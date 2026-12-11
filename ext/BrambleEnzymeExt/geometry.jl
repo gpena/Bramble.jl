@@ -37,25 +37,19 @@ end
 # compares an immutable closure's bits and a seed equal to a captured float would pass as
 # data. A closure over the parameter vector, or over a float read from it, is refused. In
 # reverse mode `φ` is data if it is a `Const`, or a `Duplicated` whose shadow is the primal
-# (runtime activity's inactive data, as `_space_is_data` in relations.jl), a closure over
+# (runtime activity's inactive data, `_space_is_data` in relations.jl), a closure over
 # an array passed in `Const` among them. A closure over an array built inside the
 # differentiated function is refused: in reverse mode its shadow looks like the parameter's.
 # A closure over constant floats comes in `Const`.
-_levelset_is_data(::Const) = true
-_levelset_is_data(φ::Duplicated) = φ.dval === φ.val
-_levelset_is_data(::Annotation) = false
 
 # Whether a seed line carries a nonzero tangent in some lane: forward mode's sign that the
 # box depends on the parameter. A box built inside the differentiated function from
 # constants has a shadow of its own, all zeros.
-_has_tangent(::Const) = false
-function _has_tangent(x::Union{Duplicated, DuplicatedNoNeed})
-    return x.dval !== x.val && any(!iszero, x.dval)
+_has_tangent(::Const, _) = false
+function _has_tangent(x::Union{Duplicated, DuplicatedNoNeed, BatchDuplicated, BatchDuplicatedNoNeed}, W)
+    return any(i -> (d = _shadow(x, i)) !== nothing && any(!iszero, d), 1:W)
 end
-function _has_tangent(x::Union{BatchDuplicated, BatchDuplicatedNoNeed})
-    return any(d -> d !== x.val && any(!iszero, d), x.dval)
-end
-_has_tangent(::Annotation) = true
+_has_tangent(::Annotation, _) = true
 
 function EnzymeRules.forward(
         config::FwdConfig,
@@ -65,15 +59,14 @@ function EnzymeRules.forward(
         xs::Annotation,
         ys::Annotation
 ) where {RT}
-    _moving_shadow(φ, EnzymeRules.width(config)) && _throw_levelset_parameter()
-    (_has_tangent(xs) || _has_tangent(ys)) && _throw_levelset_box()
-    r = func.val(φ.val, xs.val, ys.val)
-    needs_primal = EnzymeRules.needs_primal(config)
-    (RT <: Const || !EnzymeRules.needs_shadow(config)) && return needs_primal ? r : nothing
     W = EnzymeRules.width(config)
+    _moving_shadow(φ, W) && _throw_levelset_parameter()
+    (_has_tangent(xs, W) || _has_tangent(ys, W)) && _throw_levelset_box()
+    r = func.val(φ.val, xs.val, ys.val)
+    needs_shadow = !(RT <: Const) && EnzymeRules.needs_shadow(config)
+    needs_shadow || return EnzymeRules.needs_primal(config) ? r : nothing
     shadow = W == 1 ? Enzyme.make_zero(r) : ntuple(_ -> Enzyme.make_zero(r), Val(W))
-    needs_primal || return shadow
-    return W == 1 ? Duplicated(r, shadow) : BatchDuplicated(r, shadow)
+    return _forward_result(config, RT, r, shadow)
 end
 
 function EnzymeRules.augmented_primal(
@@ -84,10 +77,10 @@ function EnzymeRules.augmented_primal(
         xs::Annotation,
         ys::Annotation
 ) where {RT}
-    _levelset_is_data(φ) || _throw_levelset_parameter()
+    W = EnzymeRules.width(config)
+    _space_is_data(φ, W) || _throw_levelset_parameter()
     r = func.val(φ.val, xs.val, ys.val)
     primal = EnzymeRules.needs_primal(config) ? r : nothing
-    W = EnzymeRules.width(config)
     shadow = if RT <: Const || !EnzymeRules.needs_shadow(config)
         nothing
     else

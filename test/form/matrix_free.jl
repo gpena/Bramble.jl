@@ -332,6 +332,20 @@ _mf_mat(a, dl) = dl === nothing ? assemble(a) : assemble(a; dirichlet = dl)
             return minimum(alloc_test(mul!, y, op, xn) for _ in 1:5)
         end
         @test bytes[1] == bytes[2]
+
+        # A deepcopy's form has a cache of its own: the copied plan is keyed to it, so the
+        # copy keeps the fused sweep and its bytes.
+        @testset "deepcopy keeps the plan" begin
+            opt = matrix_free_operator(cases[1][2]; dirichlet = :boundary, policy = Parallel())
+            dop = deepcopy(opt)
+            @test Bramble._mf_plan_for(dop.plan, dop.form)
+            @test !Bramble._mf_plan_for(opt.plan, dop.form)
+            x = randn(size(opt, 2))
+            y, yd = similar(x), similar(x)
+            @test mul!(yd, dop, x) == mul!(y, opt, x)
+            @test minimum(alloc_test(mul!, yd, dop, x) for _ in 1:5) ==
+                  minimum(alloc_test(mul!, y, opt, x) for _ in 1:5)
+        end
     end
 
     # A sum interpolating on both sides walks each summand on its own leaf, and binds each

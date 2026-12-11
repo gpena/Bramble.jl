@@ -398,10 +398,10 @@ precompile(_type_tap_scalar, (Any, Any))
     op, _joined_value_type(op, E), E)
 # `_value_type` is read off the types in the world Bramble was loaded in, which has no `*`
 # for a number type defined by a package loaded later (a `ForwardDiff.Dual`): it took
-# `β * u + ∂ₙ(u)` to `Float64` and `convert` then failed (gpena/Bramble.jl#1127). An
-# outermost scalar whose type `promote_type`, read at run time, does not take to that type
-# widens it, so the scale keeps its value; `π` beside an `Int` on a Float32 mesh fits
-# `Float32` and keeps it.
+# `β * u + ∂ₙ(u)` to `Float64` and `convert` then failed. Julia's `@generated` does this,
+# not Enzyme: no upstream issue. An outermost scalar whose type `promote_type`, read at
+# run time, does not take to that type widens it, so the scale keeps its value; `π` beside
+# an `Int` on a Float32 mesh fits `Float32` and keeps it.
 @inline _joined_value_type(op, ::Type{E}) where {E} = _join_scalars(
     _value_type(op, Val(E)), op)
 @inline _join_scalars(::Type{S}, op::OperatorAdd) where {S} = _join_scalars(

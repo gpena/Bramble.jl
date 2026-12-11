@@ -459,7 +459,7 @@ end
 # Whether the fused sweep's bands can carry the sink: a plan for this very form, with no unit
 # walked serially after the bands (`interp`), whose rows the bands would not have finished.
 _rb_plan_takes_sink(::Nothing, _) = true
-_rb_plan_takes_sink(plan::_MFFusedPlan, a) = plan.form === a && !plan.interp
+_rb_plan_takes_sink(plan::_MFFusedPlan, a) = _mf_plan_for(plan, a) && !plan.interp
 
 # Whether an operator of this type can have an updating unit, from its type alone: serial
 # or with a fused sweep's plan (`_MFFusedPlan`), with cached geometry, and the last summand a

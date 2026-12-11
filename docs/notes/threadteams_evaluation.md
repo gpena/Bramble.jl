@@ -315,7 +315,7 @@ machine: serial calls after the gap take up to 1.7 times their back-to-back time
 and `CAPTURES`, 29 cases) in a process of its own, under `CpuPolyester` on the team, with
 Polyester not loaded: each child asserts `BrambleEnzymePolyesterExt` is absent.
 `BrambleEnzymeExt` is loaded, and its `CpuThreaded` rules count their entries
-(`_ENTRIES`, `ext/BrambleEnzymeExt/threaded.jl:80`). A second run of the 17 passing cases in
+(`_ENTRIES`, `src/utils/graph_copy.jl`). A second run of the 17 passing cases in
 reverse mode recorded 0 entries on every case, so none of Bramble's threaded rules took
 part. Modes: Enzyme reverse called
 directly, reverse through DifferentiationInterface, and forward through DI. Each is compared

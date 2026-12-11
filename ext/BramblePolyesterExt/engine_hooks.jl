@@ -50,10 +50,10 @@ end
 end
 
 function Bramble._batch_mf_bands!(
-        s::ActionSink, plan::_MFFusedPlan, nbands::Int, walk)
-    a = plan.form
+        s::ActionSink, form::Tuple, plan::_MFFusedPlan, nbands::Int, walk)
+    Wu, Wv, ast = form
     y, x = s.y, s.x
-    parts = ((s.α, s.mask), a.trial_space, a.test_space, _mf_host_ast(a), plan.geom, walk)
+    parts = ((s.α, s.mask), Wu, Wv, _mf_host_ast(Wu, Wv, ast), plan.geom, walk)
     skel, arrays = _split_or_whole(parts, y, x)
     len, omin, omax = last(plan.dims), plan.omin, plan.omax
     failed = false
@@ -67,8 +67,7 @@ function Bramble._batch_mf_bands!(
     failed && _rerun_on_host(1:nbands) do b
         _mf_apply_parts!(
             _MFPass(_MF_BAND, _band_range(1:len, nbands, b), omin, omax, _MF_NO_COLLECT),
-            ActionSink(y, x, s.α, s.mask, plan.geom), a.trial_space, a.test_space,
-            _mf_host_ast(a), walk)
+            ActionSink(y, x, s.α, s.mask, plan.geom), Wu, Wv, _mf_host_ast(Wu, Wv, ast), walk)
     end
     return nothing
 end

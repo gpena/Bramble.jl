@@ -283,13 +283,19 @@ mutable struct _SchurFactorization{T, D}
     op::Base.RefValue{Any}
 end
 
+# Whether the adjoint of a solve with `f` is the same solve: true on the symmetric route, false
+# on the generalised Schur one. Bramble's Enzyme rule for `fdm_solve` asks (`src/solvers/fdm.jl`).
+Bramble._fdm_adjoint_symmetric(::_FDMFactorization) = true
+Bramble._fdm_adjoint_symmetric(::_SchurFactorization) = false
+
 # The complex QZ comes from OpenBLAS directly, never through libblastrampoline's forwarding:
 # loading AppleAccelerate forwards LAPACK to Accelerate, whose `zgges3` fails to converge on
 # strongly non-normal advection pencils (LAPACKException 63) and whose `dgges3` can crash
-# (gpena/Bramble.jl#443). OpenBLAS stays loaded after the forward is replaced, so its
-# `zgges3`/`cgges3` are found in it by name, in `__init__` (a pointer cached at precompile
-# time would be invalid). `(C_NULL, C_NULL)` means no OpenBLAS: the active LAPACK's
-# `xgges3` is called instead, through libblastrampoline.
+# (gpena/Bramble.jl#443). No upstream issue, as Accelerate is Apple's closed library.
+# OpenBLAS stays loaded after the forward is replaced, so its `zgges3`/`cgges3` are found in it by
+# name, in `__init__` (a pointer cached at precompile time would be invalid).
+# `(C_NULL, C_NULL)` means no OpenBLAS: the active LAPACK's `xgges3` is called instead,
+# through libblastrampoline.
 const _OPENBLAS_GGES3 = Ref((C_NULL, C_NULL))
 
 function __init__()

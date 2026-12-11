@@ -8,6 +8,54 @@ using Kronecker: Kronecker
 using SparseMatricesCSR: SparseMatricesCSR
 using ThreadTeams: ThreadTeams
 
+include("explicit_imports_enzyme.jl")
+
+# Whether the Enzyme extensions are loaded in this process. The quality group never loads
+# Enzyme, so it usually is not and the "Enzyme extensions" testset checks them in a child
+# process; `verify_subplan.sh --quality` loads every weak dependency, and then the checks
+# of this file have to ignore the Enzyme extensions' own names, as the child does.
+const _ENZYME_LOADED = all(p -> p.second !== nothing, enzyme_extensions())
+const _ENZYME_IGNORE = _ENZYME_LOADED ? ENZYME_EXT_IGNORE : ()
+
+# A child Julia that loads Enzyme from a temporary environment on `LOAD_PATH`, as
+# `test/ext/enzyme_policy_cases.jl` does, and runs `enzyme_ext_imports` there. Returns whether
+# it exited 0 and what it printed. It prints `ENZYME_EXTS_CHECKED` and the two extension names
+# only after both extensions were found and the checks were run, so the parent can tell a run
+# that checked them from one that did not start.
+const _ENZYME_TOML = "[deps]\nEnzyme = \"7da242da-08ed-463a-9acd-ee780be4f1d9\"\n"
+
+function _enzyme_child(; timeout = 1800)
+    code = """
+        _e = mktempdir()
+        write(joinpath(_e, "Project.toml"), $(repr(_ENZYME_TOML)))
+        push!(LOAD_PATH, _e)
+        using Bramble, Polyester, Enzyme, ExplicitImports
+        Base.include(Main, $(repr(joinpath(@__DIR__, "explicit_imports_enzyme.jl"))))
+        problems = Main.enzyme_ext_imports()
+        for p in problems
+            println(p.extension, ", ", p.check, ":")
+            showerror(stdout, p.problem)
+            println()
+        end
+        # With the ignore list emptied the checks must flag something, or they are not looking.
+        isempty(Main.enzyme_ext_imports(ignore = ())) &&
+            error("the Enzyme checks flagged nothing with the ignore list emptied")
+        isempty(problems) || exit(1)
+        println("ENZYME_EXTS_CHECKED ", join(first.(Main.enzyme_extensions()), " "))
+        """
+    out = IOBuffer()
+    cmd = Cmd(
+        `$(Base.julia_cmd()) --project=$(Base.active_project()) --startup-file=no --threads=1 -e $code`;
+        ignorestatus = true)
+    proc = run(pipeline(cmd; stdout = out, stderr = out); wait = false)
+    timer = Timer(timeout) do _
+        kill(proc)
+    end
+    wait(proc)
+    close(timer)
+    return success(proc), String(take!(out))
+end
+
 # What Bramble and its extensions take from other modules, and how.
 #
 # The package already writes every import as `using X: a, b` rather than bare `using X`, and
@@ -40,7 +88,10 @@ using ThreadTeams: ThreadTeams
 
     @testset "No implicit or stale imports" begin
         @test check_no_implicit_imports(Bramble) === nothing
-        @test check_no_stale_explicit_imports(Bramble) === nothing
+        # `_rule_entries` (BrambleEnzymeExt), among the names of `ENZYME_EXT_IGNORE`: imported
+        # only so the extension's tests read the shared rule counter; the module itself never
+        # calls it.
+        @test check_no_stale_explicit_imports(Bramble; ignore = _ENZYME_IGNORE) === nothing
     end
 
     # `libblastrampoline` (BrambleKroneckerExt): `LinearAlgebra.BLAS` re-exports the library
@@ -126,14 +177,6 @@ using ThreadTeams: ThreadTeams
                 # the same body `_threaded_broadcast!` already runs under `Threads.@threads`
                 # (src/space/vectorelement.jl). Neither exported nor public.
                 :_broadcast_band!,
-                # `_difference_band_adjoint!`, `_difference_spacing_adjoint!`,
-                # `_difference_band_spacing_tangent!` (BrambleEnzymeExt): the per-band
-                # transpose and tangent bodies of the difference sweep
-                # (src/operators/difference.jl), which the extension's Enzyme rules run band
-                # by band. Neither exported nor public.
-                :_difference_band_adjoint!,
-                :_difference_spacing_adjoint!,
-                :_difference_band_spacing_tangent!,
                 # `ReplaySink`, `_PairReplaySink`, `_DiagonalReplayTarget`, `ActionSink`,
                 # `_PairActionSink` (BramblePolyesterExt): the sink and target
                 # types the warmed-refill replay and the matrix-free product pass between
@@ -270,7 +313,9 @@ using ThreadTeams: ThreadTeams
                 :_launch_fused_curl2d!,
                 :_launch_fused_curl3d!,
                 :_launch_fused_laplacian!,
-                :_launch_fused_strain_offdiag!
+                :_launch_fused_strain_offdiag!,
+                # The Enzyme extensions' own names, when they are loaded.
+                _ENZYME_IGNORE...
             )
         ) === nothing
     end
@@ -286,12 +331,6 @@ using ThreadTeams: ThreadTeams
     #   for `VectorElement` -- confirmed by rendering, see the file's own note.
     # - `_metal_backend`, `Metal.fill!` (BrambleMetalExt): the backend constructor hook and
     #   Metal's own `fill!` on an `MtlArray`.
-    # - `EnzymeRules.augmented_primal`/`reverse`/`width`/`needs_primal`/`needs_shadow`
-    #   (BrambleEnzymeExt): the custom-rule interface `EnzymeRules` documents extending this
-    #   way, none of it exported (an exported `reverse` would shadow `Base`'s own for anyone
-    #   who `using`s `EnzymeRules` directly). Which of the five this check actually flags
-    #   depends on exactly what else is loaded alongside `Enzyme` when it runs, so all five
-    #   are listed together rather than chased one at a time as the loaded set shifts.
     # - `_ast_sparsity_detector` (BrambleSparseADExt), `_ode_function`/`_ode_problem`/
     #   `_linear_problem`/`_nonlinear_problem` (BrambleSciMLExt), `_export_vtk`
     #   (BrambleVTKExt): the `_`-prefixed fallback idiom every weak-dependency entry point
@@ -327,10 +366,9 @@ using ThreadTeams: ThreadTeams
     # - `Finalized`, `is_finalized` (BrambleMUMPSExt): the finalizer skips the free once
     #   MPI has shut down and refuses a finalized instance (gpena/Bramble.jl#715); neither
     #   package makes them public.
-    # - `_mf_data` (BrambleEnzymeExt): the storage a load hands a
-    #   solver, `parent` for a `VectorElement` and the vector itself otherwise. CHOLMOD
-    #   takes dense `Vector`s only; `parent` is no substitute, it returns a `view`'s whole
-    #   parent array.
+    # - `_fdm_adjoint_symmetric` (BrambleKroneckerExt, BrambleEnzymeExt): the stub the
+    #   Kronecker extension fills for its two factorization types and the Enzyme rule for
+    #   `fdm_solve` asks. Not public.
     @testset "Non-public qualified accesses declared" begin
         @test check_all_qualified_accesses_are_public(
             Bramble;
@@ -355,10 +393,6 @@ using ThreadTeams: ThreadTeams
                 # `_kron_host_factor` (BrambleKroneckerExt): the FDM classification reads a
                 # device factor back to the host through it. Not a user call.
                 :_kron_host_factor,
-                # `DefaultFactorization` (BrambleEnzymeExt): the type `:default` factors into,
-                # which the Enzyme rules mark inactive and take the adjoint factor from. Not
-                # public: users never name it.
-                :DefaultFactorization,
                 # `_throw_plot_composite`, `_throw_plot_dim` (BrambleMakieExt):
                 # the shared refusals the plotting extension raises for a composite or a
                 # non-2D element, called as `Bramble.name(...)`. Not a user call.
@@ -416,6 +450,9 @@ using ThreadTeams: ThreadTeams
                 # `src/utils/linear_algebra.jl`, `src/assembly/bilinear_execution.jl` and
                 # `src/assembly/linear.jl`, extended here rather than called.
                 :_batch_for!,
+                # `_slab` (src/utils/graph_copy.jl): the shared per-lane copy BramblePolyesterExt's
+                # `batch_for.jl` calls. Not public.
+                :_slab,
                 :_batch_axis_for!,
                 :_batch_scatter_for!,
                 :_batch_dot,
@@ -541,11 +578,6 @@ using ThreadTeams: ThreadTeams
                 :expand_dimensions,
                 :_metal_backend,
                 Symbol("fill!"),
-                :augmented_primal,
-                :reverse,
-                :width,
-                :needs_primal,
-                :needs_shadow,
                 :_ast_sparsity_detector,
                 :CartesianProduct,
                 :_linear_problem,
@@ -609,7 +641,6 @@ using ThreadTeams: ThreadTeams
                 :invoke_mumps!,
                 :Finalized,
                 :is_finalized,
-                :_mf_data,
                 # `SparseArrays.CHOLMOD`, `SparseArrays.UMFPACK` (src/solvers/default_factorization.jl):
                 # the Cholesky and LU submodules the default factorization uses; the stdlib
                 # does not make them public.
@@ -722,105 +753,19 @@ using ThreadTeams: ThreadTeams
                 # public spelling for it.
                 Symbol("@nospecializeinfer"),
                 # The names below are reached only from extensions whose triggers the
-                # quality group never loads (Enzyme, Makie, Meshes, ChainRulesCore), so this
+                # quality group never loads (Makie, Meshes, ChainRulesCore), so this
                 # list went unchecked for them until verify_subplan's `--quality` loaded
-                # every trigger.
+                # every trigger. The Enzyme extensions' own names live in
+                # `explicit_imports_enzyme.jl`.
                 #
                 # `_pde_solve_adjoint`, `_check_square_for_adjoint` (BrambleChainRulesExt,
                 # BrambleEnzymeExt): the adjoint solve and its squareness check that both AD
                 # extensions' `pde_solve` rules share.
                 :_pde_solve_adjoint,
                 :_check_square_for_adjoint,
-                # BrambleEnzymeExt, BrambleEnzymePolyesterExt: the Bramble internals their
-                # rules run or name in method signatures, namely the band, colour and static
-                # sweeps of the threaded policies, the per-band average and difference bodies
-                # and their adjoints, the matrix-free plan and passes, the assembly and
-                # replay targets, and the solver and level-set helpers. None is public.
-                :AbstractMeshType,
-                :ActionSink,
-                :BilinearForm,
-                :GhostMatrixFreeOperator,
-                :SeparableWeights,
-                :_ActionTarget,
-                :_AssemblyCache,
-                :_BandArg,
-                :_BilinearPoint,
-                :_FillBlock,
-                :_LinearPoint,
-                :_MFFusedPlan,
-                :_MFPass,
-                :_MF_BAND,
-                :_MF_NO_COLLECT,
-                :_ReplayTarget,
-                :_assemble_relation,
-                :_average_band!,
-                :_average_band_adjoint!,
-                :_band_range,
-                :_band_unbox,
-                :_centered_average_band!,
-                :_centered_average_band_adjoint!,
-                :_conj_border,
-                :_copy_markers,
-                :_corner_entry,
-                :_cut_band!,
-                :_dense_block_solve,
-                :_difference_band!,
-                :_gmg_solve_loop,
-                :_in_threaded_region,
-                :_kron_diag,
-                :_kron_fused!,
-                :_kron_line_band!,
-                :_kron_term,
-                :_launch_band_colour!,
-                :_launch_band_replay!,
-                :_launch_colour!,
-                :_launch_colour_replay!,
-                :_launch_cut_band_colour!,
-                :_levelset_box_bounds,
-                :_levelset_grid,
-                :_mask_bit,
-                :_mask_word,
-                :_mf_apply_parts!,
-                :_mf_plan,
-                :_mf_run_bands!,
-                :_mf_with_geom,
-                :_nonsingular,
-                :_refresh!,
-                :_replay_point!,
-                :_run_bands!,
-                :_scatter_linear_point!,
-                :_spawn_bands!,
-                :_static_band_colour!,
-                :_static_bands!,
-                :_static_colour!,
-                :_static_cut_band_colour!,
-                :_static_for!,
-                :_static_partials!,
-                :_static_scatter_for!,
-                :_threaded_bands_ref!,
-                # `_team_bands!`, `_team_for!`, `_team_scatter_for!`, `_team_partials!`,
-                # `_team_band_colour!`, `_team_colour!`, `_team_cut_band_colour!`: the
-                # `CpuThreadTeams` namesakes of the `_static_*` runners above, which the
-                # same Enzyme rules cover (gpena/Bramble.jl#1293). `_partials`: the
-                # per-type partials buffer `_partials_shadow` pairs with a zeroed shadow.
-                :_team_bands!,
-                :_team_for!,
-                :_team_scatter_for!,
-                :_team_partials!,
-                :_team_band_colour!,
-                :_team_colour!,
-                :_team_cut_band_colour!,
-                :_partials,
-                # `EnzymeRules.forward`/`inactive`/`inactive_kwarg`/`inactive_type`,
-                # `Enzyme.guess_activity`: more of the custom-rule interface, extended the
-                # same way as `augmented_primal` above.
-                :forward,
-                :inactive,
-                :inactive_kwarg,
-                :inactive_type,
-                :guess_activity,
-                # `Core.MethodInstance` (BrambleEnzymeExt, BrambleEnzymePolyesterExt): one
-                # member of the `_Opaque` union of values the rules treat as constants.
+                :_fdm_adjoint_symmetric,
+                # `Core.MethodInstance` (src/utils/graph_copy.jl): one member of the
+                # `_Opaque` union of values `_graph_copy` treats as constants.
                 :MethodInstance,
                 # `physical_mesh`, `_is_polygon_trial`, `_polygon_element`,
                 # `_physical_values` (BrambleMakieExt): what `_ghost_plot_data` reads off a
@@ -844,9 +789,27 @@ using ThreadTeams: ThreadTeams
                 :_throw_ilu0_storage,
                 # `Base.CoreLogging` (BrambleMeshesExt): silences `Meshes.viz` in the
                 # precompile workload with `with_logger(NullLogger())`.
-                :CoreLogging
+                :CoreLogging,
+                _ENZYME_IGNORE...
             )
         ) === nothing
+    end
+
+    # `BrambleEnzymeExt` and `BrambleEnzymePolyesterExt` are checked on their own, with the
+    # names `explicit_imports_enzyme.jl` lists: in this process when Enzyme is loaded here,
+    # otherwise in a child that loads it, so Enzyme stays out of the quality files after this
+    # one. The child run has to name both extensions, so a child that never reached the
+    # checks cannot pass.
+    @testset "Enzyme extensions" begin
+        if _ENZYME_LOADED
+            @test isempty(enzyme_ext_imports())
+        else
+            ok, output = _enzyme_child()
+            ok || @info "the Enzyme extensions' import checks failed" output
+            @test ok
+            @test occursin("ENZYME_EXTS_CHECKED BrambleEnzymeExt BrambleEnzymePolyesterExt",
+                output)
+        end
     end
 
     @testset "Self-qualified accesses declared" begin

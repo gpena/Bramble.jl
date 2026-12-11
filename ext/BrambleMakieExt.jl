@@ -29,7 +29,8 @@ end
 # `expand_dimensions(::PointBased, ::AbstractVector{<:Real})` (an index axis for a bare
 # numeric vector) fires before `convert_arguments` is reached, and the pipeline fails
 # several layers down with `Cannot convert Point{2,Float64} to Float32`. This more
-# specific method wins and hands `convert_arguments` the two coordinate vectors.
+# specific method wins and hands `convert_arguments` the two coordinate vectors. No upstream
+# issue: Makie's method is right for a bare vector, and a `VectorElement` is Bramble's type.
 function Makie.expand_dimensions(
         ::Makie.PointBased, uₕ::VectorElement{<:ScalarGridSpace{1}}
 )

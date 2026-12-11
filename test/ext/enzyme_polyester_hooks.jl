@@ -75,7 +75,7 @@ const INACTIVE_DOT_SOURCE = !RUN_ENZYME ? "" : """
         s = innerₕ(u, u)
         return s > 0 ? sum(abs2, parent(u)) : zero(eltype(p))
     end
-    entries = Base.get_extension(Bramble, :BrambleEnzymePolyesterExt)._rule_entries
+    entries = Bramble._rule_entries
     p = [0.4, -0.7]
     ref = ForwardDiff.gradient(q -> fdot(q, CpuSerial()), p)
     n0 = entries(:_batch_dot)

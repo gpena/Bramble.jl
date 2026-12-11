@@ -1,7 +1,7 @@
 module ExtEnzymeThreadTeamsExtTests
 
-# BrambleEnzymeExt's rules under `CpuThreadTeams` (gpena/Bramble.jl#1293): the `CpuThreaded`
-# rules, widened to the team's runners, run again on the team. Split out of
+# BrambleEnzymeExt's rules under `CpuThreadTeams` (gpena/Bramble.jl#1293): the cases of
+# `CpuThreaded`'s entries run again on the team, each entering the team's rule. Split out of
 # test/ext/enzyme_threaded_ext.jl so the two run on separate `ad-*` shards, because together
 # they took Weekly's `ad-3` past 3.5 hours. Enzyme is not in test/Project.toml. Load it first
 # through a temporary environment (test/ext/enzyme_policy_cases.jl says how), with at least
@@ -68,10 +68,10 @@ end
     end
 end
 
-# `CpuThreadTeams` shares those rules (gpena/Bramble.jl#1293): each `THREADED` and
-# `THREADED_CASES` entry again under the team, in the modes `CpuThreaded` runs plus
-# `:di_gap`, each in a child process of its own and entering the team's rule (`team_rule`). A mode must match ForwardDiff under the
-# same policy to 1e-10, and `:di_gap` DifferentiationInterface's reverse gradient must equal
+# Each `THREADED` and `THREADED_CASES` entry again under the team (gpena/Bramble.jl#1293),
+# in the modes `CpuThreaded` runs plus `:di_gap`, each in a child process of its own and
+# entering the team's rule (`team_rule`). A mode must match ForwardDiff under the same
+# policy to 1e-10, and `:di_gap` DifferentiationInterface's reverse gradient must equal
 # direct Enzyme's to 1e-13. The cut-walk entry is left out as under `CpuThreaded`: its
 # case's rectangle never takes the cut walk, so the batch modes would report `bypassed`.
 @testset "Enzyme rules under CpuThreadTeams" begin

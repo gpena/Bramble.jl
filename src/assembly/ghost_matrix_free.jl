@@ -232,7 +232,8 @@ end
 @noinline function _ghost_mf_walk_band!(y, op, α, β, nb::Int, b::Int)
     cuts = op.outcut
     s = ActionSink(op.ypad, op.xpad, _mf_alpha(eltype(op.padded), true), nothing, nothing)
-    _mf_band_task!(op.ypad, s, op.walk, op.padded.plan, nb, nb, b)
+    _mf_band_task!(op.ypad, s, op.walk, _mf_form_parts(op.padded.form), op.padded.plan, nb,
+        nb, b)
     E = op.test_space.E
     _ghost_mf_out_rows!(y, SparseArrays.getcolptr(E), rowvals(E), nonzeros(E), op.ypad,
         op.mask.chunks, α, β, cuts[b]:(cuts[b + 1] - 1))

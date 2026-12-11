@@ -739,19 +739,26 @@ true
 
 See also: [`gmg_preconditioner`](@ref), [`v_cycle!`](@ref), [`fmg!`](@ref).
 """
-function gmg_solve(
-        build, Ωₕ::AbstractMeshType, b::AbstractVector; levels = nothing,
-        cycle::Symbol = :V, ν₁::Integer = 2, ν₂::Integer = 2,
-        smoother = chebyshev_smoother, tol = nothing, maxiters::Integer = 100
-)
+function gmg_solve(build, Ωₕ::AbstractMeshType, b::AbstractVector; kwargs...)
+    P, loop, forms = _gmg_setup(build, Ωₕ; kwargs...)
+    # The forms infer where `P` may not: under a threaded policy the type of a
+    # matrix-free operator is not inferred, nor then that of `P` (#1232).
+    return _gmg_solve_loop(P, b, loop...)::_gmg_solution_type(forms, b)
+end
+
+# `gmg_solve`'s keywords, defaults and checks, shared with Bramble's Enzyme rules for it: the
+# preconditioner, the loop's arguments after `P` (`cycle`, `tol`, `maxiters`) and the level
+# forms. `tol` and `maxiters` are checked before the hierarchy, then `_gmg_level_forms`
+# checks `cycle`, `ν₁`, `ν₂` and `levels`.
+function _gmg_setup(build, Ωₕ::AbstractMeshType; levels = nothing, cycle::Symbol = :V,
+        ν₁::Integer = 2, ν₂::Integer = 2, smoother = chebyshev_smoother, tol = nothing,
+        maxiters::Integer = 100)
     (tol === nothing || (tol isa Real && tol > 0)) ||
         throw(ArgumentError("gmg_solve needs tol > 0, got $tol"))
     maxiters >= 1 || throw(ArgumentError("gmg_solve needs maxiters >= 1, got $maxiters"))
     H, forms = _gmg_level_forms(build, Ωₕ, levels, cycle, ν₁, ν₂)
     P = _gmg_preconditioner(H, forms, cycle, ν₁, ν₂, smoother)
-    # The forms infer where `P` may not: under a threaded policy the type of a
-    # matrix-free operator is not inferred, nor then that of `P` (#1232).
-    return _gmg_solve_loop(P, b, cycle, tol, maxiters)::_gmg_solution_type(forms, b)
+    return P, (cycle, tol, maxiters), forms
 end
 
 # The type of `gmg_solve`'s result for the level forms `forms` and the load `b`, an element

@@ -606,7 +606,8 @@ function _mg_banded_sweep!(s::RedBlackGaussSeidel, x, b, reverse::Bool, nb::Int)
         if s.sink > 0
             fill!(r, 0)
             a = Bramble.ActionSink(r, x, Bramble._mf_alpha(eltype(op), true), mask, nothing)
-            Bramble._mf_band_task!(r, a, Bramble._RBWalk(c, s.sink, b, dinv), op.plan, nb, 1, 1)
+            Bramble._mf_band_task!(r, a, Bramble._RBWalk(c, s.sink, b, dinv),
+                Bramble._mf_form_parts(op.form), op.plan, nb, 1, 1)
             Bramble._rb_identity_update!(x, dinv, b, r, mask, s.dims, c)
         else
             Bramble._mf_colour_mul!(r, op, x, c)
@@ -652,7 +653,7 @@ end
     p = op.plan
     @test Bramble._rb_plan_takes_sink(p, op.form)
     @test !Bramble._rb_plan_takes_sink(p, lap(W))
-    pin = Bramble._MFFusedPlan(p.dims, p.omin, p.omax, p.policy, true, p.form, p.geom)
+    pin = Bramble._MFFusedPlan(p.dims, p.omin, p.omax, p.policy, true, p.built_for, p.geom)
     T = typeof(op)
     opi = T((f === :plan ? pin : getfield(op, f) for f in fieldnames(T))...)
     @test red_black_gauss_seidel(op).sink > 0

@@ -29,11 +29,11 @@
 #
 # `Kronecker.kronecker` is `Kronecker.jl`'s own generic function, extended here like any
 # other package extension method. `fdm_solve` is Bramble's: `src/Bramble.jl` declares
-# `function fdm_solve end` and exports it, the same shape `_mumps_factorize` has for the
-# MUMPS extension, and the methods in `BrambleKroneckerExt/` attach to that binding. They
-# must therefore be written `function Bramble.fdm_solve(...)`, dot-qualified: an unqualified
-# `function fdm_solve(...)` alongside `using Bramble: Bramble` defines a *different*
-# function local to this module, which then answers nobody's call to `Bramble.fdm_solve`.
+# `function fdm_solve end` and exports it, and the methods in `BrambleKroneckerExt/` attach
+# to that binding. They must therefore be written `function Bramble.fdm_solve(...)`,
+# dot-qualified: an unqualified `function fdm_solve(...)` alongside `using Bramble: Bramble`
+# defines a *different* function local to this module, which then answers nobody's call to
+# `Bramble.fdm_solve`.
 # That is what happened here first, and it is silent -- the extension loads, the tests that
 # reach it through `Base.get_extension` pass, and only the exported spelling stays empty.
 module BrambleKroneckerExt

@@ -4,6 +4,10 @@ using Base.ScopedValues: ScopedValue, @with
 using Bramble: Bramble, pde_solve, CpuThreaded, CpuThreadTeams, KroneckerLinearOperator,
                _band_range, _difference_band_adjoint!, _difference_spacing_adjoint!,
                _difference_band_spacing_tangent!
+import Bramble: _forward_result, _shadow, _lanes
+using Bramble: _graph_copy, _accumulate!, _add, _has_float, _zero_bits, _slab,
+               _slab_block, _zero_lane!, _spacing_target, _copy_spacing, _entered!,
+               _rule_entries
 using Enzyme: Enzyme, Const, Annotation, Active, Duplicated, DuplicatedNoNeed,
               BatchDuplicated, BatchDuplicatedNoNeed, MixedDuplicated, BatchMixedDuplicated
 using Enzyme.EnzymeRules: EnzymeRules, RevConfig, FwdConfig, AugmentedReturn
@@ -14,23 +18,16 @@ using LinearAlgebra: Factorization, dot, ldiv!, lu, mul!, norm
 #
 # The maths is the adjoint `BrambleChainRulesExt`'s `ChainRulesCore.rrule` states: solve
 # `Aᴴ λ = ∂J/∂u` once against the forward solve's own factorisation, then `∂J/∂A = -λuᴴ` on
-# `A`'s stored pattern and `∂J/∂F = λ`. The two rules differ in how the cotangent reaches
-# Enzyme.
+# `A`'s stored pattern and `∂J/∂F = λ`. Without keywords this rule keeps the forward solve's
+# factorisation on the tape and reuses it in the reverse pass, so the reverse pass costs one
+# solve against it and no new factorisation.
 #
-# `@import_rrule`'s bridge takes the `SparseMatrixCSC` the rrule returns and merges it into
-# Enzyme's own shadow of `A`. That merge drops the cotangent's explicit zeros from `nzval`
-# but leaves `colptr` and `rowval`, so the shadow is no longer a well-formed
-# `SparseMatrixCSC` and the gradient is wrong without any error. The cotangent has explicit
-# zeros whenever some `u[j]` is exactly zero, which a homogeneous Dirichlet problem produces:
-# a constrained row's solution entry is its boundary value, so a whole column of `-λuᴴ`
-# vanishes. A gradient with respect to a diffusion coefficient is then wrong, while an
-# `F`-only (Dirichlet-value) gradient stays correct.
-#
-# This rule never builds a cotangent object for the bridge to merge. It accumulates into
-# `A.dval`'s own `nzval`, entry by entry, on the pattern Enzyme already allocated, so there
-# is no explicit zero to drop. A caller on Enzyme must not also call `@import_rrule`: that
-# defines a second rule for the same signature. The rrule serves every other
-# `ChainRulesCore` consumer.
+# The cotangent `-λuᴴ` has explicit zeros whenever some `u[j]` is exactly zero, which a
+# homogeneous Dirichlet problem produces: a constrained row's solution entry is its boundary
+# value, so a whole column of `-λuᴴ` vanishes. This rule accumulates into `A.dval`'s own
+# `nzval`, entry by entry, on the pattern Enzyme already allocated. A caller on Enzyme must
+# not also call `@import_rrule`: that defines a second rule for the same signature. The rrule
+# covers every other `ChainRulesCore` consumer.
 
 # The one refusal of a batched (vector-mode) call, by the name of the function the user
 # called: `mode` is "forward" or "reverse".
@@ -155,6 +152,16 @@ _lane(::Const, ::Int) = nothing
 _lane(x::Annotation, i::Int) = x.dval
 _lane(x::Union{BatchDuplicated, BatchDuplicatedNoNeed}, i::Int) = x.dval[i]
 
+# What a forward rule returns, from the primal and the shadow it computed.
+# `RT`, the annotation Enzyme expects back, builds the pair: a value of a `Union` type must
+# come back as that `Union`'s annotation.
+function _forward_result(config::FwdConfig, ::Type{RT}, primal, shadow) where {RT}
+    needs_primal = EnzymeRules.needs_primal(config)
+    EnzymeRules.needs_shadow(config) || return needs_primal ? primal : nothing
+    needs_primal || return shadow
+    return RT(primal, shadow)
+end
+
 # `Ḟ − Ȧ u` for one lane; a lane with neither a shadow of `A` nor of `F` has a zero tangent.
 _tangent_rhs(::Nothing, ::Nothing, u) = zero(u)
 _tangent_rhs(Ȧ, ::Nothing, u) = -(Ȧ * u)
@@ -177,18 +184,13 @@ function EnzymeRules.forward(
     RT <: Const && return EnzymeRules.needs_primal(config) ? u : nothing
     W = EnzymeRules.width(config)
     shadows = ntuple(Val(W)) do i
-        # A lane whose shadow is the primal itself has no tangent (`_rank_one_tangent`).
-        Ȧ = _rank_one_tangent(A.val, _lane(A, i))
-        Ḟ = _rank_one_tangent(F.val, _lane(F, i))
+        # A lane whose shadow is the primal itself has no tangent (`_shadow`).
+        Ȧ = _shadow(A, i)
+        Ḟ = _shadow(F, i)
         rhs = _tangent_rhs(Ȧ, Ḟ, u)
         return _tangent_solve(fact, A.val, F.val, rhs, values(kwargs))
     end
-    needs_primal = EnzymeRules.needs_primal(config)
-    needs_shadow = EnzymeRules.needs_shadow(config)
-    needs_shadow || return needs_primal ? u : nothing
-    shadow = W == 1 ? only(shadows) : shadows
-    return needs_primal ?
-           (W == 1 ? Duplicated(u, shadow) : BatchDuplicated(u, shadow)) : shadow
+    return _forward_result(config, RT, u, W == 1 ? only(shadows) : shadows)
 end
 
 # A ghost mesh's refresh rebuilds the padded mesh's geometry and labels from the physical
@@ -196,7 +198,8 @@ end
 # built inside the differentiated function keeps its geometry derivatives. Without this
 # rule, an assembly into a constant buffer is an inactive call whose nofree copies reach
 # the marker warning's `@warn`, whose logger lookup calls `strcmp`, which Enzyme cannot
-# copy (#1127).
+# copy.
+# #1127 upstream: not filed, draft in docs/notes/internals/ad_reductions/1281_upstream.md
 EnzymeRules.inactive(::typeof(Bramble._refresh!), args...) = nothing
 
 # A mesh `copy` deep-copies its markers, which are `BitVector`s and carry no derivative.
@@ -206,7 +209,7 @@ EnzymeRules.inactive(::typeof(Bramble._refresh!), args...) = nothing
 # inactive: the points `copy` takes keep their derivatives.
 EnzymeRules.inactive(::typeof(Bramble._copy_markers), args...) = nothing
 
-# The `CpuThreaded` engine entries' rules, which `CpuThreadTeams`'s runners share.
+# The rules of the `CpuThreaded` entries that need one and of `CpuThreadTeams`'s runners.
 include("BrambleEnzymeExt/threaded.jl")
 include("BrambleEnzymeExt/threaded_tasks.jl")
 include("BrambleEnzymeExt/threaded_driver.jl")

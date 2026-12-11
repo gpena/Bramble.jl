@@ -30,19 +30,17 @@ function EnzymeRules.reverse(config::RevConfig, func::Const{<:_StaticBands}, ::T
     end
 end
 
-# `_run_bands!(::CpuThreaded, f, out, args...)`, the difference, average, accumulating,
-# shift, ghost and multigrid band engines: a rule above `_static_or_serial`, so Enzyme never
-# compiles that function's `try`/`catch` around these arguments (the ghost operators'
-# `Active` `_FacetFix` tuples there fail LLVM's verifier, "PHI nodes not grouped at top of
-# basic block"). One band per thread, `out` the written array: a fixed kernel takes the
-# fixed route (`_fixed_route`), every other `f` the closure route, as `_static_bands!`
-# does. An accumulating difference band, `_difference_band!` with a writer, is not fixed.
+# `_run_bands!(::CpuThreadTeams, f, out, args...)`, the difference, average, accumulating,
+# shift, ghost and multigrid band engines, ruled above the team's `_team_bands!`. One band
+# per thread, `out` the written array: a fixed kernel takes the fixed route
+# (`_fixed_route`), every other `f` the closure route, as `_static_bands!` does. An
+# accumulating difference band, `_difference_band!` with a writer, is not fixed.
 const _RunBands = typeof(Bramble._run_bands!)
 const _RUN = Val(:run)
 
 function EnzymeRules.forward(config::FwdConfig, func::Const{_RunBands}, ::Type{RT},
-        policy::Annotation{<:_Threaded}, f::Annotation, args::Vararg{Annotation, N}) where {
-        RT, N}
+        policy::Annotation{CpuThreadTeams}, f::Annotation,
+        args::Vararg{Annotation, N}) where {RT, N}
     @with _ON_TEAM => _on_team(policy.val) begin
         ins = (policy, f, args...)
         if _fixed_route(f, args)
@@ -59,7 +57,7 @@ function EnzymeRules.forward(config::FwdConfig, func::Const{_RunBands}, ::Type{R
 end
 
 function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_RunBands},
-        ::Type{RT}, policy::Annotation{<:_Threaded}, f::Annotation,
+        ::Type{RT}, policy::Annotation{CpuThreadTeams}, f::Annotation,
         args::Vararg{Annotation, N}) where {RT, N}
     ins = (policy, f, args...)
     if _fixed_route(f, args)
@@ -73,8 +71,8 @@ function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_RunBands},
 end
 
 function EnzymeRules.reverse(config::RevConfig, func::Const{_RunBands}, ::Type{RT}, tape,
-        policy::Annotation{<:_Threaded}, f::Annotation, args::Vararg{Annotation, N}) where {
-        RT, N}
+        policy::Annotation{CpuThreadTeams}, f::Annotation,
+        args::Vararg{Annotation, N}) where {RT, N}
     @with _ON_TEAM => _on_team(policy.val) begin
         if _fixed_route(f, args)
             _fixed_reverse(config, f, Threads.nthreads(), args, tape)
@@ -131,7 +129,7 @@ end
 
 function EnzymeRules.forward(config::FwdConfig, func::Const{typeof(Bramble._partials)},
         ::Type{RT}, T::Const) where {RT}
-    return _kron_return(config, _partials_shadow(config, T.val))
+    return _kron_return(config, RT, _partials_shadow(config, T.val))
 end
 
 function EnzymeRules.augmented_primal(config::RevConfig,
@@ -147,7 +145,7 @@ function EnzymeRules.reverse(config::RevConfig, func::Const{typeof(Bramble._part
     return (nothing,)
 end
 
-# `_static_partials!(partials, n, band, args...)`: `partials[k] = band(args..., k)`, one `k`
+# `_team_partials!(partials, n, band, args...)`: `partials[k] = band(args..., k)`, one `k`
 # per task.
 const _PARTIALS = Val(:partials)
 
@@ -180,11 +178,12 @@ function EnzymeRules.reverse(config::RevConfig, func::Const{<:_StaticPartials}, 
     end
 end
 
-# The bilinear and linear sweeps' runners: `point` holds the written storage and the term,
+# The bilinear and linear sweeps' runners. `point` holds the written storage and the term,
 # and arrives behind a `Ref` (`_threaded_bands!`, src/assembly/bilinear_sweep.jl).
 # `_threaded_bands_ref!` is the band runner's caller, ruled as the runner is, so Enzyme
-# never compiles `_static_or_serial`'s `try` around the point: a facet weight's `Bool`
-# mask spilled there with its padding stopped it with `EnzymeNoTypeError` (#1179).
+# never compiles `_static_or_serial`'s `try` around the point. A facet weight's `Bool`
+# mask spilled there with its padding stopped it with `EnzymeNoTypeError`.
+# #1179 upstream: not filed, no draft yet in docs/notes/internals/ad_reductions/1281_upstream.md
 const _POINT = Val(:point)
 
 for (F, task, ntasks) in (
@@ -225,15 +224,10 @@ end
 # into one band per thread, each band `_kron_line_band!`.
 const _KRON = Val(:kron)
 
-# The return as `RT` asks for it: `y`'s value and shadow (`y.val`, `y.dval`), either, or
-# neither. `_partials`' forward rule uses it too.
-function _kron_return(config, y)
-    p, s = EnzymeRules.needs_primal(config), EnzymeRules.needs_shadow(config)
-    W = EnzymeRules.width(config)
-    p && s && return W == 1 ? Duplicated(y.val, y.dval) : BatchDuplicated(y.val, y.dval)
-    s && return y.dval
-    p && return y.val
-    return nothing
+# The return as `RT` asks for it, from `y`'s value and shadow (`y.val`, `y.dval`): a `Const`
+# `y` has no shadow to return. `_partials`' forward rule uses it too.
+function _kron_return(config, ::Type{RT}, y) where {RT}
+    return _forward_result(config, RT, y.val, y isa Const ? nothing : y.dval)
 end
 
 function EnzymeRules.forward(config::FwdConfig, func::Const{_KronFused}, ::Type{RT},
@@ -244,7 +238,7 @@ function EnzymeRules.forward(config::FwdConfig, func::Const{_KronFused}, ::Type{
         ins = (loc, y, K, x, cs, β)
         _closure_forward(config, () -> func.val(_vals(ins)...), _kron_task, Threads.nthreads(),
             _KRON, ins)
-        return _kron_return(config, y)
+        return _kron_return(config, RT, y)
     end
 end
 
@@ -275,7 +269,12 @@ const _MFRunBands = typeof(Bramble._mf_run_bands!)
 # The plan is structure built once, so the tasks read it as a constant `_mf_info`, and the
 # form through `form`, whose shadow carries every coefficient's. The plan's build walks the
 # form with untyped collectors that Enzyme cannot compile (a scalar in the AST crashed it,
-# a segfault in its dead-code pass), so the build is inactive, as under `CpuPolyester`.
+# a segfault in its dead-code pass), so the build is inactive, as under `CpuPolyester`. An
+# inactive plan must not hold the form: when it did, the compiler read the form's fields
+# from the plan once the check that the plan's form `===` the product's had passed, Enzyme
+# sent the rule's derivative for a scalar the AST holds by value to that constant copy, and
+# the gradient was zero (gpena/Bramble.jl#1168). The plan keeps only the form's identity
+# (`_MFFusedPlan`).
 EnzymeRules.inactive(::typeof(Bramble._mf_plan), ::_Threaded, args...) = nothing
 const _MFPARTS = Val(:mfparts)
 const _MFSinkRef = Annotation{<:Base.RefValue{<:Bramble.ActionSink}}

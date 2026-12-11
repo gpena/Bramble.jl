@@ -139,25 +139,11 @@ end
     return _throw_unknown_marker_label(Ωₕ, label)
 end
 
-# The face `(axis, side)` names, `boundary_indices(Ωₕ)[2axis - 2 + side]`, built as one
-# `CartesianIndices` from the corners of the box the faces bound. Indexing the tuple of all
-# `2D` faces with a run-time value aborts Enzyme's reverse pass (gpena/Bramble.jl#1126).
-@inline function _face_indices(Ωₕ::AbstractMeshType{D}, axis::Int, side::Int) where {D}
-    faces = boundary_indices(Ωₕ)
-    lo = first(faces[1])
-    hi = last(faces[2])
-    return CartesianIndices(
-        ntuple(
-        d -> d == axis ? (side == 1 ? (lo[d]:lo[d]) : (hi[d]:hi[d])) : (lo[d]:hi[d]),
-        Val(D)
-    ),
-    )
-end
-
-# The face the name `label` stands for, `_face_indices` of its `_face_of_symbol`.
+# The face the name `label` stands for, `boundary_indices(Ωₕ)[2axis - 2 + side]` for its
+# `_face_of_symbol`.
 @inline function _face_indices(Ωₕ::AbstractMeshType{D}, label::Symbol) where {D}
     axis, side = _face_of_symbol(Val(D), label)
-    return _face_indices(Ωₕ, axis, side)
+    return boundary_indices(Ωₕ)[2axis - 2 + side]
 end
 
 # Calls `f(offset + i)` for every point `i` that `index_in_marker(Ωₕ, label)` marks, in
@@ -185,7 +171,7 @@ end
 
 @inline function _marker_points(Ωₕ::AbstractMeshType{D}, label::Symbol) where {D}
     bits = _stored_marker(Ωₕ, label)
-    bits === nothing || return _MarkerPoints(bits, indices(Ωₕ), _face_indices(Ωₕ, 1, 1))
+    bits === nothing || return _MarkerPoints(bits, indices(Ωₕ), first(boundary_indices(Ωₕ)))
     return _MarkerPoints(nothing, indices(Ωₕ), _face_indices(Ωₕ, label))
 end
 
@@ -289,7 +275,8 @@ at this level, so the default here is `false`.
 # completes "... was asked to <verb> a mesh carrying custom markers", and `remedy` names the
 # call that keeps them.
 function _check_only_geometric_labels(Ωₕ, caller::String, remedy::String)
-    # A comprehension, not a splat: Enzyme cannot splat a `Set` (gpena/Bramble.jl#1246).
+    # A comprehension, not a splat: Enzyme cannot splat a `Set` (EnzymeAD/Enzyme.jl#4109,
+    # gpena/Bramble.jl#1246).
     extra_labels = Symbol[l for l in setdiff(keys(markers(Ωₕ)), (:boundary, :interior))]
     geometric = MeshMarkers()
     _ensure_geometric_markers!(geometric, Ωₕ)

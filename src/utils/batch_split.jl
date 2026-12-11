@@ -3,7 +3,8 @@
 #
 # `Polyester.@batch` copies what its loop captures into an argument box: plain arrays become
 # `PtrArray`s and isbits values are copied, and a box holding only those stays on the stack.
-# One GC reference puts it on the heap. A form-carrying loop captures spaces, terms and
+# One GC reference puts it on the heap, and a captured struct costs 48 bytes per call
+# (JuliaSIMD/Polyester.jl#173). A form-carrying loop captures spaces, terms and
 # sinks, so it passes them as `_batch_split(x)` instead, an isbits skeleton and a flat tuple
 # of plain arrays, and each task calls `_batch_rebuild` on what it receives.
 #

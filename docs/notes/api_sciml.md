@@ -17,9 +17,9 @@ factorisation, and returns `∂J/∂A = -λ uᵀ` restricted to `A`'s sparsity (
 
 Requires [ChainRulesCore.jl](https://github.com/JuliaDiff/ChainRulesCore.jl). `Enzyme`
 does not use this rule: it reaches the same adjoint through `BrambleEnzymeExt`'s
-own native `EnzymeRules` rule, which `using Enzyme` is enough to load -- do not call
-`Enzyme.@import_rrule`, whose bridge returns a wrong gradient here (see [`pde_solve`](@ref)'s own
-docstring). See the
+own native `EnzymeRules` rule, which `using Enzyme` is enough to load. It reuses the forward
+factorisation in the reverse pass (see [`pde_solve`](@ref)'s own docstring). Do not also
+call `Enzyme.@import_rrule`. See the
 [inverse problem worked example](examples/inverse_diffusion.md).
 
 ```@docs

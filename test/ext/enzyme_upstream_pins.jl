@@ -78,20 +78,19 @@ end
 
 # --- Revert pins ------------------------------------------------------------------------ #
 
-# gpena/Bramble.jl#1168: `_mf_run_bands!(::CpuThreaded, ...)` in src/assembly/matrix_free_threaded.jl
-# stays `@noinline`. Inlined into its caller, Enzyme's reverse mode drops the derivative the
-# rule writes into the parts' `Ref` for a scalar the AST holds by value: zero for `c` in
-# `c * inner₊(∇ₕ(u), ∇ₕ(v))`. The cause is Bramble's, not Enzyme's. `_mf_plan` is marked
-# inactive yet its plan holds the form by value, and after `_mf_product!`'s `plan.form === a`
-# the compiler may read the form's fields from the plan
-# (docs/notes/internals/ad_reductions/1168_inactive_plan_alias.md). An Enzyme release will
-# not flip this pin; a fix in Bramble will (gpena/Bramble.jl#1338).
+# gpena/Bramble.jl#1168, fixed in Bramble (gpena/Bramble.jl#1338): not a pin, a plain test
+# of src/assembly/matrix_free_threaded.jl's own `_mf_run_bands!(::Union{CpuThreaded,
+# CpuThreadTeams}, ...)`, which is `@inline`. Enzyme's reverse derivative of a matrix-free
+# product with respect to `c` in `c * inner₊(∇ₕ(u), ∇ₕ(v))` was zero once that method
+# inlined: `_mf_plan` is marked inactive, its plan held the form by value, and after
+# `_mf_product!`'s `plan.form === a` the compiler read the form's fields from the plan
+# (docs/notes/internals/ad_reductions/1168_inactive_plan_alias.md). The plan now keeps only
+# the form's identity. The child prints `PIN_REPLACED true` when the method it differentiates
+# through is the inlined one, nothing having been redefined.
 const _MF_INLINE = raw"""
-    n0 = length(methods(Bramble._mf_run_bands!))
-    @eval Bramble @inline _mf_run_bands!(p::Union{CpuThreaded, CpuThreadTeams}, s, a, plan,
-        nbands::Int, walk = nothing) = _mf_run_bands!(
-        p, Ref(s), Ref((plan, walk)), Ref((trial_space(a), test_space(a), a.ast)), nbands)
-    _replaced(length(methods(Bramble._mf_run_bands!)) == n0)
+    m = which(Bramble._mf_run_bands!, Tuple{Bramble.CpuThreaded, Bramble.ActionSink,
+        Bramble.BilinearForm, Any, Int, Nothing})
+    _replaced(Base.uncompressed_ir(m).inlining == 1)
     W = gridspace(_ghost_mesh(Parallel(), (9, 9)))
     x = [sin(i) for i in 1:ndofs(W)]
     z = [cos(i) for i in 1:ndofs(W)]
@@ -192,21 +191,42 @@ const _COMPOSITE_RELATIONS_CALL = raw"""
     _report(maximum(errs) <= 1e-8, "relerr in slots 3 and 4: $errs")
     """
 
-# gpena/Bramble.jl#1180: ext/BrambleEnzymeExt/relations.jl's reverse rules on
-# `Bramble._corner_entry` refuse an active entry at a one-sided corner of tractions, where
-# Enzyme's reverse derivative of `constrained` on a composite comes out wrong with `λ` in
-# the operators' `K` (-796.5 against ForwardDiff's 648.4 on Enzyme 0.13.221). `β` alone is
-# exact there since 0.13.221 (gpena/Bramble.jl#1317). The cause is the corner's `push!`es
-# growing `vals` in `_relation_rows`: with its room reserved once, the case is exact. The
-# bare pin `_four_pushes` below reproduces that without Bramble.
-const _CORNER_REVERSE = raw"""
-    n = 0
-    for g in (Enzyme.EnzymeRules.augmented_primal, Enzyme.EnzymeRules.reverse),
-        m in collect(methods(g))
-
-        occursin("_corner_entry", string(m.sig)) && (Base.delete_method(m); global n += 1)
+# gpena/Bramble.jl#1180: `_relation_rows(P, comps::Tuple, rels::Tuple; onesided)` in
+# src/assembly/ghost_relation_rows.jl reserves the room of its `rows`, `cols` and `vals`
+# before the first `push!`. Without that, the pushes of a one-sided corner of tractions grow
+# `vals`, and Enzyme's reverse derivative of `constrained` on a composite with `λ` in the
+# operators' `K` comes out wrong (-796.5 against ForwardDiff's 648.4 on Enzyme 0.13.221).
+# The bare pin `_four_pushes` below reproduces that without Bramble. Copied from that
+# method, the reserve removed.
+const _RELATION_ROWS_UNRESERVED = raw"""
+    n0 = length(methods(Bramble._relation_rows))
+    @eval Bramble function _relation_rows(P, comps::Tuple, rels::Tuple; onesided = ())
+        T = eltype(P)
+        isempty(rels) && return spzeros(T, 0, ndofs(P)), T[], Tuple{Int, Int}[], Int[]
+        ghosts, rel = Tuple{Int, Int}[], Int[]
+        keys = map(r -> (r.c, r.d, r.s), rels)
+        _relation_ghosts!(ghosts, rel, comps, keys)
+        blocks = map(r -> _assemble_relation(P, r), rels)
+        rows, cols, vals = Int[], Int[], promote_type(map(x -> eltype(first(x)), blocks)...)[]
+        Tb = promote_type(eltype(vals), map(x -> eltype(last(x)), blocks)...)
+        b = fill!(Vector{Tb}(undef, length(ghosts)), zero(Tb))
+        for (k, (c, g)) in enumerate(ghosts)
+            Rt, bF = blocks[rel[k]]
+            I, i = _ghost_column(comps, c, g)
+            start = length(rows) + 1
+            for q in nzrange(Rt, i)
+                push!(rows, k)
+                push!(cols, rowvals(Rt)[q])
+                push!(vals, nonzeros(Rt)[q])
+            end
+            _, d, s = keys[rel[k]]
+            _facet_name(d, s) in onesided &&
+                _one_sided_corner!(rows, cols, vals, start, k, comps, I, d, onesided)
+            b[k] = bF[i]
+        end
+        return sparse(rows, cols, vals, length(ghosts), ndofs(P)), b, ghosts, rel
     end
-    _replaced(n == 2)
+    _replaced(length(methods(Bramble._relation_rows)) == n0)
     _kt(i, j, λ) = [λ * (i == d) * (j == e) + 0.5 * ((i == j) * (d == e) + (i == e) * (j == d))
                     for d in 1:2, e in 1:2]
     _trac(u, i, λ) = ∂ₙ(u(1); K = _kt(i, 1, λ)) + ∂ₙ(u(2); K = _kt(i, 2, λ))
@@ -389,16 +409,22 @@ end
 @testset verbose=true "Enzyme upstream pins" begin
     if RUN_ENZYME
         @testset "revert: $name" for (name, script, threads) in (
-            ("inlined _mf_run_bands!, CpuThreaded reverse (#1168, Bramble.jl#1338)",
-            _MF_INLINE, 2),
             ("unspecialised ghost form, forward (#1159, Enzyme.jl#4142)",
             _GHOST_FORM_UNSPECIALISED, 1),
             ("_composite_relations kept a call, forward (#1226, Enzyme.jl#4142)",
             _COMPOSITE_RELATIONS_CALL, 1),
-            ("corner rules deleted, λ reverse (#1180, Enzyme.jl#4143)", _CORNER_REVERSE, 1))
+            ("relation rows unreserved, λ reverse (#1180, Enzyme.jl#4143)",
+            _RELATION_ROWS_UNRESERVED, 1))
             replaced, ok = _pin(script; threads)
             @test replaced
             @test_broken ok
+        end
+
+        # gpena/Bramble.jl#1168: see `_MF_INLINE`. Fixed in Bramble, so a plain `@test`.
+        @testset "_mf_run_bands! inlined, reverse (#1168)" begin
+            inlined, ok = _pin(_MF_INLINE; threads = 2)
+            @test inlined
+            @test ok
         end
 
         # gpena/Bramble.jl#1434, EnzymeAD/Enzyme.jl#4142: see `_GHOST_RESIDUAL_DYNAMIC`.
@@ -466,7 +492,7 @@ end
         end
 
         # EnzymeAD/Enzyme.jl#4143 (#3908 is a reallocation bug of the same kind). Bramble's
-        # reverse rules on `_corner_entry` refuse an active corner entry
+        # `_relation_rows` reserves the room of its entries before the first `push!`
         # (gpena/Bramble.jl#1180).
         @testset "bare: growing push! (Enzyme.jl#4143)" begin
             @test_broken _four_pushes_ok()

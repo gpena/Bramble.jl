@@ -177,8 +177,8 @@ struct _MixedComponents end
 # The class of a subtree naming the one component `C`. A singleton, like the other classes
 # (`nothing`, `_MixedComponents`), so two classes are equal exactly
 # when their types are, and `_component_combine` joins them by dispatch: every gate folds
-# from the types of the tree alone, with no constant propagation of a component index
-# (gpena/Bramble.jl#1229).
+# from the types of the tree alone, with no constant propagation of a component index.
+# #1229 upstream: not filed, draft in docs/notes/internals/ad_reductions/1281_upstream.md
 struct _ComponentClass{C} end
 
 const _ClassValue = Union{Nothing, _MixedComponents, _ComponentClass}
@@ -228,11 +228,11 @@ end
 #
 # The answer is a type. Each leaf carries its component as a type parameter, so every gate
 # below (`OperatorScale`, `GridFunctionScale`, `BilinearProduct`, `LinearProduct`,
-# `_LinearWrapper`) folds in any function compiled on its own, Enzyme's callees included
-# (gpena/Bramble.jl#1229). Until then it compared two `Int` fields. Only constant
-# propagation folded that, and Enzyme met a `Union` of trees. A runtime index (`v(i)`, `i`
-# an argument) pays: its leaf's type is unknown and `form` cannot infer it (#529 kept the
-# value for that case).
+# `_LinearWrapper`) folds in any function compiled on its own, Enzyme's callees included.
+# Until then it compared two `Int` fields. Only constant propagation folded that, and
+# Enzyme met a `Union` of trees. A runtime index (`v(i)`, `i` an argument) pays: its
+# leaf's type is unknown and `form` cannot infer it (#529 kept the value for that case).
+# #1229 upstream: not filed, draft in docs/notes/internals/ad_reductions/1281_upstream.md
 @inline function _mixes_components(a::LazyOp, b::LazyOp)
     trial = _component_combine(_trial_component_class(a), _trial_component_class(b))
     test = _component_combine(_test_component_class(a), _test_component_class(b))

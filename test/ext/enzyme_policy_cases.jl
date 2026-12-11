@@ -219,7 +219,7 @@ function _build_linear_colour(policy)
 end
 
 # The difference engine (a fixed-kernel method of the `_batch_run_bands!` rule, counted
-# under `_batch_difference_engine!`), through `D₋ₓ`.
+# under `_batch_run_bands_difference`), through `D₋ₓ`.
 function _build_difference(policy)
     W = gridspace(_mesh(policy))
     B = _basis(W)
@@ -227,7 +227,7 @@ function _build_difference(policy)
     return f, _start()
 end
 
-# The average engine (counted under `_batch_average_engine!`), through `Mₓ` and `Mᵧ`: the
+# The average engine (counted under `_batch_run_bands_average`), through `Mₓ` and `Mᵧ`: the
 # averaged axis across the bands and along them (the last axis, which the bands cut), whose
 # adjoints differ.
 function _build_average(policy)
@@ -240,7 +240,7 @@ function _build_average(policy)
     return f, _start()
 end
 
-# The centered average engine (counted under `_batch_centered_average_engine!`), through
+# The centered average engine (counted under `_batch_run_bands_centered`), through
 # `Mcₓ` and `Mcᵧ`, both axes as above.
 function _build_centered(policy)
     W = gridspace(_mesh(policy))
@@ -317,7 +317,8 @@ function _build_csr(policy)
     return f, _start()
 end
 
-# The `_batch_*` hooks, each with the builder that reaches it under `CpuPolyester`.
+# The `_batch_*` hooks, each with the builder that reaches it under `CpuPolyester`. The
+# engine entries keep their old hook names and name the counter key of their rule in `rule`.
 const CASES = (
     (hook = "_batch_dot", kind = "fixed", build = _build_dot),
     (hook = "_batch_dot_masked", kind = "fixed", build = _build_dot_masked),
@@ -328,9 +329,12 @@ const CASES = (
     (hook = "_batch_bilinear_colour_replay!", kind = "closure", build = _build_colour),
     (hook = "_batch_linear_colour_sweep!", kind = "closure", build = _build_linear_colour),
     (hook = "_batch_linear_band_sweep!", kind = "closure", build = _build_linear),
-    (hook = "_batch_difference_engine!", kind = "fixed", build = _build_difference),
-    (hook = "_batch_average_engine!", kind = "fixed", build = _build_average),
-    (hook = "_batch_centered_average_engine!", kind = "fixed", build = _build_centered),
+    (hook = "_batch_difference_engine!", kind = "fixed", build = _build_difference,
+        rule = "_batch_run_bands_difference"),
+    (hook = "_batch_average_engine!", kind = "fixed", build = _build_average,
+        rule = "_batch_run_bands_average"),
+    (hook = "_batch_centered_average_engine!", kind = "fixed", build = _build_centered,
+        rule = "_batch_run_bands_centered"),
     (hook = "_batch_run_bands!", kind = "closure", build = _build_run_bands),
     (hook = "_batch_mf_bands!", kind = "fixed", build = _build_mf),
     (hook = "_batch_broadcast!", kind = "fixed", build = _build_broadcast),
@@ -339,15 +343,17 @@ const CASES = (
 )
 
 # The `CpuThreaded` engine entries S2.2 checks, each run under `CpuThreaded` with the builder
-# whose call reaches it. `team` names the rule the same case enters under `CpuThreadTeams`,
-# where the entry differs from `rule` or `hook` (`team_rule`).
+# whose call reaches it. `rule = nothing` marks an entry Enzyme differentiates itself under
+# `CpuThreaded`, so the case is judged on its gradient alone. `team` names the rule the same
+# case enters under `CpuThreadTeams`, where the entry differs from `rule` or `hook`
+# (`team_rule`).
 const THREADED = (
-    (hook = "_run_bands!", kind = "fixed", build = _build_difference,
-        rule = "_run_bands_fixed"),
+    (hook = "_run_bands!", kind = "fixed", build = _build_difference, rule = nothing,
+        team = "_run_bands_fixed"),
     (hook = "_static_for!", kind = "closure", build = _build_for, team = "_team_for!"),
     (hook = "_static_scatter_for!", kind = "closure", build = _build_scatter_for,
         team = "_team_scatter_for!"),
-    (hook = "_static_partials!", kind = "fixed", build = _build_dot,
+    (hook = "_static_partials!", kind = "fixed", build = _build_dot, rule = nothing,
         team = "_team_partials!"),
     (hook = "_static_band_colour!", kind = "closure", build = _build_diffusion,
         rule = "_threaded_bands_ref!", team = "_team_band_colour!"),
@@ -627,9 +633,10 @@ function _build_ghost_mf(policy)
 end
 
 # The cases test/ext/enzyme_threaded_ext.jl runs under `CpuThreaded` besides `THREADED`, each
-# naming the `CpuThreaded` rule it must enter: the critic's reproducers of S2.2 (an operand
-# overwritten after the call, `Active` scalars, the ghost operators' tuples, a scalar in a
-# matrix-free form), and the reductions `_team_partials!` sums besides `_build_dot`'s.
+# naming the `CpuThreaded` rule it must enter, or `nothing` where Enzyme differentiates the
+# runner itself: the critic's reproducers of S2.2 (an operand overwritten after the call,
+# `Active` scalars, the ghost operators' tuples, a scalar in a matrix-free form), and the
+# reductions `_team_partials!` sums besides `_build_dot`'s.
 const THREADED_CASES = (
     (hook = "_threaded_broadcast_overwrite", kind = "fixed",
         build = _build_broadcast_overwrite, rule = "_static_bands!", team = "_team_bands!"),
@@ -638,21 +645,21 @@ const THREADED_CASES = (
     (hook = "_threaded_kron_scaled", kind = "fixed", build = _build_kron_scaled,
         rule = "_kron_fused!"),
     (hook = "_threaded_ghost_backward", kind = "fixed", build = _build_ghost_backward,
-        rule = "_run_bands!"),
+        rule = nothing, team = "_run_bands!"),
     (hook = "_threaded_ghost_star", kind = "fixed", build = _build_ghost_star,
-        rule = "_run_bands!"),
+        rule = nothing, team = "_run_bands!"),
     (hook = "_threaded_mf_scalar_param", kind = "closure", build = _build_mf_scalar_param,
         rule = "_mf_run_bands!"),
     (hook = "_threaded_nested_shift", kind = "fixed", build = _build_run_bands,
-        rule = "_run_bands!"),
+        rule = nothing, team = "_run_bands!"),
     (hook = "_threaded_nested_kron", kind = "fixed", build = _build_kron_scaled,
         rule = "_kron_fused!"),
     (hook = "_threaded_ghost_mf", kind = "fixed", build = _build_ghost_mf,
         rule = "_spawn_bands!", team = "_team_bands!"),
     (hook = "_threaded_dot_line", kind = "fixed", build = _build_dot_line,
-        rule = "_static_partials!", team = "_team_partials!"),
+        rule = nothing, team = "_team_partials!"),
     (hook = "_threaded_dot_masked", kind = "fixed", build = _build_dot_masked,
-        rule = "_static_partials!", team = "_team_partials!"),
+        rule = nothing, team = "_team_partials!"),
     # A `Float64` beside an array in the `Broadcasted`: by value, the team's call fails
     # Enzyme's calling convention, so it crosses behind a `Ref` as `CpuThreaded`'s does.
     (hook = "_team_broadcast_scalar", kind = "fixed", build = _build_broadcast,
@@ -781,18 +788,9 @@ function _nested(f, x, ref, mode::Symbol)
     return got, [ref, ref]
 end
 
-# How many times a rule for `hook` has been entered, summed over the Bramble extensions that
-# count their rules' entries.
-function _rule_entries(hook::AbstractString)
-    n = 0
-    for name in (:BrambleEnzymePolyesterExt, :BrambleEnzymeExt)
-        ext = Base.get_extension(Bramble, name)
-        if ext !== nothing && isdefined(ext, :_rule_entries)
-            n += ext._rule_entries(Symbol(hook))
-        end
-    end
-    return n
-end
+# How many times a rule for `hook` has been entered: one table in Bramble, filled by both
+# Enzyme extensions.
+_rule_entries(hook::AbstractString) = Bramble._rule_entries(Symbol(hook))
 
 # The cases test/ext/enzyme_threaded_ext.jl and test/ext/enzyme_polyester_ext.jl share, each
 # a function of the parameters `p` and a `policy` that the two files differentiate under
@@ -959,14 +957,17 @@ oracle, lane by lane for a batch mode (`:di_gap`: with direct Enzyme's, to `DI_T
 `status` (`"ok"` within `TOL`, `"wrong"` otherwise, `"throws"` when the mode raises,
 `"bypassed"` when a batch mode under a threaded policy never entered the hook's rule),
 `relerr` (the worst lane's), the first `error` text, and `entered`, whether `rule` (the
-case's own by default) ran during this mode.
+case's own by default) ran during this mode. A `nothing` rule names no rule to enter, a
+runner Enzyme differentiates itself: the mode is judged on `status` alone and `entered` is
+true.
 """
-function evaluate(c; policy, mode::Symbol, rule::AbstractString = get(c, :rule, c.hook))
+function evaluate(c; policy, mode::Symbol,
+        rule::Union{Nothing, AbstractString} = get(c, :rule, c.hook))
     modes = (MODES..., BATCH_MODES..., NESTED_MODES..., DI_GAP...)
     mode in modes || throw(ArgumentError("mode must be one of $modes, got :$mode"))
     f, x = c.build(policy)
     ref = DI.gradient(f, AutoForwardDiff(), x)
-    entries = _rule_entries(rule)
+    entries = rule === nothing ? 0 : _rule_entries(rule)
     got, want = try
         _mode_run(f, x, ref, Val(mode))
     catch err
@@ -974,7 +975,7 @@ function evaluate(c; policy, mode::Symbol, rule::AbstractString = get(c, :rule, 
         return (status = "throws", relerr = NaN, error = _summary(err), entered = false)
     end
     r = maximum(_relerr(g, w) for (g, w) in zip(got, want))
-    ran = _rule_entries(rule) > entries
+    ran = rule === nothing || _rule_entries(rule) > entries
     entered = !(mode in (BATCH_MODES..., NESTED_MODES...)) || policy isa CpuSerial || ran
     tol = mode in DI_GAP ? DI_TOL : TOL
     status = !(isfinite(r) && r <= tol) ? "wrong" : entered ? "ok" : "bypassed"
@@ -1024,7 +1025,8 @@ const HARNESS_PATH = @__FILE__
 const ENZYME_TOML = "[deps]\nEnzyme = \"7da242da-08ed-463a-9acd-ee780be4f1d9\"\n"
 
 # The source of one child: its Enzyme environment, this file, then one line per mode.
-function _child_source(hook::AbstractString, modes, policy::Symbol, rule::AbstractString)
+function _child_source(hook::AbstractString, modes, policy::Symbol,
+        rule::Union{Nothing, AbstractString})
     return """
         _e = mktempdir()
         write(joinpath(_e, "Project.toml"), $(repr(ENZYME_TOML)))
@@ -1055,7 +1057,8 @@ the child's own: a killed child can return 0 with modes missing. Bounds checking
 parent unless `check_bounds` (`"yes"`, `"no"`) overrides it.
 """
 function run_child(hook::AbstractString, modes; policy::Symbol,
-        rule::AbstractString = get(case(hook), :rule, hook), check_bounds = nothing)
+        rule::Union{Nothing, AbstractString} = get(case(hook), :rule, hook),
+        check_bounds = nothing)
     opt = max(Base.JLOptions().opt_level, 0)
     julia = Base.julia_cmd()
     src = _child_source(hook, modes, policy, rule)
@@ -1089,7 +1092,8 @@ end
 and the results of all of them.
 """
 function run_isolated(hook::AbstractString, modes; policy::Symbol, separate = (),
-        rule::AbstractString = get(case(hook), :rule, hook), check_bounds = nothing)
+        rule::Union{Nothing, AbstractString} = get(case(hook), :rule, hook),
+        check_bounds = nothing)
     groups = hook in separate ? [(m,) for m in modes] : [Tuple(modes)]
     codes = Int[]
     results = Dict{Symbol, @NamedTuple{status::Symbol, relerr::Float64, entered::Bool}}()

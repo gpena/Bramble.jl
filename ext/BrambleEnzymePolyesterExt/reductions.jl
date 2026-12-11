@@ -200,7 +200,7 @@ _seeds(dret::Tuple, ::Val{W}) where {W} = ntuple(k -> dret[k].val, Val(W))
 # An inactive return reaches the rule as the annotation's type: no seed, nothing to pull back.
 _seeds(::Type, ::Val{W}) where {W} = nothing
 
-function _forward_dot(config, hook::Symbol, func, u, w, v, mask)
+function _forward_dot(config, ::Type{RT}, hook::Symbol, func, u, w, v, mask) where {RT}
     _entered!(hook)
     mv = _mask_value(mask)
     val = mv === nothing ? func.val(u.val, w.val, v.val) : func.val(u.val, w.val, v.val, mv)
@@ -211,9 +211,7 @@ function _forward_dot(config, hook::Symbol, func, u, w, v, mask)
     T = promote_type(eltype(u.val), eltype(w.val), eltype(v.val))
     dvals = _dot_tangents(u.val, w.val, v.val, mv, _lanes(u, Val(W)),
         _weight_shadows(w, Val(W), T), _lanes(v, Val(W)), Val(W), T)
-    shadow = W == 1 ? dvals[1] : dvals
-    EnzymeRules.needs_primal(config) || return shadow
-    return W == 1 ? Duplicated(val, shadow) : BatchDuplicated(val, shadow)
+    return Bramble._forward_result(config, RT, val, W == 1 ? dvals[1] : dvals)
 end
 
 function _augmented_dot(config, hook::Symbol, func, u, w, v, mask)
@@ -242,10 +240,10 @@ function _reverse_dot(config, dret, tape, u, w, v, mask)
 end
 
 # The `SeparableWeights` methods of `_batch_dot`.
-function EnzymeRules.forward(config::FwdConfig, func::Const{_DotFn}, ::Type,
+function EnzymeRules.forward(config::FwdConfig, func::Const{_DotFn}, ::Type{RT},
         u::Annotation{<:AbstractVector}, w::Annotation{<:Bramble.SeparableWeights},
-        v::Annotation{<:AbstractVector})
-    return _forward_dot(config, :_batch_dot, func, u, w, v, nothing)
+        v::Annotation{<:AbstractVector}) where {RT}
+    return _forward_dot(config, RT, :_batch_dot, func, u, w, v, nothing)
 end
 
 function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_DotFn}, ::Type,
@@ -262,10 +260,10 @@ function EnzymeRules.reverse(config::RevConfig, func::Const{_DotFn}, dret, tape,
 end
 
 # The `SeparableWeights` methods of `_batch_dot_masked`.
-function EnzymeRules.forward(config::FwdConfig, func::Const{_MaskedDotFn}, ::Type,
+function EnzymeRules.forward(config::FwdConfig, func::Const{_MaskedDotFn}, ::Type{RT},
         u::Annotation{<:AbstractVector}, w::Annotation{<:Bramble.SeparableWeights},
-        v::Annotation{<:AbstractVector}, mask::Annotation)
-    return _forward_dot(config, :_batch_dot_masked, func, u, w, v, mask)
+        v::Annotation{<:AbstractVector}, mask::Annotation) where {RT}
+    return _forward_dot(config, RT, :_batch_dot_masked, func, u, w, v, mask)
 end
 
 function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_MaskedDotFn}, ::Type,
