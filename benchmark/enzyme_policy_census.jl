@@ -168,19 +168,41 @@ function measure_reach!(cell, mod, hook, policy_name, mode_name)
     return cell
 end
 
+# The kernel each historical `_batch_*_engine!` hook name stands for: `_late` reaches
+# `_batch_run_bands!` with `Ref(kernel)` as its first argument.
+const HISTORICAL_KERNELS = Dict(
+    "_batch_difference_engine!" => "_difference_band!",
+    "_batch_average_engine!" => "_average_band!",
+    "_batch_centered_average_engine!" => "_centered_average_band!")
+
 # Counters on `Bramble._late`, the route of every `src/` call into a hook: a method per hook
-# type, more specific than the generic one it then calls.
+# type, more specific than the generic one it then calls. A historical name has no function
+# left: its method is one of `_batch_run_bands!` on the kernel's `Ref`, which counts that
+# name and `_batch_run_bands!` itself.
 function define_late_counters!(mod)
     Core.eval(mod, :(const HITS = Dict{String, Int}()))
+    bramble = Base.invokelatest(getfield, mod, :Bramble)
     for h in HOOKS
-        T = typeof(getfield(Base.invokelatest(getfield, mod, :Bramble), Symbol(h)))
         Core.eval(mod, :(HITS[$h] = 0))
-        Core.eval(mod, quote
-            function Bramble._late(f::$T, args...)
-                HITS[$h] += 1
-                return invoke(Bramble._late, Tuple{Any, Vararg{Any}}, f, args...)
-            end
-        end)
+        if haskey(HISTORICAL_KERNELS, h)
+            K = typeof(getfield(bramble, Symbol(HISTORICAL_KERNELS[h])))
+            R = typeof(getfield(bramble, :_batch_run_bands!))
+            Core.eval(mod, quote
+                function Bramble._late(f::$R, r::Base.RefValue{$K}, args...)
+                    HITS[$h] += 1
+                    HITS["_batch_run_bands!"] += 1
+                    return invoke(Bramble._late, Tuple{Any, Vararg{Any}}, f, r, args...)
+                end
+            end)
+        else
+            T = typeof(getfield(bramble, Symbol(h)))
+            Core.eval(mod, quote
+                function Bramble._late(f::$T, args...)
+                    HITS[$h] += 1
+                    return invoke(Bramble._late, Tuple{Any, Vararg{Any}}, f, args...)
+                end
+            end)
+        end
     end
     return nothing
 end
