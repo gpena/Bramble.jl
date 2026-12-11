@@ -1,7 +1,7 @@
 # Upstream drafts from the #1281 probes (S9.3)
 
 Sections 1, 2, 4, 5, 6, 7, 9 and 11 were posted on 2026-12-11 (the URL is on each section's
-closing `URL:` line). Sections 3, 8 and 10 are not posted. Each draft ends with a `URL:` line. Five drafts are comments on issues already open
+closing `URL:` line). Section 3 was posted as a new Polyester.jl issue plus a comment. Sections 8 and 10 are not posted. Each draft ends with a `URL:` line. Five drafts are comments on issues already open
 upstream (they re-test the bug on current versions and say what Bramble does about it); the
 rest are new issues for the FAIL rows of
 [1281_revert_probes.md](1281_revert_probes.md) (S9.1) and
@@ -16,9 +16,9 @@ scratch trees). Every Enzyme-only reproducer ran in a temporary environment hold
 |---|---|---|---|
 | 1. `EnzymeAD/Enzyme.jl#392` | Enzyme.jl | comment | yes, 1 thread |
 | 2. `EnzymeAD/Enzyme.jl#3875` | Enzyme.jl | comment | yes, 1 thread |
-| 3. `JuliaSIMD/Polyester.jl#31` | Polyester.jl | comment | no: needs 2 threads |
+| 3. `JuliaSIMD/Polyester.jl#31` | Polyester.jl | comment and new issue | yes, 2 threads: worker throw does not freeze; host throw crashes 12 of 12 |
 | 4. `EnzymeAD/Enzyme.jl#4109` | Enzyme.jl | comment | yes, 1 thread |
-| 5. `JuliaSIMD/Polyester.jl#173` | Polyester.jl | comment | 1-thread control only |
+| 5. `JuliaSIMD/Polyester.jl#173` | Polyester.jl | comment | yes, 1 thread control and 2 threads |
 | 6. Float32 closure, silent zero gradient | Enzyme.jl | new issue | yes, 1 thread |
 | 7. `IllegalTypeAnalysisException`, index in a field | Enzyme.jl | new issue | yes, 1 thread |
 | 8. `promote_op` in a `@generated` function (#1127) | none | no post | yes |
@@ -26,9 +26,8 @@ scratch trees). Every Enzyme-only reproducer ran in a temporary environment hold
 | 10. `Instruction does not dominate all uses!` (#1177) | Enzyme.jl | new issue, Bramble reproducer | no: did not reproduce in 3 reruns |
 | 11. Forward abort at `ijl_new_task` (`_mf_run_bands!`, `_spawn_bands!`) | Enzyme.jl | new issue, Bramble reproducer | yes, 1 thread, rules dropped and kept |
 
-Two reproducers were not run at their natural size. `@batch` runs serially when Julia has one
-thread, so the Polyester#173 allocation and the Polyester#31 freeze cannot show here. Their
-drafts say so and give the 2-thread command; run them before posting.
+`@batch` runs serially when Julia has one thread, so the Polyester#173 allocation and the
+Polyester#31 failures only show at 2 threads. Both were run at 2 threads on 2026-12-11.
 
 ## 1. EnzymeAD/Enzyme.jl#392: `@batch` and Enzyme
 
@@ -284,15 +283,20 @@ Run on 2026-12-11 (Julia 1.13.4, Polyester 0.7.19, 2 threads): it does not freez
 `Before`, then exits 1 in under 3 s with `TaskFailedException` from `batch.jl:257` (the
 `ThreadingUtilities.wait` call), with the worker's `error()` as the nested task error. So
 the worker-throw half of the issue is not reproduced on 0.7.19, and the draft below must not
-say it still freezes. The host-chunk half comes from reading the source and from our
-segfaults, not from this script.
+say it still freezes.
+
+The host-chunk half has its own small reproducer, run on 2026-12-11 (2 threads): the same
+loop throws only when `Threads.threadid() == 1`, the caller catches the error, a second
+`@batch` call runs, and the process then dies. 12 of 12 runs crashed (9 SIGSEGV after the
+second call printed its sum, 3 SIGABRT before it); the same script without the throw exited
+0 in 6 of 6 runs. The script is in the posted issue below.
 
 What the source says (Polyester 0.7.19, `src/batch.jl`, `_batch_no_reserve`): the host runs
 its own chunk (`rem_quote`) first, then waits on each worker with `ThreadingUtilities.wait(tid)`
 (line 257), then `free_threads!` (line 261). A throw in the host chunk skips the wait loop and
 the release; the `GC.@preserve` around the argument box ends while the workers still read
 through it. We saw this as a segfault in 8 of 12 runs of a sweep that threw on the host, and
-as threads never released. A throw in a worker never reaches the state the host waits for.
+as threads never released. The source reading is not confirmed as the cause of the crash.
 
 Draft comment:
 
@@ -309,7 +313,11 @@ Draft comment:
 > exception. It costs nothing on success, but it is a lot of code. Would a `try`/`finally`
 > in the generated launcher that always waits and frees be acceptable? I can try a PR.
 
-URL: not posted
+Posted instead of the draft above, as two items: a new issue with the host-throw reproducer,
+and a short comment on #31 saying its script no longer freezes and linking the issue.
+
+URL: https://github.com/JuliaSIMD/Polyester.jl/issues/174 (new issue, posted 2026-12-11);
+https://github.com/JuliaSIMD/Polyester.jl/issues/31#issuecomment-7631355646 (comment)
 
 ## 4. EnzymeAD/Enzyme.jl#4109: splatting a `Set`
 
