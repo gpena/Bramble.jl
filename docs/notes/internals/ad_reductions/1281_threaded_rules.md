@@ -91,3 +91,19 @@ not copy. A reduction would start from the closure type that Enzyme shadows as
 - The replays' launch marks (`inactive` on `_launch_*`) exist for #1157, the ghost form's
   constant `A_pad` replay. This note did not test a ghost replay with the marks removed, so
   S9.4 must keep the marks until that case is checked.
+
+## Addendum: batch modes (S9.4)
+
+The table above ran reverse and forward only. When S9.4 removed the rules, the batch modes
+(`ReverseSplitWidth` and `BatchDuplicated` forward) of the same cases told a different story:
+
+- Without `_static_for!` and `_static_scatter_for!`, five of six capture shapes abort in LLVM
+  verification with "Store operand must be a pointer".
+- Without the band-colour family, `_kron_fused!` and the `Ref` wrappers and launch marks of
+  #1179 (`_threaded_bands_ref!`, `bilinear_sweep.jl`), batch reverse aborts in the same way.
+- Only `_run_bands!` and `_static_partials!` under `CpuThreaded` pass in every mode, so S9.4
+  removed those two rules and kept the others. The `CpuThreadTeams` rules were never in the
+  table and stay.
+
+So "every `@threads :static` runner passes without its rule" holds for reverse and forward,
+not for batch. #1179 has no reduction yet and no draft in `1281_upstream.md`.
