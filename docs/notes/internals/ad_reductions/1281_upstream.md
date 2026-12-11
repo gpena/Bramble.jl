@@ -124,6 +124,8 @@ Draft comment:
 >
 > The earlier comments say the type-analysis failure was fixed by #557 and
 > EnzymeAD/Enzyme#949. On current versions it is back, or never went away for this shape.
+> The last comment adds that, once those landed, a 2-thread run still gave wrong values
+> (`e-310`); I only ran one thread, so I cannot say whether that part is still there.
 >
 > We work around it by keeping `@batch` out of the differentiated code. Every parallel hook
 > in our package has a hand-written `EnzymeRules` rule whose derivative loops run under
@@ -260,8 +262,8 @@ catches it, records the failure in an isbits `|` reduction, and once `@batch` ha
 tasks the host reruns the iterations in order on the original arguments, which raises the
 first failing iteration's exception (`@_task`, `ext/BramblePolyesterExt/batch_for.jl`).
 
-Reproducer: the issue's own, not run here. The freeze needs a worker thread that throws, and
-`@batch` is serial on one thread. Run before posting:
+Reproducer: the issue's own. The freeze needs a worker thread that throws, and `@batch` is
+serial on one thread, so it ran at 2 threads:
 
 ```sh
 julia --startup-file=no --threads=2 -e '
@@ -278,8 +280,12 @@ end
 foo()'
 ```
 
-On Polyester 0.7.19 it should print `Before` and then hang (Ctrl+C to stop). If it does not,
-drop the "still freezes" sentence below.
+Run on 2026-12-11 (Julia 1.13.4, Polyester 0.7.19, 2 threads): it does not freeze. It prints
+`Before`, then exits 1 in under 3 s with `TaskFailedException` from `batch.jl:257` (the
+`ThreadingUtilities.wait` call), with the worker's `error()` as the nested task error. So
+the worker-throw half of the issue is not reproduced on 0.7.19, and the draft below must not
+say it still freezes. The host-chunk half comes from reading the source and from our
+segfaults, not from this script.
 
 What the source says (Polyester 0.7.19, `src/batch.jl`, `_batch_no_reserve`): the host runs
 its own chunk (`rem_quote`) first, then waits on each worker with `ThreadingUtilities.wait(tid)`
@@ -294,7 +300,9 @@ Draft comment:
 > host's own chunk skips the `ThreadingUtilities.wait` loop and `free_threads!` in
 > `_batch_no_reserve`, and the `GC.@preserve` around the argument box ends while the workers
 > still read the `PtrArray`s (a segfault in 8 of 12 runs of a sweep that threw; the threads
-> it reserved are never freed either). A throw in a worker task is the freeze reported here.
+> it reserved are never freed either). The script in the issue no longer freezes for me at
+> 2 threads: the worker's error comes back as a `TaskFailedException` from the `wait` at
+> `batch.jl:257`.
 >
 > We catch inside every `@batch` body, record a failure flag with an isbits `|` reduction,
 > and rerun the loop serially after the join to raise the first failing iteration's
@@ -378,8 +386,8 @@ Workaround in Bramble: `_batch_split(x)` turns a captured object into an isbits 
 a flat tuple of plain arrays, and each task calls `_batch_rebuild` on what it receives
 (`src/utils/batch_split.jl`, gpena/Bramble.jl#437).
 
-Reproducer: the issue's. Run at one thread here as a control; the allocation needs worker
-tasks, so the 2-thread run is the one to quote.
+Reproducer: the issue's. The allocation needs worker tasks, so the 2-thread run is the one
+to quote; the one-thread run is the control.
 
 ```julia
 using Polyester
@@ -421,8 +429,14 @@ direct!: 0 B
 split!:  0 B
 ```
 
-The 48-byte figure is the issue's, from 2 threads; it did not reproduce here at one thread.
-Run `julia --threads=2 file.jl` and note the numbers before posting.
+The 48-byte figure is the issue's, from 2 threads; it did not reproduce at one thread. At 2
+threads (`julia --threads=2`, same versions, run on 2026-12-11):
+
+```text
+Julia 1.13.4, Polyester 0.7.19, threads 2
+direct!: 48 B
+split!:  0 B
+```
 
 Source reading that answers the question the issue marks "not checked against the source"
 (Polyester 0.7.19, `src/batch.jl:273`, `ManualMemory.jl`): the launcher builds
@@ -442,8 +456,8 @@ Draft comment:
 > enters whole, and the mutable box that points at it is then heap allocated. That would
 > explain 48 bytes for `h.a`, the same for `s.h.a`, and 0 once `a` is a local.
 >
-> I could not confirm it at one thread (`@batch` is serial there, and both loops allocate 0
-> bytes); the 2-thread numbers in the issue are the ones that show it. For `@batch` to avoid
+> I reproduced it on 0.7.19 at 2 threads: `direct!` allocates 48 bytes per call and `split!`
+> 0 (at one thread `@batch` is serial and both allocate 0). For `@batch` to avoid
 > it, the launcher would have to apply `add_var!`'s array-to-`PtrArray` conversion to the
 > arrays inside a struct as well, which looks like what our `_batch_split` does by hand.
 > Is that something you want in `@batch`, or should callers keep splitting?
@@ -656,6 +670,10 @@ Draft issue:
 > has little to choose between. The message with `VERBOSE_ERRORS` off also does not say which
 > value is the union. We keep the index in the type. (script and output as above)
 >
+> Open issues with the same exception for other unions: #4031 (two `NamedTuple` types) and
+> #4106 (a `Vector{Float64}` or a view). Neither covers a union of two structs chosen by
+> a field comparison.
+>
 > Versions: Julia 1.13.4, Enzyme 0.13.221, macOS arm64.
 
 URL: not posted
@@ -767,16 +785,20 @@ Output (Julia 1.13.4, Enzyme 0.13.221, one thread, `--optimize=1 --check-bounds=
 Julia 1.13.4, Enzyme 0.13.221, threads 1, rule: drop
 deleted 1 method(s)
 reverse: EnzymeNoDerivativeError: EnzymeNoDerivativeError:  No create nofree of empty function (ejlptr$strcmp$0) ejlptr$strcmp$0)  at context:   call fastcc void @julia__assemble_padded__16451(p
-forward: ok, relative error 3.526238134430216e-16
+forward: ok, relative error 2.350825422953477e-16
 ```
 
 and with the rule kept (`julia rI.jl keep`):
 
 ```text
 Julia 1.13.4, Enzyme 0.13.221, threads 1, rule: keep
-reverse: ok, relative error 1.1754127114767387e-16
-forward: ok, relative error 3.526238134430216e-16
+reverse: ok, relative error 2.350825422953477e-16
+forward: ok, relative error 2.350825422953477e-16
 ```
+
+Re-run on 2026-12-11 in a fresh environment (Bramble `f5afe98c` as a dev path). The error
+text matches the earlier run; only the relative errors changed (previously 1.18e-16 reverse
+and 3.53e-16 forward with the rule kept); I did not look into why.
 
 Draft issue (whether to post a Bramble-only reproducer is the maintainer's call; the draft
 asks a question that does not need Bramble):
@@ -825,9 +847,11 @@ Instruction does not dominate all uses!
 ```
 
 The verifier message names the function `diffejulia__replay_segment`. The load carries
-`!invariant.group`, which is the family of Enzyme.jl #4153, #4074 and #3568 (an
-`invariant.group` load that GVN or the unwrap pass moves out of its block); this may be a
-duplicate of one of those.
+`!invariant.group`, which is the family of Enzyme.jl #4153 and #4074 (both open, about
+GVN and `invariant.group`). #3568 is closed and is a loop-unrolling segfault on
+`invariant.group` cache loads, not a verifier failure. #3574 (open) prints the same
+"Instruction does not dominate all uses!" message, in a forward-over-reverse Hessian. This may be a duplicate of one of those, and with no reproduction it is
+probably not worth posting.
 
 Reruns here (S9.3), the same patch on a copy of the S9.1 tree at `f5afe98c`, the same flags,
 Julia 1.13.4, Enzyme 0.13.221. The patch (`patch1177.sh <tree>`):
@@ -909,8 +933,9 @@ Draft issue (post only if the failure shows again, with the run's full log):
 >
 > Rewriting the outer loop as `for k in 1:length(tail); J = tail[k]` removes it. I saw it
 > once and it did not repeat in three reruns of the same code, so it may depend on the order
-> in which passes ran, like the `invariant.group` reports in #4153, #4074 and #3568. I cannot
-> give a small script. Do you know whether those issues cover this one?
+> in which passes ran, like the `invariant.group` reports in #4153 and #4074, and #3574 has
+> the same verifier message. I cannot give a small script. Do you know whether those issues
+> cover this one?
 >
 > Versions: Julia 1.13.4, Enzyme 0.13.221, macOS arm64.
 URL: not posted
@@ -920,7 +945,7 @@ URL: not posted
 Workaround in Bramble: custom `EnzymeRules` forward, augmented-primal and reverse rules for
 `_mf_run_bands!` (the matrix-free product's `Threads.@spawn` runner, in
 `ext/BrambleEnzymeExt/threaded_rules.jl`), and the same for `_spawn_bands!` (the ghost
-matrix-free runner). Deleting the rule leaves reverse mode correct (S9.2: relative error
+matrix-free runner, in `ext/BrambleEnzymeExt/threaded.jl`). Deleting the rule leaves reverse mode correct (S9.2: relative error
 5.9e-16) and aborts the process in forward mode. The rule stays.
 
 Reproducer: a `CpuThreaded` matrix-free product, forward gradient, with the three rule methods
@@ -1097,6 +1122,9 @@ Draft issue:
 > mode, so I could not get the abort from Enzyme alone. The failing code is the
 > `CpuThreaded` matrix-free product of Bramble (a package I maintain), run as above. Can you
 > say what shape of task closure gives a four-pointer shadow, so I can reduce further?
+>
+> The same assertion is open in #3529, there for a `deepcopy` call (line 6491 in that
+> report); I do not know if the two share a cause.
 >
 > Versions: Julia 1.13.4, Enzyme 0.13.221, macOS arm64.
 
