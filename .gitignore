@@ -156,3 +156,5 @@ check_*_check_*
 !benchmark/cputhreaded_bytes.jl
 # v4.4.0 Kronecker single-line kernels A/B (gpena/Bramble.jl#1061)
 !benchmark/kronecker_lines_ab.jl
+# v4.9.0 threaded ILU(0) crossover (gpena/Bramble.jl#1462)
+!benchmark/ilu_threading.jl

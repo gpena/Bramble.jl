@@ -12,8 +12,8 @@ module GhostMultigridTests
 using Test
 using Bramble
 import Bramble
-using Bramble: change_points!, v_cycle!, D₋ₓ, D₊ᵧ
-using LinearAlgebra: diag, dot, ldiv!, norm
+using Bramble: change_points!, v_cycle!, w_cycle!, smooth!, GMGPreconditioner, D₋ₓ, D₊ᵧ
+using LinearAlgebra: LinearAlgebra, diag, dot, ldiv!, norm
 using LinearSolve: LinearProblem, KrylovJL_CG, solve
 using Random: MersenneTwister
 
@@ -21,13 +21,13 @@ using ..TestUtils: WITH_3D_TESTS, refusal_message, thrown
 
 # A mesh of `n` points per axis on [0, 1]^D, each interior point moved by up to `±0.3h`
 # (seeded), so its cells stay within a bounded aspect ratio on every level.
-function jittered(::Val{D}, n; seed = 7) where {D}
+function jittered(::Val{D}, n; seed = 7, bk = backend()) where {D}
     rng = MersenneTwister(seed)
     h = 1 / (n - 1)
     axis() = (p = collect(range(0.0, 1.0; length = n));
         p[2:(end - 1)] .+= 0.3h .* (2 .* rand(rng, n - 2) .- 1); p)
     Ωd = domain(foldl(×, ntuple(_ -> interval(0.0, 1.0), Val(D))))
-    Ω = mesh(Ωd, D == 1 ? n : ntuple(_ -> n, Val(D)), D == 1 ? true : ntuple(_ -> true, Val(D)))
+    Ω = mesh(Ωd, D == 1 ? n : ntuple(_ -> n, Val(D)), D == 1 ? true : ntuple(_ -> true, Val(D)); backend = bk)
     change_points!(Ω, D == 1 ? axis() : ntuple(_ -> axis(), Val(D)))
     return Ω
 end
@@ -78,6 +78,35 @@ function counts(kind, meshes; build = builder(kind...))
         b = A * rand(MersenneTwister(1), size(A, 2))
         cycles(gmg_preconditioner(build, Ω), A, b)
     end
+end
+
+# A coarsest factorisation that counts its solves.
+mutable struct CountedCoarse{F}
+    f::F
+    n::Int
+end
+LinearAlgebra.ldiv!(c::CountedCoarse, x::AbstractVector) = (c.n += 1; ldiv!(c.f, x))
+
+# `P` with its coarsest solves counted in `coarse.n`.
+function counted(P)
+    return GMGPreconditioner(P.hierarchy, P.ops, P.smoothers, CountedCoarse(P.coarse, 0), P.x, P.b, P.r,
+        P.cycle, P.ν₁, P.ν₂, P.transfer)
+end
+
+# The cycle as it was before #1190: `γ` cycles on every coarser level, the coarsest included.
+function cycle_before!(P, l, x, b, γ)
+    l == 1 && return Bramble._gmg_coarse_solve!(P, x, b)
+    s, op, r = P.smoothers[l], P.ops[l], P.r[l]
+    xc, bc = P.x[l - 1], P.b[l - 1]
+    foreach(_ -> smooth!(s, x, b), 1:(P.ν₁))
+    Bramble._residual!(r, op, x, b)
+    Bramble._gmg_restrict!(P.transfer, bc, P.hierarchy, l, r)
+    fill!(xc, 0.0)
+    foreach(_ -> cycle_before!(P, l - 1, xc, bc, γ), 1:γ)
+    Bramble._gmg_prolongate!(P.transfer, r, P.hierarchy, l, xc)
+    x .+= r
+    foreach(_ -> Bramble._gmg_post_smooth!(s, x, b), 1:(P.ν₂))
+    return x
 end
 
 @testset "Ghost multigrid" begin
@@ -283,6 +312,31 @@ end
         div() = ldiv!(y, P, b)
         div()
         @test (@allocated div()) == 0
+    end
+
+    @testset "W-cycle, one coarse solve (#1190)" begin
+        rels, ghosts, c = kinds(facets(2)).dirichlet_robin
+        Ω = jittered(Val(2), 33)
+        for L in 3:5
+            Q = counted(gmg_preconditioner(builder(rels, ghosts, c), Ω; levels = L))
+            n = first(size(Q))
+            w_cycle!(zeros(n), Q, fill(0.5, n))
+            @test Q.coarse.n == 2^(L - 2)
+        end
+        # The coarsest solve ignores its iterate, so the second visit changed no bit.
+        rng = MersenneTwister(5)
+        for policy in (Serial(), Parallel()), uniform in (true, false)
+
+            bk = backend(; policy)
+            Ωp = uniform ? mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (33, 33), (true, true); backend = bk) :
+                 jittered(Val(2), 33; bk)
+            P = gmg_preconditioner(builder(rels, ghosts, c), Ωp; cycle = :W)
+            L, n = length(P.hierarchy), first(size(P))
+            @test L == 5
+            x0, b = randn(rng, n), randn(rng, n)
+            @test isequal(w_cycle!(copy(x0), P, b), cycle_before!(P, L, copy(x0), b, 2))
+            @test isequal(ldiv!(zeros(n), P, b), cycle_before!(P, L, zeros(n), copy(b), 2))
+        end
     end
 
     @testset "Refusals name the fix" begin

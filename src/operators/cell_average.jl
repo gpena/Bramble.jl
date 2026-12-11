@@ -398,20 +398,19 @@ end
     @inbounds a2 = T(x[2][j])
     @inbounds d2 = T(x[2][j + 1]) - a2
 
-    # Each axis's node coordinates depend on that axis alone, so they are computed once per
-    # axis (a stack `ntuple`), not inside the inner loops.
-    p1s = ntuple(q -> a1 + nodes[q] * d1, Val(NQ))
-    p2s = ntuple(q -> a2 + nodes[q] * d2, Val(NQ))
+    # Node coordinates are computed in the loops, not precomputed into `ntuple`s: with the
+    # `ntuple`s, Enzyme reverse mode on x86_64 Linux gets the x[1] derivative wrong (relerr
+    # ~0.06 in ad_coverage's `cell_average` cell; macOS arm64 is right).
 
     # Accumulator seeded with the first weighted term, not `zero(T)`, and the loops skip
     # that node -- see the 1D method above (gpena/Bramble.jl#148, #523, #693).
-    @inbounds s = (wts[1] * wts[1]) .* f((p1s[1], p2s[1]))
+    @inbounds s = (wts[1] * wts[1]) .* f((a1 + nodes[1] * d1, a2 + nodes[1] * d2))
     @inbounds for q2 in 1:NQ
         w2 = wts[q2]
-        p2 = p2s[q2]
+        p2 = a2 + nodes[q2] * d2
         for q1 in (q2 == 1 ? 2 : 1):NQ
             w1 = wts[q1] * w2
-            p1 = p1s[q1]
+            p1 = a1 + nodes[q1] * d1
             s = s .+ w1 .* f((p1, p2))
         end
     end

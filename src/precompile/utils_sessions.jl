@@ -19,8 +19,6 @@ function _pc_linear_algebra(be)
     eltype(typeof(be))
 
     u = fill(1.0, 4)
-    v = fill(2.0, 4)
-    w = fill(0.5, 4)
 
     _serial_for!(similar(u), 1:4, i -> Float64(i))
     return nothing

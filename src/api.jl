@@ -116,6 +116,7 @@ export semidiscretize
 export ode_problem, linear_problem, nonlinear_problem
 export amg_preconditioner
 export ilu_preconditioner
+export ic_preconditioner
 export jacobi_preconditioner
 export chebyshev_preconditioner
 export GeometricMeshHierarchy
@@ -125,7 +126,7 @@ export gmg_preconditioner, gmg_solve
 
 public KroneckerLinearOperator, MatrixFreeOperator, ode_function
 public RankOneUpdate
-public ILU0Preconditioner, ilu0!
+public ILU0Preconditioner, ilu0!, IC0Preconditioner, ic0!, ILU0RowPreconditioner
 public AbstractMatrixFreePreconditioner, JacobiPreconditioner, ChebyshevPreconditioner
 public FDMPreconditioner
 public max_eigenvalue_estimate

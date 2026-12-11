@@ -89,11 +89,16 @@ end
 # keeps takes every entry, from the box's points and from the shell's, each of which is a
 # point of the walk.
 @inline _mf_live_lines(_) = nothing
-@inline _mf_live_lines(rsp::_RowRestricted) = rsp.walk.rows
+@inline _mf_live_lines(rsp::_CutRestricted) = rsp.walk.rows
 @inline _mf_walked_lines(_) = nothing
-@inline _mf_walked_lines(rsp::_RowRestricted) = rsp.walk.points
+@inline _mf_walked_lines(rsp::_CutRestricted) = rsp.walk.points
 @inline _mf_own(_, own::UnitRange{Int}) = own
-@inline _mf_own(rsp::_RowRestricted, own::UnitRange{Int}) = _walk_own(rsp.walk, own)
+@inline _mf_own(rsp::_CutRestricted, own::UnitRange{Int}) = _walk_own(rsp.walk, own)
+# A colour walk (`_ColourRows`) gives itself for the rows, every point, and the band's own
+# slices: its rows are a stride of every line, not a list of ranges.
+@inline _mf_live_lines(rsp::_RowRestricted{<:Any, _ColourRows}) = rsp.walk
+@inline _mf_walked_lines(::_RowRestricted{<:Any, _ColourRows}) = nothing
+@inline _mf_own(::_RowRestricted{<:Any, _ColourRows}, own::UnitRange{Int}) = own
 
 # `visit_bilinear_stencil`'s boundary shell alone, on a cut walk its points alone, each slab
 # cut into the walk's pieces. It reads the leaf through its walk state (`_walk_space`).
@@ -234,6 +239,53 @@ end
                 _mf_guarded_row!(args..., box, CartesianIndex(i, Tuple(J)...))
             end
         end
+    end
+    return nothing
+end
+
+# The rows of one colour (`live`, `_ColourRows`) among `rows`: on each line every other row,
+# from the line's first row of the colour, split as above into its rows nearer a face,
+# guarded, and its unguarded run. The run carries no stencil from one row to the next, as
+# two rows of a colour share no point along axis 1 (`_mf_gather_colour_line!`).
+@inline function _mf_gather_rows!(args, box, rows, inner, live::_ColourRows)
+    r1 = first(rows)
+    c1 = intersect(r1, first(inner))
+    @inbounds for J in CartesianIndices(Base.tail(rows))
+        i0 = first(r1) +
+             mod(first(r1) - 1 + sum(Tuple(J); init = 0) - length(J) - live.colour, 2)
+        if !isempty(c1) && all(map(in, Tuple(J), Base.tail(inner)))
+            # The rows after the run start past its last one, or at its start when it is
+            # empty: `last` of an empty stride is `last(c1)`, which skips a row.
+            s = first(c1) + mod(first(c1) - i0, 2)
+            run = s:2:last(c1)
+            for i in i0:2:(s - 1)
+                _mf_guarded_row!(args..., box, CartesianIndex(i, Tuple(J)...))
+            end
+            _mf_gather_colour_line!(args..., run, J)
+            for i in (s + 2 * length(run)):2:last(r1)
+                _mf_guarded_row!(args..., box, CartesianIndex(i, Tuple(J)...))
+            end
+        else
+            for i in i0:2:last(r1)
+                _mf_guarded_row!(args..., box, CartesianIndex(i, Tuple(J)...))
+            end
+        end
+    end
+    return nothing
+end
+
+# The unguarded rows `run` (a stride of 2) of the line `J`, each row's stencils evaluated
+# afresh, with the line's evaluator built once.
+@inline function _mf_gather_colour_line!(
+        y, x, α, mask, term, sp, mesh_markers, lin, offs, rs::Int, cs::Int, tr::Val, ev,
+        run::StepRange{Int, Int}, J::CartesianIndex
+)
+    isempty(run) && return nothing
+    ev = _mf_line_evaluator(ev, offs, tr, J)
+    for i in run
+        R = CartesianIndex(i, Tuple(J)...)
+        st = _mf_line_stencils(nothing, ev, term, sp, mesh_markers, lin, offs, R, tr)
+        _mf_row_sum!(y, x, α, mask, lin, offs, st, R, rs, cs, tr)
     end
     return nothing
 end

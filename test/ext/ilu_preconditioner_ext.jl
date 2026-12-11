@@ -115,18 +115,24 @@ end
         @test parent(uₕ_none)≈expected atol=1e-6 rtol=1e-6
     end
 
-    # A `csr_backend()` form assembles a `SparseMatrixCSR`, which the factorization does not take directly: both
-    # entry points convert it, and match the CSC run on the same uniform mesh (uniform so
-    # the two meshes are point-identical).
+    # A `csr_backend()` form assembles a `SparseMatrixCSR`, which the row engine factors as it
+    # is. Both entry points match the CSC run on the same uniform mesh (uniform so the two
+    # meshes are point-identical).
     @testset "ilu: CSR backend form" begin
         a_csr, l_csr, bcs_csr = _convection_diffusion_2d(17; backend = csr_backend())
         a_csc, l_csc, bcs_csc = _convection_diffusion_2d(17)
-        @test assemble(a_csr; dirichlet = :boundary) isa SparseMatrixCSR
+        A_csr = assemble(a_csr; dirichlet = :boundary)
+        @test A_csr isa SparseMatrixCSR
 
-        P_csr = ilu_preconditioner(a_csr; dirichlet = :boundary)
-        @test P_csr isa ILU0Preconditioner
         P_csc = ilu_preconditioner(a_csc; dirichlet = :boundary)
-        @test P_csr.nzval == P_csc.nzval
+        P_matrix = ilu_preconditioner(A_csr)
+        @test P_matrix isa Bramble.ILU0RowPreconditioner
+        @test Bramble._ilu_matrix(P_matrix) == Bramble._ilu_matrix(P_csc)
+        # the form method reaches the CSR matrix method too: no CSC copy under `CpuSerial`
+        P_csr = ilu_preconditioner(a_csr; dirichlet = :boundary)
+        @test P_csr isa Bramble.ILU0RowPreconditioner
+        @test !(P_csr isa ILU0Preconditioner)
+        @test Bramble._ilu_matrix(P_csr) == Bramble._ilu_matrix(P_csc)
 
         u_csr = solve(a_csr, l_csr; dirichlet = bcs_csr, solver = KrylovJL_GMRES(),
             preconditioner = :ilu0, reltol = 1e-12, abstol = 1e-14)

@@ -38,8 +38,9 @@ end
 # single-iteration `@batch` runs its body inline on the plain `Vector`s, which the rebuild
 # accepts as well. The caller (`_mf_product!`) has checked on the host that the plan is the
 # product's form's. Parts that do not split cross whole, the host-bound AST among them
-# (`_split_or_whole`, as in `replay_sweeps.jl`). The walk each unit is cut to (`_WalkCut`, or
-# `nothing`) crosses with them, its line ranges as `PtrArray`s.
+# (`_split_or_whole`, as in `replay_sweeps.jl`). The walk each unit is cut to (`_WalkCut`, a
+# colour's `_ColourRows`, or `nothing`) crosses with them, a cut walk's line ranges as
+# `PtrArray`s and a colour as it is.
 @_task function _mf_band!(skel, arrays, y, x, len, nbands, b, omin, omax)
     (α, mask), Wu, Wv, ast, geom, walk = _rejoin(skel, arrays)
     own = _band_range(1:len, nbands, b)

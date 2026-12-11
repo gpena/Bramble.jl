@@ -14,6 +14,11 @@ refactors that keep behaviour do not.
 
 - `export_vtk(filename, Wₕ, sol, fields...; name, times)` writes an ODE solution as a ParaView
   time series, with extra fixed or per-step fields and per-component names (#1458).
+- `ilu_preconditioner` threads its factors and solves under `CpuPolyester` and `CpuThreadTeams`
+  and takes a `SparseMatrixCSR` as stored, returning an `ILU0RowPreconditioner` bit for bit
+  equal to the serial `ILU0Preconditioner`; `:ilu0` follows the policy of the trial space (#1462).
+- `ic_preconditioner(A)` builds a zero-fill incomplete Cholesky preconditioner for CG on a
+  symmetric positive definite matrix, with `IC0Preconditioner` and `ic0!` (#1463).
 
 ### Removed
 
@@ -45,6 +50,10 @@ refactors that keep behaviour do not.
   destination array lives, not by the space's policy. A host array on a device space gets an
   `ArgumentError` naming the operator, and a device array handed to a host-mesh space now
   errors (#1070).
+- A GMG W-cycle solves the coarsest level once per visit instead of twice (#1190), and
+  restriction runs an unrolled interior loop (#870). A 2D W-cycle on 4 levels runs 1.6 times
+  faster. The red-black Gauss-Seidel smoother updates each colour from a colour-restricted
+  product (#875), 1.5 to 2.8 times faster on operators with Dirichlet rows.
 
 ### Fixed
 
@@ -57,6 +66,13 @@ refactors that keep behaviour do not.
 - `fact \ F` with a `Dual` load works on kept default, Accelerate and MUMPS factorizations,
   and Enzyme differentiates it on the default one (#1469, #1470, #1478).
 - With AppleAccelerate loaded, `pde_solve` takes an empty system and an empty load (#1477).
+- Enzyme reverse mode gives the right gradient through 2D `avgₕ` on x86_64 Linux, where it
+  was off by about 6%.
+- `normₕ`, `snorm₁ₕ` and `norm₁ₕ` of a ghost-space element equal the plain norm bit for bit at
+  every optimisation level, where a last-bit difference showed on about 1 mesh in 7 (#1486).
+- `pde_solve(A, F)` with a `Dual` matrix off macOS throws `SingularException` for a singular
+  `A`, as the `Float64` solve does, and solves a nonsingular indefinite one such as `[0 1; 1 0]`
+  instead of throwing `ZeroPivotException` (#1498).
 
 ## [4.3.3] - 2026-12-04
 

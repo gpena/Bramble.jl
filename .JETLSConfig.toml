@@ -1,9 +1,36 @@
 # Read by `jetls check` (the `jetls` jobs in nightly.yml and release-gate.yml) and by an
-# editor running JETLS. test/quality/jet.jl already runs JET's inference analysis, so its
-# findings stay informational here; the check fails on what lowering sees, such as a name
-# that is undefined in a branch no test reaches.
+# editor running JETLS. Inference findings are warnings, so the check fails on them as on
+# what lowering sees, such as a name that is undefined in a branch no test reaches.
 [[diagnostic.patterns]]
 pattern = "inference/.*"
 match_by = "code"
+match_type = "regex"
+severity = "warn"
+
+# Unused arguments are hints, not info: most are kept on purpose so a method matches its
+# siblings' signature for dispatch, and the 900-odd of them buried the other findings.
+[[diagnostic.patterns]]
+pattern = "lowering/unused-argument"
+match_by = "code"
+match_type = "literal"
+severity = "hint"
+
+# The two findings below stay at info. Both come from the matrix-free loop in
+# src/precompile/solver_sessions.jl, which JETLS infers at toplevel over a union-typed
+# `(X, n)`: it pairs a 1D domain with a 2D point count (a call no one makes) and gives `form`
+# a space of unknown dimension. That wide inference also gives about 170 level-set and ghost
+# methods their only cached instance (#1200). Narrowing the loop clears both findings but
+# drops 129 of those methods (measured against f5afe98c). A message pattern outranks the
+# code pattern above. The reports sit in src/ast and src/mesh, so a `path` for
+# src/precompile cannot match them.
+[[diagnostic.patterns]]
+pattern = 'MethodError: no matching method found `simplify_ast\(::Bramble\.FacetOperator\{_A, _B, <:NTuple\{D, Tuple\{Any, Any\}\}\} where \{_A, _B, D\}\)`'
+match_by = "message"
+match_type = "regex"
+severity = "info"
+
+[[diagnostic.patterns]]
+pattern = 'MethodError: no matching method found `var"#mesh#\d+"\(.*::Bramble\.Domain\{Bramble\.CartesianProduct\{1, Float64\}.*::Int64, ::Tuple\{Bool, Bool\}\)` \(1/4 union split\)'
+match_by = "message"
 match_type = "regex"
 severity = "info"

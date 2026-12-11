@@ -393,9 +393,9 @@ end
 
 # Task `k` of `ntasks` (`_run_bands!`'s trailing pair): bands `k`, `k + ntasks`, ... of
 # `nbands`, every unit walked over each. `y` is `s.y`, first for `_run_bands!`'s sake. The
-# third argument is the walk each unit is cut to (`_WalkRows`), or `nothing`; `form` is the
-# form's walked parts `(Wu, Wv, ast)` (`_mf_form_parts`), which the plan does not hold.
-# `CpuPolyester` runs `_batch_mf_bands!` instead, which captures no plan.
+# third argument is the walk each unit is cut to (`_WalkRows`, `_ColourRows`), or `nothing`;
+# `form` is the form's walked parts `(Wu, Wv, ast)` (`_mf_form_parts`), which the plan does
+# not hold. `CpuPolyester` runs `_batch_mf_bands!` instead, which captures no plan.
 @noinline function _mf_band_task!(
         _y, s, walk, form::Tuple, plan::_MFFusedPlan, nbands::Int, ntasks::Int, k::Int
 )
@@ -514,8 +514,8 @@ end
 
 [`CpuPolyester`](@ref)'s fused sweep, filled by `BramblePolyesterExt`: one `Polyester.@batch`
 task per band of `nbands`, each walking every unit of the form whose parts `form` holds
-(`_mf_form_parts`) over its band of `plan`, cut to `walk` (`_WalkCut`, or `nothing`), as
-`_mf_band_task!` does. Its `src/` method only throws, naming Polyester;
+(`_mf_form_parts`) over its band of `plan`, cut to `walk` (`_WalkCut`, `_ColourRows`, or
+`nothing`), as `_mf_band_task!` does. Its `src/` method only throws, naming Polyester;
 `BramblePolyesterExt` defines the one that runs.
 """
 @noinline function _batch_mf_bands!(s, form, plan, nbands::Int, walk)

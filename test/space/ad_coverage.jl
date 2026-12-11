@@ -13,6 +13,7 @@ using Polyester
 using Random
 using SparseArrays: nonzeros, sparse
 using SparseConnectivityTracer: TracerSparsityDetector
+using SparseMatricesCSR: SparseMatricesCSR
 using SparseMatrixColorings: GreedyColoringAlgorithm
 using ..TestUtils: _fd, _have, ghost_mesh, thrown, with_mesh_seed, AD_COVERAGE_SHARDS,
                    AD_COVERAGE_B_GROUPS, TEST_FILE, TEST_SHARD, WITH_3D_TESTS
@@ -774,6 +775,52 @@ function build_ilu(policy, kind)
     return f, _start()
 end
 
+# The row engine at `grain = 2`, so that a level of the 17 x 17 mesh enters a threaded region
+# under `CpuPolyester`: the default grain leaves every level serial there, as in the `ilu`
+# cell. The factorization and both sweeps run through the threaded levels.
+function build_ilu_threaded(policy, kind)
+    W = gridspace(_solver_mesh(policy, kind))
+    x = [sin(i) for i in 1:ndofs(W)]
+    grain = 2
+    a(p) = form(W, W, (u, v) -> p[2] * innerₕ(u, v) + p[1] * inner₊(∇ₕ(u), ∇ₕ(v)))
+    rows(p) = Bramble._ilu0_rows(assemble(a(p)), policy; grain = grain)
+    f(p) = sum(abs2, rows(p) \ ((1 + p[3]) .* x))
+    p₀ = _start()
+    # `rows` is the preconditioner `f` builds, so a grain that threads no level fails here
+    if policy isa CpuPolyester && Threads.nthreads() > 1
+        Bramble._ilu_threaded_levels(rows(p₀)) > 0 || error("ilu_threaded: no level enters a threaded region")
+    end
+    return f, p₀
+end
+
+# The same form on a CSR mesh, through `ilu_preconditioner(a)`: the one-based CSR matrix goes
+# to the row engine with no CSC copy.
+function build_ilu_csr(policy, kind)
+    Ωₕ = with_mesh_seed(SEED) do
+        dims = kind === :uniform ? (17, 17) : (9, 9)
+        mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), dims,
+            kind === :uniform ? (true, true) : (false, false); backend = csr_backend(policy = policy))
+    end
+    W = gridspace(Ωₕ)
+    x = [sin(i) for i in 1:ndofs(W)]
+    function f(p)
+        a = form(W, W, (u, v) -> p[2] * innerₕ(u, v) + p[1] * inner₊(∇ₕ(u), ∇ₕ(v)))
+        return sum(abs2, ilu_preconditioner(a) \ ((1 + p[3]) .* x))
+    end
+    return f, _start()
+end
+
+# The IC(0) preconditioner of a symmetric form with the Dirichlet rows symmetrized away.
+function build_ic(policy, kind)
+    W = gridspace(_solver_mesh(policy, kind))
+    x = [sin(i) for i in 1:ndofs(W)]
+    function f(p)
+        a = form(W, W, (u, v) -> p[2] * innerₕ(u, v) + p[1] * inner₊(∇ₕ(u), ∇ₕ(v)))
+        return sum(abs2, ic_preconditioner(a; dirichlet = :boundary) \ ((1 + p[3]) .* x))
+    end
+    return f, _start()
+end
+
 # --- The cells -------------------------------------------------------------------- #
 
 # `feature` is the row of the page and `group` the child process that runs the cell's Enzyme
@@ -1001,7 +1048,10 @@ const CELLS = (
         rev = (CpuSerial = :throws, CpuThreaded = :ok, CpuPolyester = :ok),
         fwd = (CpuSerial = :throws, CpuThreaded = :ok, CpuPolyester = :ok),
         rev_err = (CpuSerial = "IllegalTypeAnalysisException", CpuThreaded = "", CpuPolyester = "")),
-    cell(:ilu, "ilu_preconditioner", :ilu, build_ilu)
+    cell(:ilu, "ilu_preconditioner", :ilu, build_ilu),
+    cell(:ilu_threaded, "ilu_preconditioner", :ilu, build_ilu_threaded),
+    cell(:ilu_csr, "ilu_preconditioner", :ilu, build_ilu_csr),
+    cell(:ic, "ic_preconditioner", :ilu, build_ic)
 )
 
 # --- Enzyme, in a child process ------------------------------------------------------ #
@@ -1276,6 +1326,9 @@ function check_cell(got, expected::Symbol, err::AbstractString, label)
     elseif got === nothing
         @test "$label: the child reported nothing" == ""
     elseif expected === :ok
+        # A failed @test shows only `wrong === ok`; name the cell.
+        got.status === :ok ||
+            @error "AD cell $label: $(got.status), relerr $(got.relerr)" got.detail
         @test got.status === :ok
     elseif expected === :throws
         @test got.status === :throws && occursin(err, got.detail)

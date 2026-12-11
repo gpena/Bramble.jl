@@ -5,8 +5,9 @@
 # nonzero guess, and red-black Gauss-Seidel. Jacobi and Chebyshev also take the operator of
 # a form on ghost spaces, whose reduced diagonal `jacobi_preconditioner` reads off one walk.
 #
-# Red-black Gauss-Seidel is two masked Jacobi updates per sweep: a residual through `mul!`,
-# then an update of one colour's points only. A row cannot be read off the walk, which
+# Red-black Gauss-Seidel is two masked Jacobi updates per sweep: `A x` on one colour's rows
+# (`_mf_colour_mul!`), then an update of that colour's points only; the two half-products
+# cost 0.65 to 1.26 of one `mul!` (#875). A row cannot be read off the walk, which
 # scatters each stencil entry to its row, so a lexicographic Gauss-Seidel is not available
 # matrix-free; the masked update is exact Gauss-Seidel in the red-then-black ordering when no
 # entry of `A` couples two distinct points of one colour, which the constructor checks on the
@@ -113,10 +114,11 @@ sweep of [`smooth!`](@ref) updates the red points, then the black ones, each by
 `x[i] ← x[i] + (b - A x)[i] / A[i, i]` with the residual of the current iterate. As no entry
 of `A` couples two distinct points of one colour (checked by
 [`red_black_gauss_seidel`](@ref)), each half-sweep is exact Gauss-Seidel on its colour, and
-a sweep equals forward Gauss-Seidel in the red-then-black ordering. A sweep costs two
-products with `A` and allocates nothing (a real `A` on complex or `Dual` vectors aside, see
-[`smooth!`](@ref)): the residual vector is stored in the smoother, so one smoother must not
-be used from two tasks at once. `smooth!(s, x, b; reverse = true)`
+a sweep equals forward Gauss-Seidel in the red-then-black ordering. Each half-sweep forms
+`A x` on its colour's rows only, so a sweep costs at most about 1.5 products with `A` (measured
+at 0.65 in 2D and 1.26 in serial 3D) and allocates nothing (a real `A` on complex or `Dual`
+vectors aside, see [`smooth!`](@ref)): the product vector is stored in the smoother, so one
+smoother must not be used from two tasks at once. `smooth!(s, x, b; reverse = true)`
 updates the black points first, and that sweep is backward Gauss-Seidel in the red-then-black
 ordering, the adjoint of the forward one, and is what a symmetric multigrid cycle
 post-smooths with. The two-grid factors quoted below are for red then black on both sides.
@@ -124,7 +126,7 @@ post-smooths with. The two-grid factors quoted below are for red then black on b
 # Type parameters
 - `T`: The element type of `A`.
 - `Op`: The operator type, a [`MatrixFreeOperator`](@ref).
-- `V`: The vector type of the reciprocal diagonal and the residual.
+- `V`: The vector type of the reciprocal diagonal and the product `A x`.
 - `D`: The dimension of the grid.
 
 See also: [`red_black_gauss_seidel`](@ref), [`AbstractSmoother`](@ref).
@@ -565,8 +567,8 @@ function _rb_sweeps!(s::RedBlackGaussSeidel, xd, bd, reverse::Bool)
     order = reverse ? (1, 0) : (0, 1)
     for _ in 1:(s.sweeps), colour in order
 
-        _residual!(r, op, xd, bd)
-        _rb_update!(xd, dinv, r, s.dims, colour)
+        _mf_colour_mul!(r, op, xd, colour)
+        _rb_update!(xd, dinv, bd, r, s.dims, colour)
     end
     return xd
 end
@@ -586,9 +588,10 @@ end
     return r
 end
 
-# `x[i] += r[i] / A[i, i]` at the points of `colour` (`0` red, `1` black): along the first
-# axis every other point, starting where the parity of the zero-based index sum matches.
-@inline function _rb_update!(xd, dinv, r, dims::NTuple{D, Int}, colour::Int) where {D}
+# `x[i] += (b[i] - (A x)[i]) / A[i, i]` at the points of `colour` (`0` red, `1` black), with
+# `r` holding `A x` on those rows (`_mf_colour_mul!`): along the first axis every other
+# point, starting where the parity of the zero-based index sum matches.
+@inline function _rb_update!(xd, dinv, bd, r, dims::NTuple{D, Int}, colour::Int) where {D}
     n₁ = dims[1]
     rest = Base.tail(dims)
     lin = LinearIndices(rest)
@@ -597,7 +600,7 @@ end
         first_i = 1 + mod(sum(Tuple(J); init = 0) - length(rest) + colour, 2)
         for i in first_i:2:n₁
             q = base + i
-            xd[q] += dinv[q] * r[q]
+            xd[q] += dinv[q] * (bd[q] - r[q])
         end
     end
     return nothing
