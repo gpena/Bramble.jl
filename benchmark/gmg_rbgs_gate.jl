@@ -8,10 +8,15 @@
 #   Base.include(@__MODULE__, joinpath(pkgdir(Bramble), "benchmark", "gmg_rbgs_gate.jl"))
 #   gate_smooth(CpuSerial())
 #
+# `gate_vcycle(policy)` does the same for a whole V-cycle (RBGS smoothing, 2D 449², four
+# levels, ν₁ = ν₂ = 2, `vdiff`), the shipped `_gmg_cycle!` against a copy that smooths with
+# main's sweep, and asserts the ratio against `RBGS_VCYCLE_LIMITS`.
+#
 # The sizes are 449² and 57³: at 513² a cache cliff makes any product slower in a way the
 # sizes around it do not show (plan gmg-colour-product, Baseline).
 using Bramble, LinearAlgebra, Printf
-using Bramble: CpuSerial, CpuThreaded, matrix_free_operator, red_black_gauss_seidel, smooth!
+using Bramble: CpuSerial, CpuThreaded, gmg_preconditioner, matrix_free_operator,
+               red_black_gauss_seidel, smooth!
 
 # shipped/main limits per policy and cell `(form, dimension)`. The `lap` cells have room
 # (the update is 25% of a serial `lap` sweep in 2D, 16% in 3D). Serial `vdiff` has live
@@ -25,6 +30,10 @@ const RBGS_GATE_LIMITS = Dict{DataType, Dict{Tuple{Symbol, Int}, Float64}}(
     CpuThreaded => Dict((:lap, 2) => 0.90, (:lap, 3) => 0.92, (:vdiff, 2) => 0.97,
         (:vdiff, 3) => 1.02)
 )
+
+# shipped/main limits of the V-cycle. Serial `vdiff` runs main's sweep, so the serial limit
+# only catches a slowdown; the threaded one asks for a gain beyond the gate's noise.
+const RBGS_VCYCLE_LIMITS = Dict{DataType, Float64}(CpuSerial => 1.02, CpuThreaded => 1.02)
 
 const RBGS_GATE_SIZES = Dict(2 => (449, 449), 3 => (57, 57, 57))
 
@@ -102,5 +111,65 @@ function gate_smooth(policy)
         ratio <= lim || push!(failed, "$name $(D)D")
     end
     isempty(failed) || error("gate_smooth: over the limit in ", join(failed, ", "))
+    return nothing
+end
+
+# One V-cycle at level `l` on main's sweep: `Bramble._gmg_cycle!` with `γ = 1`, its own
+# function, smoothing through `rbgs_main_sweeps!` before and after (the post-smoother in
+# reverse colour order).
+function rbgs_main_cycle!(P, l::Int, x, b)
+    if l == 1
+        Bramble._gmg_coarse_solve!(P, x, b)
+        return x
+    end
+    s, op, r = P.smoothers[l], P.ops[l], P.r[l]
+    xc, bc = P.x[l - 1], P.b[l - 1]
+    for _ in 1:(P.ν₁)
+        rbgs_main_sweeps!(s, x, b, false)
+    end
+    Bramble._residual!(r, op, x, b)
+    Bramble._gmg_restrict!(P.transfer, bc, P.hierarchy, l, r)
+    fill!(xc, zero(eltype(xc)))
+    rbgs_main_cycle!(P, l - 1, xc, bc)
+    Bramble._gmg_prolongate!(P.transfer, r, P.hierarchy, l, xc)
+    x .+= r
+    for _ in 1:(P.ν₂)
+        rbgs_main_sweeps!(s, x, b, true)
+    end
+    return x
+end
+
+# The V-cycle's two timings in µs, as `rbgs_gate_cell`, after checking that the two cycles
+# give bitwise the same iterate.
+function rbgs_vcycle_times(policy; rounds::Int = 7, k::Int = 10)
+    Ω = rbgs_gate_mesh(policy, RBGS_GATE_SIZES[2])
+    P = gmg_preconditioner(W -> rbgs_gate_form(:vdiff, W), Ω; levels = 4, cycle = :V, ν₁ = 2,
+        ν₂ = 2, smoother = red_black_gauss_seidel)
+    L = length(P.hierarchy)
+    N = length(P.b[L])
+    x0, b = collect(range(-1.0, 1.0; length = N)), ones(N)
+    xs = Bramble._gmg_cycle!(P, L, copy(x0), b, 1)
+    xm = rbgs_main_cycle!(P, L, copy(x0), b)
+    xs == xm || error("gate_vcycle: iterates differ from main's sweep")
+    x = copy(x0)
+    ts, tm = Inf, Inf
+    for _ in 1:rounds
+        ts = min(ts, rbgs_tmin(() -> Bramble._gmg_cycle!(P, L, x, b, 1), k))
+        tm = min(tm, rbgs_tmin(() -> rbgs_main_cycle!(P, L, x, b), k))
+    end
+    return ts, tm
+end
+
+function gate_vcycle(policy)
+    lim = RBGS_VCYCLE_LIMITS[typeof(policy)]
+    println("gate_vcycle: ", nameof(typeof(policy)), ", threads = ", Threads.nthreads(),
+        ", julia ", VERSION, ", -O", Base.JLOptions().opt_level)
+    @printf("%-10s %12s %12s %8s %8s\n", "cell", "shipped µs", "main µs", "ratio", "limit")
+    ts, tm = rbgs_vcycle_times(policy)
+    ratio = ts / tm
+    @printf("%-10s %12.1f %12.1f %8.3f %8.2f %s\n", "V-cycle 2D", ts, tm, ratio, lim,
+        ratio <= lim ? "ok" : "FAIL")
+    flush(stdout)
+    ratio <= lim || error("gate_vcycle: over the limit, ", ratio, " > ", lim)
     return nothing
 end

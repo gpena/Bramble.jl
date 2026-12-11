@@ -6,8 +6,12 @@
 # a form on ghost spaces, whose reduced diagonal `jacobi_preconditioner` reads off one walk.
 #
 # Red-black Gauss-Seidel is two masked Jacobi updates per sweep: `A x` on one colour's rows
-# (`_mf_colour_mul!`), then an update of that colour's points only; the two half-products
-# cost 0.65 to 1.26 of one `mul!` (#875). A row cannot be read off the walk, which
+# (`_mf_colour_mul!`), then an update of that colour's points only. Against a sweep that
+# runs the colour product and then a separate serial update, `smooth!` takes 0.89 (2D) and
+# 0.95 (3D) of the time serially and 0.70 and 0.84 on two threads when the form has cached
+# geometry, where the update runs inside the product. A form with live weights cannot take
+# that update: its serial sweep is the old one (1.00), and on two threads the banded update
+# gives 0.94 (2D) and 0.98 (3D) (#875). A row cannot be read off the walk, which
 # scatters each stencil entry to its row, so a lexicographic Gauss-Seidel is not available
 # matrix-free; the masked update is exact Gauss-Seidel in the red-then-black ordering when no
 # entry of `A` couples two distinct points of one colour, which the constructor checks on the
@@ -115,10 +119,17 @@ sweep of [`smooth!`](@ref) updates the red points, then the black ones, each by
 of `A` couples two distinct points of one colour (checked by
 [`red_black_gauss_seidel`](@ref)), each half-sweep is exact Gauss-Seidel on its colour, and
 a sweep equals forward Gauss-Seidel in the red-then-black ordering. Each half-sweep forms
-`A x` on its colour's rows only, so a sweep costs at most about 1.5 products with `A` (measured
-at 0.65 in 2D and 1.26 in serial 3D) and allocates nothing (a real `A` on complex or `Dual`
-vectors aside, see [`smooth!`](@ref)): the product vector is stored in the smoother, so one
-smoother must not be used from two tasks at once. `smooth!(s, x, b; reverse = true)`
+`A x` on its colour's rows only. Against a sweep that forms that product and then updates in
+a separate serial pass, on graded 449² and 57³ meshes, a sweep on a form with cached geometry
+takes 0.89 (2D) and 0.95 (3D) of the time serially and 0.70 and 0.84 on two threads, since
+the update runs inside the product. A form with live weights, such as one with a coefficient
+function, cannot take it. Serially its sweep is the old one (1.00), and on two threads the
+banded update gives 0.94 (2D) and 0.98 (3D). So a V-cycle (2D 449², four levels, two sweeps
+before and after, live weights) is no faster, at 1.01 of the old time serially and 1.00 on two
+threads, smoothing being about 3.1 of its 8.7 ms threaded. A sweep allocates nothing (a real
+`A` on complex or `Dual` vectors aside, see [`smooth!`](@ref)). The product vector is stored in
+the smoother, so one smoother must not be used from two tasks at once.
+`smooth!(s, x, b; reverse = true)`
 updates the black points first, and that sweep is backward Gauss-Seidel in the red-then-black
 ordering, the adjoint of the forward one, and is what a symmetric multigrid cycle
 post-smooths with. The two-grid factors quoted below are for red then black on both sides.

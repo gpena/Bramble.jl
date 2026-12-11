@@ -25,6 +25,9 @@ refactors that keep behaviour do not.
 ### Changed
 
 - `sparse_factorize` and `refactor!` work without loading SuiteSparse.
+- The red-black Gauss-Seidel sweep updates each colour inside its product when the form has
+  cached geometry, and in threaded bands otherwise: a sweep takes 0.70 to 0.98 of the time on
+  two threads. The V-cycle of a live-weights form is no faster (#875).
 - `norminf` of a composite element whose coefficient vector has the wrong length throws a
   `DimensionMismatch`, as `normₕ` already did (#1069).
 - `normₕ` of a ghost-space element is the plain norm on its physical space, bit for bit, and
