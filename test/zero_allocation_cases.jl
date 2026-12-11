@@ -317,10 +317,16 @@ function (::VariableDiffusion)(W)
     return form(W, W, (u, v) -> innerₕ(u, v) + inner₊(κ * ∇ₕ(u), ∇ₕ(v)))
 end
 
-function smoother_case(name, make)
+# Mass plus plain diffusion, the stiffness last: its weights come from the cached geometry,
+# so the red-black sweep writes its update inside the product (`_RBSink`, #875), which the
+# variable diffusion above never does.
+struct PlainDiffusion end
+(::PlainDiffusion)(W) = form(W, W, (u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
+
+function smoother_case(name, make, a = VariableDiffusion())
     return Case("smooth! $name 2D", 2) do policy
         W = space(policy, 2)
-        s = make(VariableDiffusion()(W))
+        s = make(a(W))
         n = ndofs(W)
         (smooth!, s, ones(n), fill(0.5, n))
     end
@@ -518,7 +524,8 @@ function build_cases()
         lift_case(), update_ghosts_case(),
         smoother_case("jacobi", jacobi_smoother),
         smoother_case("chebyshev", chebyshev_smoother),
-        smoother_case("red-black", red_black_gauss_seidel))
+        smoother_case("red-black", red_black_gauss_seidel),
+        smoother_case("red-black cached geometry", red_black_gauss_seidel, PlainDiffusion()))
     return cases
 end
 

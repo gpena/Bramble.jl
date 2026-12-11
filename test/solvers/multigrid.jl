@@ -581,9 +581,82 @@ end
         @test_throws ArgumentError smooth!(s, copy(x0), b)
         @test_throws ArgumentError _mg_colour_product_sweep!(s, copy(x0), b, false)
     end
-    # A threaded policy keeps the colour product.
+end
+
+# The threaded policies whose extension is loaded: `CpuPolyester` and `CpuThreadTeams` only
+# in a process that loaded Polyester or ThreadTeams.
+function _mg_threaded_policies()
+    ps = Any[Bramble.CpuThreaded()]
+    Base.get_extension(Bramble, :BramblePolyesterExt) === nothing ||
+        push!(ps, Bramble.CpuPolyester())
+    Base.get_extension(Bramble, :BrambleThreadTeamsExt) === nothing ||
+        push!(ps, Bramble.CpuThreadTeams())
+    return ps
+end
+
+# A threaded half-sweep's sweeps with `nb` bands walked in turn on this task: the fused
+# sweep's band task (`_mf_band_task!`) with the update walk, or the colour product then the
+# banded update (`_rb_update_band!`). At any thread count it splits the grid as `nb` threads
+# would, which `smooth!` does only up to `Threads.nthreads()` bands.
+function _mg_banded_sweep!(s::RedBlackGaussSeidel, x, b, reverse::Bool, nb::Int)
+    op, r, dinv = s.op, s.r, s.inv_diagonal
+    mask = Bramble._mf_mask(op)
+    for _ in 1:(s.sweeps), c in (reverse ? (1, 0) : (0, 1))
+
+        if s.sink > 0
+            fill!(r, 0)
+            a = Bramble.ActionSink(r, x, Bramble._mf_alpha(eltype(op), true), mask, nothing)
+            Bramble._mf_band_task!(r, a, Bramble._RBWalk(c, s.sink, b, dinv), op.plan, nb, 1, 1)
+            Bramble._rb_identity_update!(x, dinv, b, r, mask, s.dims, c)
+        else
+            Bramble._mf_colour_mul!(r, op, x, c)
+            foreach(k -> Bramble._rb_update_band!(x, dinv, b, r, s.dims, c, nb, k), 1:nb)
+        end
+    end
+    return x
+end
+
+@testset "gmg: threaded red-black update (#875)" begin
+    # `lap` updates inside the fused sweep's bands; `_mg_spd`, on live weights, takes the
+    # colour product, then `_rb_update!` in bands. Each iterate is bitwise the serial
+    # sweep's and main's (`_mg_colour_product_sweep!`), Dirichlet rows included.
+    shapes = filter(n -> length(n) in TEST_DIMS, ((33, 29), (17, 13, 15)))
+    lap(W) = form(W, W, (u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
+    for policy in _mg_threaded_policies(), n in shapes, (name, f) in (("lap", lap), ("spd", _mg_spd)),
+        dl in (nothing, :boundary)
+        Wt = gridspace(_mg_graded_mesh(n, policy))
+        Ws = gridspace(_mg_graded_mesh(n, Bramble.CpuSerial()))
+        opt = matrix_free_operator(f(Wt); dirichlet = dl)
+        ops = matrix_free_operator(f(Ws); dirichlet = dl)
+        @test opt.plan !== nothing
+        N = size(opt, 1)
+        x0, b = sin.(1:N), cos.(1:N)
+        for sweeps in (1, 2), reverse in (false, true)
+
+            st = red_black_gauss_seidel(opt; sweeps)
+            ss = red_black_gauss_seidel(ops; sweeps)
+            @test (st.sink > 0) == (name == "lap")
+            @test st.sink == ss.sink
+            x = smooth!(st, copy(x0), b; reverse)
+            @test x == smooth!(ss, copy(x0), b; reverse)
+            @test x == _mg_colour_product_sweep!(st, copy(x0), b, reverse)
+            @test norm(x - x0) > 1e-3 * norm(x0)
+            @test all(nb -> _mg_banded_sweep!(st, copy(x0), b, reverse, nb) == x, (2, 3, 7))
+        end
+    end
+    # The bands take the sink only for the plan's own form, with no unit walked serially
+    # after them (`interp`): the same operator with an `interp` plan keeps the colour
+    # product.
     W = gridspace(_mg_graded_mesh((17, 15), Bramble.CpuThreaded()))
-    @test red_black_gauss_seidel(_mg_spd(W)).sink == 0
+    op = matrix_free_operator(lap(W))
+    p = op.plan
+    @test Bramble._rb_plan_takes_sink(p, op.form)
+    @test !Bramble._rb_plan_takes_sink(p, lap(W))
+    pin = Bramble._MFFusedPlan(p.dims, p.omin, p.omax, p.policy, true, p.form, p.geom)
+    T = typeof(op)
+    opi = T((f === :plan ? pin : getfield(op, f) for f in fieldnames(T))...)
+    @test red_black_gauss_seidel(op).sink > 0
+    @test red_black_gauss_seidel(opi).sink == 0
 end
 
 # Cycles: mass plus variable diffusion with natural boundary conditions, SPD, on

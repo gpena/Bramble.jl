@@ -16,10 +16,14 @@ using Bramble: CpuSerial, CpuThreaded, matrix_free_operator, red_black_gauss_sei
 # shipped/main limits per policy and cell `(form, dimension)`. The `lap` cells have room
 # (the update is 25% of a serial `lap` sweep in 2D, 16% in 3D). Serial `vdiff` has live
 # weights, so it runs main's colour product and `_rb_update!` unchanged: its ratio is timing
-# noise around 1.00 (3% spread), and the 1.02 limit only catches a real slowdown.
+# noise around 1.00 (3% spread), and the 1.02 limit only catches a real slowdown. Threaded
+# `lap` updates inside the product's bands; threaded `vdiff` keeps the colour product and
+# runs `_rb_update!` in bands, which main ran serially. The gate prints the thread count.
 const RBGS_GATE_LIMITS = Dict{DataType, Dict{Tuple{Symbol, Int}, Float64}}(
     CpuSerial => Dict((:lap, 2) => 0.92, (:lap, 3) => 0.97, (:vdiff, 2) => 1.02,
-    (:vdiff, 3) => 1.02)
+        (:vdiff, 3) => 1.02),
+    CpuThreaded => Dict((:lap, 2) => 0.90, (:lap, 3) => 0.92, (:vdiff, 2) => 0.97,
+        (:vdiff, 3) => 1.02)
 )
 
 const RBGS_GATE_SIZES = Dict(2 => (449, 449), 3 => (57, 57, 57))

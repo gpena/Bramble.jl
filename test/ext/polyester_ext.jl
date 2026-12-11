@@ -1336,6 +1336,28 @@ end
     end
 end
 
+# The red-black sweep under CpuPolyester, bitwise the Serial one (#875). On `lap` (cached
+# geometry) each band updates its own rows inside the product; on `_mg_spd` (live weights)
+# the colour product runs, then the update in bands.
+@testset "red-black sweep equals Serial (#875)" begin
+    lap(W) = form(W, W, (u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
+    Ωs = _mg_jitter_mesh(2, 33)
+    Ωt = _mg_jitter_mesh(2, 33; bk = backend(; policy = CpuPolyester()))
+    for (name, f) in (("lap", lap), ("spd", _mg_spd))
+        ss = red_black_gauss_seidel(matrix_free_operator(f(gridspace(Ωs))); sweeps = 2)
+        st = red_black_gauss_seidel(matrix_free_operator(f(gridspace(Ωt))); sweeps = 2)
+        @test st.op.plan !== nothing
+        @test (st.sink > 0) == (name == "lap")
+        n = npoints(Ωs)
+        x0, b = sin.(1:n), cos.(1:n)
+        for reverse in (false, true)
+            x = smooth!(st, copy(x0), b; reverse)
+            @test x == smooth!(ss, copy(x0), b; reverse)
+            @test x != x0
+        end
+    end
+end
+
 @testset "gmg_solve infers (#1232)" begin
     # The operator's plan and geometry are not inferred under this policy, nor then
     # `gmg_preconditioner`; `gmg_solve` takes its result type from the level forms instead.

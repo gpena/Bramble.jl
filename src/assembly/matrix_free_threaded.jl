@@ -368,8 +368,8 @@ end
 # Task `k` of `ntasks` (`_run_bands!`'s trailing pair): bands `k`, `k + ntasks`, ... of
 # `nbands`, every unit walked over each. `y` is `s.y`, first for `_run_bands!`'s sake. The
 # form is the plan's (`_MFFusedPlan`); the third argument is the walk each unit is cut to
-# (`_WalkRows`, `_ColourRows`), or `nothing`. `CpuPolyester` runs `_batch_mf_bands!`
-# instead, which captures no plan.
+# (`_WalkRows`, `_ColourRows`, a half-sweep's `_RBWalk`), or `nothing`. `CpuPolyester` runs
+# `_batch_mf_bands!` instead, which captures no plan.
 @noinline function _mf_band_task!(
         _y, s, walk, plan::_MFFusedPlan, nbands::Int, ntasks::Int, k::Int
 )
@@ -447,6 +447,66 @@ end
 # A band task's sink with the plan's geometry, which the sink did not carry across.
 @inline _mf_with_geom(s::ActionSink, geom) = ActionSink(s.y, s.x, s.α, s.mask, geom)
 
+# --- The update sink in the bands (#875) -------------------------------------------- #
+#
+# A red-black half-sweep under a threaded policy (`_mf_colour_update!`) runs the fused
+# sweep's bands with its walk (`_RBWalk`), and each band's walk of the units takes an
+# `_RBSink` (`_mf_apply_parts!`): it walks the earlier units into `r` over its slab as the
+# colour product does, then gathers the updating unit's rows it owns into `x`. The rows of a
+# band are final once the band has walked them, since it walks every point that writes them.
+# The walk crosses `CpuPolyester`'s region as it is, as a colour does. This call skips
+# `_mf_product!`'s guards (a plan for another form, a serial `interp` unit after the bands):
+# `_rb_sink_unit` checked `_rb_plan_takes_sink` when the smoother was built, and gives no
+# updating unit to an operator whose plan fails it.
+@inline _mf_rb_units!(plan::_MFFusedPlan, _, s::ActionSink, a, w::_RBWalk) = _mf_run_bands!(
+    plan.policy, s, a, plan, _mf_nbands(plan), w)
+@inline _walk_cut(w::_RBWalk) = w
+
+# The updating unit over the band's own slices, as `_mf_rb_walk!` walks the whole grid. As
+# there, the branch that walks the colour product and then updates the band's rows is a
+# guard no test mesh reaches (`_rb_sink_unit` picks only a unit the cached geometry answers),
+# and the `Val{false}` method only compiles.
+@inline function _mf_rb_unit!(p::_MFPass, s::_RBSink, term, sp, ro::Int, co::Int, ::Val{false})
+    _mf_visit_band!(p, s.action, term, sp, ro, co)
+    _mf_rb_band_rows!(s, sp, ro, _mf_own(sp, p.own))
+    return nothing
+end
+@inline function _mf_rb_unit!(p::_MFPass, s::_RBSink, term, sp, ro::Int, co::Int, ::Val{true})
+    leaf = _unwalk(sp)
+    grid_inds = indices(mesh(leaf))
+    a = s.action
+    own = _mf_own(sp, p.own)
+    ev = _mf_evaluator(a.geom, term, leaf)
+    if ev === nothing || !_peelable(axes(grid_inds), _stencil_margin(term)) ||
+       isempty(_mf_whole_box(ev, map(_full_range, axes(grid_inds))))
+        _mf_visit_band!(p, a, term, sp, ro, co)
+        _mf_rb_band_rows!(s, sp, ro, own)
+    else
+        _mf_gather!(s.store, a.x, a.α, a.mask, a.geom, term, leaf, ro, co, Val(false), own,
+            _mf_live_lines(sp))
+    end
+    return nothing
+end
+
+# `_mf_rb_rows!` on the rows whose last index lies in `cut`.
+@inline function _mf_rb_band_rows!(s::_RBSink, sp, ro::Int, cut::UnitRange{Int})
+    st, mask = s.store, s.action.mask
+    grid_inds = indices(mesh(_unwalk(sp)))
+    lin = LinearIndices(grid_inds)
+    ax = map(_full_range, axes(grid_inds))
+    ax = (Base.front(ax)..., intersect(last(ax), cut))
+    r1 = first(ax)
+    @inbounds for J in CartesianIndices(Base.tail(ax))
+        i0 = first(r1) +
+             mod(first(r1) - 1 + sum(Tuple(J); init = 0) - length(J) - s.colour, 2)
+        for i in i0:2:last(r1)
+            q = lin[CartesianIndex(i, Tuple(J)...)] + ro
+            _mf_live(mask, q) && (st.x[q] += st.dinv[q] * (st.b[q] - st.r[q]))
+        end
+    end
+    return nothing
+end
+
 # The region's mechanism. `CpuPolyester` takes `_batch_mf_bands!`, `CpuThreadTeams`
 # `_team_bands!`, any other CPU policy `_run_bands!`, as the engines do. `CpuThreaded`
 # spawns one task per band and walks the first band on the calling task, rather than
@@ -486,8 +546,9 @@ end
 
 [`CpuPolyester`](@ref)'s fused sweep, filled by `BramblePolyesterExt`: one `Polyester.@batch`
 task per band of `nbands`, each walking every unit of `plan`'s form over its band, cut to
-`walk` (`_WalkCut`, `_ColourRows`, or `nothing`), as `_mf_band_task!` does. Its `src/` method
-only throws, naming Polyester; `BramblePolyesterExt` defines the one that runs.
+`walk` (`_WalkCut`, `_ColourRows`, a half-sweep's `_RBWalk`, or `nothing`), as
+`_mf_band_task!` does. Its `src/` method only throws, naming Polyester;
+`BramblePolyesterExt` defines the one that runs.
 """
 @noinline function _batch_mf_bands!(s, plan, nbands::Int, walk)
     return _throw_cpubatch_without_polyester(:_batch_mf_bands!)

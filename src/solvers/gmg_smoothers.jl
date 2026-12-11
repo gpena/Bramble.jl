@@ -428,13 +428,14 @@ function red_black_gauss_seidel(op::MatrixFreeOperator{T}; sweeps::Integer = 1) 
     )
 end
 
-# The unit whose rows a serial half-sweep updates in place (`_mf_colour_update!`): the last,
-# when it is a single term of the last summand's type whose weights the cached geometry
-# answers, so that no shell adds into its rows after the gather; `0` otherwise, and under a
-# threaded policy.
+# The unit whose rows a half-sweep updates in place (`_mf_colour_update!`): the last, when it
+# is a single term of the last summand's type whose weights the cached geometry answers, so
+# that no shell adds into its rows after the gather; `0` otherwise, and under a threaded
+# policy whose fused sweep cannot take the update (`_rb_plan_takes_sink`).
 function _rb_sink_unit(op::MatrixFreeOperator)
     _rb_may_sink(typeof(op)) || return 0
     a = op.form
+    _rb_plan_takes_sink(op.plan, a) || return 0
     L = typeof(last(_summands(a.ast)))
     n, ok = Ref(0), Ref(false)
     _foreach_unit(trial_space(a), test_space(a), a.ast) do term, sp, _, _, _, _, half
@@ -444,15 +445,22 @@ function _rb_sink_unit(op::MatrixFreeOperator)
     return ok[] ? n[] : 0
 end
 
-# Whether an operator of this type can have an updating unit, from its type alone: serial,
-# with cached geometry, and the last summand a `_MFSeparableTerm` (the only term the cached
-# geometry answers). A `false` folds `_rb_half_sweep!` to the colour product at compile time,
-# so that a smoother on live weights never compiles `_mf_colour_update!`.
+# Whether the fused sweep's bands can carry the sink: a plan for this very form, with no unit
+# walked serially after the bands (`interp`), whose rows the bands would not have finished.
+_rb_plan_takes_sink(::Nothing, _) = true
+_rb_plan_takes_sink(plan::_MFFusedPlan, a) = plan.form === a && !plan.interp
+
+# Whether an operator of this type can have an updating unit, from its type alone: serial
+# or with a fused sweep's plan (`_MFFusedPlan`), with cached geometry, and the last summand a
+# `_MFSeparableTerm` (the only term the cached geometry answers). A `false` folds
+# `_rb_half_sweep!` to the colour product at compile time, so that a smoother on live
+# weights never compiles `_mf_colour_update!`.
 _rb_may_sink(::Type) = false
 function _rb_may_sink(::Type{O}) where {O <: MatrixFreeOperator}
-    EP, G = fieldtype(O, :policy), fieldtype(O, :geom)
+    EP, G, PL = fieldtype(O, :policy), fieldtype(O, :geom), fieldtype(O, :plan)
     AST = fieldtype(fieldtype(O, :form), :ast)
-    return EP <: CpuSerial && G <: _MFGeometry && _rb_last_summand(AST) <: _MFSeparableTerm
+    return (EP <: CpuSerial || PL <: _MFFusedPlan) && G <: _MFGeometry &&
+           _rb_last_summand(AST) <: _MFSeparableTerm
 end
 
 # The type of `last(_summands(op))` for an `op` of type `T`.
@@ -513,8 +521,9 @@ end
 Apply the smoother `s` to the iterate `x` for `A x = b`, in place: the sweeps of a
 [`JacobiSmoother`](@ref) or [`RedBlackGaussSeidel`](@ref), the Chebyshev steps of a
 [`ChebyshevSmoother`](@ref). Allocates nothing on a [`CpuSerial`](@ref) policy; on a threaded
-one, only the task launches of each product with `A`. The work vectors live in `s`, so one
-smoother must not be used from two tasks at once.
+one, only its task launches: each product with `A`, and a red-black sweep's banded update
+on a form with live weights. The work vectors live in `s`, so one smoother must not be used
+from two tasks at once.
 
 The Jacobi and Chebyshev error propagators are polynomials in `D⁻¹A`, self-adjoint in the
 `A` inner product. A red-black sweep is forward Gauss-Seidel in the red-then-black ordering,
@@ -604,20 +613,49 @@ function _rb_sweeps!(s::RedBlackGaussSeidel, xd, bd, reverse::Bool)
     return xd
 end
 
-# One colour: its product then `_rb_update!`, or, serially with an updating unit
-# (`s.sink`), the product with the update written into that unit's rows
-# (`_mf_colour_update!`), then the Dirichlet rows.
-@inline function _rb_half_sweep!(_, s::RedBlackGaussSeidel, xd, bd, colour::Int)
-    _mf_colour_mul!(s.r, s.op, xd, colour)
-    _rb_update!(xd, s.inv_diagonal, bd, s.r, s.dims, colour)
+# One colour: with an updating unit (`s.sink`), the product with the update written into
+# that unit's rows (`_mf_colour_update!`), then the Dirichlet rows; otherwise its product
+# then `_rb_update!`, in bands under a threaded policy (`_rb_update_pass!`).
+@inline function _rb_half_sweep!(policy, s::RedBlackGaussSeidel, xd, bd, colour::Int)
+    op, dinv, r = s.op, s.inv_diagonal, s.r
+    if _rb_may_sink(typeof(op)) && s.sink != 0
+        _mf_colour_update!(r, op, xd, bd, dinv, colour, s.sink)
+        _rb_identity_update!(xd, dinv, bd, r, _mf_mask(op), s.dims, colour)
+    else
+        _mf_colour_mul!(r, op, xd, colour)
+        _rb_update_pass!(policy, xd, dinv, bd, r, s.dims, colour)
+    end
     return nothing
 end
-@inline function _rb_half_sweep!(::CpuSerial, s::RedBlackGaussSeidel, xd, bd, colour::Int)
-    _rb_may_sink(typeof(s.op)) && s.sink != 0 ||
-        return _rb_half_sweep!(nothing, s, xd, bd, colour)
-    op, dinv, r = s.op, s.inv_diagonal, s.r
-    _mf_colour_update!(r, op, xd, bd, dinv, colour, s.sink)
-    _rb_identity_update!(xd, dinv, bd, r, _mf_mask(op), s.dims, colour)
+
+# `_rb_update!`, serially or, under a threaded policy, in `_run_bands!`'s bands of the last
+# axis. The rows of a colour read only their own `r`, `b` and `x`, so the bands are
+# independent and each row takes the serial step.
+@inline _rb_update_pass!(_, xd, dinv, bd, r, dims::Tuple, colour::Int) = _rb_update!(
+    xd, dinv, bd, r, dims, colour)
+@inline function _rb_update_pass!(p::Union{CpuThreaded, CpuThreadTeams, CpuPolyester}, xd,
+        dinv, bd, r, dims::NTuple{D, Int}, colour::Int) where {D}
+    D == 1 && return _rb_update!(xd, dinv, bd, r, dims, colour)
+    _run_bands!(p, _rb_update_band!, xd, dinv, bd, r, dims, colour)
+    return nothing
+end
+
+# Band `b` of `nbands` of `_rb_update!`: the lines whose last index lies in the band's
+# slices.
+@inline function _rb_update_band!(xd, dinv, bd, r, dims::NTuple{D, Int}, colour::Int,
+        nbands::Int, b::Int) where {D}
+    n₁ = dims[1]
+    rest = Base.tail(dims)
+    lin = LinearIndices(rest)
+    cut = _band_range(1:last(rest), nbands, b)
+    @inbounds for J in CartesianIndices((map(Base.OneTo, Base.front(rest))..., cut))
+        base = n₁ * (lin[J] - 1)
+        first_i = 1 + mod(sum(Tuple(J); init = 0) - length(rest) + colour, 2)
+        for i in first_i:2:n₁
+            q = base + i
+            xd[q] += dinv[q] * (bd[q] - r[q])
+        end
+    end
     return nothing
 end
 

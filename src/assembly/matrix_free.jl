@@ -408,7 +408,7 @@ end
 _mf_colour_mul!(y, op::MatrixFreeOperator, x, colour::Int) = _mf_walked_mul!(
     y, op, x, _ColourRows(colour))
 
-# --- The update sink of a serial red-black half-sweep (#875) ------------------------- #
+# --- The update sink of a red-black half-sweep (#875) -------------------------------- #
 #
 # `_mf_colour_mul!` followed by `x[q] += dinv[q] * (b[q] - r[q])` on the colour's rows, with
 # the update written where the row's value is final instead of through `r`. A scalar form's
@@ -458,17 +458,40 @@ function _RBSink(action::A, store::S, colour::Int, unit::Int, ::L) where {L, A, 
     return _RBSink{L, A, S}(action, store, colour, unit)
 end
 
+# The colour walk of a half-sweep (`_ColourRows(colour)`) with what its updating unit needs
+# besides the product's sink: `b`, the inverse diagonal `dinv` and the unit's index. It
+# reaches the walk of the units in place of a plain colour (`_mf_apply_parts!`), serially or
+# in each band of the fused sweep, which turns it and the band's `ActionSink` into an
+# `_RBSink`. Its arrays and integers split across `Polyester.@batch` as a colour does
+# (`_batch_mf_bands!`). The Enzyme rules for `_mf_run_bands!` and `_batch_mf_bands!` treat
+# every walk as `y += A x`: they do not see this walk's writes to `x` or its reads of `b` and
+# `dinv`, so differentiating a red-black sweep under a threaded policy is not supported
+# today. `gmg_solve`'s rule differentiates around the cycles and never enters them.
+struct _RBWalk{B <: AbstractVector, V <: AbstractVector}
+    colour::Int
+    unit::Int
+    b::B
+    dinv::V
+end
+
 # `r = A x` on the colour's rows as `_mf_colour_mul!` computes it, with unit `unit`'s rows
-# updated instead. Serial only; the identity rows are the caller's.
+# updated instead; the identity rows are the caller's. Serially one walk of the units, under
+# a threaded policy the bands of the fused sweep, each walking every unit over its slab and
+# updating the rows it owns (`_mf_band_task!`). A band writes `x` only at rows of the colour
+# it owns and reads it at those rows and at points of the other colour, so the bands do not
+# race, and each row takes the same sum as serially.
 function _mf_colour_update!(r, op::MatrixFreeOperator, x, b, dinv, colour::Int, unit::Int)
     fill!(r, zero(eltype(r)))
-    a = op.form
-    s = _RBSink(ActionSink(r, x, _mf_alpha(eltype(op), true), _mf_mask(op), op.geom),
-        _RBStore(r, x, b, dinv), colour, unit, last(_summands(a.ast)))
-    _fold_units(_MFUnits(op.policy, s), 1, trial_space(a), test_space(a), a.ast,
-        _ColourRows(colour))
+    s = ActionSink(r, x, _mf_alpha(eltype(op), true), _mf_mask(op),
+        _mf_sink_geom(op.policy, op.geom))
+    _mf_rb_units!(op.plan, op.policy, s, op.form, _RBWalk(colour, unit, b, dinv))
     return nothing
 end
+
+# Serially, or with no plan, the units in turn; the plan's bands are in
+# matrix_free_threaded.jl.
+@inline _mf_rb_units!(::Nothing, policy, s::ActionSink, a, w::_RBWalk) = _mf_apply_parts!(
+    policy, s, trial_space(a), test_space(a), a.ast, w)
 
 # A Dirichlet row of `α * A * x + β * y` is `α * x[i] + β * y[i]`; `β * y[i]` is already in
 # place, since the walk skipped the row. A row past the last column (a rectangular form, say
@@ -528,6 +551,15 @@ function _mf_apply_parts!(policy, s, Wu, Wv, ast, walk = nothing)
     return nothing
 end
 
+# A half-sweep's walk (`_RBWalk`): the units over the colour's rows, the last summand's type
+# naming the updating unit (`_RBSink`), its store writing into `x` beside the sink's `r`.
+function _mf_apply_parts!(policy, s::ActionSink, Wu, Wv, ast, w::_RBWalk)
+    sink = _RBSink(s, _RBStore(s.y, s.x, w.b, w.dinv), w.colour, w.unit,
+        last(_summands(ast)))
+    _fold_units(_MFUnits(policy, sink), 1, Wu, Wv, ast, _ColourRows(w.colour))
+    return nothing
+end
+
 # The product's units. Each summand walks its own leaf (`_summand_leaves`, `_walked_leaf`),
 # as the assembly replay does: one leaf for the whole sum walked `⟨πₕu, v⟩ + ⟨u, πₕv⟩`
 # between a fine and a coarse space on the fine grid, rows past the coarse space's count
@@ -560,12 +592,15 @@ end
         m::_MFUnits{P, <:_RBSink{L}}, k::Int, term::TERM, sp, ro::Int, co::Int
 ) where {P, L, TERM}
     if TERM === L && k == m.s.unit
-        _mf_rb_walk!(m.s, term, sp, ro, co, Val(_mf_gathers(term)))
+        _mf_rb_unit!(m.policy, m.s, term, sp, ro, co, Val(_mf_gathers(term)))
     else
         _mf_visit!(m.policy, m.s.action, term, sp, ro, co)
     end
     return k + 1
 end
+# The updating unit over the whole grid; a band's (`_MFPass`) is in matrix_free_threaded.jl.
+@inline _mf_rb_unit!(::CpuSerial, s::_RBSink, term, sp, ro::Int, co::Int, g::Val) = _mf_rb_walk!(
+    s, term, sp, ro, co, g)
 @inline function _pair_unit(
         m::_MFUnits{P, <:_RBSink}, k::Int, s1, s2, p1, p2, sp, ro::Int, co::Int,
         dr::Int, dc::Int, half::Int
