@@ -13,8 +13,8 @@
 # run under `Threads.@threads :static`. No derivative loop calls a `_serial_*` engine or
 # `_static_or_serial`; a rule's primal is the entry's own call.
 # Upstream: the `Threads.@spawn` runners' abort has a draft in
-# docs/notes/internals/ad_reductions/1281_upstream.md; the loops' aborts have no issue and no
-# draft yet.
+# docs/notes/internals/ad_reductions/1281_upstream.md; the loops' batch-mode abort has no
+# issue, and its draft is section 12 there.
 #
 # This file holds the runner types, the helpers every route shares and the fixed kernels'
 # rules. The closure route's tasks and shadow copies are in threaded_tasks.jl, its forward
@@ -29,7 +29,7 @@
 #
 # `_threaded_bands_ref!`, the band runner's caller around `_static_or_serial`, gets the
 # runner's rules too, so Enzyme never compiles that `try` around the sweep's point.
-# #1179 upstream: not filed, no draft yet in docs/notes/internals/ad_reductions/1281_upstream.md
+# #1179 upstream: not filed, draft in docs/notes/internals/ad_reductions/1281_upstream.md
 #
 # Two routes, as `BrambleEnzymePolyesterExt` takes them for its `@batch` hooks:
 #

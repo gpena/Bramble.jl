@@ -183,7 +183,7 @@ end
 # `_threaded_bands_ref!` is the band runner's caller, ruled as the runner is, so Enzyme
 # never compiles `_static_or_serial`'s `try` around the point. A facet weight's `Bool`
 # mask spilled there with its padding stopped it with `EnzymeNoTypeError`.
-# #1179 upstream: not filed, no draft yet in docs/notes/internals/ad_reductions/1281_upstream.md
+# #1179 upstream: not filed, draft in docs/notes/internals/ad_reductions/1281_upstream.md
 const _POINT = Val(:point)
 
 for (F, task, ntasks) in (
