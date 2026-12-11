@@ -29,8 +29,8 @@ end
 
 # Every name below is a deliberate reach into a module's internals. None is public there, and
 # none should be: the extensions run Bramble's own sweeps band by band to differentiate them,
-# and extend Enzyme's custom-rule interface. Spelling each one here means a new one fails
-# the check instead of passing unremarked. One list serves every check; a name is ignored
+# and extend Enzyme's custom-rule interface. Listing each one here makes a new one fail
+# the check, not slip through. One list serves every check; a name is ignored
 # wherever it shows up, as an import, a qualified access or a stale import.
 #
 # A name that another extension reaches too stays in the matching list of
@@ -242,8 +242,8 @@ const ENZYME_EXT_IGNORE = (
 # `ignore`: a vector of `(; extension, check, problem)`, empty when there are none. Errors
 # when an extension is not loaded, since an extension that is not there would pass every
 # check. `check` names the ExplicitImports function and `problem` is the exception it
-# returns. With `ignore = ()` it is not empty, which is how a caller tells a check that
-# runs from one that finds nothing because it looked at nothing.
+# returns. With `ignore = ()` it is not empty, so a caller can tell a check that runs from
+# one that finds nothing because it looked at nothing.
 function enzyme_ext_imports(; ignore::Tuple = ENZYME_EXT_IGNORE)
     checks = (
         check_no_implicit_imports, check_no_stale_explicit_imports,

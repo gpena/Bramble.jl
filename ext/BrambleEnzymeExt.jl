@@ -27,7 +27,7 @@ using LinearAlgebra: Factorization, dot, ldiv!, lu, mul!, norm
 # value, so a whole column of `-λuᴴ` vanishes. This rule accumulates into `A.dval`'s own
 # `nzval`, entry by entry, on the pattern Enzyme already allocated. A caller on Enzyme must
 # not also call `@import_rrule`: that defines a second rule for the same signature. The rrule
-# serves every other `ChainRulesCore` consumer.
+# covers every other `ChainRulesCore` consumer.
 
 # The one refusal of a batched (vector-mode) call, by the name of the function the user
 # called: `mode` is "forward" or "reverse".

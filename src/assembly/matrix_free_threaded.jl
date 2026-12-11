@@ -495,10 +495,10 @@ end
 # The sink, the plan with its walk, and the form's walked parts (its spaces and AST) each
 # cross behind a `Ref`: an Enzyme rule cannot take a by-value struct that mixes arrays with
 # plain values (the sink, the plan), which fails Enzyme's calling convention before the rule
-# runs (EnzymeAD/Enzyme.jl#3875, BrambleEnzymePolyesterExt). The form's parts cross on their own so that a rule reads
-# the coefficients through the form's derivative, and never copies the whole form (its
-# assembly cache). The `Ref` method below unwraps them and inlines, so a plain call
-# allocates nothing.
+# runs (EnzymeAD/Enzyme.jl#3875, BrambleEnzymePolyesterExt). The form's parts cross on
+# their own so that a rule reads the coefficients through the form's derivative, and never
+# copies the whole form (its assembly cache). The `Ref` method below unwraps them and
+# inlines, so a plain call allocates nothing.
 @noinline _mf_run_bands!(::CpuPolyester, s, a, plan, nbands::Int, walk = nothing) = _late(
     _batch_mf_bands!, Ref(s), Ref((plan, _walk_cut(walk))), Ref(_mf_form_parts(a)), nbands)
 

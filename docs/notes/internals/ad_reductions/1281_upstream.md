@@ -533,7 +533,7 @@ Draft issue:
 >
 > A `@noinline` method that wraps a closure in `Ref(f)` and hands it to a kernel gives a
 > reverse-mode gradient of `0.0` for a closure that captures a `Float32` scalar and a
-> `Vector{Float32}`. No error, no warning. The expected value is 29.4.
+> `Vector{Float32}`, with no error or warning. The expected value is 29.4.
 >
 > (script and output as above)
 >
@@ -886,10 +886,11 @@ agree with the reference to 1.5e-16 in all three runs.
 
 What differs between the failing run and these: the S9.1 run was in a git worktree of the
 repository (`~/worktrees/Bramble/v4-4-2-s91-scratch`), these in a plain copy under `/tmp`,
-and the S9.1 log lost its version line, so its Enzyme version is not recorded. The Bramble-free reduction tried in S9.1 (a nested
-`CartesianIndices` tail loop with piece ranges per line, over `Enzyme.gradient` and over
-`autodiff` with a `Duplicated` output, with and without runtime activity) gives the same
-gradient as the flat loop, so there is no small script either.
+and the S9.1 log lost its version line, so its Enzyme version is not recorded. The
+Bramble-free reduction tried in S9.1 (a nested `CartesianIndices` tail loop with piece
+ranges per line, over `Enzyme.gradient` and over `autodiff` with a `Duplicated` output,
+with and without runtime activity) gives the same gradient as the flat loop, so there is no
+small script either.
 
 Draft issue (post only if the failure shows again, with the run's full log):
 
@@ -906,8 +907,8 @@ Draft issue (post only if the failure shows again, with the run's full log):
 >   %_unwrap1733 = sub i64 %2728, %2732
 > ```
 >
-> Rewriting the outer loop as `for k in 1:length(tail); J = tail[k]` removes it. It was seen
-> once and did not repeat in three reruns of the same code, so it may depend on the order
+> Rewriting the outer loop as `for k in 1:length(tail); J = tail[k]` removes it. I saw it
+> once and it did not repeat in three reruns of the same code, so it may depend on the order
 > in which passes ran, like the `invariant.group` reports in #4153, #4074 and #3568. I cannot
 > give a small script. Do you know whether those issues cover this one?
 >
@@ -1086,8 +1087,8 @@ Draft issue:
 >
 > Forward-mode differentiation of a function that runs `@sync` and `Threads.@spawn` of a
 > closure aborts the process with an assertion failure on that condition, at the
-> `ijl_new_task` call. The shadow of the call is a `[4 x ptr addrspace(10)]` phi and the rewritten call
-> (`ejl_enz_runtime_newtask_fwd`) returns a single `ptr addrspace(10)`. Reverse mode through
+> `ijl_new_task` call. The shadow of the call is a `[4 x ptr addrspace(10)]` phi and the
+> rewritten call (`ejl_enz_runtime_newtask_fwd`) returns a single `ptr addrspace(10)`. Reverse mode through
 > the same code works. A hand-written forward rule for the function that holds the spawn
 > makes the abort go away.
 >

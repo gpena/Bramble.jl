@@ -71,7 +71,8 @@
 # (src/utils/graph_copy.jl), shared with ext/BrambleEnzymePolyesterExt: they use nothing
 # from Enzyme, and `keep` names the shadows a copy shares rather than zeroes. `_shadow` and
 # `_lanes` dispatch on Enzyme's annotations, so they are stubs of src/utils/ad_hooks.jl that
-# this extension gives their methods, for both extensions to call. `_active_sum` stays in threaded_driver.jl.
+# this extension gives their methods, for both extensions to call. `_active_sum` stays in
+# threaded_driver.jl.
 #
 # Accepted limits, as for the `CpuPolyester` rules: the closure route needs
 # `Enzyme.set_runtime_activity`, and a closure that reaches `out` only through a global gets
