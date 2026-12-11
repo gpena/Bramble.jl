@@ -1,7 +1,7 @@
 # Upstream drafts from the #1281 probes (S9.3)
 
-Nothing here is posted. Each section is a draft the maintainer posts by hand, then writes the
-URL on the closing `URL: not posted` line. Five drafts are comments on issues already open
+Sections 1, 2, 4, 5, 6, 7, 9 and 11 were posted on 2026-12-11 (the URL is on each section's
+closing `URL:` line). Sections 3, 8 and 10 are not posted. Each draft ends with a `URL:` line. Five drafts are comments on issues already open
 upstream (they re-test the bug on current versions and say what Bramble does about it); the
 rest are new issues for the FAIL rows of
 [1281_revert_probes.md](1281_revert_probes.md) (S9.1) and
@@ -132,7 +132,7 @@ Draft comment:
 > `@batch` themselves. The reproducer above is a regression pin for us: the day it passes, we
 > re-probe the rules.
 
-URL: not posted
+URL: https://github.com/EnzymeAD/Enzyme.jl/issues/392#issuecomment-7631300929 (posted 2026-12-11)
 
 ## 2. EnzymeAD/Enzyme.jl#3875: `CallingConventionMismatchError`, duplicated roots and a constant `Float64`
 
@@ -253,7 +253,7 @@ Draft comment:
 >
 > (script)
 
-URL: not posted
+URL: https://github.com/EnzymeAD/Enzyme.jl/issues/3875#issuecomment-7631301448 (posted 2026-12-11)
 
 ## 3. JuliaSIMD/Polyester.jl#31: an exception inside `@batch` freezes Julia
 
@@ -378,7 +378,7 @@ Draft comment:
 > returns `([12.0],)` in both. The same `map` over the iterated value would fail for any
 > container that is iterable but has no `map`.
 
-URL: not posted
+URL: https://github.com/EnzymeAD/Enzyme.jl/issues/4109#issuecomment-7631301943 (posted 2026-12-11)
 
 ## 5. JuliaSIMD/Polyester.jl#173: 48 bytes per `@batch` call for a captured struct
 
@@ -462,7 +462,7 @@ Draft comment:
 > arrays inside a struct as well, which looks like what our `_batch_split` does by hand.
 > Is that something you want in `@batch`, or should callers keep splitting?
 
-URL: not posted
+URL: https://github.com/JuliaSIMD/Polyester.jl/issues/173#issuecomment-7631302444 (posted 2026-12-11)
 
 ## 6. New issue, Enzyme.jl: silent zero gradient for a closure behind `Ref(f)` (Float32)
 
@@ -558,7 +558,7 @@ Draft issue:
 >
 > Versions: Julia 1.13.4, Enzyme 0.13.221, macOS arm64.
 
-URL: not posted
+URL: https://github.com/EnzymeAD/Enzyme.jl/issues/4187 (posted 2026-12-11)
 
 ## 7. New issue, Enzyme.jl: `IllegalTypeAnalysisException` when an index sits in a field
 
@@ -676,7 +676,7 @@ Draft issue:
 >
 > Versions: Julia 1.13.4, Enzyme 0.13.221, macOS arm64.
 
-URL: not posted
+URL: https://github.com/EnzymeAD/Enzyme.jl/issues/4188 (posted 2026-12-11)
 
 ## 8. #1127 `_joined_value_type`: `promote_op` in a `@generated` function
 
@@ -822,7 +822,7 @@ asks a question that does not need Bramble):
 >
 > Versions: Julia 1.13.4, Enzyme 0.13.221, macOS arm64.
 
-URL: not posted
+URL: https://github.com/EnzymeAD/Enzyme.jl/issues/4189 (posted 2026-12-11)
 
 ## 10. New issue, Enzyme.jl: `Instruction does not dominate all uses!`
 
@@ -1128,4 +1128,4 @@ Draft issue:
 >
 > Versions: Julia 1.13.4, Enzyme 0.13.221, macOS arm64.
 
-URL: not posted
+URL: https://github.com/EnzymeAD/Enzyme.jl/issues/4190 (posted 2026-12-11)
