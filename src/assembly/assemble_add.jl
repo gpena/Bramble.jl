@@ -102,8 +102,8 @@ end
 
 See also: [`assemble!`](@ref), [`assemble`](@ref).
 """
-# The unscaled fill is the scaled one with `α = true` (`_coefficient_value(true) === true`).
 assemble_add!(A::AbstractMatrix, a::BilinearForm) = assemble_add!(A, a, true)
+# The unscaled fill is the scaled one with `α = true` (`_coefficient_value(true) === true`).
 
 # `A::AbstractMatrix`, not `A::SparseMatrixCSC` (the matrix-type seam, gpena/Bramble.jl#12):
 # `_assemble_bilinear_cached!` dispatches on the matrix type itself, so widening this
