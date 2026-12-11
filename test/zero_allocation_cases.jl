@@ -14,7 +14,8 @@
 module ZeroAllocationCases
 
 using Bramble
-using Bramble: assemble_parallel!, evaluate!, fmg!, ilu0!, jacobian!, jacobian_form, jacobian_prototype, prolongate!,
+using Bramble: assemble_parallel!, evaluate!, fmg!, ic0!, ilu0!, jacobian!, jacobian_form, jacobian_prototype,
+               prolongate!,
                reaction!, reaction_density!, type_cached_assemble!, v_cycle!, w_cycle!
 using ForwardDiff: ForwardDiff
 using Kronecker: Kronecker
@@ -401,6 +402,54 @@ function ilu0_refactor_case(D)
     end
 end
 
+# The row engine of ILU(0), built with `grain = 2`: the meshes here are too small for a level
+# to reach the default grain, and below it a level runs inline whatever the policy. Under a
+# threaded policy the setup asserts that some level is wide enough, so the case counts the
+# threaded sweeps and the threaded factorization, not the inline path.
+function ilu_rows(policy, D)
+    A = assemble(VariableDiffusion()(space(policy, D)); dirichlet = :boundary)
+    P = Bramble._ilu0_rows(A, policy; grain = 2)
+    Bramble._ilu_rows_threaded(policy) && @assert Bramble._ilu_threaded_levels(P) > 0
+    return A, P
+end
+
+function ilu0_rows_refactor_case(D)
+    return Case("ilu0! rows $(D)D", D) do policy
+        A, P = ilu_rows(policy, D)
+        (ilu0!, P, A)
+    end
+end
+
+function ilu_rows_ldiv_case(D)
+    return Case("ldiv! ilu rows $(D)D", D) do policy
+        _, P = ilu_rows(policy, D)
+        (ldiv!, zeros(size(P, 1)), P, fill(0.5, size(P, 1)))
+    end
+end
+
+# IC(0) of the symmetrized matrix of the form (`ic_preconditioner` refuses a matrix with the
+# unsymmetric Dirichlet rows).
+function ic_matrix(policy, D)
+    W = space(policy, D)
+    A, _ = assemble(VariableDiffusion()(W), form(W, Source(W));
+        dirichlet = :boundary => f_of_x, symmetrize = true)
+    return A
+end
+
+function ic0_refactor_case(D)
+    return Case("ic0! $(D)D", D) do policy
+        A = ic_matrix(policy, D)
+        (ic0!, ic_preconditioner(A), A)
+    end
+end
+
+function ic_ldiv_case(D)
+    return Case("ldiv! ic $(D)D", D) do policy
+        P = ic_preconditioner(ic_matrix(policy, D))
+        (ldiv!, zeros(size(P, 1)), P, fill(0.5, size(P, 1)))
+    end
+end
+
 # `mul!(y, op, x)` of a matrix-free operator and of a Kronecker one.
 function mul_case(name, D, make)
     return Case("mul! $name $(D)D", D) do policy
@@ -507,6 +556,8 @@ function build_cases()
             fmg_case(D), prolongate_case(D), multigrid_ldiv_case(D),
             ldiv_case("jacobi", D, jacobi_ldiv), ldiv_case("chebyshev", D, chebyshev_ldiv),
             ldiv_case("ilu0", D, ilu_ldiv), ilu0_refactor_case(D),
+            ilu0_rows_refactor_case(D), ilu_rows_ldiv_case(D), ic0_refactor_case(D),
+            ic_ldiv_case(D),
             mul_case("matrix-free", D, matrix_free), colour_mul_case(D),
             mul_case("Kronecker", D, kronecker),
             interpolation_case(D, false), interpolation_case(D, true), project_case(D),

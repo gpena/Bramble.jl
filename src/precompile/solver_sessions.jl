@@ -38,6 +38,27 @@ function _pc_solver_session()
     ldiv!(zeros(length(F)), P, F)
     ldiv!(P, copy(F))
 
+    # The row engine under `CpuSerial`, applied the same three ways. The threaded policies'
+    # instances live behind extensions and compile on their first call.
+    R = _ilu0_rows(A, CpuSerial())
+    ilu0!(R, A)
+    R \ F
+    ldiv!(zeros(length(F)), R, F)
+    ldiv!(R, copy(F))
+
+    # IC(0) of the symmetrized matrix, from the matrix, a `Symmetric` wrapper and the form,
+    # with and without keywords (a keyword call never reaches the positional method).
+    Aₛ, _ = assemble(a, l; dirichlet = :boundary => x -> 0.0, symmetrize = true)
+    C = ic_preconditioner(Aₛ)
+    ic_preconditioner(Symmetric(Aₛ, :L))
+    ic0!(C, Aₛ)
+    ic0!(C, Symmetric(Aₛ, :L))
+    C \ F
+    ldiv!(zeros(length(F)), C, F)
+    ldiv!(C, copy(F))
+    ic_preconditioner(a; dirichlet = :boundary)
+    ic_preconditioner(_pc_mass_stiffness(Wₕ))
+
     # The calls above run as static calls inside this function, so the compiler inlines
     # straight to each callee's body and never caches the entry signature itself as a
     # standalone method instance -- the positional wrapper `pde_solve(A, F)`, and the

@@ -32,10 +32,11 @@ module ExtEnzymeUpstreamPinsTests
 
 using Test
 using Bramble
+using Polyester
 using ..TestUtils: _have, TEST_FILE
 
 const RUN_ENZYME = _have(:Enzyme) && TEST_FILE == "ext/enzyme_upstream_pins.jl"
-RUN_ENZYME && @eval using Enzyme, Polyester
+RUN_ENZYME && @eval using Enzyme
 
 const TOL = 1e-8
 

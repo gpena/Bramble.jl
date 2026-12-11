@@ -7,6 +7,14 @@ match_by = "code"
 match_type = "regex"
 severity = "warn"
 
+# Unused arguments are hints, not info: most are kept on purpose so a method matches its
+# siblings' signature for dispatch, and the 900-odd of them buried the other findings.
+[[diagnostic.patterns]]
+pattern = "lowering/unused-argument"
+match_by = "code"
+match_type = "literal"
+severity = "hint"
+
 # The two findings below stay at info. Both come from the matrix-free loop in
 # src/precompile/solver_sessions.jl, which JETLS infers at toplevel over a union-typed
 # `(X, n)`: it pairs a 1D domain with a 2D point count (a call no one makes) and gives `form`

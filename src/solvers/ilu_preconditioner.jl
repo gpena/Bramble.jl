@@ -92,10 +92,17 @@ end
 
 """
     ilu0!(P::ILU0Preconditioner, A::SparseMatrixCSC) -> ILU0Preconditioner
+    ilu0!(P::ILU0RowPreconditioner, A::SparseMatrixCSC) -> ILU0RowPreconditioner
+    ilu0!(P::ILU0RowPreconditioner, A::SparseMatrixCSR) -> ILU0RowPreconditioner
 
-Refactor `P` in place from `A`, which must have the sparsity pattern `P` was built from.
-Allocation-free. Throws `DimensionMismatch` for a different pattern and `ArgumentError` for a
-zero pivot.
+Refactor `P` in place from `A`, which must have the sparsity pattern `P` was built from,
+in the same storage: a preconditioner built from a `SparseMatrixCSC` refactors only from
+one, and one built from a one-based `SparseMatrixCSR` (the third method, which needs
+SparseMatricesCSR.jl loaded) only from a one-based `SparseMatrixCSR`. A zero-based
+`SparseMatrixCSR` is converted to `SparseMatrixCSC` first, as when building, so it counts as
+CSC storage. Allocation-free, except for that conversion. Throws `DimensionMismatch` for a
+different pattern or size, `ArgumentError` for the same pattern in the other storage, and
+`ArgumentError` for a zero pivot.
 
 See also [`ilu_preconditioner`](@ref).
 """
@@ -134,9 +141,10 @@ function Base.:\(P::ILU0Preconditioner{Tv}, x::AbstractVector) where {Tv}
 end
 
 """
-    ilu_preconditioner(A::AbstractMatrix) -> ILU0Preconditioner
+    ilu_preconditioner(A::AbstractMatrix; policy = CpuSerial()) -> ILU0Preconditioner or ILU0RowPreconditioner
     ilu_preconditioner(a::Union{BilinearForm, Bramble.GhostBilinearForm}; dirichlet = nothing,
-                        dirichlet_components = nothing) -> ILU0Preconditioner
+                        dirichlet_components = nothing, policy = execution_policy(trial_space(a)))
+                        -> ILU0Preconditioner or ILU0RowPreconditioner
 
 Build a zero-fill incomplete LU (ILU(0)) preconditioner for the matrix `A` -- or for `a`
 assembled with the given Dirichlet conditions -- ready to use directly as `LinearSolve`'s
@@ -154,7 +162,20 @@ The `BilinearForm` method matches `assemble(a::BilinearForm; ...)`'s own default
 symmetrize; ILU(0) does not assume symmetry, so this is the natural entry point for the
 unsymmetric, convection-dominated forms this preconditioner targets.
 
-A `BilinearForm` on a dense or CSR backend is converted to `SparseMatrixCSC` first.
+`policy` picks the engine. For a `SparseMatrixCSC`, or a dense matrix converted to one, the
+result under `CpuSerial`, `CpuThreaded` and any other policy is an
+[`ILU0Preconditioner`](@ref), factored and applied serially in natural order. Under
+`CpuPolyester` and `CpuThreadTeams` it is an [`ILU0RowPreconditioner`](@ref): the rows are
+grouped into levels that depend only on earlier ones, and a level with enough rows runs on
+every thread. Both give the same factors and the same `ldiv!`, bit for bit. The matrix
+method defaults to `CpuSerial()`; the form method takes the policy of the form's trial
+space (of the padded space for a ghost form).
+
+A one-based `SparseMatrixCSR` (what a form on a [`csr_backend`](@ref) assembles; needs
+SparseMatricesCSR.jl loaded) is factored as it is stored, with no copy to CSC, and always
+gives an `ILU0RowPreconditioner`: its rows stay in natural order and run serially under
+every policy except `CpuPolyester` and `CpuThreadTeams`, which thread its levels as above.
+A zero-based `SparseMatrixCSR` is converted to `SparseMatrixCSC` first.
 
 A form on ghost spaces ([`GhostGridSpace`](@ref)) is assembled to its reduced matrix,
 `assemble(a; dirichlet, dirichlet_components)`, and factorised as any other.
@@ -170,17 +191,25 @@ sol = solve(LinearProblem(A, F), KrylovJL_GMRES(); Pl = P)
 uₕ = solve(a, l; dirichlet = bcs, preconditioner = :ilu0, solver = KrylovJL_GMRES())
 ```
 
-See also [`ILU0Preconditioner`](@ref), [`ilu0!`](@ref), [`amg_preconditioner`](@ref), [`linear_problem`](@ref), [`assemble`](@ref).
+See also [`ILU0Preconditioner`](@ref), [`ILU0RowPreconditioner`](@ref), [`ilu0!`](@ref), [`amg_preconditioner`](@ref), [`linear_problem`](@ref), [`assemble`](@ref).
 """
-function ilu_preconditioner(A::AbstractMatrix)
-    return _ilu0(_as_csc(A))
+function ilu_preconditioner(A::AbstractMatrix; policy::ExecutionPolicy = CpuSerial())
+    return _ilu_for(_as_csc(A), policy)
 end
 
 function ilu_preconditioner(
-        a::_AnyBilinearForm; dirichlet = nothing, dirichlet_components = nothing
+        a::_AnyBilinearForm; dirichlet = nothing, dirichlet_components = nothing,
+        policy::ExecutionPolicy = _default_policy(a)
 )
-    return _ilu0(_assembled_csc(a; dirichlet = dirichlet, dirichlet_components = dirichlet_components))
+    # through the matrix method, so a one-based CSR matrix reaches its row-engine method
+    return ilu_preconditioner(assemble(a; dirichlet = dirichlet, dirichlet_components = dirichlet_components);
+        policy = policy)
 end
+
+# `CpuPolyester` and `CpuThreadTeams` get the row engine (solvers/ilu_rows.jl); every other
+# policy keeps the serial column factors and natural-order sweeps.
+_ilu_for(A, ::ExecutionPolicy) = _ilu0(A)
+_ilu_for(A, policy::Union{CpuPolyester, CpuThreadTeams}) = _ilu0_rows(A, policy)
 
 _ilu0(A) = _throw_unsupported_matrix("ilu_preconditioner", A)
 
@@ -190,4 +219,9 @@ function _ilu0(A::SparseMatrixCSC)
         size(A, 1), colptr, rowval, similar(nonzeros(A)), diagptr, zeros(Int, size(A, 1))
     )
     return _ilu0_factor!(P, nonzeros(A))
+end
+
+# The factors as one matrix: the strict lower part of the unit-diagonal `L` plus `U`.
+function _ilu_matrix(P::ILU0Preconditioner)
+    return SparseMatrixCSC(P.n, P.n, copy(P.colptr), copy(P.rowval), copy(P.nzval))
 end

@@ -425,6 +425,7 @@ if __bramble_with_ext_backends
             include("ext/sciml_ext.jl")
             include("ext/algebraicmultigrid_ext.jl")
             include("ext/ilu_preconditioner_ext.jl")
+            include("ext/ic_preconditioner_ext.jl")
             # Off macOS it checks the refusals; on macOS it needs a working AppleAccelerate.
             (TestUtils.WITH_ACCELERATE || !Sys.isapple()) &&
                 include("ext/appleaccelerate_ext.jl")
@@ -455,6 +456,8 @@ if __bramble_with_ext_backends
             include("ext/zero_allocations_polyester.jl")
             include("ext/zero_allocations_threadteams.jl")
             include("ext/threadteams_ext.jl")
+            # Row-parallel ILU(0): needs Polyester, ThreadTeams and SparseMatricesCSR.
+            include("ext/ilu_rows_ext.jl")
         end
     end
 end

@@ -136,11 +136,11 @@ end
 # keeps takes every entry, from the box's points and from the shell's, each of which is a
 # point of the walk.
 @inline _mf_live_lines(_) = nothing
-@inline _mf_live_lines(rsp::_RowRestricted) = rsp.walk.rows
+@inline _mf_live_lines(rsp::_CutRestricted) = rsp.walk.rows
 @inline _mf_walked_lines(_) = nothing
-@inline _mf_walked_lines(rsp::_RowRestricted) = rsp.walk.points
+@inline _mf_walked_lines(rsp::_CutRestricted) = rsp.walk.points
 @inline _mf_own(_, own::UnitRange{Int}) = own
-@inline _mf_own(rsp::_RowRestricted, own::UnitRange{Int}) = _walk_own(rsp.walk, own)
+@inline _mf_own(rsp::_CutRestricted, own::UnitRange{Int}) = _walk_own(rsp.walk, own)
 # A colour walk (`_ColourRows`) gives itself for the rows, every point, and the band's own
 # slices: its rows are a stride of every line, not a list of ranges.
 @inline _mf_live_lines(rsp::_RowRestricted{<:Any, _ColourRows}) = rsp.walk
