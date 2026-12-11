@@ -31,8 +31,9 @@ const RBGS_GATE_LIMITS = Dict{DataType, Dict{Tuple{Symbol, Int}, Float64}}(
         (:vdiff, 3) => 1.02)
 )
 
-# shipped/main limits of the V-cycle. Serial `vdiff` runs main's sweep, so the serial limit
-# only catches a slowdown; the threaded one asks for a gain beyond the gate's noise.
+# shipped/main limits of the V-cycle. Both only catch a slowdown. Serial `vdiff` runs main's
+# sweep, and threaded smoothing is about 3.1 of the 8.7 ms cycle, so a 6% smoother gain
+# cannot move the cycle by 3% (measured 1.00).
 const RBGS_VCYCLE_LIMITS = Dict{DataType, Float64}(CpuSerial => 1.02, CpuThreaded => 1.02)
 
 const RBGS_GATE_SIZES = Dict(2 => (449, 449), 3 => (57, 57, 57))
