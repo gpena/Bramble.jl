@@ -31,7 +31,7 @@ include(joinpath(@__DIR__, "enzyme_relations_helpers.jl"))
 const TOL = 1e-8
 
 # The loss of tractions on `:xmin` and `:ymin` of `W × W`, the other facets clamped, so
-# their corner is one-sided (`Bramble._corner_entry`). `p = [λ, β, g]` holds `λ` in the
+# their corner is one-sided (`Bramble._one_sided_corners!`). `p = [λ, β, g]` holds `λ` in the
 # operators' `K`, `β` in `β * u(i)` on one traction of each facet, and the `:xmin` datum
 # `g`. The other data are literals, as a user writes them. Data passed in from a variable
 # hid the wrong tangent of #1226 in the slot cells, and so did a `:ymin` datum that is a
