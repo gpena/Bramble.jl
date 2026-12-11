@@ -199,7 +199,7 @@ end
 # rule, an assembly into a constant buffer is an inactive call whose nofree copies reach
 # the marker warning's `@warn`, whose logger lookup calls `strcmp`, which Enzyme cannot
 # copy.
-# #1127 upstream: not filed, draft in docs/notes/internals/ad_reductions/1281_upstream.md
+# #1127 upstream: EnzymeAD/Enzyme.jl#4189
 EnzymeRules.inactive(::typeof(Bramble._refresh!), args...) = nothing
 
 # A mesh `copy` deep-copies its markers, which are `BitVector`s and carry no derivative.

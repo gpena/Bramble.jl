@@ -222,7 +222,7 @@ end
 # value, a closure capturing a `Float32` beside an array stops Enzyme's compiler ("Illegal
 # replace ficticious phi"), or loses its derivative: `Rₕ!`'s kernel on a `Float32` space
 # got a zero reverse gradient through the scatter and `CartesianIndices` methods.
-# Float32 closure upstream: not filed, draft in docs/notes/internals/ad_reductions/1281_upstream.md
+# Float32 closure upstream: EnzymeAD/Enzyme.jl#4187
 @inline _batch_for!(v::AbstractArray, idxs, r::Base.RefValue) = _late(_batch_for!, v, idxs, r[])
 
 """

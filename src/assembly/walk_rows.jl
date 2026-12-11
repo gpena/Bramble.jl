@@ -188,7 +188,8 @@ end
 # column-major order, because in 3D the nested loop's inner trip count changes with each
 # slab, and Enzyme's reverse of that nest fails LLVM verification ("Instruction does not
 # dominate all uses!"). The failure comes and goes between builds.
-# #1177 upstream: not filed, draft in docs/notes/internals/ad_reductions/1281_upstream.md
+# #1177 upstream: probably EnzymeAD/Enzyme.jl#4153 (did not reproduce; draft 10 in
+# docs/notes/internals/ad_reductions/1281_upstream.md)
 @inline function _each_piece(f::F, region::CartesianIndices, g::_GridLines) where {F}
     r1 = first(region.indices)
     tail = CartesianIndices(Base.tail(region.indices))

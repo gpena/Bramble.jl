@@ -251,7 +251,7 @@ struct IndexedTestFunction{D, C} <: LazyOp{D} end
 # to, whether a sum mixes components) is answered by dispatch, in any function compiled on
 # its own, as Enzyme compiles a callee. A literal `u(1)` is a concrete leaf; a runtime
 # index `u(i)` gives a leaf whose type inference cannot name.
-# #1229 upstream: not filed, draft in docs/notes/internals/ad_reductions/1281_upstream.md
+# #1229 upstream: EnzymeAD/Enzyme.jl#4188
 @inline IndexedTrialFunction{D}(i::Integer) where {D} = IndexedTrialFunction{D, Int(i)}()
 @inline IndexedTestFunction{D}(i::Integer) where {D} = IndexedTestFunction{D, Int(i)}()
 
