@@ -124,6 +124,8 @@ Draft comment:
 >
 > The earlier comments say the type-analysis failure was fixed by #557 and
 > EnzymeAD/Enzyme#949. On current versions it is back, or never went away for this shape.
+> The last comment adds that, once those landed, a 2-thread run still gave wrong values
+> (`e-310`); I only ran one thread, so I cannot say whether that part is still there.
 >
 > We work around it by keeping `@batch` out of the differentiated code. Every parallel hook
 > in our package has a hand-written `EnzymeRules` rule whose derivative loops run under
@@ -656,6 +658,10 @@ Draft issue:
 > has little to choose between. The message with `VERBOSE_ERRORS` off also does not say which
 > value is the union. We keep the index in the type. (script and output as above)
 >
+> Open issues with the same exception for other unions: #4031 (two `NamedTuple` types) and
+> #4106 (a `Vector{Float64}` or a view). Neither covers a union of two structs chosen by
+> a field comparison.
+>
 > Versions: Julia 1.13.4, Enzyme 0.13.221, macOS arm64.
 
 URL: not posted
@@ -767,16 +773,20 @@ Output (Julia 1.13.4, Enzyme 0.13.221, one thread, `--optimize=1 --check-bounds=
 Julia 1.13.4, Enzyme 0.13.221, threads 1, rule: drop
 deleted 1 method(s)
 reverse: EnzymeNoDerivativeError: EnzymeNoDerivativeError:  No create nofree of empty function (ejlptr$strcmp$0) ejlptr$strcmp$0)  at context:   call fastcc void @julia__assemble_padded__16451(p
-forward: ok, relative error 3.526238134430216e-16
+forward: ok, relative error 2.350825422953477e-16
 ```
 
 and with the rule kept (`julia rI.jl keep`):
 
 ```text
 Julia 1.13.4, Enzyme 0.13.221, threads 1, rule: keep
-reverse: ok, relative error 1.1754127114767387e-16
-forward: ok, relative error 3.526238134430216e-16
+reverse: ok, relative error 2.350825422953477e-16
+forward: ok, relative error 2.350825422953477e-16
 ```
+
+Re-run on 2026-12-11 in a fresh environment (Bramble `f5afe98c` as a dev path). The error
+text matches the earlier run; only the relative errors changed (previously 1.18e-16 reverse
+and 3.53e-16 forward with the rule kept); I did not look into why.
 
 Draft issue (whether to post a Bramble-only reproducer is the maintainer's call; the draft
 asks a question that does not need Bramble):
@@ -825,9 +835,12 @@ Instruction does not dominate all uses!
 ```
 
 The verifier message names the function `diffejulia__replay_segment`. The load carries
-`!invariant.group`, which is the family of Enzyme.jl #4153, #4074 and #3568 (an
-`invariant.group` load that GVN or the unwrap pass moves out of its block); this may be a
-duplicate of one of those.
+`!invariant.group`, which is the family of Enzyme.jl #4153 and #4074 (open: a post-AD GVN
+that takes an `invariant.group` load across functions or breaks the module). #3568 is
+closed and is a loop-unrolling segfault, not a verifier failure. #3574 (open) prints the
+same "Instruction does not dominate all uses!" message, in a forward-over-reverse Hessian on
+Julia 1.10. This may be a duplicate of one of those, and with no reproduction it is
+probably not worth posting.
 
 Reruns here (S9.3), the same patch on a copy of the S9.1 tree at `f5afe98c`, the same flags,
 Julia 1.13.4, Enzyme 0.13.221. The patch (`patch1177.sh <tree>`):
@@ -909,8 +922,9 @@ Draft issue (post only if the failure shows again, with the run's full log):
 >
 > Rewriting the outer loop as `for k in 1:length(tail); J = tail[k]` removes it. I saw it
 > once and it did not repeat in three reruns of the same code, so it may depend on the order
-> in which passes ran, like the `invariant.group` reports in #4153, #4074 and #3568. I cannot
-> give a small script. Do you know whether those issues cover this one?
+> in which passes ran, like the `invariant.group` reports in #4153 and #4074, and #3574 has
+> the same verifier message. I cannot give a small script. Do you know whether those issues
+> cover this one?
 >
 > Versions: Julia 1.13.4, Enzyme 0.13.221, macOS arm64.
 URL: not posted
@@ -920,7 +934,7 @@ URL: not posted
 Workaround in Bramble: custom `EnzymeRules` forward, augmented-primal and reverse rules for
 `_mf_run_bands!` (the matrix-free product's `Threads.@spawn` runner, in
 `ext/BrambleEnzymeExt/threaded_rules.jl`), and the same for `_spawn_bands!` (the ghost
-matrix-free runner). Deleting the rule leaves reverse mode correct (S9.2: relative error
+matrix-free runner, in `ext/BrambleEnzymeExt/threaded.jl`). Deleting the rule leaves reverse mode correct (S9.2: relative error
 5.9e-16) and aborts the process in forward mode. The rule stays.
 
 Reproducer: a `CpuThreaded` matrix-free product, forward gradient, with the three rule methods
@@ -1097,6 +1111,9 @@ Draft issue:
 > mode, so I could not get the abort from Enzyme alone. The failing code is the
 > `CpuThreaded` matrix-free product of Bramble (a package I maintain), run as above. Can you
 > say what shape of task closure gives a four-pointer shadow, so I can reduce further?
+>
+> The same assertion is open in #3529, there for a `deepcopy` call (line 6491 in that
+> report); I do not know if the two share a cause.
 >
 > Versions: Julia 1.13.4, Enzyme 0.13.221, macOS arm64.
 
