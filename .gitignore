@@ -158,3 +158,10 @@ check_*_check_*
 !benchmark/kronecker_lines_ab.jl
 # v4.9.0 threaded ILU(0) crossover (gpena/Bramble.jl#1462)
 !benchmark/ilu_threading.jl
+# v4.5.1 policy-parity harness (gpena/Bramble.jl#1395)
+!benchmark/policy_parity_common.jl
+!benchmark/policy_parity_paths.jl
+!benchmark/policy_parity_ad.jl
+!benchmark/policy_parity_workloads.jl
+!benchmark/policy_parity_load.jl
+!benchmark/policy_parity_report.jl
