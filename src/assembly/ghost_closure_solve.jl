@@ -53,23 +53,34 @@ function _composite_closure(P::CompositeGridSpace, comps::Tuple{Vararg{Any, N}},
     rnames = map(r -> r.name, rels)
     multi = unique!(Symbol[rnames[i] for i in eachindex(rnames) if several[i]])
     R, b, ghosts, _ = _relation_rows(P, comps, rels; onesided = multi)
-    fixed, keep = falses(ndofs(P)), Int[]
     parts = map(c -> _dirichlet_values(first(comps[c]), drels, eltype(P), c),
         ntuple(identity, Val(N)))
+    keep, fixed, gpts, names, owner = _composite_structure(ndofs(P), comps, ghosts,
+        map(first, parts))
+    gs = map(x -> x[2], parts)
+    E, d, _ = _relation_closure(gpts, names, R, b, keep, fixed, vcat(gs...);
+        comps = owner)
+    return E, d
+end
+
+# The index sets of the composite closure, from each component's fixed points `fixeds`:
+# the kept points, the fixed mask over the `n` padded values, and the eliminated ghosts'
+# padded points, relation names and components. Integers, booleans and symbols only, so
+# the Enzyme extension marks it inactive (relations.jl, #1508).
+function _composite_structure(n::Int, comps::Tuple, ghosts::Vector{Tuple{Int, Int}},
+        fixeds::Tuple)
+    fixed, keep = falses(n), Int[]
     for (c, (G, offset)) in enumerate(comps)
-        f = first(parts[c])
+        f = fixeds[c]
         own = Int[k for (j, k) in ghosts if j == c]
         append!(keep, offset .+ _kept_points(G, own, f))
         fixed[offset .+ eachindex(f)] .= f
     end
-    gs = map(x -> x[2], parts)
     gpts = Int[comps[c][2] + LinearIndices(npoints(first(comps[c]), Tuple))[
                    _ghost_point(first(comps[c]), k)] for (c, k) in ghosts]
     names = Symbol[_relation_name(first(comps[c]), k) for (c, k) in ghosts]
     owner = Int[c for (c, _) in ghosts]
-    E, d, _ = _relation_closure(gpts, names, R, b, keep, fixed, vcat(gs...);
-        comps = owner)
-    return E, d
+    return keep, fixed, gpts, names, owner
 end
 
 # Each Dirichlet relation `r` of `drels` on a ghosted facet (`ghosted(r)`) needs a ghost

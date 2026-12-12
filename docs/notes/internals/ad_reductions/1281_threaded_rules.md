@@ -106,4 +106,6 @@ The table above ran reverse and forward only. When S9.4 removed the rules, the b
   table and stay.
 
 So "every `@threads :static` runner passes without its rule" holds for reverse and forward,
-not for batch. #1179 has no reduction yet and no draft in `1281_upstream.md`.
+not for batch. The abort reduces to Enzyme alone: a `@threads :static` loop whose closure
+captures two arrays and a scalar, in reverse mode at width 2. The draft is section 12 of
+[1281_upstream.md](1281_upstream.md), not posted.

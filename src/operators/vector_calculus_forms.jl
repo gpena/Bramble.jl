@@ -30,7 +30,7 @@
 # marks the rows as the gradient of one composite (gpena/Bramble.jl#958). `inner₊` of two
 # of them (inner_plus_builders.jl) builds the sum a plain tuple of gradient tuples builds, as the
 # component of each leaf is in its type.
-# #1229 upstream: not filed, draft in docs/notes/internals/ad_reductions/1281_upstream.md
+# #1229 upstream: EnzymeAD/Enzyme.jl#4188
 
 """
     Bramble._GradientRows{D, N, T}

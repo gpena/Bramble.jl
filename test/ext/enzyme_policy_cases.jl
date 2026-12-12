@@ -1,6 +1,6 @@
 # test/ext/enzyme_policy_cases.jl: the Enzyme cases for the `_batch_*` hooks that
-# `CpuPolyester` fills (ext/BramblePolyesterExt.jl), and for the `CpuThreaded` engines that
-# S2.2 checks, which `CpuThreadTeams` shares (`team_rule`). Enzyme is not in test/Project.toml,
+# `CpuPolyester` fills (ext/BramblePolyesterExt.jl), and for the `CpuThreaded` engine entries,
+# which `CpuThreadTeams` shares (`team_rule`). Enzyme is not in test/Project.toml,
 # so load it through a temporary environment first; benchmark/enzyme_policy_census.jl does
 # that. Standalone:
 #
@@ -342,7 +342,7 @@ const CASES = (
     (hook = "_batch_csr_spmv!", kind = "fixed", build = _build_csr)
 )
 
-# The `CpuThreaded` engine entries S2.2 checks, each run under `CpuThreaded` with the builder
+# The `CpuThreaded` engine entries checked here, each run under `CpuThreaded` with the builder
 # whose call reaches it. `rule = nothing` marks an entry Enzyme differentiates itself under
 # `CpuThreaded`, so the case is judged on its gradient alone. `team` names the rule the same
 # case enters under `CpuThreadTeams`, where the entry differs from `rule` or `hook`
@@ -634,9 +634,9 @@ end
 
 # The cases test/ext/enzyme_threaded_ext.jl runs under `CpuThreaded` besides `THREADED`, each
 # naming the `CpuThreaded` rule it must enter, or `nothing` where Enzyme differentiates the
-# runner itself: the critic's reproducers of S2.2 (an operand overwritten after the call,
-# `Active` scalars, the ghost operators' tuples, a scalar in a matrix-free form), and the
-# reductions `_team_partials!` sums besides `_build_dot`'s.
+# runner itself: operands overwritten after the call, `Active` scalars, the ghost operators'
+# tuples, a scalar in a matrix-free form, and the reductions `_team_partials!` sums besides
+# `_build_dot`'s.
 const THREADED_CASES = (
     (hook = "_threaded_broadcast_overwrite", kind = "fixed",
         build = _build_broadcast_overwrite, rule = "_static_bands!", team = "_team_bands!"),

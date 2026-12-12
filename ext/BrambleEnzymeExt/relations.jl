@@ -9,6 +9,15 @@
 # and the load. The relation's floats are the only inputs: the operators of a relation hold
 # no data, and the space is not differentiated.
 
+# The index sets of a composite closure carry no derivative. Enzyme's reverse mode, left
+# to differentiate their loop, stops with an `EnzymeInternalError` at three components
+# (#1508); the Dirichlet values and the rows stay active in `_composite_closure`.
+# Not covered: a Dirichlet datum or a Robin coefficient that depends on the parameter still
+# stops in `_relation_ghosts!`, which loops over the components the same way, at two
+# components as well.
+# #1508 upstream: EnzymeAD/Enzyme.jl#3701
+EnzymeRules.inactive(::typeof(Bramble._composite_structure), args...) = nothing
+
 @noinline function _throw_mesh_parameter()
     throw(
         ArgumentError(

@@ -1,14 +1,14 @@
 # Upstream drafts from the #1281 probes (S9.3)
 
 Sections 1, 2, 4, 5, 6, 7, 9 and 11 were posted on 2026-12-11 (the URL is on each section's
-closing `URL:` line). Section 3 was posted as a new Polyester.jl issue plus a comment. Sections 8 and 10 are not posted. Each draft ends with a `URL:` line. Five drafts are comments on issues already open
+closing `URL:` line). Section 3 was posted as a new Polyester.jl issue plus a comment. Sections 8 and 10 are not posted; section 12 was posted on 2026-12-12. Each draft ends with a `URL:` line. Five drafts are comments on issues already open
 upstream (they re-test the bug on current versions and say what Bramble does about it); the
 rest are new issues for the FAIL rows of
 [1281_revert_probes.md](1281_revert_probes.md) (S9.1) and
 [1281_threaded_rules.md](1281_threaded_rules.md) (S9.2).
 
 Versions of every run quoted here: Julia 1.13.4, Enzyme 0.13.221, Polyester 0.7.19, macOS
-arm64, one thread (`--threads=1`). Bramble runs use `main` at `f5afe98c` (the S9.1 and S9.2
+arm64, one thread (`--threads=1`; section 12 also ran at two). Bramble runs use `main` at `f5afe98c` (the S9.1 and S9.2
 scratch trees). Every Enzyme-only reproducer ran in a temporary environment holding Enzyme
 (and Polyester where it is used), so the only package code in it is theirs.
 
@@ -25,6 +25,7 @@ scratch trees). Every Enzyme-only reproducer ran in a temporary environment hold
 | 9. `_refresh!` strcmp (#1127) | Enzyme.jl | new issue, Bramble reproducer | yes, 1 thread, rule dropped and kept |
 | 10. `Instruction does not dominate all uses!` (#1177) | Enzyme.jl | new issue, Bramble reproducer | no: did not reproduce in 3 reruns |
 | 11. Forward abort at `ijl_new_task` (`_mf_run_bands!`, `_spawn_bands!`) | Enzyme.jl | new issue, Bramble reproducer | yes, 1 thread, rules dropped and kept |
+| 12. Batch reverse abort, "Store operand must be a pointer" (#1179) | Enzyme.jl | new issue | yes, 1 and 2 threads, batch and width 1 |
 
 `@batch` runs serially when Julia has one thread, so the Polyester#173 allocation and the
 Polyester#31 failures only show at 2 threads. Both were run at 2 threads on 2026-12-11.
@@ -1137,3 +1138,127 @@ Draft issue:
 > Versions: Julia 1.13.4, Enzyme 0.13.221, macOS arm64.
 
 URL: https://github.com/EnzymeAD/Enzyme.jl/issues/4190 (posted 2026-12-11)
+
+## 12. New issue, Enzyme.jl: batch reverse fails LLVM verification through `@threads :static` ("Store operand must be a pointer", #1179)
+
+Workaround in Bramble: custom `EnzymeRules` for the `@threads :static` runners
+(`_static_for!`, `_static_scatter_for!`, the band-colour family, `_kron_fused!`) and for
+`_threaded_bands_ref!`, the `Ref` wrapper of #1179 around the bilinear sweep's band runner
+(`src/assembly/bilinear_sweep.jl`, rules in `ext/BrambleEnzymeExt/threaded_rules.jl`).
+Without them reverse and forward at width 1 differentiate correctly, and the batch modes
+(`ReverseSplitWidth`, `BatchDuplicated` forward) abort the process in LLVM verification
+(addendum of [1281_threaded_rules.md](1281_threaded_rules.md)). The rules stay.
+
+Reproducer, Enzyme only: a `Threads.@threads :static` loop whose closure captures two arrays
+and a scalar, differentiated in reverse mode at width 2 (`BatchDuplicated`). The abort comes
+from compiling the derivative, so it shows at one thread as well as at two. With `single` the
+same function at width 1 gives the right gradient.
+
+```julia
+# Batch reverse (width 2) through a `Threads.@threads :static` loop whose closure captures
+# two arrays and a scalar. usage: julia r12.jl [batch|single]
+using Enzyme, InteractiveUtils
+mode = isempty(ARGS) ? "batch" : ARGS[1]
+versioninfo()
+println("Enzyme ", pkgversion(Enzyme), ", threads ", Threads.nthreads(), ", mode: ", mode)
+flush(stdout)
+
+@noinline function run!(y, x, c)
+    Threads.@threads :static for i in eachindex(x)
+        y[i] = c * x[i]^2 + sin(x[i])
+    end
+    return nothing
+end
+function g!(out, x, c)
+    y = similar(x)
+    run!(y, x, c)
+    out[1] = sum(y)
+    return nothing
+end
+
+x = collect(range(0.1, 1.0; length = 16))
+c = 1.5
+ref = 2c .* x .+ cos.(x)
+if mode == "batch"
+    dxs = (zero(x), zero(x))
+    Enzyme.autodiff(set_runtime_activity(Reverse), Const(g!), Const,
+        BatchDuplicated(zeros(1), ([1.0], [2.0])), BatchDuplicated(copy(x), dxs), Const(c))
+    println("RESULT batch relerr ", maximum(abs, dxs[1] .- ref) / maximum(abs, ref), " ",
+        maximum(abs, dxs[2] .- 2 .* ref) / maximum(abs, ref))
+else
+    dx = zero(x)
+    Enzyme.autodiff(set_runtime_activity(Reverse), Const(g!), Const,
+        Duplicated(zeros(1), [1.0]), Duplicated(copy(x), dx), Const(c))
+    println("RESULT single relerr ", maximum(abs, dx .- ref) / maximum(abs, ref))
+end
+```
+
+Output, `julia --threads=2 r12.jl` (Julia 1.13.4, Enzyme 0.13.221; `--threads=1` prints the
+same two lines and aborts the same way). Enzyme dumps the function after the store; the
+store is the closure's shadow, a width-2 array of the closure's fields, written to the
+`[2 x ptr addrspace(10)]` of the two shadow boxes as though it were one pointer:
+
+```text
+Julia Version 1.13.4
+Commit c1ac32ab733 (2026-11-13 17:30 UTC)
+Build Info:
+  Official https://julialang.org release
+Platform Info:
+  OS: macOS (arm64-apple-darwin27.2.0)
+  CPU: 8 × Apple M2
+  WORD_SIZE: 64
+  LLVM: libLLVM-20.1.8 (ORCJIT, apple-m2)
+  GC: Built with stock GC
+Threads: 2 default, 1 interactive, 1 GC (on 8 virtual cores)
+Environment:
+  JULIA_NUM_PRECOMPILE_TASKS = 1
+  JULIA_NUM_GC_THREADS = 1
+Enzyme 0.13.221, threads 2, mode: batch
+Store operand must be a pointer.
+  store [2 x [1 x { ptr addrspace(10), ptr addrspace(10), double, [1 x i64] }]] %53, [2 x ptr addrspace(10)] %3, align 8, !dbg !4577
+LLVM ERROR: function failed verification (4)
+[45146] signal 6: Abort trap: 6
+EXIT 134
+```
+
+and at width 1 (`julia --threads=2 r12.jl single`) it exits 0 with the analytic gradient:
+
+```text
+(same header)
+Enzyme 0.13.221, threads 2, mode: single
+RESULT single relerr 1.2543821727143855e-16
+EXIT 0
+```
+
+Two variants of the same loop differentiate correctly at width 2 (relative error 1.3e-16
+and 2.5e-16 for the two lanes): the captures behind one `Ref((y, x, c))` unpacked inside the
+loop body, and behind a `Ref` of a struct holding the arrays, the scalar and a `Bool`. In
+Bramble the `Ref` wrappers of #1179 do not help: batch reverse through them aborts with the
+same message (1281_threaded_rules.md addendum). Batch forward (`BatchDuplicated`, width 2)
+through the reproducer's loop is correct, both lanes equal to the analytic directional
+derivatives, so the forward abort the addendum records is not reduced.
+
+Related upstream, not a duplicate: EnzymeAD/Enzyme.jl#778 (closed) is the same LLVM message
+for `BatchDuplicated`, with complex numbers and no threaded loop.
+
+Draft issue:
+
+> **Title:** Batch reverse mode fails LLVM verification ("Store operand must be a pointer")
+> through `Threads.@threads :static`
+>
+> Reverse mode at width 2 (`BatchDuplicated`) of a function that runs a
+> `Threads.@threads :static` loop aborts the process in LLVM verification with
+> "Store operand must be a pointer", then `LLVM ERROR: function failed verification (4)`.
+> The failing store writes `[2 x [1 x { ptr, ptr, double, [1 x i64] }]]`, the shadow of the
+> loop's closure (two arrays, a scalar and the range), into the `[2 x ptr addrspace(10)]`
+> of the two shadow boxes, as if that were a single pointer. The same call at width 1
+> gives the right gradient, and so does width 2 once the captures sit behind a `Ref`
+> unpacked in the loop body. The abort happens at compile time and shows at one thread.
+>
+> Reproducer above (Enzyme only). Forward mode at width 2 through the same loop gives the
+> right derivatives. The same message appeared in #778 (`BatchDuplicated` with complex
+> numbers, closed); I found no issue for the `@threads :static` case.
+>
+> Versions: Julia 1.13.4, Enzyme 0.13.221, macOS arm64.
+
+URL: https://github.com/EnzymeAD/Enzyme.jl/issues/4192 (posted 2026-12-12)
