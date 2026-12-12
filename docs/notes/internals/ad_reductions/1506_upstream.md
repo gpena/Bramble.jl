@@ -17,7 +17,7 @@ four policies. As an immutable, its form holds the active scalar by value beside
 buffers, and Enzyme annotates it `MixedDuplicated`. A rule for `deepcopy` on
 `Annotation{<:MatrixFreeOperator}` that unwraps `x.dval` runs without error but returns the
 gradient 0.0: Enzyme calls a rule with a `Duplicated` return and a bare shadow, and the
-downstream scalar adjoint is dropped. The real fix belongs in Enzyme's own rule.
+downstream scalar adjoint is dropped. The fix that removes the need for this belongs in Enzyme's own rule.
 
 Found in Bramble: `DI.gradient` with `AutoEnzyme(; mode = set_runtime_activity(Reverse))` of
 `p -> sum(abs2, deepcopy(matrix_free_operator(form(...p[1]...))) * x)` throws `MethodError: no
