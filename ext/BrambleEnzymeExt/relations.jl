@@ -15,7 +15,7 @@
 # Not covered: a Dirichlet datum or a Robin coefficient that depends on the parameter still
 # stops in `_relation_ghosts!`, which loops over the components the same way, at two
 # components as well.
-# #1508 upstream: not filed, draft in docs/notes/internals/ad_reductions/1508_upstream.md
+# #1508 upstream: EnzymeAD/Enzyme.jl#3701
 EnzymeRules.inactive(::typeof(Bramble._composite_structure), args...) = nothing
 
 @noinline function _throw_mesh_parameter()

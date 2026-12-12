@@ -29,7 +29,7 @@
 #
 # `_threaded_bands_ref!`, the band runner's caller around `_static_or_serial`, gets the
 # runner's rules too, so Enzyme never compiles that `try` around the sweep's point.
-# #1179 upstream: not filed, draft in docs/notes/internals/ad_reductions/1281_upstream.md
+# #1179 upstream: EnzymeAD/Enzyme.jl#4192
 #
 # Two routes, as `BrambleEnzymePolyesterExt` takes them for its `@batch` hooks:
 #
