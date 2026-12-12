@@ -6,9 +6,10 @@ module ExtEnzymeRelationsComposite3Tests
 # minutes of compilation, until the index sets of the closure (`_composite_structure`) were
 # marked inactive. Checked on the 7 by 6 non-uniform `ghost_mesh`: constant relations and a
 # datum on one component, reverse against `AutoForwardDiff()` to 1e-8 relative, and
-# ForwardDiff against a central difference (`h = 1e-4`) to 1e-5. Dirichlet data that depends
-# on the parameter is not covered (ext/BrambleEnzymeExt/relations.jl). Its own file, so its child
-# stays under the 10 GB cap that enzyme_relations_composite.jl once passed as one file.
+# ForwardDiff against a central difference (`h = 1e-4`) to 1e-5. A Robin coefficient and
+# Dirichlet data that depend on the parameter are in test/ext/enzyme_relations_parameter.jl
+# and enzyme_relations_parameter3.jl (#1515). Its own file, so its child stays under the
+# 10 GB cap that enzyme_relations_composite.jl once passed as one file.
 #
 # Enzyme is not in test/Project.toml: load it first, through a temporary environment
 # (test/ext/enzyme_policy_cases.jl says how). Without it the file runs nothing, and with it
