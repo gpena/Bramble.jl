@@ -60,6 +60,8 @@ refactors that keep behaviour do not.
 
 ### Fixed
 
+- An UMFPACK `ldiv!` through the default factorization allocates 0 B after warm-up on Julia 1.14
+  again: the factorization keeps its solve workspace (SparseArrays.jl#1222).
 - Enzyme's reverse mode differentiates through a one-sided corner of a ghost relation instead
   of throwing an `ArgumentError`: the relation rows are reserved once, so the entry count no
   longer changes under the pass (#1336, #1317). Not checked under `CpuThreaded`.

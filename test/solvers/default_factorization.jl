@@ -638,6 +638,24 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
             invalid_sym_solve = (A, F) -> sparse_factorize(A; sym = :invalid_sym) \ F
         )
     end
+
+    @testset "UMFPACK ldiv! allocates nothing" begin
+        solve!(x, fact, b) = ldiv!(x, fact, b)
+        for n in (256, 1024)
+            A = spdiagm(-1 => fill(-1.0, n - 1), 0 => fill(3.0, n), 1 => fill(-2.0, n - 1))
+            fact = sparse_factorize(A; sym = :unsymmetric)
+            b = rand(n)
+            x = similar(b)
+            solve!(x, fact, b)
+            @test A * x ≈ b
+            @test (@allocated solve!(x, fact, b)) == 0
+            # a numeric refactor keeps the workspace valid
+            refactor!(fact, 2A)
+            solve!(x, fact, b)
+            @test 2A * x ≈ b
+            @test (@allocated solve!(x, fact, b)) == 0
+        end
+    end
 end
 
 end # module
