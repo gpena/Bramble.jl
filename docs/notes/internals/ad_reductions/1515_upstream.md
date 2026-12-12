@@ -1,8 +1,8 @@
 # Upstream draft for #1515 (S2)
 
-One follow-up comment for EnzymeAD/Enzyme.jl#3701, not posted. It reports a second site of the
-assertion that [1508_upstream.md](1508_upstream.md) described, found while reviewing the #1508
-workaround: reverse mode through `constrained` fails again when a relation depends on the
+One follow-up comment for EnzymeAD/Enzyme.jl#3701, posted 2026-12-12. It reports a second site
+of the assertion that [1508_upstream.md](1508_upstream.md) described, found while reviewing the
+#1508 workaround: reverse mode through `constrained` fails again when a relation depends on the
 differentiated parameter. Unlike the #1508 post it does not name Bramble.
 
 Versions of the runs quoted here: Julia 1.13.4, Enzyme 0.13.221 (the package directory in the
@@ -123,4 +123,4 @@ Draft of the comment for #3701, without the Bramble reproducer, names or workaro
 > the attempts so far with a tuple of `(mutable struct, Int)` pairs did not promote the
 > tuple's slot.
 
-URL: not posted
+URL: https://github.com/EnzymeAD/Enzyme.jl/issues/3701#issuecomment-7659163232 (posted 2026-12-12)
