@@ -81,7 +81,9 @@ refactors that keep behaviour do not.
   instead of throwing `ZeroPivotException` (#1498).
 - Enzyme's reverse mode through `constrained` on a three-component space such as
   `W × W × W` runs and matches ForwardDiff, where it threw `EnzymeInternalError` (#1508).
-  A Dirichlet datum or Robin coefficient that depends on the parameter still fails.
+- Enzyme's reverse mode through `constrained` with a Robin coefficient or Dirichlet datum
+  that depends on the parameter runs and matches ForwardDiff, on two and three components,
+  where it threw `EnzymeInternalError` (#1515).
 
 ## [4.3.3] - 2026-12-04
 
