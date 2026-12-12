@@ -388,9 +388,10 @@ jobs:
       # Enzyme is not in test/Project.toml. `explicit_imports.jl` checks the two Enzyme
       # extensions in a child Julia that loads it, and the step carries no fallback: a failed
       # add must fail the job, since the child cannot check them without Enzyme. Weekly.yml
-      # adds it the same way for the `ad-*` shards.
+      # adds it the same way for the `ad-*` shards. The add leaves Enzyme without [compat], which
+      # test_env.jl rejects, so the step copies the package's own bound in.
       - name: Add Enzyme
-        run: julia --project=test -e 'using Pkg; Pkg.add("Enzyme")'
+        run: julia --project=test -e 'using Pkg, TOML; Pkg.add("Enzyme"); Pkg.compat("Enzyme", TOML.parsefile("Project.toml")["compat"]["Enzyme"])'
 
       - uses: julia-actions/julia-runtest@v1
         with:
