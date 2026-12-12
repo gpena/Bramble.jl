@@ -771,19 +771,29 @@ function traced_include(real_include::F, path) where {F}
     return result
 end
 
-# With no keywords, measure `f(args...)` itself. On Julia 1.14.0-beta1 the second call of
-# `dot` allocates 16 B (JuliaLang/julia#65311), and a measurement that forwards `kwargs...`
-# shows it while a positional one does not: `evaluate!(b, l, vₕ)`, which ends in `dot`,
-# measured 16 B in test/form/zero_allocations.jl after one warm-up call.
+# Measure the same call twice and keep the second figure. From Julia 1.14 a `ccall` into a
+# lazily loaded library (BLAS through libblastrampoline, so `dot`) allocates 16 B the first
+# time each call site runs, while `dlopen` resolves the library's dependencies
+# (JuliaLang/julia#65311). Inlining gives every textual call its own site, so a separate
+# warm-up call, however many, warms a different site from the one measured.
+# `Profile.Allocs` showed the 16 B on each of three calls to `evaluate!` in one function.
+# With no keywords, measure `f(args...)` itself: forwarding empty `kwargs...` costs more
+# for some calls (`f * u` with a closure `f` in test/form/source_operators.jl).
 @inline function alloc_test(f::F, args...; kwargs...) where {F}
     isempty(kwargs) && return _alloc_test_positional(f, args...)
-    f(args...; kwargs...) # warm up
-    return @allocated(f(args...; kwargs...))
+    bytes = 0
+    for _ in 1:2
+        bytes = @allocated(f(args...; kwargs...))
+    end
+    return bytes
 end
 
 @inline function _alloc_test_positional(f::F, args...) where {F}
-    f(args...) # warm up
-    return @allocated(f(args...))
+    bytes = 0
+    for _ in 1:2
+        bytes = @allocated(f(args...))
+    end
+    return bytes
 end
 
 # The allocation and bitwise guarantees are stated at `--optimize=1`. At `-O0` nothing is

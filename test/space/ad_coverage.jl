@@ -4,14 +4,16 @@ using Test
 using Bramble
 using Bramble: D₋ₓ, D₋ᵧ, D₋₂, Mₓ, Mᵧ, M₂, εₕ, Δₕ!, CpuPolyester, CpuSerial, CpuThreaded,
                GhostVector, update_ghosts!, centered_difference!, semidiscretize_rhs,
-               ast_sparsity_detector, dirac, polygon, polygon_spaces, sparse_factorize
+               ast_sparsity_detector, dirac, polygon, polygon_spaces, sparse_factorize,
+               KroneckerTerm, KroneckerLinearOperator, KroneckerBlockOperator, _KronBlock,
+               _ghost_kron_closures
 using DifferentiationInterface
 using ForwardDiff
 using Kronecker: Kronecker
 using LinearAlgebra: ldiv!, mul!
 using Polyester
 using Random
-using SparseArrays: nonzeros, sparse
+using SparseArrays: SparseMatrixCSC, nonzeros, sparse
 using SparseConnectivityTracer: TracerSparsityDetector
 using SparseMatricesCSR: SparseMatricesCSR
 using SparseMatrixColorings: GreedyColoringAlgorithm
@@ -303,6 +305,63 @@ function build_kronecker(policy, kind)
         return sum(abs2, y)
     end
     return f, _start()
+end
+
+# The `SparseMatrixCSC` of a Kronecker operator whose entries depend on the parameters.
+# Enzyme differentiates the triplets that the three sites `push!` or `append!` (#1509). The
+# operator is built once, outside `f`; `f(p)` rebuilds it with each term's scales replaced
+# by a parameter (term `k` takes `p[mod1(k, NP)]`), keeping its factors, `line` and `rows`.
+# It does not go through `_kron_term`, whose `line` is a `Union`, nor `kronecker_operator`.
+_kron_scaled(t::KroneckerTerm, c) = KroneckerTerm((c,), t.factors, t.line, t.rows, t.symmetric)
+
+function _kron_rescaled(K::KroneckerLinearOperator{T, D}, p, offset::Int = 0) where {T, D}
+    terms = ntuple(k -> _kron_scaled(K.terms[k], p[mod1(offset + k, NP)]),
+        Val(fieldcount(typeof(K.terms))))
+    return KroneckerLinearOperator{eltype(p), D, typeof(terms)}(terms, K.dims, K.n)
+end
+
+function _kron_rescaled(K::KroneckerBlockOperator, p)
+    nterms = map(b -> length(b.op.terms), K.blocks)
+    blocks = ntuple(Val(fieldcount(typeof(K.blocks)))) do k
+        b = K.blocks[k]
+        _KronBlock(_kron_rescaled(b.op, p, sum(nterms[1:(k - 1)]; init = 0)), b.rows, b.cols, b.first)
+    end
+    return KroneckerBlockOperator{eltype(p), typeof(blocks), typeof(K.idle)}(
+        blocks, K.idle, K.nrows, K.ncols)
+end
+
+# Through a `KroneckerLinearOperator`.
+function build_kronecker_apply_sparse(policy, kind)
+    W = gridspace(_mesh(policy, kind))
+    K = kronecker_operator(_nonsymmetric(W))
+    f(p) = sum(abs2, nonzeros(SparseMatrixCSC(_kron_rescaled(K, p))))
+    return f, _start()
+end
+
+# Through a `KroneckerBlockOperator` of a composite form.
+function build_kronecker_block_sparse(policy, kind)
+    W = gridspace(_mesh(policy, kind), Val(2))
+    K = kronecker_operator(form(W, W,
+        (u, v) -> innerₕ(u(1), v(1)) + innerₕ(D₋ₓ(u(2)), D₋ₓ(v(2))) +
+                  innerₕ(D₋ᵧ(u(2)), D₋ᵧ(v(1))) + innerₕ(u(2), v(2))))
+    K isa KroneckerBlockOperator || error("not a block operator: $(typeof(K))")
+    f(p) = sum(abs2, nonzeros(SparseMatrixCSC(_kron_rescaled(K, p))))
+    return f, _start()
+end
+
+# The closures `_ghost_kron_closures` builds for a ghost space, the Robin coefficient `p[1]`
+# making their values active. It does not use `kronecker_operator(::GhostBilinearForm)`,
+# which aborts Enzyme at ghost_kronecker.jl:136.
+function build_kronecker_ghost_closures(policy, kind)
+    W = gridspace(ghost_mesh(policy, (7, 6)); ghosts = (:xmin, :xmax, :ymax))
+    function f(p)
+        C = constrained(W,
+            u -> (:xmin => ∂ₙ(u) => 0.0, :xmax => p[1] * u + ∂ₙ(u) => 1.0,
+                :ymin => u => 0.0, :ymax => ∂ₙ(u) => 1.0))
+        Es = _ghost_kron_closures(C)
+        return sum(abs2, nonzeros(Es[1])) + sum(abs2, nonzeros(Es[2]))
+    end
+    return f, [1.3]
 end
 
 # A ghost space: the parameters scale the form's coefficients, the relation data are
@@ -894,6 +953,12 @@ const CELLS = (
     cell(:ghost_residual, "semidiscretize", :solve, build_ghost_residual, kinds = (:nonuniform,)),
     cell(:matrix_free, "matrix_free", :operators, build_matrix_free),
     cell(:kronecker, "kronecker", :operators, build_kronecker),
+    # The `SparseMatrixCSC` of a Kronecker operator and the ghost closures, the three sites
+    # that `push!` or `append!` triplets (gpena/Bramble.jl#1509).
+    cell(:kronecker_ghost_closures, "kronecker", :operators, build_kronecker_ghost_closures,
+        kinds = (:nonuniform,)),
+    cell(:kronecker_block_sparse, "kronecker", :operators, build_kronecker_block_sparse),
+    cell(:kronecker_apply_sparse, "kronecker", :operators, build_kronecker_apply_sparse),
     # `Δₕ` in the form and the parameters in its coefficients (gpena/Bramble.jl#1152): both
     # modes under all three policies, 115 to 169 s and 2.3 to 3.3 GB per threaded cell
     # (docs/notes/internals/ad_reductions/1152_ghost_matrix.md). `CpuSerial` failed with

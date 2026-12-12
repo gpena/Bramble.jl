@@ -60,9 +60,13 @@ refactors that keep behaviour do not.
 
 ### Fixed
 
+- `ldiv!` on the default UMFPACK factorization allocates 0 B after warm-up on Julia 1.14
+  again, because the factorization keeps its solve workspace (SparseArrays.jl#1222).
 - Enzyme's reverse mode differentiates through a one-sided corner of a ghost relation instead
   of throwing an `ArgumentError`: the relation rows are reserved once, so the entry count no
   longer changes under the pass (#1336, #1317). Not checked under `CpuThreaded`.
+- Enzyme's reverse mode differentiates `SparseMatrixCSC(K)` of a `kronecker_operator`, scalar
+  or block, instead of throwing an `IllegalTypeAnalysisException` (#1509).
 - `export_vtk(filename, Wₕ, "u" => uₕ)` with a space in place of the mesh writes the snapshot
   instead of failing with a `FieldError` (#1472).
 - `pde_solve` takes a complex load of the other precision on a real symmetric matrix, and a
@@ -84,6 +88,8 @@ refactors that keep behaviour do not.
 - Enzyme's reverse mode through `constrained` with a Robin coefficient or Dirichlet datum
   that depends on the parameter runs and matches ForwardDiff, on two and three components,
   where it threw `EnzymeInternalError` (#1515).
+- Enzyme's reverse mode through `deepcopy` of a matrix-free operator matches ForwardDiff under
+  every policy, where it threw `MethodError` (#1506).
 
 ## [4.3.3] - 2026-12-04
 
