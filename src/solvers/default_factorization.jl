@@ -8,11 +8,37 @@
 # Wrapper type for a factorized linear system (CHOLMOD Cholesky or UMFPACK LU), supporting
 # in-place solves via `LinearAlgebra.ldiv!`, back-substitution via `\\`, and non-allocating
 # numeric refactoring via `refactor!`.
+#
+# `ws` is the UMFPACK solve workspace on Julia 1.14, where `ldiv!` takes one and otherwise
+# allocates a new one per solve. It is `nothing` elsewhere. It works around
+# JuliaSparse/SparseArrays.jl#1222: remove `ws`, `_umfpack_workspace` and
+# `_UMFPACK_LDIV_WORKSPACE` once SparseArrays' `ldiv!` stops allocating without a workspace.
+# Every solve of a factorization uses the same workspace, so two solves on one factorization
+# must not run at once. Nothing in Bramble does that.
 mutable struct DefaultFactorization{T, FType <: Factorization} <: Factorization{T}
     fact::FType
     sym::Symbol
     dim::Int
     auto::Bool
+    ws::Union{Nothing, SparseArrays.UMFPACK.UmfpackWS{Int32}, SparseArrays.UMFPACK.UmfpackWS{Int64}}
+
+    function DefaultFactorization{T, FType}(
+            fact, sym::Symbol, dim::Integer, auto::Bool) where {T, FType <: Factorization}
+        return new{T, FType}(fact, sym, dim, auto, _umfpack_workspace(fact))
+    end
+end
+
+# True where `ldiv!` on an UMFPACK factor takes `workspace` (1.14); 1.13 has the type only.
+const _UMFPACK_LDIV_WORKSPACE = isdefined(SparseArrays.UMFPACK, :UmfpackWS) &&
+                                hasmethod(
+    ldiv!,
+    Tuple{Vector{Float64}, SparseArrays.UMFPACK.UmfpackLU{Float64, Int}, Vector{Float64}},
+    (:workspace,))
+
+# Built at factor time; it grows on a later `lu!`, so `refactor!` keeps it.
+_umfpack_workspace(f) = nothing
+function _umfpack_workspace(f::SparseArrays.UMFPACK.UmfpackLU)
+    return _UMFPACK_LDIV_WORKSPACE ? SparseArrays.UMFPACK.UmfpackWS(f) : nothing
 end
 
 # The type `lu(A)` returns: UMFPACK factors `Float64` and `ComplexF64`, widening the rest, with
@@ -140,19 +166,21 @@ function ldiv!(
     n = fact.dim
     _check_rhs(b, n)
     _check_rhs(x, n, "Output vector length")
-    _ldiv!(_mf_data(x), fact.fact, _mf_data(b))
+    _ldiv!(_mf_data(x), fact.fact, _mf_data(b), fact.ws)
     return x
 end
 
 # UMFPACK factors `Float64` and `ComplexF64` and solves nothing narrower: a narrower
 # right-hand side is widened as `\` does, and the result converted back into `x` or `b`.
 # A right-hand side of the factor's own precision takes the in-place solve.
-function _ldiv!(x, f::SparseArrays.UMFPACK.UmfpackLU{Tv}, b) where {Tv}
-    real(eltype(b)) === real(Tv) ? ldiv!(x, f, b) : copyto!(x, f \ b)
+function _ldiv!(x, f::SparseArrays.UMFPACK.UmfpackLU{Tv}, b, ws = nothing) where {Tv}
+    real(eltype(b)) === real(Tv) || return copyto!(x, f \ b)
+    return ws === nothing ? ldiv!(x, f, b) : ldiv!(x, f, b; workspace = ws)
 end
 
-function _ldiv!(f::SparseArrays.UMFPACK.UmfpackLU{Tv}, b) where {Tv}
-    real(eltype(b)) === real(Tv) ? ldiv!(f, b) : copyto!(b, f \ b)
+function _ldiv!(f::SparseArrays.UMFPACK.UmfpackLU{Tv}, b, ws = nothing) where {Tv}
+    real(eltype(b)) === real(Tv) || return copyto!(b, f \ b)
+    return ws === nothing ? ldiv!(f, b) : ldiv!(f, b; workspace = ws)
 end
 
 # CHOLMOD solves in place only when `x` and the load hold the factor's own element type and
@@ -164,12 +192,12 @@ end
 # and imaginary parts.
 _unit_stride(v) = v isa StridedVector && stride(v, 1) == 1
 
-function _ldiv!(x, f::SparseArrays.CHOLMOD.Factor{Tv}, b) where {Tv}
+function _ldiv!(x, f::SparseArrays.CHOLMOD.Factor{Tv}, b, ws = nothing) where {Tv}
     fast = eltype(x) === eltype(b) === Tv && _unit_stride(x) && _unit_stride(b)
     fast ? ldiv!(x, f, b) : copyto!(x, _cholmod_solve(f, b))
 end
 
-function _ldiv!(f::SparseArrays.CHOLMOD.Factor{Tv}, b) where {Tv}
+function _ldiv!(f::SparseArrays.CHOLMOD.Factor{Tv}, b, ws = nothing) where {Tv}
     eltype(b) === Tv && _unit_stride(b) || return copyto!(b, _cholmod_solve(f, b))
     x = similar(b)
     ldiv!(x, f, b)
@@ -186,7 +214,7 @@ function ldiv!(
 )
     n = fact.dim
     _check_rhs(b, n, "Vector length")
-    _ldiv!(fact.fact, _mf_data(b))
+    _ldiv!(fact.fact, _mf_data(b), fact.ws)
     return b
 end
 
@@ -210,6 +238,7 @@ Base.:\(fact::DefaultFactorization, b::AbstractVector) = pde_solve(fact, b)
 # factor stays in `fact` and refuses to solve.
 function _fall_back_to_lu!(fact::DefaultFactorization, A::SparseMatrixCSC)
     fact.fact = lu(A)
+    fact.ws = _umfpack_workspace(fact.fact)
     fact.sym = :symmetric
     return fact
 end
