@@ -129,6 +129,9 @@ end
     )
 end
 
+# Mutable on purpose: Enzyme then annotates it `Duplicated`, and its own `deepcopy` rule
+# accumulates the gradient into the operator. As an immutable it is `MixedDuplicated` and a
+# reverse gradient through `deepcopy(op)` throws (#1506, EnzymeAD/Enzyme.jl#4191).
 """
     MatrixFreeOperator{T, Form, DLabels, EP, Plan, Geom} <: AbstractMatrix{T}
 
@@ -179,9 +182,6 @@ one product per entry.
 
 See also: [`matrix_free_operator`](@ref), [`assemble`](@ref), [`KroneckerLinearOperator`](@ref).
 """
-# Mutable on purpose: Enzyme then annotates it `Duplicated`, and its own `deepcopy` rule
-# accumulates the gradient into the operator. As an immutable it is `MixedDuplicated` and a
-# reverse gradient through `deepcopy(op)` throws (#1506, EnzymeAD/Enzyme.jl#4191).
 mutable struct MatrixFreeOperator{T, Form <: BilinearForm, DLabels, EP <: ExecutionPolicy, Plan, Geom} <:
                AbstractMatrix{T}
     form::Form
