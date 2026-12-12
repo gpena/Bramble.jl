@@ -9,12 +9,12 @@
 # in-place solves via `LinearAlgebra.ldiv!`, back-substitution via `\\`, and non-allocating
 # numeric refactoring via `refactor!`.
 #
-# `ws` holds the UMFPACK solve workspace where `ldiv!` takes one (Julia 1.14, which otherwise
-# allocates one per solve) and `nothing` elsewhere. Upstream workaround for
+# `ws` is the UMFPACK solve workspace on Julia 1.14, where `ldiv!` takes one and otherwise
+# allocates a new one per solve. It is `nothing` elsewhere. It works around
 # JuliaSparse/SparseArrays.jl#1222: remove `ws`, `_umfpack_workspace` and
-# `_UMFPACK_LDIV_WORKSPACE` once SparseArrays' `ldiv!` stops allocating without a workspace. It is shared by
-# every solve of the factorization, so two solves must not run at once on the same one;
-# nothing in Bramble does.
+# `_UMFPACK_LDIV_WORKSPACE` once SparseArrays' `ldiv!` stops allocating without a workspace.
+# Every solve of a factorization uses the same workspace, so two solves on one factorization
+# must not run at once. Nothing in Bramble does that.
 mutable struct DefaultFactorization{T, FType <: Factorization} <: Factorization{T}
     fact::FType
     sym::Symbol
