@@ -59,10 +59,10 @@ The tuple's stack slot was promoted to a GC allocation (`enzyme_fromstack`). The
 first iteration reads the element's GC root from the constant slot `%.roots.comps` and the
 later ones through a runtime index (`%518`), and one phi merges the two. Rewriting the
 users of the promoted slot meets that phi with only one incoming value replaced, the case
-the issue describes for its `.innerparm` slot. A two-component space does
-not escape: a second `enumerate` loop over the components (`_relation_ghosts!`) fails the
-same way at two components when a relation carries an active coefficient (found by the
-critic, not reduced further; the workaround does not cover it).
+the issue describes for its `.innerparm` slot. Two components are not safe
+in general: a second `enumerate` loop over the components (`_relation_ghosts!`) fails the
+same way at two components when a relation carries an active coefficient. A review of the
+workaround found this; it is not reduced further, and the workaround does not cover it.
 
 Reproducer (Bramble; an Enzyme-only reduction did not reproduce, see below):
 
