@@ -10,12 +10,14 @@ Bramble's Manifest, so the only package code in it is Enzyme's.
 
 ## 1. New issue, Enzyme.jl: reverse `deepcopy` rule fails on a `MixedDuplicated` struct
 
-Bramble has no workaround (gpena/Bramble.jl#1506). A `MatrixFreeOperator` is immutable and its
-form holds the active scalar by value beside mutable buffers, so Enzyme annotates it
-`MixedDuplicated`. A rule for `deepcopy` on `Annotation{<:MatrixFreeOperator}` that unwraps
-`x.dval` runs without error but returns the gradient 0.0: Enzyme calls a rule with a
-`Duplicated` return and a bare shadow, and the downstream scalar adjoint is dropped. The fix
-has to be in Enzyme's own rule.
+Bramble works around it (gpena/Bramble.jl#1506): `MatrixFreeOperator` is a `mutable struct`,
+so Enzyme annotates it `Duplicated`, the shadow is an operator, and Enzyme's own `deepcopy` rule
+accumulates into it. Reverse gradients through `deepcopy(op)` then match ForwardDiff under all
+four policies. As an immutable, its form holds the active scalar by value beside mutable
+buffers, and Enzyme annotates it `MixedDuplicated`. A rule for `deepcopy` on
+`Annotation{<:MatrixFreeOperator}` that unwraps `x.dval` runs without error but returns the
+gradient 0.0: Enzyme calls a rule with a `Duplicated` return and a bare shadow, and the
+downstream scalar adjoint is dropped. The fix that removes the need for this belongs in Enzyme's own rule.
 
 Found in Bramble: `DI.gradient` with `AutoEnzyme(; mode = set_runtime_activity(Reverse))` of
 `p -> sum(abs2, deepcopy(matrix_free_operator(form(...p[1]...))) * x)` throws `MethodError: no
