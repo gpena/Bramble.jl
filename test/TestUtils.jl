@@ -861,6 +861,8 @@ const ENZYME_FILES = (
     "ext/enzyme_relations.jl",
     "ext/enzyme_relations_composite.jl",
     "ext/enzyme_relations_composite3.jl",
+    "ext/enzyme_relations_parameter.jl",
+    "ext/enzyme_relations_parameter3.jl",
     "ext/enzyme_relations_corner.jl",
     "ext/enzyme_relations_corner_reverse.jl",
     "ext/enzyme_relations_threaded.jl",
@@ -891,6 +893,9 @@ isempty(TEST_FILE) || TEST_FILE in ENZYME_FILES ||
 # `_threaded_ghost_mf` case's five children took 95; enzyme_polyester_ext.jl 35 and the
 # relation and gmg files 11 to 16 each. ext/enzyme_relations_composite3.jl came after that
 # run (#1508) and went to `ad-4`, the lightest shard whose figure holds every file it runs.
+# ext/enzyme_relations_parameter.jl (#1515, 8 minutes) went to `ad-3`, which then held one file
+# of 79, and enzyme_relations_parameter3.jl (15 minutes, a footprint near 10 GB) to `ad-8`,
+# among the lightest at about 80.
 const AD_SHARDS = ("ad-1", "ad-2", "ad-3", "ad-4", "ad-5", "ad-6", "ad-7", "ad-8", "ad-9",
     "ad-10", "ad-11")
 const ENZYME_FILE_SHARDS = Dict(
@@ -899,6 +904,8 @@ const ENZYME_FILE_SHARDS = Dict(
     "ext/enzyme_relations_corner_reverse.jl" => "ad-1",
     "space/ad_coverage.jl" => ("ad-2", "ad-5", "ad-6", "ad-8", "ad-9", "ad-10"),
     "ext/enzyme_threaded_ext.jl" => "ad-3",
+    "ext/enzyme_relations_parameter.jl" => "ad-3",
+    "ext/enzyme_relations_parameter3.jl" => "ad-8",
     "ext/enzyme_forward_assembly.jl" => "ad-4",
     "ext/chainrules_enzyme_ext.jl" => "ad-4",
     "space/autodiff_policies.jl" => "ad-4",
