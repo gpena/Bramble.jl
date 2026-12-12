@@ -65,6 +65,8 @@ refactors that keep behaviour do not.
 - Enzyme's reverse mode differentiates through a one-sided corner of a ghost relation instead
   of throwing an `ArgumentError`: the relation rows are reserved once, so the entry count no
   longer changes under the pass (#1336, #1317). Not checked under `CpuThreaded`.
+- Enzyme's reverse mode differentiates `SparseMatrixCSC(K)` of a `kronecker_operator`, scalar
+  or block, instead of throwing an `IllegalTypeAnalysisException` (#1509).
 - `export_vtk(filename, Wₕ, "u" => uₕ)` with a space in place of the mesh writes the snapshot
   instead of failing with a `FieldError` (#1472).
 - `pde_solve` takes a complex load of the other precision on a real symmetric matrix, and a

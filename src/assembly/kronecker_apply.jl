@@ -150,13 +150,32 @@ function SparseArrays.SparseMatrixCSC(K::KroneckerLinearOperator{T}) where {T}
     I = Int[]
     J = Int[]
     V = T[]
-    for term in K.terms
+    _kron_append!(I, J, V, K.terms) do term
         c = _kron_coeff(T, term.scales)
         Aterm = foldl(kron, reverse(map(_kron_as_sparse, term.factors)))
         i, j, v = SparseArrays.findnz(Aterm::SparseMatrixCSC)
-        append!(I, i)
-        append!(J, j)
-        append!(V, c .* v)
+        (i, j, c .* v)
     end
     return sparse(I, J, V, K.n, K.n)
+end
+
+# Appends `f(x)`'s `(i, j, v)` triplet to `I`, `J`, `V` for each `x` in the tuple `xs`, one
+# call per entry with a literal index. A `for` over a heterogeneous tuple has a `Union`
+# element, a tuple `map` turns untyped from 32 entries and a recursion on the tail widens
+# its argument there; each stops Enzyme's reverse pass (#1509).
+@generated function _kron_append!(f::F, I, J, V, xs::Tuple) where {F}
+    calls = [:(_kron_append_one!(f, I, J, V, xs[$k])) for k in 1:fieldcount(xs)]
+    return quote
+        $(calls...)
+        return nothing
+    end
+end
+
+# Out of line: each term's body compiles as a function of its own.
+@noinline function _kron_append_one!(f::F, I, J, V, x) where {F}
+    i, j, v = f(x)
+    append!(I, i)
+    append!(J, j)
+    append!(V, v)
+    return nothing
 end
