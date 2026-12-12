@@ -12,11 +12,16 @@
 # The index sets of a composite closure carry no derivative. Enzyme's reverse mode, left
 # to differentiate their loop, stops with an `EnzymeInternalError` at three components
 # (#1508); the Dirichlet values and the rows stay active in `_composite_closure`.
-# Not covered: a Dirichlet datum or a Robin coefficient that depends on the parameter still
-# stops in `_relation_ghosts!`, which loops over the components the same way, at two
-# components as well.
+# `_relation_ghosts!` loops over the components the same way and reads only meshes and
+# relation keys, writing the integer vectors `ghosts` and `rel`. With a datum or a Robin
+# coefficient that depends on the parameter it stopped the same way at two components
+# (#1515). The values (`blocks`, `R`, `b`) stay active in `_relation_rows`.
+# `_check_composite_ghosts` only compares the components' meshes; its loop over them gave
+# three components an `EnzymeNoTypeError` on an integer phi (#1515).
 # #1508 upstream: EnzymeAD/Enzyme.jl#3701
 EnzymeRules.inactive(::typeof(Bramble._composite_structure), args...) = nothing
+EnzymeRules.inactive(::typeof(Bramble._relation_ghosts!), args...) = nothing
+EnzymeRules.inactive(::typeof(Bramble._check_composite_ghosts), args...) = nothing
 
 @noinline function _throw_mesh_parameter()
     throw(
