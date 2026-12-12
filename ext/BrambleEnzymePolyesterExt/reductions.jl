@@ -39,6 +39,16 @@ end
 @inline _mask_value(::Nothing) = nothing
 @inline _mask_value(mask::Annotation) = mask.val
 
+# What crosses `@batch` in place of the weight and the mask (JuliaSIMD/Polyester.jl#173: a
+# captured struct that holds an array puts Polyester's argument box on the heap, 48 B per
+# call). The weight goes as its factor vectors and each band rebuilds it with `_weights`; a
+# mask goes as the tuple of its word vectors, which `Bramble._mask_word` reads too.
+@inline _weights(factors::NTuple{D, VT}, dims) where {D, VT} = Bramble.SeparableWeights{
+    D, eltype(VT), VT}(factors, dims)
+@inline _mask_hand(::Nothing) = nothing
+@inline _mask_hand(mask::BitVector) = (mask.chunks,)
+@inline _mask_hand(mask::Bramble.MarkedIndicesUnion) = mask.chunks
+
 # The product rule for a `SeparableWeights` tangent at `I`: each factor's tangent times the
 # other factors.
 @inline function _factor_tangent_at(dfs::Tuple, factors::Tuple, I::CartesianIndex{D}) where {D}
@@ -91,10 +101,12 @@ function _dot_tangents(uval, wval, vval, mask, dus, dws, dvs, ::Val{W}, ::Type{T
     n = length(uval)
     nb = Threads.nthreads()
     cart = _geometry(wval)
+    factors, dims, hmask = wval.factors, wval.dims, _mask_hand(mask)
     partials = Matrix{T}(undef, nb, W)
     @batch for b in 1:nb
         _store_lanes!(partials, b,
-            _tangent_lanes(uval, wval, cart, vval, dus, dws, dvs, mask, n, nb, b, T))
+            _tangent_lanes(uval, _weights(factors, dims), cart, vval, dus, dws, dvs, hmask,
+                n, nb, b, T))
     end
     return ntuple(k -> sum(view(partials, :, k)), Val(W))
 end
@@ -161,15 +173,17 @@ function _dot_adjoints!(uval, wval, vval, mask, dus, dws, dvs, zs::Tuple, ::Type
     n = length(uval)
     nb = Threads.nthreads()
     cart = _geometry(wval)
+    factors, dims, hmask = wval.factors, wval.dims, _mask_hand(mask)
     @batch for b in 1:nb
-        _adjoint_lanes!(uval, wval, cart, vval, dus, dws, dvs, mask, zs, n, nb, b, T)
+        _adjoint_lanes!(uval, _weights(factors, dims), cart, vval, dus, dws, dvs, hmask, zs,
+            n, nb, b, T)
     end
     if wval isa Bramble.SeparableWeights
-        lin = LinearIndices(wval.dims)
-        for d in eachindex(wval.factors)
+        lin = LinearIndices(dims)
+        for d in eachindex(factors)
             @batch for b in 1:nb
-                _factor_adjoint_lanes!(dws, d, uval, vval, wval.factors, wval.dims, lin, mask,
-                    zs, nb, b, T)
+                _factor_adjoint_lanes!(dws, d, uval, vval, factors, dims, lin, hmask, zs, nb,
+                    b, T)
             end
         end
     end
