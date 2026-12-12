@@ -94,7 +94,8 @@ Related upstream, neither a duplicate: EnzymeAD/Enzyme.jl#3638 (open) is the sam
 `MixedDuplicated` constructor mismatch, reached through `make_zero` on an `Any` field; its
 text says the runtime rules want a `Base.RefValue{T}` shadow for such an immutable.
 EnzymeAD/Enzyme.jl#3212 (closed) was the `deepcopy` rule's `accumulate_into` for a `Tuple`
-field of a mutable struct.
+field of a mutable struct. EnzymeAD/Enzyme.jl#3240 (closed) was the same rule's
+`augmented_primal` returning an unstable type for a `Duplicated{Any}`.
 
 Draft issue:
 
@@ -113,7 +114,8 @@ Draft issue:
 > The rule (`src/internal_rules/core.jl`, `augmented_primal` and `reverse` for
 > `Base.deepcopy`) has no `MixedDuplicated` argument case: `reverse` does not unwrap `x.dval`.
 > Possibly related are #3638 (the same constructor mismatch through
-> `make_zero` in an `Any` field) and #3212 (the rule's `accumulate_into` for a `Tuple` field).
+> `make_zero` in an `Any` field), #3212 (the rule's `accumulate_into` for a `Tuple` field) and
+> #3240 (the rule's `augmented_primal` for a `Duplicated{Any}`).
 >
 > Versions: Julia 1.13.4, Enzyme 0.13.221, macOS arm64.
 

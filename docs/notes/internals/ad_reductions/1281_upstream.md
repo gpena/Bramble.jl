@@ -1222,6 +1222,9 @@ same message (1281_threaded_rules.md addendum). Batch forward (`BatchDuplicated`
 through the reproducer's loop is correct, both lanes equal to the analytic directional
 derivatives, so the forward abort the addendum records is not reduced.
 
+Related upstream, not a duplicate: EnzymeAD/Enzyme.jl#778 (closed) is the same LLVM message
+for `BatchDuplicated`, with complex numbers and no threaded loop.
+
 Draft issue:
 
 > **Title:** Batch reverse mode fails LLVM verification ("Store operand must be a pointer")
@@ -1237,7 +1240,8 @@ Draft issue:
 > unpacked in the loop body. The abort happens at compile time and shows at one thread.
 >
 > Reproducer above (Enzyme only). Forward mode at width 2 through the same loop gives the
-> right derivatives.
+> right derivatives. The same message appeared in #778 (`BatchDuplicated` with complex
+> numbers, closed); I found no issue for the `@threads :static` case.
 >
 > Versions: Julia 1.13.4, Enzyme 0.13.221, macOS arm64.
 
