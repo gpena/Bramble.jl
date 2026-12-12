@@ -1,6 +1,6 @@
 # Upstream draft for #1506
 
-One new Enzyme.jl issue, not posted. It reduces the #1506 failure (a reverse gradient through
+One new Enzyme.jl issue, posted 2026-12-12. It reduces the #1506 failure (a reverse gradient through
 `deepcopy(op)` of a `MatrixFreeOperator`) to Enzyme alone, in the form of
 [1281_upstream.md](1281_upstream.md).
 
@@ -26,8 +26,9 @@ Forward mode matches ForwardDiff. Reduced to Enzyme only: an immutable struct ho
 Reproducer:
 
 ```julia
-using Enzyme
-println("Julia ", VERSION, ", Enzyme ", pkgversion(Enzyme))
+using Enzyme, InteractiveUtils
+versioninfo()
+println("Enzyme ", pkgversion(Enzyme))
 
 struct S                      # immutable: an active Float64 beside a mutable buffer
     a::Float64
@@ -73,7 +74,21 @@ Output, Julia 1.13.4, Enzyme 0.13.221, one thread (the error messages are cut at
 characters by the script):
 
 ```text
-Julia 1.13.4, Enzyme 0.13.221
+Julia Version 1.13.4
+Commit c1ac32ab733 (2026-11-13 17:30 UTC)
+Build Info:
+  Official https://julialang.org release
+Platform Info:
+  OS: macOS (arm64-apple-darwin27.2.0)
+  CPU: 8 × Apple M2
+  WORD_SIZE: 64
+  LLVM: libLLVM-20.1.8 (ORCJIT, apple-m2)
+  GC: Built with stock GC
+Threads: 1 default, 0 interactive, 1 GC (on 8 virtual cores)
+Environment:
+  JULIA_NUM_PRECOMPILE_TASKS = 1
+  JULIA_NUM_GC_THREADS = 1
+Enzyme 0.13.221
 guess_activity(S, Reverse) = MixedDuplicated{S}
 guess_activity(M, Reverse) = Duplicated{M}
 gradient(Reverse, loss_plain, [2.0]) -> ok ([4.0],)
@@ -119,4 +134,4 @@ Draft issue:
 >
 > Versions: Julia 1.13.4, Enzyme 0.13.221, macOS arm64.
 
-URL: not posted
+URL: https://github.com/EnzymeAD/Enzyme.jl/issues/4191 (posted 2026-12-12)

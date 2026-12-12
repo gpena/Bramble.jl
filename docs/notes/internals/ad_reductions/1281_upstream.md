@@ -1,7 +1,7 @@
 # Upstream drafts from the #1281 probes (S9.3)
 
 Sections 1, 2, 4, 5, 6, 7, 9 and 11 were posted on 2026-12-11 (the URL is on each section's
-closing `URL:` line). Section 3 was posted as a new Polyester.jl issue plus a comment. Sections 8, 10 and 12 are not posted. Each draft ends with a `URL:` line. Five drafts are comments on issues already open
+closing `URL:` line). Section 3 was posted as a new Polyester.jl issue plus a comment. Sections 8 and 10 are not posted; section 12 was posted on 2026-12-12. Each draft ends with a `URL:` line. Five drafts are comments on issues already open
 upstream (they re-test the bug on current versions and say what Bramble does about it); the
 rest are new issues for the FAIL rows of
 [1281_revert_probes.md](1281_revert_probes.md) (S9.1) and
@@ -1157,9 +1157,10 @@ same function at width 1 gives the right gradient.
 ```julia
 # Batch reverse (width 2) through a `Threads.@threads :static` loop whose closure captures
 # two arrays and a scalar. usage: julia r12.jl [batch|single]
-using Enzyme
+using Enzyme, InteractiveUtils
 mode = isempty(ARGS) ? "batch" : ARGS[1]
-println("Julia ", VERSION, ", Enzyme ", pkgversion(Enzyme), ", threads ", Threads.nthreads(), ", mode: ", mode)
+versioninfo()
+println("Enzyme ", pkgversion(Enzyme), ", threads ", Threads.nthreads(), ", mode: ", mode)
 flush(stdout)
 
 @noinline function run!(y, x, c)
@@ -1198,7 +1199,21 @@ store is the closure's shadow, a width-2 array of the closure's fields, written 
 `[2 x ptr addrspace(10)]` of the two shadow boxes as though it were one pointer:
 
 ```text
-Julia 1.13.4, Enzyme 0.13.221, threads 2, mode: batch
+Julia Version 1.13.4
+Commit c1ac32ab733 (2026-11-13 17:30 UTC)
+Build Info:
+  Official https://julialang.org release
+Platform Info:
+  OS: macOS (arm64-apple-darwin27.2.0)
+  CPU: 8 × Apple M2
+  WORD_SIZE: 64
+  LLVM: libLLVM-20.1.8 (ORCJIT, apple-m2)
+  GC: Built with stock GC
+Threads: 2 default, 1 interactive, 1 GC (on 8 virtual cores)
+Environment:
+  JULIA_NUM_PRECOMPILE_TASKS = 1
+  JULIA_NUM_GC_THREADS = 1
+Enzyme 0.13.221, threads 2, mode: batch
 Store operand must be a pointer.
   store [2 x [1 x { ptr addrspace(10), ptr addrspace(10), double, [1 x i64] }]] %53, [2 x ptr addrspace(10)] %3, align 8, !dbg !4577
 LLVM ERROR: function failed verification (4)
@@ -1209,7 +1224,8 @@ EXIT 134
 and at width 1 (`julia --threads=2 r12.jl single`) it exits 0 with the analytic gradient:
 
 ```text
-Julia 1.13.4, Enzyme 0.13.221, threads 2, mode: single
+(same header)
+Enzyme 0.13.221, threads 2, mode: single
 RESULT single relerr 1.2543821727143855e-16
 EXIT 0
 ```
@@ -1245,4 +1261,4 @@ Draft issue:
 >
 > Versions: Julia 1.13.4, Enzyme 0.13.221, macOS arm64.
 
-URL: not posted
+URL: https://github.com/EnzymeAD/Enzyme.jl/issues/4192 (posted 2026-12-12)
