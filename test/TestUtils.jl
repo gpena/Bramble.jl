@@ -860,6 +860,7 @@ const ENZYME_FILES = (
     "ext/enzyme_forward_assembly.jl",
     "ext/enzyme_relations.jl",
     "ext/enzyme_relations_composite.jl",
+    "ext/enzyme_relations_composite3.jl",
     "ext/enzyme_relations_corner.jl",
     "ext/enzyme_relations_corner_reverse.jl",
     "ext/enzyme_relations_threaded.jl",
@@ -888,7 +889,8 @@ isempty(TEST_FILE) || TEST_FILE in ENZYME_FILES ||
 # 13 each (`ad-1`); enzyme_threaded_ext.jl 79 (`ad-3`); the six small files of `ad-4` 70;
 # ad_coverage.jl 133 to 148 a policy; enzyme_threadteams_ext.jl 158, of which the
 # `_threaded_ghost_mf` case's five children took 95; enzyme_polyester_ext.jl 35 and the
-# relation and gmg files 11 to 16 each.
+# relation and gmg files 11 to 16 each. ext/enzyme_relations_composite3.jl came after that
+# run (#1508) and went to `ad-4`, the lightest shard whose figure holds every file it runs.
 const AD_SHARDS = ("ad-1", "ad-2", "ad-3", "ad-4", "ad-5", "ad-6", "ad-7", "ad-8", "ad-9",
     "ad-10", "ad-11")
 const ENZYME_FILE_SHARDS = Dict(
@@ -903,6 +905,7 @@ const ENZYME_FILE_SHARDS = Dict(
     "space/autodiff_heavy.jl" => "ad-4",
     "examples/inverse_diffusion.jl" => "ad-4",
     "ext/enzyme_upstream_pins.jl" => "ad-4",
+    "ext/enzyme_relations_composite3.jl" => "ad-4",
     "ext/enzyme_relations.jl" => "ad-5",
     "ext/enzyme_threadteams_ext.jl" => ("ad-7", "ad-11"),
     "ext/enzyme_relations_threaded.jl" => "ad-8",

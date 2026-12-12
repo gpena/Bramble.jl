@@ -192,14 +192,15 @@ const ENZYME_EXT_IGNORE = (
     :GhostMatrixFreeOperator,
     :AbstractMeshType,
     # `_assemble_relation`, `_dense_block_solve`, `_nonsingular`, `_copy_markers`,
-    # `_refresh!` (BrambleEnzymeExt): the ghost relation's assembly, its block solve and the
-    # flag of that solve, which the relation rules replace, and two helpers they mark
-    # inactive. Not public.
+    # `_refresh!`, `_composite_structure` (BrambleEnzymeExt): the ghost relation's assembly,
+    # its block solve and the flag of that solve, which the relation rules replace, and
+    # three helpers they mark inactive. Not public.
     :_assemble_relation,
     :_dense_block_solve,
     :_nonsingular,
     :_copy_markers,
     :_refresh!,
+    :_composite_structure,
     # `_pde_solve_adjoint` and `_check_square_for_adjoint` are the adjoint solve and its
     # squareness check that both AD extensions' `pde_solve` rules share.
     # `_fdm_adjoint_symmetric` is the stub the Kronecker extension fills and the rule for
