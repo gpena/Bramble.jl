@@ -171,7 +171,7 @@ end
     end
 end
 
-# Kept out of line, so Enzyme compiles each term's body as its own function.
+# Out of line: each term's body compiles as a function of its own.
 @noinline function _kron_append_one!(f::F, I, J, V, x) where {F}
     i, j, v = f(x)
     append!(I, i)

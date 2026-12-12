@@ -307,8 +307,8 @@ function build_kronecker(policy, kind)
     return f, _start()
 end
 
-# The `SparseMatrixCSC` of a Kronecker operator whose entries depend on the parameters: the
-# triplets the three sites `push!` or `append!` are what Enzyme differentiates (#1509). The
+# The `SparseMatrixCSC` of a Kronecker operator whose entries depend on the parameters.
+# Enzyme differentiates the triplets that the three sites `push!` or `append!` (#1509). The
 # operator is built once, outside `f`; `f(p)` rebuilds it with each term's scales replaced
 # by a parameter (term `k` takes `p[mod1(k, NP)]`), keeping its factors, `line` and `rows`.
 # It does not go through `_kron_term`, whose `line` is a `Union`, nor `kronecker_operator`.
