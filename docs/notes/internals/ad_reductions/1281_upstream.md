@@ -1237,8 +1237,7 @@ Draft issue:
 > unpacked in the loop body. The abort happens at compile time and shows at one thread.
 >
 > Reproducer above (Enzyme only). Forward mode at width 2 through the same loop gives the
-> right derivatives. In the package where I met it (Bramble.jl), batch forward through
-> its threaded loops also fails verification; I could not reduce that case.
+> right derivatives.
 >
 > Versions: Julia 1.13.4, Enzyme 0.13.221, macOS arm64.
 
