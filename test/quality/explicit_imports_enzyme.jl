@@ -168,9 +168,11 @@ const ENZYME_EXT_IGNORE = (
     :_mf_data,
     # `_ActionTarget`, `_ReplayTarget`, `ActionSink`, `_replay_point!`,
     # `_scatter_linear_point!`, `_write_components!`, `_mask_bit`, `SeparableWeights`,
-    # `_BandArg`: the assembly and replay
+    # `_BandArg`, `MarkedIndicesUnion`: the assembly and replay
     # targets, sinks and per-point steps, the mask word reader and the separable weights
-    # the `@batch` bodies take in their signatures. Not public.
+    # the `@batch` bodies take in their signatures. `_mask_hand` passes a union mask's word
+    # vectors across `@batch`, as BramblePolyesterExt does; the main list already declares
+    # `MarkedIndicesUnion` for that extension. Not public.
     :_ActionTarget,
     :_ReplayTarget,
     :ActionSink,
@@ -180,6 +182,7 @@ const ENZYME_EXT_IGNORE = (
     :_mask_bit,
     :SeparableWeights,
     :_BandArg,
+    :MarkedIndicesUnion,
     # `_AssemblyCache`, `_BilinearPoint`, `_LinearPoint`, `_FillBlock`, `BilinearForm`,
     # `GhostMatrixFreeOperator`, `AbstractMeshType` (BrambleEnzymeExt): the assembly types
     # the rules name in method signatures or read the fields of. None is exported or
