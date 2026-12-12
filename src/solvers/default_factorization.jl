@@ -10,11 +10,11 @@
 # numeric refactoring via `refactor!`.
 #
 # `ws` is the UMFPACK solve workspace on Julia 1.14, where `ldiv!` takes one and otherwise
-# allocates a new one per solve. It is `nothing` elsewhere. It works around
-# JuliaSparse/SparseArrays.jl#1222: remove `ws`, `_umfpack_workspace` and
-# `_UMFPACK_LDIV_WORKSPACE` once SparseArrays' `ldiv!` stops allocating without a workspace.
-# Every solve of a factorization uses the same workspace, so two solves on one factorization
-# must not run at once. Nothing in Bramble does that.
+# allocates a new one per solve. It is `nothing` elsewhere. That allocation is by design
+# upstream, which asks callers to pass a workspace (JuliaSparse/SparseArrays.jl#1222), so
+# `ws` stays. Revisit it when SparseArrays replaces its SuiteSparse solvers. Every solve of
+# a factorization uses the same workspace, so two solves on one factorization must not run
+# at once. Nothing in Bramble does that.
 mutable struct DefaultFactorization{T, FType <: Factorization} <: Factorization{T}
     fact::FType
     sym::Symbol
