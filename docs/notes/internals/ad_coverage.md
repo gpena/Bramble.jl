@@ -78,6 +78,9 @@ policy. Each Enzyme cell holds both modes, reverse then forward, unless it says 
 | semidiscretize | `semidiscretize_rhs(sd)(du, u, p, t)` | works | works | works | works |
 | matrix_free | `mul!` with `matrix_free_operator` | works | works | works | works |
 | kronecker | `mul!` with `kronecker_operator` | works | works | works | works |
+| kronecker | `kronecker_apply_sparse`: `SparseMatrixCSC` of a `KroneckerLinearOperator`, each term's scale a parameter | works | works | works | works |
+| kronecker | `kronecker_block_sparse`: `SparseMatrixCSC` of a `KroneckerBlockOperator`, each term's scale a parameter | works | works | works | works |
+| kronecker | `kronecker_ghost_closures`: the 1D closures of a ghost space, the Robin coefficient a parameter | works | works | works | works |
 | fdm_solve | `fdm_solve(a, F; dirichlet = :boundary)` on a constant form built inside the function, `F` active, 2D | works | works | works | works |
 | fdm_solve | the same with a coefficient of the form active | throws `ArgumentError` | throws `ArgumentError` in both modes (D4) | throws `ArgumentError` in both modes | throws `ArgumentError` in both modes |
 | gmg_solve | `gmg_solve(build, Ωₕ, b)`, `b` active, 2D | works | works | works | works |
