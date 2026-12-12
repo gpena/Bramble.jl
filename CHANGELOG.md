@@ -84,6 +84,8 @@ refactors that keep behaviour do not.
 - Enzyme's reverse mode through `constrained` on a three-component space such as
   `W × W × W` runs and matches ForwardDiff, where it threw `EnzymeInternalError` (#1508).
   A Dirichlet datum or Robin coefficient that depends on the parameter still fails.
+- Enzyme's reverse mode through `deepcopy` of a matrix-free operator matches ForwardDiff under
+  every policy, where it threw `MethodError` (#1506).
 
 ## [4.3.3] - 2026-12-04
 
