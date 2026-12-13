@@ -132,19 +132,26 @@ function mul!(y::AbstractVector, op::GhostMatrixFreeOperator{T}, x::AbstractVect
     yd = _mf_data(y)
     xd = _mf_data(x)
     Base.require_one_based_indexing(yd, xd)
-    S = promote_type(T, eltype(xd))
     Threads.atomic_cas!(op.busy, false, true) && _throw_ghost_mf_busy()
     try
-        if S === T
-            _ghost_mf_apply!(yd, op, xd, α, β, op.xpad, op.ypad)
-        else
-            xpad, ypad = _ghost_mf_promoted(op, S)
-            _ghost_mf_apply!(yd, op, xd, α, β, xpad, ypad)
-        end
+        _ghost_mf_mul!(yd, op, xd, α, β)
     finally
         op.busy[] = false
     end
     return y
+end
+
+# The product `mul!` runs under `busy`, on the vectors' storage. BrambleEnzymeExt's reverse
+# rule for `mul!` differentiates this body, holding `busy` itself (gpena/Bramble.jl#1525).
+function _ghost_mf_mul!(yd, op::GhostMatrixFreeOperator{T}, xd, α, β) where {T}
+    S = promote_type(T, eltype(xd))
+    if S === T
+        _ghost_mf_apply!(yd, op, xd, α, β, op.xpad, op.ypad)
+    else
+        xpad, ypad = _ghost_mf_promoted(op, S)
+        _ghost_mf_apply!(yd, op, xd, α, β, xpad, ypad)
+    end
+    return nothing
 end
 
 # The padded pair of element type `S`, built at the first product there. The `Dict` holds

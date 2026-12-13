@@ -878,6 +878,7 @@ const ENZYME_FILES = (
     "ext/enzyme_relations_threaded.jl",
     "ext/chainrules_enzyme_ext.jl",
     "ext/enzyme_gmg_solve.jl",
+    "ext/enzyme_ghost_mf_dynamic.jl",
     "space/autodiff_policies.jl",
     "space/autodiff_heavy.jl",
     "space/ad_coverage.jl",
@@ -906,6 +907,12 @@ isempty(TEST_FILE) || TEST_FILE in ENZYME_FILES ||
 # ext/enzyme_relations_parameter.jl (#1515, 8 minutes) went to `ad-3`, which then held one file
 # of 79, and enzyme_relations_parameter3.jl (15 minutes, a footprint near 10 GB) to `ad-8`,
 # among the lightest at about 80.
+# ext/enzyme_ghost_mf_dynamic.jl (#1525) runs one policy a shard (`GHOST_MF_DYNAMIC_SHARDS`),
+# CpuSerial on `ad-10`, CpuThreaded on `ad-6`, CpuPolyester on `ad-5`, CpuThreadTeams on
+# `ad-2`. Alone a cell takes 10 to 18 minutes (the planner's runs at 2 threads, CpuSerial
+# 574 s and 2.8 GB, CpuThreaded 994 s and 3.9 GB, CpuThreadTeams 1062 s and 3.4 GB,
+# CpuPolyester 937 s and 4.2 GB). Two cells in one shard would pass any shard's headroom,
+# since each sits at 70 to 98 minutes, and one policy a process keeps the peak at one cell's.
 const AD_SHARDS = ("ad-1", "ad-2", "ad-3", "ad-4", "ad-5", "ad-6", "ad-7", "ad-8", "ad-9",
     "ad-10", "ad-11")
 const ENZYME_FILE_SHARDS = Dict(
@@ -928,6 +935,7 @@ const ENZYME_FILE_SHARDS = Dict(
     "ext/enzyme_relations_threaded.jl" => "ad-8",
     "ext/enzyme_relations_composite.jl" => "ad-9",
     "ext/enzyme_gmg_solve.jl" => "ad-10",
+    "ext/enzyme_ghost_mf_dynamic.jl" => ("ad-2", "ad-5", "ad-6", "ad-10"),
     "ext/enzyme_polyester_ext.jl" => "ad-11"
 )
 issetequal(keys(ENZYME_FILE_SHARDS), ENZYME_FILES) ||
@@ -945,6 +953,11 @@ const AD_COVERAGE_SHARDS = Dict("ad-2" => (:CpuSerial, :a), "ad-8" => (:CpuSeria
     "ad-6" => (:CpuThreaded, :a), "ad-10" => (:CpuThreaded, :b))
 const AD_COVERAGE_B_GROUPS = (:threed, :ghost_fast, :ghost_composite, :relation_data,
     :relation_robin, :relation_conormal, :relation_composite)
+
+# The policy of ext/enzyme_ghost_mf_dynamic.jl's cells each of its shards runs, `ad-10` with
+# the inferred cell too; an unset shard runs them all.
+const GHOST_MF_DYNAMIC_SHARDS = Dict("ad-10" => :CpuSerial, "ad-6" => :CpuThreaded,
+    "ad-5" => :CpuPolyester, "ad-2" => :CpuThreadTeams)
 
 # enzyme_threadteams_ext.jl's `_threaded_ghost_mf` case runs on this shard and its other
 # cases on `ad-11`; an unset shard runs them all.
