@@ -96,6 +96,9 @@ refactors that keep behaviour do not.
   where it threw `EnzymeInternalError` (#1515).
 - Enzyme's reverse mode through `deepcopy` of a matrix-free operator matches ForwardDiff under
   every policy, where it threw `MethodError` (#1506).
+- Enzyme's reverse mode through a ghost-space `matrix_free_operator` product runs and matches
+  ForwardDiff when the operator or vector is held in a non-const global or a boxed capture,
+  where it threw "Illegal calling convention fixup" (#1525).
 
 ## [4.3.3] - 2026-12-04
 

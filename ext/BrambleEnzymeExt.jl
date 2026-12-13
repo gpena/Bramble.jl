@@ -228,4 +228,7 @@ include("BrambleEnzymeExt/solvers.jl")
 # The rules that refuse a level-set mesh whose `φ` or box depends on the parameter.
 include("BrambleEnzymeExt/geometry.jl")
 
+# The reverse rule for the ghost matrix-free product.
+include("BrambleEnzymeExt/ghost_matrix_free.jl")
+
 end
