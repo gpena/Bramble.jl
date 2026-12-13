@@ -529,6 +529,36 @@ _kron_invokes(ci) = [string(s.args[1]) for s in ci.code if s isa Expr && s.head 
         @test isapprox(Kc * x, assemble(ac) * x; rtol = 1e-12)
     end
 
+    # #1529: the build gives every term's scales one type, since Enzyme's reverse cannot
+    # loop over leaves holding a `Float64` where another holds a `Ref` or an `Int`. A
+    # number beside a `Ref` becomes a `Ref{Float64}` and the user's `Ref` stays live; mixed
+    # number types become plain `Float64`s; scales of one type are kept as written.
+    @testset "Kronecker: uniform scale types" begin
+        Wₕ = gridspace(_graded_mesh((9, 7)))
+        x = rand(MersenneTwister(KRON_SEED + 13), ndofs(Wₕ))
+        scale_types(K) = unique([typeof(t.scales) for t in K.terms])
+        c = Ref(1.5)
+        a = form(Wₕ, Wₕ, (u, v) -> c * innerₕ(u, v) + 0.5 * innerₕ(D₋ₓ(u), v) + 2 * innerₕ(D₋ᵧ(u), v))
+        K = kronecker_operator(a)
+        @test length(K.terms) == 3
+        @test scale_types(K) == [Tuple{Base.RefValue{Float64}}]
+        @test count(t -> t.scales[1] === c, K.terms) == 1
+        @test isapprox(K * x, assemble(a) * x; rtol = 1e-12)
+        c[] = 2c[]
+        @test isapprox(K * x, assemble(a) * x; rtol = 1e-12)
+
+        p = (1.5,)
+        an = form(Wₕ, Wₕ, (u, v) -> p[1] * innerₕ(D₋ₓ(u), v) + 2 * innerₕ(D₋ᵧ(u), v))
+        Kn = kronecker_operator(an)
+        @test scale_types(Kn) == [Tuple{Float64}]
+        @test isapprox(Kn * x, assemble(an) * x; rtol = 1e-12)
+
+        af = form(Wₕ, Wₕ, (u, v) -> 0.5 * innerₕ(D₋ₓ(u), v) + 1.5 * innerₕ(D₋ᵧ(u), v))
+        @test scale_types(kronecker_operator(af)) == [Tuple{Float64}]
+        ai = form(Wₕ, Wₕ, (u, v) -> 3 * innerₕ(D₋ₓ(u), v) + 2 * innerₕ(D₋ᵧ(u), v))
+        @test scale_types(kronecker_operator(ai)) == [Tuple{Int}]
+    end
+
     # Ruling (S2.5): for a pure `inner_Γ` form, `assemble(a)` stores explicit zeros on the
     # interior points of the face rows' diagonal, and `SparseMatrixCSC(K)` stores the
     # pattern of `dropzeros(assemble(a))`: the values agree, and the factors are not padded

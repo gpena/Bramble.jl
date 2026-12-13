@@ -53,7 +53,7 @@ end
     T = Tm
     reads_coef = false
     acc = Any[]
-    for (scales, term) in _kron_leaves(resolve_form_ast(a.padded), ())
+    for (scales, term) in _kron_unify_scales(Tm, _kron_leaves(resolve_form_ast(a.padded), ()))
         P = _ghost_kron_project(term, Ωp, spaces)
         P === nothing && _throw_ghost_not_separable_term(term, Ωp)
         reads_coef |= _kron_reads_coef(term)

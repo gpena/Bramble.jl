@@ -52,13 +52,53 @@ addends at once; this walk is what puts it back beside each one without rebuildi
 
 `_kron_project` factors `term` alone; [`kronecker_operator`](@ref) multiplies by `scales`
 (via `_kron_coeff`) at `mul!` time, the same way a live `Ref` coefficient stays live
-through `assemble!`.
+through `assemble!`. The scalar and ghost builds pass the pairs through
+`_kron_unify_scales` first, so a term may store a number scale as a `Ref`, or as a number
+of a wider type, rather than as the user wrote it.
 """
 @inline _kron_leaves(op::OperatorAdd, scales::Tuple) = (
     _kron_leaves(op.left_op, scales)..., _kron_leaves(op.right_op, scales)...
 )
 @inline _kron_leaves(op::OperatorScale, scales::Tuple) = _kron_leaves(op.inner_op, (scales..., op.scalar))
 @inline _kron_leaves(op::LazyOp, scales::Tuple) = ((scales, op),)
+
+# --- Uniform scale types across the leaves ------------------------------------------ #
+
+# One scale `c` as `_kron_unify_scales` stores it: a user `Ref` as the same object, so a
+# later `r[] = x` still reaches `mul!`, and a number as a `Ref{V}` or a plain `V`.
+_kron_live_scale(::Type, c::Base.RefValue) = c
+_kron_live_scale(::Type{V}, c) where {V} = Ref{V}(c)
+_kron_live_scales(::Type{V}, s::Tuple) where {V} = map(c -> _kron_live_scale(V, c), s)
+_kron_number_scales(::Type{V}, s::Tuple) where {V} = map(c -> convert(V, c), s)
+
+"""
+    _kron_unify_scales(T, leaves::Tuple) -> Tuple
+
+`leaves`, the `(scales, term)` pairs from `_kron_leaves`, with one scale type across all of
+them, so the build's loop over the tuple never finds a `Float64` scale at the offset where
+another leaf holds a `Ref` or an `Int`. Enzyme's reverse throws
+`IllegalTypeAnalysisException` on such a loop (#1529). `T` is the mesh's element type, the
+build's starting `T`.
+
+`V` is the `promote_type` of every number scale type and every `Ref` element type, a plain
+float number counting as `T`: the build narrows such a scale to `T` anyway (`_kron_in`), so
+a `Float64` beside a `Dual{Float32}` on a Float32 mesh keeps the operator `Dual{Float32}`.
+
+  - With a `Ref` among the scales, each number becomes a `Ref{V}` and each user `Ref`
+    stays the same object, so it is still read at every `mul!`.
+  - With no `Ref` and number scales of more than one type, each becomes a plain `V`.
+  - Otherwise `leaves` comes back as it is.
+"""
+@generated function _kron_unify_scales(::Type{T}, leaves::Tuple) where {T}
+    Ss = Any[S for L in fieldtypes(leaves) for S in fieldtypes(fieldtype(L, 1))]
+    isempty(Ss) && return :leaves
+    anyref = any(S -> S <: Base.RefValue, Ss)
+    !anyref && all(==(Ss[1]), Ss) && return :leaves
+    V = promote_type((S <: Base.RefValue ? eltype(S) : S <: AbstractFloat ? T : S for S in Ss)...)
+    f = anyref ? :_kron_live_scales : :_kron_number_scales
+    ex = [:(($f($V, leaves[$k][1]), leaves[$k][2])) for k in 1:fieldcount(leaves)]
+    return :(tuple($(ex...)))
+end
 
 @inline _kron_coeff_factor(c::Number) = c
 @inline _kron_coeff_factor(c::Base.RefValue{<:Number}) = c[]
@@ -204,8 +244,9 @@ end
 """
     KroneckerTerm{S <: Tuple, F <: Tuple, L, R}
 
-One separable addend's one-dimensional factor matrices, one per axis, and the (possibly
-still-`Ref`) scalar coefficients multiplying it: [`KroneckerLinearOperator`](@ref)'s
+One separable addend's one-dimensional factor matrices, one per axis, and the scalar
+coefficients multiplying it (a user `Ref` kept as is, a number possibly made a `Ref` or
+widened by `_kron_unify_scales`): [`KroneckerLinearOperator`](@ref)'s
 building block, not exported. Build one with `_kron_term`, never directly. `factors[d]` is
 the axis-`d` factor (a `Diagonal`, or any other matrix), in the order the caller gave them;
 its dimension is `length(factors)`. `scales` is read at
@@ -619,7 +660,7 @@ function _kron_operator(Wu::ScalarGridSpace, Wv::ScalarGridSpace, a::BilinearFor
     _kron_check_spaces(a)
     cache = _kron_cache(mesh(Wu))
     return _kron_build(cache, backend(Wu), ndofs(Wu, Tuple),
-        _kron_leaves(resolve_form_ast(a), ()), "")
+        _kron_unify_scales(eltype(cache.mass[1]), _kron_leaves(resolve_form_ast(a), ())), "")
 end
 
 # What every operator of one `kronecker_operator` call shares: the mesh and its version
