@@ -56,7 +56,7 @@ with `Enzyme.make_zero`. The product carries `x` through the operator's padded b
 `Const` operator holds no derivative there, so the gradient in `x` would come out zero. The
 nested call's adds to that shadow are dropped.
 
-S1's verify ran one policy per process, 2 threads, `-O1 --check-bounds=yes`. The peaks are
+Each policy ran in its own process, 2 threads, `-O1 --check-bounds=yes`. The peaks are
 approximate, sampled roughly every 10 s.
 
 - `CpuSerial`: 1129 s, about 3.35 GB (the shard also runs the inferred and aliasing cells)
