@@ -377,6 +377,29 @@ function build_kronecker_operator_sparse(policy, kind)
     return f, _start()
 end
 
+# A form that mixes `Ref` and number coefficients (gpena/Bramble.jl#1529): four `Ref`s on
+# the gradient product and a number on the mass term.
+function build_kronecker_operator_mixed(policy, kind)
+    W = gridspace(_mesh(policy, kind))
+    function f(p)
+        rs = [Ref(p[k]) for k in 1:4]
+        a = form(W, W, (U, V) -> sum(r * inner₊(∇ₕ(U), ∇ₕ(V)) for r in rs) + p[5] * innerₕ(U, V))
+        return sum(abs2, nonzeros(SparseMatrixCSC(kronecker_operator(a))))
+    end
+    return f, [0.1 * k for k in 1:5]
+end
+
+# Sixteen distinct `Ref`s never merge, so the operator has 33 terms (gpena/Bramble.jl#1529).
+function build_kronecker_operator_ref33(policy, kind)
+    W = gridspace(_mesh(policy, kind))
+    function f(p)
+        rs = [Ref(p[k]) for k in 1:16]
+        a = form(W, W, (U, V) -> sum(r * inner₊(∇ₕ(U), ∇ₕ(V)) for r in rs) + Ref(p[17]) * innerₕ(U, V))
+        return sum(abs2, nonzeros(SparseMatrixCSC(kronecker_operator(a))))
+    end
+    return f, [0.1 * k for k in 1:17]
+end
+
 # The same through `kronecker_operator(::GhostBilinearForm)`, on `_ghost_space`.
 function build_kronecker_operator_ghost(policy, kind)
     C = _ghost_space(policy, kind)
@@ -989,6 +1012,15 @@ const CELLS = (
         kinds = (:nonuniform,)),
     cell(:kronecker_operator_ghost, "kronecker", :kronecker_ghost, build_kronecker_operator_ghost,
         kinds = (:nonuniform,)),
+    # Forms with `Ref` coefficients (gpena/Bramble.jl#1529). The mixed cell runs both
+    # modes in about 2 minutes at 3.3 GB. The 33-term form has a group of its own,
+    # `kronecker_many`: reverse takes 16 to 18 minutes at 4.3 GB, one child per policy at 1
+    # thread (2026-12-13). Forward fails with "Broken create_abi_wrapper function" at
+    # `_kron_flatten` (gpena/Bramble.jl#1531), so it is not run.
+    cell(:kronecker_operator_mixed, "kronecker", :operators, build_kronecker_operator_mixed,
+        kinds = (:nonuniform,)),
+    cell(:kronecker_operator_ref33, "kronecker", :kronecker_many, build_kronecker_operator_ref33,
+        fwd = :skip, kinds = (:nonuniform,)),
     # `Δₕ` in the form and the parameters in its coefficients (gpena/Bramble.jl#1152): both
     # modes under all three policies, 115 to 169 s and 2.3 to 3.3 GB per threaded cell
     # (docs/notes/internals/ad_reductions/1152_ghost_matrix.md). `CpuSerial` failed with
@@ -1407,11 +1439,12 @@ end
 # took a `CpuThreaded` batch child past 10 GB of footprint after eight groups (2026-11-17).
 # `ghost_composite` compiled past 10 GB after the other ghost cells in one process.
 # `kronecker_ghost` compiles a ghost reverse at 4.9 to 6.1 GB, too much to share the
-# `:a` half's child with a dozen groups.
+# `:a` half's child with a dozen groups. `kronecker_many` compiles a 33-term reverse for
+# 16 to 18 minutes at 4.3 GB.
 # So do the `slow` groups, which have no measurement.
 const SOLO_GROUPS = (:ghost_fast, :relation_data, :relation_robin, :relation_conormal,
     :relation_composite, :ghost_composite, :threed, :levelset, :factor_matrix, :polygon,
-    :kronecker_ghost)
+    :kronecker_ghost, :kronecker_many)
 solo(group) = group in SOLO_GROUPS || any(c -> c.group === group && c.slow, CELLS)
 
 _want(x::Union{Symbol, String}, ::Symbol) = x
@@ -1511,7 +1544,8 @@ if CHILD == ""
             groups = (:dense, :assemble, :three, :boundary, :geometry, :solve, :operators, :ghost_fast,
                 :relation_data, :relation_robin, :relation_conormal,
                 :relation_composite, :ghost_composite, :inputs, :levelset, :polygon, :factor_matrix,
-                :kronecker_ghost, :factor_kept, :rank_one, :fdm, :gmg_load, :gmg_coefficient, :chebyshev, :ilu)
+                :kronecker_ghost, :kronecker_many, :factor_kept, :rank_one, :fdm, :gmg_load, :gmg_coefficient,
+                :chebyshev, :ilu)
             WITH_3D_TESTS && (groups = (groups..., :threed))
             SLOW && (groups = (groups..., unique(c.group for c in CELLS if c.slow)...))
             for pname in keys(POLICIES), half in (:a, :b)
