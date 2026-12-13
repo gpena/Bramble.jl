@@ -5,12 +5,22 @@ name: CI
 # JET) and the JETLS check on every PR. Formatting, the docs build/deploy, coverage upload,
 # Linux test legs, and the test blocks too expensive to pay for per push all moved to
 # nightly.yml, once a day — see the comment there for why.
+#
+# A dispatch with `julia` set to a prerelease series (`gh workflow run CI.yml --ref <branch>
+# -f julia=1.14`) runs the test legs on that Julia's newest build, beta or rc; `quality` and
+# `jetls` stay on 1.13. The test legs restore no cache, since the one below is the 1.13
+# entry. As with the same input on Weekly.yml and nightly.yml, the point is to try a new
+# Julia early; a PR run always uses 1.13.
 
 permissions:
   contents: read
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      julia:
+        description: "Julia for the test legs: 1.13, or a prerelease series such as 1.14 (see the header)"
+        default: "1.13"
 
 # No `push` or `tags:` trigger, deliberately. `main` moves only by merging a PR, and branch
 # protection requires the branch to be up to date first, so the PR's merge-result run has
@@ -20,7 +30,7 @@ on:
 # green before it exists.
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.julia || '1.13' }}
   cancel-in-progress: true
 
 env:
@@ -96,8 +106,9 @@ jobs:
         # Spelled `1.13`, not `1` and not `~1.13.0-0`: `1` would roll onto 1.14 the day
         # it is released and gate pushes on a Julia nobody here has run yet, and the
         # range would pick up a `1.13.1-rc1` prerelease as soon as one is published.
-        # `1.13` tracks released 1.13.x and nothing else.
-        version: ["1.13"]
+        # `1.13` tracks released 1.13.x and nothing else. Only a dispatch's `julia` input
+        # changes it.
+        version: ["${{ inputs.julia || '1.13' }}"]
         os: [macOS-latest]
         # The unit group split into four parallel jobs, each running one shard of it (see
         # BRAMBLE_TEST_SHARD in test/TestUtils.jl), so the gate takes about the longest
@@ -129,6 +140,9 @@ jobs:
       - uses: julia-actions/setup-julia@v3
         with:
           version: ${{ matrix.version }}
+          # A prerelease series (1.14 today) has only betas and rcs, which setup-julia skips
+          # unless told; 1.13 must not pick up a 1.13.x rc.
+          include-all-prereleases: ${{ matrix.version != '1.13' }}
       # Shares one cache with nightly.yml's `slow` job: the same `cache-name`, and
       # `include-matrix: false` so the two matrices do not split the key (the runner OS is
       # still in it). CI.yml never runs on `main`, so on its own every PR started cold (about
@@ -151,6 +165,7 @@ jobs:
           mkdir -p "$HOME/.julia"
           echo "path=$HOME/.julia" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v6
+        if: ${{ matrix.version == '1.13' }}
         with:
           path: |
             ${{ steps.depot.outputs.path }}/artifacts
