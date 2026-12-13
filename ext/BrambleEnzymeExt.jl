@@ -219,6 +219,9 @@ include("BrambleEnzymeExt/threaded_rules.jl")
 # the corner entries.
 include("BrambleEnzymeExt/relations.jl")
 
+# The rules for building `kronecker_operator` in reverse mode.
+include("BrambleEnzymeExt/kronecker.jl")
+
 # The rules for the solves beside `pde_solve(::SparseMatrixCSC, F)`.
 include("BrambleEnzymeExt/solvers.jl")
 

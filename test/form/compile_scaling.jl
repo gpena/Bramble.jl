@@ -198,6 +198,76 @@ println(sum(nspec, walks) - c, " ", body(l33), " ", body(l65), " ",
     @test out[4] == "true"
 end
 
+# gpena/Bramble.jl#1524. `kronecker_operator` once gathered its terms as nested pairs,
+# `(((), t1), t2)`, flattened by a recursive `_kron_flatten`: one instance per term, and
+# a first call on 70 `Ref`-scaled terms took 13.1 s at 1 thread against 1.7 s for the
+# `Vector{Any}` it gathers into now (0.36 s and 0.30 s at 30 terms). The count below is of
+# the `_kron_*` instances that 70 terms add after 30: 45 with the pairs, 5 now. It leaves
+# out `_kron_leaves`, which walks the form's sum and so specialises once per partial sum
+# (40 here), as `resolve_ast` does. The operator is checked against `assemble` too.
+const KRON_NTERM_COUNT = raw"""
+using Bramble, SparseArrays
+using Bramble: D₋ₓ, D₋ᵧ
+nspec(f) = sum(m -> count(!isnothing, Base.specializations(m)), methods(f); init = 0)
+kron_fns = [getfield(Bramble, n) for n in names(Bramble; all = true)
+            if startswith(string(n), "_kron_") && n !== :_kron_leaves &&
+               getfield(Bramble, n) isa Function]
+W = gridspace(mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (9, 7), (false, false)))
+ops = (u -> u, D₋ₓ, D₋ᵧ)
+function build(n)
+    refs = [Ref(0.5 + k / 400) for k in 1:n]
+    a = form(W, W, (u, v) -> sum(refs[k] * innerₕ(ops[mod1(k, 3)](u), v) for k in 1:n))
+    return a, kronecker_operator(a)
+end
+build(30)
+c = sum(nspec, kron_fns)
+a, K = build(70)
+println(sum(nspec, kron_fns) - c, " ", length(K.terms), " ",
+    isapprox(SparseMatrixCSC(K), assemble(a); rtol = 1e-12))
+"""
+
+@testset "Kronecker term gather (#1524)" begin
+    project = Base.active_project()
+    cmd = `$(Base.julia_cmd()) --startup-file=no --threads=1 --project=$project
+        -e $KRON_NTERM_COUNT`
+    out = split(readchomp(cmd))
+    @test parse(Int, out[1]) <= 10
+    @test parse(Int, out[2]) == 70
+    @test out[3] == "true"
+end
+
+# The host `mul!` hands `_kron_lines!` the terms with each `_KronTridiag` line resolved to a
+# sweep or a gather only when the operator holds one such line (`_kron_line_kinds`). Every
+# kind is a separate term-tuple type and so a separate compile of the whole line kernel.
+# Resolving all of them on an operator with several lines compiled three kernels, and the
+# first `mul!` on 70 terms took 37.6 s at 1 thread against 7.7 s on main. The operator below
+# holds swept and gathered lines; its first `mul!` must compile one `_kron_lines!`.
+const KRON_FIRST_MUL_COUNT = raw"""
+using Bramble, LinearAlgebra, SparseArrays, Random
+using Bramble: D₋ₓ, D₋ᵧ
+nspec(f) = sum(m -> count(!isnothing, Base.specializations(m)), methods(f); init = 0)
+W = gridspace(mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (9, 7), (false, false)))
+ops = (u -> u, D₋ₓ, D₋ᵧ)
+a = form(W, W, (u, v) -> sum(innerₕ(ops[k](u), v) for k in 1:3) + inner₊(D₋ₓ(u), D₋ₓ(v)))
+K = kronecker_operator(a)
+x = rand(Xoshiro(5), size(K, 1))
+c = nspec(Bramble._kron_lines!)
+y = mul!(similar(x), K, x)
+println(nspec(Bramble._kron_lines!) - c, " ",
+    count(t -> t.line isa Bramble._KronTridiag, K.terms), " ",
+    isapprox(y, assemble(a) * x; rtol = 1e-12))
+"""
+
+@testset "Kronecker first mul! line kernels" begin
+    project = Base.active_project()
+    cmd = `$(Base.julia_cmd()) --startup-file=no --threads=1 --project=$project
+        -e $KRON_FIRST_MUL_COUNT`
+    out = split(readchomp(cmd))
+    @test parse(Int, out[1]) == 1
+    @test parse(Int, out[2]) >= 2
+    @test out[3] == "true"
+end
+
 # What #763's changes to `form` must not move. A scale over a sum whose terms name different
 # components is distributed by `_scale_over_sum` in one generated body, and the mesh checks
 # skip a term that holds nothing they read (`_reads_meshes`). Each form below is compared

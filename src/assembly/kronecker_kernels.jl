@@ -160,12 +160,14 @@ end
     return (w * wr, _kron_pick(sp, spr))
 end
 
-# A host symmetric axis-1 factor stored as its diagonal and sub-diagonal when it is
-# tridiagonal -- which the `inner₊(D₋ₓ(u), D₋ₓ(v))` matrix `kronecker_operator` builds is --
-# so the axis-1 term runs as a `@simd` loop along the line rather than a CSC row gather,
-# which took 18-20 ms of a 23-26 ms 2D 3000^2 / 3D 200^3 `Float32` `mul!` (2026-09-24). Any
-# other sparsity, and any non-symmetric factor, keeps its rows (`_kron_rows`) for the
-# gather. `sub[i] = F[i + 1, i]`, which equals `F[i, i + 1]` since the factor is symmetric.
+# The line of a host non-diagonal axis-1 factor. A symmetric tridiagonal one, such as the
+# `inner₊(D₋ₓ(u), D₋ₓ(v))` matrix `kronecker_operator` builds, is stored as its
+# diagonal and sub-diagonal, so the axis-1 term runs as a `@simd` loop along the line rather
+# than a CSC row gather, which took 18-20 ms of a 23-26 ms 2D 3000^2 / 3D 200^3 `Float32`
+# `mul!` (2026-09-24). `sub[i] = F[i + 1, i]`, which equals `F[i, i + 1]` since the factor
+# is symmetric. Any other sparsity, and any non-symmetric factor, gets empty `dg` and `sub`,
+# and the kernel gathers from its rows (`_kron_rows`). One line type whatever the values, so
+# the term's type does not depend on them: Enzyme's reverse fails on a `Union` field (#1524).
 struct _KronTridiag{V <: AbstractVector}
     dg::V
     sub::V
@@ -173,15 +175,23 @@ end
 
 _kron_line_operator(::Diagonal, ::Bool) = nothing
 function _kron_line_operator(R::SparseMatrixCSC, sym::Bool)
-    sym || return R
+    e = similar(nonzeros(R), 0)
+    sym || return _KronTridiag(e, copy(e))
     m = size(R, 1)
     rows = rowvals(R)
     for j in 1:m
         for k in nzrange(R, j)
-            abs(rows[k] - j) <= 1 || return R
+            abs(rows[k] - j) <= 1 || return _KronTridiag(e, copy(e))
         end
     end
     return _KronTridiag([R[i, i] for i in 1:m], [R[i + 1, i] for i in 1:(m - 1)])
+end
+
+# A `_KronTridiag` line known to hold its bands: the sweep with no check for empty ones.
+# Only `_kron_line_kinds` makes one, for the length of one host `mul!`.
+struct _KronSweep{V <: AbstractVector}
+    dg::V
+    sub::V
 end
 
 # The neighbour axes of a line as the tuple `_kron_line_product!` peels: none, one or several.
@@ -209,7 +219,12 @@ end
 
 # `y[off + i] += c * (A_1 * x[xoff .+ (1:m)])[i]` for the axis-1 factor `A_1`: a `@simd`
 # pass (diagonal), a sweep with the ends by hand (tridiagonal) or a row gather (any other
-# sparsity). The tridiagonal and gather passes never read the axis-1 factor: `line` carries it.
+# sparsity). The sweep reads only `line`, and the gather the CSC it is handed in its place.
+# A `_KronTridiag` checks its bands on every call; `_kron_line_kinds` swaps it for a
+# `_KronSweep` or for `F1` when it is the operator's only such line. Its method is not
+# inlined, so the terms of a product that share its argument types share one compile of
+# both branches: inlined, the first `mul!` on 21 mixed terms compiled for 0.38 s against
+# 0.24 s on main and 0.16 s with the call.
 @inline function _kron_line_apply!(y, F1::Diagonal, ::Nothing, x, c, off::Int, xoff::Int, m::Int)
     h = _kron_diag(F1)
     @inbounds @simd for i in 1:m
@@ -217,7 +232,11 @@ end
     end
     return y
 end
-@inline function _kron_line_apply!(y, ::Any, L::_KronTridiag, x, c, off::Int, xoff::Int, m::Int)
+@noinline function _kron_line_apply!(y, F1::_KronCSCLike, L::_KronTridiag, x, c, off::Int, xoff::Int, m::Int)
+    isempty(L.dg) && return _kron_line_apply!(y, nothing, F1, x, c, off, xoff, m)
+    return _kron_line_apply!(y, F1, _KronSweep(L.dg, L.sub), x, c, off, xoff, m)
+end
+@inline function _kron_line_apply!(y, ::Any, L::_KronSweep, x, c, off::Int, xoff::Int, m::Int)
     dg, sub = L.dg, L.sub
     m == 0 && return y
     @inbounds if m == 1
@@ -271,14 +290,60 @@ end
     return y
 end
 
+# `f(terms)`. When `terms` holds one `_KronTridiag` line, its bands are checked here, once
+# per product, and `f` gets the line as a `_KronSweep` when it holds them or as its axis-1
+# rows, the CSC the gather reads, when they are empty. With the check on every grid line,
+# the 3D `Float32` `CpuPolyester` Poisson `mul!` in `benchmark/kronecker_lines_ab.jl` ran 7%
+# slower than on main, whose line type was picked at build from the values (Enzyme's
+# reverse fails on that, #1524). Each kind is a separate compile of the whole line kernel.
+# A 2D `CpuSerial` Poisson operator compiles both, and its first `mul!` took 0.078 s against
+# 0.039 s on main. With several lines the per-line check stays, since resolving every
+# combination made the first `mul!` on 70 terms compile 4-5 times longer than on main.
+@inline function _kron_line_kinds(f::F, terms::Tuple) where {F}
+    _kron_count_lines(terms) == 1 || return f(terms)
+    _kron_count_gathers(terms) == 0 && return f(_kron_map_terms(_kron_swept, terms))
+    return f(_kron_map_terms(_kron_gathered, terms))
+end
+
+# The number of `_KronTridiag` lines, a constant once inferred, and of those with no bands.
+@inline _kron_count_lines(::Tuple{}) = 0
+@inline _kron_count_lines(t::Tuple) = (t[1].line isa _KronTridiag) + _kron_count_lines(Base.tail(t))
+@inline _kron_count_gathers(::Tuple{}) = 0
+@inline function _kron_count_gathers(t::Tuple)
+    L = t[1].line
+    return (L isa _KronTridiag && isempty(L.dg)) + _kron_count_gathers(Base.tail(t))
+end
+
+# `map` that stays a tuple past 32 terms.
+@inline _kron_map_terms(::Any, ::Tuple{}) = ()
+@inline _kron_map_terms(f::F, t::Tuple) where {F} = (f(t[1]), _kron_map_terms(f, Base.tail(t))...)
+
+@inline function _kron_with_line(t::KroneckerTerm, L)
+    return KroneckerTerm{typeof(t.scales), typeof(t.factors), typeof(L), typeof(t.rows)}(
+        t.scales, t.factors, L, t.rows, t.symmetric)
+end
+@inline _kron_swept(t::KroneckerTerm) = _kron_with_line(t, _kron_swept(t.line))
+@inline _kron_swept(L) = L
+@inline _kron_swept(L::_KronTridiag) = _KronSweep(L.dg, L.sub)
+@inline _kron_gathered(t::KroneckerTerm) = _kron_with_line(t, _kron_gathered(t.line, t.rows))
+@inline _kron_gathered(L, ::Tuple) = L
+@inline _kron_gathered(::_KronTridiag, rows::Tuple) = rows[1]
+
 function _kron_fused!(::HostLocality, y, K::KroneckerLinearOperator, x, cs::Tuple, β)
-    dims = K.dims
+    return _kron_line_kinds(terms -> _kron_lines!(y, terms, K.dims, x, cs, β), K.terms)
+end
+
+# The body of main's serial `_kron_fused!`, behind a call of its own, so it compiles to
+# the same native code. As a closure, or handed `m` and `ss` as arguments, it compiled to
+# a longer loop, and the 3D `CpuSerial` rows of `benchmark/kronecker_lines_ab.jl` moved
+# by up to 5%.
+@noinline function _kron_lines!(y, terms, dims, x, cs, β)
     m = dims[1]
     ss = Base.front(cumprod(dims))::Tuple{Vararg{Int}}  # strides of axes 2:D
     for (o, J) in enumerate(CartesianIndices(Base.tail(dims)))
         off = (o - 1) * m
         _kron_line_init!(y, β, off, m)
-        _kron_line_terms!(y, K.terms, cs, x, Tuple(J), ss, off, m)
+        _kron_line_terms!(y, terms, cs, x, Tuple(J), ss, off, m)
     end
     return y
 end
@@ -296,7 +361,9 @@ end
     dims = K.dims
     ss = Base.front(cumprod(dims))::Tuple{Vararg{Int}}
     lines = CartesianIndices(Base.tail(dims))
-    _run_bands!(K.policy, _kron_line_band!, y, K.terms, cs, x, β, ss, lines, dims[1])
+    _kron_line_kinds(K.terms) do terms
+        _run_bands!(K.policy, _kron_line_band!, y, terms, cs, x, β, ss, lines, dims[1])
+    end
     return y
 end
 
@@ -320,7 +387,9 @@ end
     dims = K.dims
     ss = Base.front(cumprod(dims))::Tuple{Vararg{Int}}
     lines = CartesianIndices(Base.tail(dims))
-    _late(_batch_kron_lines!, y, Ref(K.terms), cs, x, β, ss, lines, dims[1])
+    _kron_line_kinds(K.terms) do terms
+        _late(_batch_kron_lines!, y, Ref(terms), cs, x, β, ss, lines, dims[1])
+    end
     return y
 end
 
@@ -334,7 +403,8 @@ end
 end
 
 # What a term's line kernels read (its `rows` and `line`), as plain arrays only: a diagonal
-# as its vector, a CSC as `(colptr, rowval, nzval)`, a `_KronTridiag` as `(dg, sub)`.
+# as its vector, a CSC as `(colptr, rowval, nzval)`, a `_KronSweep` as `(dg, sub)` and a
+# `_KronTridiag` as `((dg, sub),)`, so each rebuilds as the type it was.
 # `@batch` turns every array in these nested tuples into a `PtrArray` under its own
 # `GC.@preserve`, and each task puts the light structs back around them with
 # `_kron_host_rebuild` (its `factors` are the rebuilt rows, which the kernels never read);
@@ -342,13 +412,15 @@ end
 _kron_host_raw(::Nothing) = nothing
 _kron_host_raw(F::Diagonal) = _kron_diag(F)
 _kron_host_raw(F::SparseMatrixCSC) = (F.colptr, F.rowval, F.nzval)
-_kron_host_raw(L::_KronTridiag) = (L.dg, L.sub)
+_kron_host_raw(L::_KronSweep) = (L.dg, L.sub)
+_kron_host_raw(L::_KronTridiag) = ((L.dg, L.sub),)
 _kron_host_raw(t::KroneckerTerm) = (map(_kron_host_raw, t.rows), _kron_host_raw(t.line))
 
 @inline _kron_host_rebuild(::Nothing) = nothing
 @inline _kron_host_rebuild(v::AbstractVector) = Diagonal(v)
 @inline _kron_host_rebuild(r::NTuple{3, AbstractVector}) = _KronCSC(r...)
-@inline _kron_host_rebuild(r::NTuple{2, AbstractVector}) = _KronTridiag(r...)
+@inline _kron_host_rebuild(r::NTuple{2, AbstractVector}) = _KronSweep(r...)
+@inline _kron_host_rebuild(r::Tuple{NTuple{2, AbstractVector}}) = _KronTridiag(r[1]...)
 @inline function _kron_host_rebuild(r::Tuple{Tuple, Any})
     F = map(_kron_host_rebuild, r[1])
     L = _kron_host_rebuild(r[2])

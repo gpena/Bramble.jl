@@ -186,9 +186,9 @@ _kron_invokes(ci) = [string(s.args[1]) for s in ci.code if s isa Expr && s.head 
 
     # Fused mul! with an axis-1 factor that is not tridiagonal.
     @testset "fused mul!: non-tridiagonal axis 1" begin
-        # `kronecker_operator` always stores the axis-1 difference factor in tridiagonal
-        # form (`_KronTridiag`); a factor with any other sparsity keeps its CSC matrix and
-        # takes the row-gather path. Force that path on the same factors and compare.
+        # `kronecker_operator` stores the axis-1 difference factor in tridiagonal form
+        # (`_KronTridiag`). A hand-built CSC line takes the row-gather path on the line
+        # itself: put one in place of each sweep, on the same factors, and compare.
         Random.seed!(KRON_SEED + 4)
         Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (13, 9), (false, false))
         Wₕ = gridspace(Ωₕ)
@@ -449,6 +449,65 @@ _kron_invokes(ci) = [string(s.args[1]) for s in ci.code if s isa Expr && s.head 
         @test all(F -> F isa Diagonal{Float64, Vector{Float64}}, only(Ki.terms).factors)
     end
 
+    # A non-symmetric axis-1 factor gets a `_KronTridiag` line with empty bands, and the
+    # kernel gathers the factor's rows, so the line's type never depends on its values.
+    @testset "Kronecker: non-symmetric axis-1 line" begin
+        for P in (Bramble.CpuSerial(), Bramble.CpuThreaded(), Bramble.CpuPolyester())
+            Wₕ = gridspace(_graded_mesh((9, 7); backend = backend(; policy = P)))
+            a = form(Wₕ, Wₕ, (u, v) -> innerₕ(D₋ₓ(u), v))
+            K = kronecker_operator(a)
+            t = only(K.terms)
+            @test !issymmetric(t.factors[1])
+            @test t.line isa Bramble._KronTridiag
+            @test isempty(t.line.dg) && isempty(t.line.sub)
+            x = rand(MersenneTwister(KRON_SEED + 11), ndofs(Wₕ))
+            y = mul!(fill(NaN, ndofs(Wₕ)), K, x)
+            @test isapprox(y, assemble(a) * x; rtol = 1e-12, atol = 1e-12)
+        end
+    end
+
+    # The host `mul!` reads an operator's only `_KronTridiag` line once per product
+    # (`_kron_line_kinds`): with bands it runs as `_KronSweep`, empty as the axis-1 rows. With
+    # two or more such lines each stays a `_KronTridiag`, which checks its bands per grid line.
+    @testset "Kronecker: line kind per product" begin
+        kinds(K) = map(t -> typeof(t.line), Bramble._kron_line_kinds(identity, K.terms))
+        for P in (Bramble.CpuSerial(), Bramble.CpuThreaded(), Bramble.CpuPolyester())
+            Wₕ = gridspace(_graded_mesh((9, 7); backend = backend(; policy = P)))
+            forms = ((u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)),
+                (u, v) -> innerₕ(D₋ₓ(u), v),
+                (u, v) -> innerₕ(D₋ₓ(u), v) + innerₕ(D₋ₓ(u), D₋ᵧ(v)),
+                (u, v) -> inner₊(D₋ₓ(u), D₋ₓ(v)) + innerₕ(D₋ₓ(u), v))
+            lines = (Bramble._KronSweep, SparseMatrixCSC, Bramble._KronTridiag, Bramble._KronTridiag)
+            for (f, L) in zip(forms, lines)
+                a = form(Wₕ, Wₕ, f)
+                K = kronecker_operator(a)
+                n = count(t -> t.line isa Bramble._KronTridiag, K.terms)
+                @test n == (L <: Bramble._KronTridiag ? 2 : 1)
+                @test count(T -> T <: L, kinds(K)) == n
+                x = rand(MersenneTwister(KRON_SEED + 13), ndofs(Wₕ))
+                y = mul!(fill(NaN, ndofs(Wₕ)), K, x)
+                @test isapprox(y, assemble(a) * x; rtol = 1e-12, atol = 1e-12)
+            end
+        end
+    end
+
+    # 33 terms, one per distinct `Ref` (`simplify_ast` keeps them apart), past the 32 entries
+    # inference splats: the build gathers every term, and terms with the same factor on an
+    # axis share one object there.
+    @testset "Kronecker: 33 Ref-scaled terms" begin
+        Wₕ = gridspace(_graded_mesh((9, 7)))
+        refs = [Ref(0.5 + k / 40) for k in 1:33]
+        ops = (u -> u, D₋ₓ, D₋ᵧ)
+        a = form(Wₕ, Wₕ, (u, v) -> sum(refs[k] * innerₕ(ops[mod1(k, 3)](u), v) for k in 1:33))
+        K = kronecker_operator(a)
+        @test length(K.terms) == 33
+        @test all(d -> length(unique(objectid, [t.factors[d] for t in K.terms])) == 2, 1:2)
+        A = assemble(a)
+        @test maximum(abs, SparseMatrixCSC(K) - A) <= 1e-13 * maximum(abs, A)
+        x = rand(MersenneTwister(KRON_SEED + 12), ndofs(Wₕ))
+        @test isapprox(K * x, A * x; rtol = 1e-12, atol = 1e-12)
+    end
+
     # A grid-function coefficient is read once, at construction, and `kronecker_operator`
     # warns so; a scalar or `Ref` coefficient stays live and warns nothing.
     @testset "Kronecker: coefficient snapshot" begin
@@ -468,6 +527,60 @@ _kron_invokes(ci) = [string(s.args[1]) for s in ci.code if s isa Expr && s.head 
         Kc = @test_logs min_level = Base.CoreLogging.Warn kronecker_operator(ac)
         c[] = 7.0
         @test isapprox(Kc * x, assemble(ac) * x; rtol = 1e-12)
+    end
+
+    # #1529: the build gives every term's scales one type, since Enzyme's reverse cannot
+    # loop over leaves holding a `Float64` where another holds a `Ref` or an `Int`. A
+    # number beside a `Ref` becomes a `Ref{Float64}` and the user's `Ref` stays live; mixed
+    # number types become plain `Float64`s; scales of one type are kept as written.
+    @testset "Kronecker: uniform scale types" begin
+        Wₕ = gridspace(_graded_mesh((9, 7)))
+        x = rand(MersenneTwister(KRON_SEED + 13), ndofs(Wₕ))
+        scale_types(K) = unique([typeof(t.scales) for t in K.terms])
+        c = Ref(1.5)
+        a = form(Wₕ, Wₕ, (u, v) -> c * innerₕ(u, v) + 0.5 * innerₕ(D₋ₓ(u), v) + 2 * innerₕ(D₋ᵧ(u), v))
+        K = kronecker_operator(a)
+        @test length(K.terms) == 3
+        @test scale_types(K) == [Tuple{Base.RefValue{Float64}}]
+        @test count(t -> t.scales[1] === c, K.terms) == 1
+        @test isapprox(K * x, assemble(a) * x; rtol = 1e-12)
+        c[] = 2c[]
+        @test isapprox(K * x, assemble(a) * x; rtol = 1e-12)
+
+        p = (1.5,)
+        an = form(Wₕ, Wₕ, (u, v) -> p[1] * innerₕ(D₋ₓ(u), v) + 2 * innerₕ(D₋ᵧ(u), v))
+        Kn = kronecker_operator(an)
+        @test scale_types(Kn) == [Tuple{Float64}]
+        @test isapprox(Kn * x, assemble(an) * x; rtol = 1e-12)
+
+        af = form(Wₕ, Wₕ, (u, v) -> 0.5 * innerₕ(D₋ₓ(u), v) + 1.5 * innerₕ(D₋ᵧ(u), v))
+        @test scale_types(kronecker_operator(af)) == [Tuple{Float64}]
+        ai = form(Wₕ, Wₕ, (u, v) -> 3 * innerₕ(D₋ₓ(u), v) + 2 * innerₕ(D₋ᵧ(u), v))
+        @test scale_types(kronecker_operator(ai)) == [Tuple{Int}]
+
+        # The promotion sees ForwardDiff's rules, loaded after Bramble: a `Dual` scale
+        # promotes to a concrete `Dual`, never `Real`, and `mul!` stays 0 B.
+        d = ForwardDiff.Dual{:kron}(0.8, 1.0)
+        Dd = typeof(d)
+        ad = form(Wₕ, Wₕ, (u, v) -> Ref(d) * innerₕ(u, v) + 2.5 * innerₕ(D₋ₓ(u), v))
+        Kd = kronecker_operator(ad)
+        @test scale_types(Kd) == [Tuple{Base.RefValue{Dd}}]
+        xd, yd = Dd.(x), zeros(Dd, ndofs(Wₕ))
+        mul!(yd, Kd, xd)
+        @test _kron_alloc_no_scratch(yd, Kd, xd) == 0
+        @test ForwardDiff.partials.(yd, 1) ≈ ForwardDiff.partials.(assemble(ad) * xd, 1)
+        add = form(Wₕ, Wₕ, (u, v) -> d * innerₕ(u, v) + 2 * innerₕ(D₋ₓ(u), v))
+        @test scale_types(kronecker_operator(add)) == [Tuple{Dd}]
+
+        # `V` takes in the mesh's element type, so it loses nothing the build kept: an
+        # `Int` beside a `Ref{Float32}` is not rounded to Float32, and a negative `Int`
+        # beside a `UInt` is not converted to an unsigned type.
+        a32 = form(Wₕ, Wₕ, (u, v) -> Ref(1.5f0) * innerₕ(u, v) + 16777217 * innerₕ(D₋ₓ(u), v))
+        @test isapprox(kronecker_operator(a32) * x, assemble(a32) * x; rtol = 1e-14)
+        au = form(Wₕ, Wₕ, (u, v) -> UInt(2) * innerₕ(u, v) + (-3) * innerₕ(D₋ₓ(u), v))
+        Ku = kronecker_operator(au)
+        @test scale_types(Ku) == [Tuple{Float64}]
+        @test isapprox(Ku * x, assemble(au) * x; rtol = 1e-12)
     end
 
     # Ruling (S2.5): for a pure `inner_Γ` form, `assemble(a)` stores explicit zeros on the

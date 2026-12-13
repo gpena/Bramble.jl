@@ -94,6 +94,11 @@ const ENZYME_EXT_IGNORE = (
     :_kron_diag,
     :_kron_term,
     :_kron_fused!,
+    # `_kron_check_terms`, `_ghost_kron_axis_space` (BrambleEnzymeExt): the Kronecker
+    # constructor's factor check, which a rule marks inactive, and the padded 1D space of a
+    # ghost axis, which a reverse rule replaces (#1524). Not public.
+    :_kron_check_terms,
+    :_ghost_kron_axis_space,
     # `_run_bands!`, `_spawn_bands!`, `_threaded_bands_ref!`, `_static_bands!`,
     # `_static_for!`, `_static_scatter_for!`, `_static_band_colour!`, `_static_colour!`,
     # `_static_cut_band_colour!`, `_in_threaded_region`, `_mf_run_bands!`: the band,

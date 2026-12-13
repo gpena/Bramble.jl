@@ -67,6 +67,12 @@ refactors that keep behaviour do not.
   longer changes under the pass (#1336, #1317). Not checked under `CpuThreaded`.
 - Enzyme's reverse mode differentiates `SparseMatrixCSC(K)` of a `kronecker_operator`, scalar
   or block, instead of throwing an `IllegalTypeAnalysisException` (#1509).
+- Enzyme's reverse mode differentiates `kronecker_operator` built inside the differentiated
+  function, on plain and ghost forms, with the form's coefficients as the parameters. It used
+  to throw an `IllegalTypeAnalysisException` on a plain form and abort the process on a
+  ghost one or a mixed derivative (#1524).
+- Enzyme reverse differentiates `kronecker_operator` for forms mixing `Ref` and number
+  coefficients and for forms of more than 32 `Ref`-scaled terms (#1529).
 - `export_vtk(filename, Wₕ, "u" => uₕ)` with a space in place of the mesh writes the snapshot
   instead of failing with a `FieldError` (#1472).
 - `pde_solve` takes a complex load of the other precision on a real symmetric matrix, and a
