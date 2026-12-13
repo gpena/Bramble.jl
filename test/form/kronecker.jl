@@ -186,9 +186,9 @@ _kron_invokes(ci) = [string(s.args[1]) for s in ci.code if s isa Expr && s.head 
 
     # Fused mul! with an axis-1 factor that is not tridiagonal.
     @testset "fused mul!: non-tridiagonal axis 1" begin
-        # `kronecker_operator` always stores the axis-1 difference factor in tridiagonal
-        # form (`_KronTridiag`); a factor with any other sparsity keeps its CSC matrix and
-        # takes the row-gather path. Force that path on the same factors and compare.
+        # `kronecker_operator` stores the axis-1 difference factor in tridiagonal form
+        # (`_KronTridiag`). A hand-built CSC line takes the row-gather path on the line
+        # itself: put one in place of each sweep, on the same factors, and compare.
         Random.seed!(KRON_SEED + 4)
         Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (13, 9), (false, false))
         Wₕ = gridspace(Ωₕ)
@@ -447,6 +447,65 @@ _kron_invokes(ci) = [string(s.args[1]) for s in ci.code if s isa Expr && s.head 
 
         Ki = kronecker_operator(form(Wₕ, Wₕ, (u, v) -> innerₕ(restrict_to(:interior, u), v)))
         @test all(F -> F isa Diagonal{Float64, Vector{Float64}}, only(Ki.terms).factors)
+    end
+
+    # A non-symmetric axis-1 factor gets a `_KronTridiag` line with empty bands, and the
+    # kernel gathers the factor's rows, so the line's type never depends on its values.
+    @testset "Kronecker: non-symmetric axis-1 line" begin
+        for P in (Bramble.CpuSerial(), Bramble.CpuThreaded(), Bramble.CpuPolyester())
+            Wₕ = gridspace(_graded_mesh((9, 7); backend = backend(; policy = P)))
+            a = form(Wₕ, Wₕ, (u, v) -> innerₕ(D₋ₓ(u), v))
+            K = kronecker_operator(a)
+            t = only(K.terms)
+            @test !issymmetric(t.factors[1])
+            @test t.line isa Bramble._KronTridiag
+            @test isempty(t.line.dg) && isempty(t.line.sub)
+            x = rand(MersenneTwister(KRON_SEED + 11), ndofs(Wₕ))
+            y = mul!(fill(NaN, ndofs(Wₕ)), K, x)
+            @test isapprox(y, assemble(a) * x; rtol = 1e-12, atol = 1e-12)
+        end
+    end
+
+    # The host `mul!` reads an operator's only `_KronTridiag` line once per product
+    # (`_kron_line_kinds`): with bands it runs as `_KronSweep`, empty as the axis-1 rows. With
+    # two or more such lines each stays a `_KronTridiag`, which checks its bands per grid line.
+    @testset "Kronecker: line kind per product" begin
+        kinds(K) = map(t -> typeof(t.line), Bramble._kron_line_kinds(identity, K.terms))
+        for P in (Bramble.CpuSerial(), Bramble.CpuThreaded(), Bramble.CpuPolyester())
+            Wₕ = gridspace(_graded_mesh((9, 7); backend = backend(; policy = P)))
+            forms = ((u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)),
+                (u, v) -> innerₕ(D₋ₓ(u), v),
+                (u, v) -> innerₕ(D₋ₓ(u), v) + innerₕ(D₋ₓ(u), D₋ᵧ(v)),
+                (u, v) -> inner₊(D₋ₓ(u), D₋ₓ(v)) + innerₕ(D₋ₓ(u), v))
+            lines = (Bramble._KronSweep, SparseMatrixCSC, Bramble._KronTridiag, Bramble._KronTridiag)
+            for (f, L) in zip(forms, lines)
+                a = form(Wₕ, Wₕ, f)
+                K = kronecker_operator(a)
+                n = count(t -> t.line isa Bramble._KronTridiag, K.terms)
+                @test n == (L <: Bramble._KronTridiag ? 2 : 1)
+                @test count(T -> T <: L, kinds(K)) == n
+                x = rand(MersenneTwister(KRON_SEED + 13), ndofs(Wₕ))
+                y = mul!(fill(NaN, ndofs(Wₕ)), K, x)
+                @test isapprox(y, assemble(a) * x; rtol = 1e-12, atol = 1e-12)
+            end
+        end
+    end
+
+    # 33 terms, one per distinct `Ref` (`simplify_ast` keeps them apart), past the 32 entries
+    # inference splats: the build gathers every term, and terms with the same factor on an
+    # axis share one object there.
+    @testset "Kronecker: 33 Ref-scaled terms" begin
+        Wₕ = gridspace(_graded_mesh((9, 7)))
+        refs = [Ref(0.5 + k / 40) for k in 1:33]
+        ops = (u -> u, D₋ₓ, D₋ᵧ)
+        a = form(Wₕ, Wₕ, (u, v) -> sum(refs[k] * innerₕ(ops[mod1(k, 3)](u), v) for k in 1:33))
+        K = kronecker_operator(a)
+        @test length(K.terms) == 33
+        @test all(d -> length(unique(objectid, [t.factors[d] for t in K.terms])) == 2, 1:2)
+        A = assemble(a)
+        @test maximum(abs, SparseMatrixCSC(K) - A) <= 1e-13 * maximum(abs, A)
+        x = rand(MersenneTwister(KRON_SEED + 12), ndofs(Wₕ))
+        @test isapprox(K * x, A * x; rtol = 1e-12, atol = 1e-12)
     end
 
     # A grid-function coefficient is read once, at construction, and `kronecker_operator`

@@ -237,12 +237,15 @@ _kron_rows(F::AbstractMatrix, sym::Bool) = _kron_rows(sparse(F), sym)
 The one way to build a host [`KroneckerTerm`](@ref): `scales` times the Kronecker product
 of `factors` (axis 1 first). Each factor is checked for exact symmetry once; a non-diagonal
 factor that is not symmetric gets its rows stored as the CSC of its transpose, so the host
-kernel gathers row `i` without assuming symmetry, and a symmetric tridiagonal axis-1 factor
-becomes a `_KronTridiag`. Any number of factors may be non-diagonal.
+kernel gathers row `i` without assuming symmetry. A non-diagonal axis-1 factor always gets a
+`_KronTridiag` line: its bands when the factor is symmetric and tridiagonal, empty bands
+(the row gather) otherwise. Any number of factors may be non-diagonal.
 """
 function _kron_term(scales::Tuple, factors::NTuple{D, AbstractMatrix}) where {D}
-    for d in 1:D
-        size(factors[d], 1) == size(factors[d], 2) || _throw_kron_nonsquare(d, size(factors[d]))
+    # A `map`, each factor at a literal index: a loop reading `factors[d]` at a runtime `d`
+    # aborts Enzyme's reverse when every factor is a CSC (a mixed derivative, #1524).
+    map(factors, ntuple(identity, Val(D))) do F, d
+        size(F, 1) == size(F, 2) || _throw_kron_nonsquare(d, size(F))
     end
     sym = map(F -> F isa Diagonal || issymmetric(F), factors)
     rows = map(_kron_rows, factors, sym)
@@ -341,7 +344,7 @@ struct KroneckerLinearOperator{T, D, TermsT <: Tuple, P <: ExecutionPolicy, M} <
             terms, dims, n, policy, mesh, version
     ) where {T, D, TermsT <: Tuple, P <: ExecutionPolicy, M}
         n == prod(dims) || _throw_kron_size(n, dims)
-        foreach(t -> _kron_check_factors(t.factors, dims), terms)
+        _kron_check_terms(terms, dims)
         return new{T, D, TermsT, P, M}(terms, dims, n, policy, mesh, version)
     end
 end
@@ -400,6 +403,16 @@ end
 @noinline function _throw_kron_factor_size(d::Int, sz, m)
     throw(DimensionMismatch("KroneckerLinearOperator: a term's axis-$d factor is " *
                             "$(sz[1]) × $(sz[2]), but the grid has $m points along axis $d."))
+end
+
+# Every factor of every term matches the grid. Out of line and only throwing, so
+# BrambleEnzymeExt can mark it inactive: Enzyme's reverse fails its type analysis on the
+# loop over a tuple of terms of different types (#1524).
+@noinline function _kron_check_terms(terms::Tuple, dims::Tuple)
+    for t in terms
+        _kron_check_factors(t.factors, dims)
+    end
+    return nothing
 end
 
 # Every factor `d` of one term is `dims[d] × dims[d]`.
@@ -479,27 +492,31 @@ end
 
 # One projected factor as `kronecker_operator` stores it: a diagonal one as a `Diagonal`,
 # the axis's own mass factor `H` itself when it equals it (so a mass axis keeps the lazy
-# weights it always had), and any other factor as it is.
-function _kron_factor(F::SparseMatrixCSC, H::Diagonal)
+# weights it always had), and any other factor as it is. `seen` is the axis's cache, a
+# vector of sparse factors and one of diagonals (`_kron_cache`): each branch looks up the
+# factor it makes, so every lookup is on one concrete type, which Enzyme's reverse needs.
+function _kron_factor(seen::Tuple, F::SparseMatrixCSC, H::Diagonal)
     h = zeros(eltype(F), size(F, 1))
     rows, vals = rowvals(F), nonzeros(F)
     for j in axes(F, 2), k in nzrange(F, j)
 
-        rows[k] == j || return F
+        rows[k] == j || return _kron_cached!(seen[1], F)
         h[j] = vals[k]
     end
-    return isequal(h, _kron_diag(H)) ? H : Diagonal(h)
+    return isequal(h, _kron_diag(H)) ? H : Diagonal(_kron_cached!(seen[2], h))
 end
 
-# The first factor in `seen` equal to `F`, or `F` itself, pushed: terms that project to the
-# same 1D matrix on an axis share one object.
-function _kron_cached!(seen::Vector{Any}, F)
+# The first entry of `seen` equal to `F`, or `F` itself, pushed: terms that project to the
+# same 1D matrix on an axis share one object. A factor of another element type than the
+# cache's (a `Dual` one from a grid-function coefficient under ForwardDiff) is not shared.
+function _kron_cached!(seen::Vector{M}, F::M) where {M}
     for G in seen
-        typeof(G) === typeof(F) && G == F && return G
+        G == F && return G
     end
     push!(seen, F)
     return F
 end
+_kron_cached!(::Vector, F) = F
 
 @noinline function _warn_kron_coefficient()
     @warn "kronecker_operator: a grid-function coefficient was read once, now, into the " *
@@ -607,7 +624,8 @@ end
 
 # What every operator of one `kronecker_operator` call shares: the mesh and its version
 # (recorded in each operator, `_kron_check_fresh`), the host mesh the factors are built on,
-# each axis's mass factor, and each axis's factors built so far (`_kron_cached!`).
+# each axis's mass factor, and each axis's factors built so far (`_kron_cached!`): a
+# vector of sparse factors and one of diagonals, both of the mass factor's element type.
 # Factors are always built on the host -- a device-backed mesh's per-axis spaces would
 # otherwise be scalar-indexed by `weights`/`assemble` -- and only then moved to the storage
 # the backend chooses (`_kron_to_storage`). On a host mesh `_host_mirror_mesh` returns the
@@ -616,7 +634,8 @@ function _kron_cache(Ω::AbstractMeshType{D}) where {D}
     Ωₕ = _host_mirror_mesh(Ω)
     version = _mesh_version(_walk_mesh(Ω))
     mass = ntuple(d -> Diagonal(weights(_kron_axis_space(Ωₕ, d), Innerh())), Val(D))
-    seen = ntuple(_ -> Any[], Val(D))
+    T = eltype(mass[1])
+    seen = ntuple(_ -> (SparseMatrixCSC{T, Int}[], Vector{T}[]), Val(D))
     return (; Ω, version, Ωₕ, mass, seen)
 end
 
@@ -627,27 +646,33 @@ The operator on backend `be` and a grid of `dims` points summing `leaves`, `(sca
 pairs from `_kron_leaves`, each term projected on `cache.Ωₕ`, and whether a term read a
 grid-function coefficient (the caller warns once). Throws naming `block` (see
 `_throw_not_separable_term`) when a term does not project.
+
+The terms gather in a `Vector{Any}`, made a tuple once after the loop. Splatting a tuple
+that grows inside the loop gives `terms` a `Union` type, which Enzyme's reverse cannot
+analyse (#1524). Nested pairs, `(((), t1), t2)`, compile one flattening method per term:
+70 terms took 14.5 s on the first call, against 1.7 s with the vector.
 """
 function _kron_build(cache, be, dims::NTuple{D, Int}, leaves, block::String) where {D}
     loc = locality(be)
     (; Ωₕ, mass, seen) = cache
     T = eltype(mass[1])
     reads_coef = false
-    terms = ()
+    acc = Any[]
     for (scales, term) in leaves
         P = _kron_project(term, Ωₕ)
         P === nothing && _throw_not_separable_term(term, Ωₕ, block)
         reads_coef |= _kron_reads_coef(term)
         for (live, projected) in P
-            factors = ntuple(d -> _kron_cached!(seen[d], _kron_factor(projected[d], mass[d])), Val(D))
+            factors = ntuple(d -> _kron_factor(seen[d], projected[d], mass[d]), Val(D))
             T = promote_type(T, map(eltype, factors)...)
             # A Dual or complex scale widens `T`; a Float64 one on a Float32 mesh does not.
             T = promote_type(T, typeof(_kron_coeff(T, (scales..., live...))))
             t = _kron_term((scales..., live...), factors)
             loc isa DeviceLocality && _kron_check_device(t)
-            terms = (terms..., _kron_to_storage(loc, be, t))
+            push!(acc, _kron_to_storage(loc, be, t))
         end
     end
+    terms = Tuple(acc)
     policy = execution_policy(be)
     K = KroneckerLinearOperator{T, D, typeof(terms), typeof(policy), typeof(cache.Ω)}(
         terms, dims, prod(dims), policy, cache.Ω, cache.version)
