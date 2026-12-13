@@ -86,8 +86,8 @@ Building the operator through a function that takes the `Vector{Any}` and the tu
 that no dynamic call passes the terms by value (the plan's `vctor` prototype), gets past the
 constructor. The same assertion fires one dynamic call later, on `SparseMatrixCSC(K)` in the
 caller (`vctor_ref33_c9.log`). The operator holds its terms inline, so every dynamic call
-taking it has the same argument. A Bramble change would have to keep the operator out of every
-dynamic call, which `SparseMatrixCSC`, `mul!` and user code all make. Not done.
+taking it has the same argument. A Bramble fix would have to keep the operator out of every
+dynamic call, and `SparseMatrixCSC`, `mul!` and user code all make one, so there is none.
 
 ## Reduction
 
