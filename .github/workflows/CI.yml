@@ -1,15 +1,26 @@
 name: CI
 
 # The fast gate: only the Julia version matrix that actually tests Bramble's code, on macOS
-# only, and only the `unit` and `convergence` test groups. Formatting, quality (Aqua & JET), the docs
-# build/deploy, coverage upload, Linux itself, and the test blocks too expensive to pay for
-# per push all moved to nightly.yml, once a day — see the comment there for why.
+# only, and only the `unit` and `convergence` test groups, plus the `quality` group (Aqua &
+# JET) and the JETLS check on every PR. Formatting, the docs build/deploy, coverage upload,
+# Linux test legs, and the test blocks too expensive to pay for per push all moved to
+# nightly.yml, once a day — see the comment there for why.
+#
+# A dispatch with `julia` set to a prerelease series (`gh workflow run CI.yml --ref <branch>
+# -f julia=1.14`) runs the test legs on that Julia's newest build, beta or rc; `quality` and
+# `jetls` stay on 1.13. The test legs restore no cache, since the one below is the 1.13
+# entry. As with the same input on Weekly.yml and nightly.yml, the point is to try a new
+# Julia early; a PR run always uses 1.13.
 
 permissions:
   contents: read
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      julia:
+        description: "Julia for the test legs: 1.13, or a prerelease series such as 1.14 (see the header)"
+        default: "1.13"
 
 # No `push` or `tags:` trigger, deliberately. `main` moves only by merging a PR, and branch
 # protection requires the branch to be up to date first, so the PR's merge-result run has
@@ -19,7 +30,7 @@ on:
 # green before it exists.
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.julia || '1.13' }}
   cancel-in-progress: true
 
 env:
@@ -95,8 +106,9 @@ jobs:
         # Spelled `1.13`, not `1` and not `~1.13.0-0`: `1` would roll onto 1.14 the day
         # it is released and gate pushes on a Julia nobody here has run yet, and the
         # range would pick up a `1.13.1-rc1` prerelease as soon as one is published.
-        # `1.13` tracks released 1.13.x and nothing else.
-        version: ["1.13"]
+        # `1.13` tracks released 1.13.x and nothing else. Only a dispatch's `julia` input
+        # changes it.
+        version: ["${{ inputs.julia || '1.13' }}"]
         os: [macOS-latest]
         # The unit group split into four parallel jobs, each running one shard of it (see
         # BRAMBLE_TEST_SHARD in test/TestUtils.jl), so the gate takes about the longest
@@ -128,6 +140,9 @@ jobs:
       - uses: julia-actions/setup-julia@v3
         with:
           version: ${{ matrix.version }}
+          # A prerelease series (1.14 today) has only betas and rcs, which setup-julia skips
+          # unless told; 1.13 must not pick up a 1.13.x rc.
+          include-all-prereleases: ${{ matrix.version != '1.13' }}
       # Shares one cache with nightly.yml's `slow` job: the same `cache-name`, and
       # `include-matrix: false` so the two matrices do not split the key (the runner OS is
       # still in it). CI.yml never runs on `main`, so on its own every PR started cold (about
@@ -150,6 +165,7 @@ jobs:
           mkdir -p "$HOME/.julia"
           echo "path=$HOME/.julia" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v6
+        if: ${{ matrix.version == '1.13' }}
         with:
           path: |
             ${{ steps.depot.outputs.path }}/artifacts
@@ -252,13 +268,128 @@ jobs:
           BRAMBLE_TEST_MAXRSS_FRACTION: 0.7
           JULIA_PKG_PRECOMPILE_AUTO: "0"
 
+  # The `quality` group (Aqua, JET, explicit imports, invalidations) on every PR, with no
+  # changed-files filter: a dependency release can break it on a PR that touches no code. As
+  # nightly.yml's `quality` job, whose cache it restores; keep the Julia version, `--optimize`
+  # level and Enzyme step in step with it.
+  quality:
+    name: Quality (Aqua & JET)
+    runs-on: ubuntu-latest
+    # 60, not nightly.yml's 45: nightly's entry can be missing or stale, and a cold run can
+    # spend its first 30 minutes precompiling under coverage (JET alone takes five).
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: "1.13"
+      # Restore-only, as in `test`: a saved PR entry would be about 1.5 GB that no other PR can
+      # restore. The key and paths are what julia-actions/cache v3 builds for nightly.yml's
+      # quality job (its cache-name, matrix version 1.13, objcache on, which adds `cache`);
+      # the cache version hashes the expanded paths, so they must match it exactly.
+      - id: depot
+        run: |
+          mkdir -p "$HOME/.julia"
+          echo "path=$HOME/.julia" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ${{ steps.depot.outputs.path }}/artifacts
+            ${{ steps.depot.outputs.path }}/packages
+            ${{ steps.depot.outputs.path }}/registries
+            ${{ steps.depot.outputs.path }}/compiled
+            ${{ steps.depot.outputs.path }}/scratchspaces
+            ${{ steps.depot.outputs.path }}/logs
+            ${{ steps.depot.outputs.path }}/cache
+            !${{ steps.depot.outputs.path }}/artifacts/*.pid
+            !${{ steps.depot.outputs.path }}/artifacts/*.pidfile
+            !${{ steps.depot.outputs.path }}/compiled/v*.*/*.pid
+            !${{ steps.depot.outputs.path }}/compiled/v*.*/*.pidfile
+            !${{ steps.depot.outputs.path }}/compiled/v*.*/*/*.pid
+            !${{ steps.depot.outputs.path }}/compiled/v*.*/*/*.pidfile
+            !${{ steps.depot.outputs.path }}/packages/*/*.pid
+            !${{ steps.depot.outputs.path }}/packages/*/*.pidfile
+            !${{ steps.depot.outputs.path }}/registries/*/.pid
+            !${{ steps.depot.outputs.path }}/registries/*/.pidfile
+            !${{ steps.depot.outputs.path }}/logs/*.pid
+            !${{ steps.depot.outputs.path }}/logs/*.pidfile
+            !${{ steps.depot.outputs.path }}/cache/v*.*/*/lock.mdb
+          key: julia-cache;workflow=Nightly;job=quality;os=${{ runner.os }};version=1.13;
+          restore-keys: julia-cache;workflow=Nightly;job=quality;os=${{ runner.os }};version=1.13;
+      - uses: julia-actions/julia-buildpkg@v1
+      # Enzyme is not in test/Project.toml; see nightly.yml's `quality` job.
+      - name: Add Enzyme
+        run: julia --project=test -e 'using Pkg, TOML; Pkg.add("Enzyme"); Pkg.compat("Enzyme", TOML.parsefile("Project.toml")["compat"]["Enzyme"])'
+      - uses: julia-actions/julia-runtest@v1
+        with:
+          optimize: "1"
+        env:
+          BRAMBLE_TEST_GROUP: quality
+
+  # JETLS on every PR, as nightly.yml's `jetls` job. The steps are those of
+  # aviatesk/JETLS.jl's check action, written out because its julia-actions/cache step would
+  # save a 0.8 GB entry per PR; this restores nightly's instead. Bump `rev` with the tag and
+  # `version` in nightly.yml.
+  jetls:
+    name: JETLS check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20  # a cold-cache run took 9 min on 2026-12-01
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: "1.13"
+      # As in `quality`, for the entry nightly.yml's `jetls` job saves (the action's default
+      # cache-name, no matrix).
+      - id: depot
+        run: |
+          mkdir -p "$HOME/.julia"
+          echo "path=$HOME/.julia" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ${{ steps.depot.outputs.path }}/artifacts
+            ${{ steps.depot.outputs.path }}/packages
+            ${{ steps.depot.outputs.path }}/registries
+            ${{ steps.depot.outputs.path }}/compiled
+            ${{ steps.depot.outputs.path }}/scratchspaces
+            ${{ steps.depot.outputs.path }}/logs
+            ${{ steps.depot.outputs.path }}/cache
+            !${{ steps.depot.outputs.path }}/artifacts/*.pid
+            !${{ steps.depot.outputs.path }}/artifacts/*.pidfile
+            !${{ steps.depot.outputs.path }}/compiled/v*.*/*.pid
+            !${{ steps.depot.outputs.path }}/compiled/v*.*/*.pidfile
+            !${{ steps.depot.outputs.path }}/compiled/v*.*/*/*.pid
+            !${{ steps.depot.outputs.path }}/compiled/v*.*/*/*.pidfile
+            !${{ steps.depot.outputs.path }}/packages/*/*.pid
+            !${{ steps.depot.outputs.path }}/packages/*/*.pidfile
+            !${{ steps.depot.outputs.path }}/registries/*/.pid
+            !${{ steps.depot.outputs.path }}/registries/*/.pidfile
+            !${{ steps.depot.outputs.path }}/logs/*.pid
+            !${{ steps.depot.outputs.path }}/logs/*.pidfile
+            !${{ steps.depot.outputs.path }}/cache/v*.*/*/lock.mdb
+          key: julia-cache;workflow=Nightly;job=jetls;os=${{ runner.os }};
+          restore-keys: julia-cache;workflow=Nightly;job=jetls;os=${{ runner.os }};
+      - name: Install jetls
+        run: |
+          julia --startup-file=no -e '
+            using Pkg
+            Pkg.Apps.add(; url="https://github.com/aviatesk/JETLS.jl", rev="2026-11-23")'
+          echo "$HOME/.julia/bin" >> "$GITHUB_PATH"
+      - name: Run jetls check
+        run: jetls check --quiet --progress=none src/Bramble.jl
+
   # The check branch protection requires, for the reason release-gate.yml's `result` job
   # gives: `test` is a matrix job skipped by its `if:` when no code changed, and a skipped
   # matrix job reports under its unexpanded name.
   result:
     name: CI result
     if: always()
-    needs: [changes, test]
+    needs: [changes, test, quality, jetls]
     runs-on: ubuntu-latest
     steps:
       - run: |

@@ -362,11 +362,11 @@ jobs:
       matrix:
         # Julia 1.13 only; CI no longer runs 1.12.
         #
-        # This is the *only* place the quality group runs in CI. Weekly.yml used to re-derive
-        # it as part of `full`, on a 2x2 matrix, to learn nothing this daily job had not
-        # already reported; `full` stopped implying `quality` (test/runtests.jl) rather than
-        # this job's cadence being reduced, because a quality regression found six days late
-        # is a quality regression found six days late.
+        # Besides CI.yml's `quality` job on every PR, this is the only place the quality group
+        # runs in CI. Weekly.yml used to re-derive it as part of `full`, on a 2x2 matrix, to
+        # learn nothing this daily job had not already reported; `full` stopped implying
+        # `quality` (test/runtests.jl) rather than this job's cadence being reduced, because a
+        # quality regression found six days late is a quality regression found six days late.
         version: ["1.13"]
     steps:
       - uses: actions/checkout@v7
@@ -375,8 +375,9 @@ jobs:
         with:
           version: ${{ matrix.version }}
 
-      # release-gate.yml's quality job restores this entry, so the `with:` inputs here and
-      # there must stay equal. The cache-name is the action's own default, written out.
+      # CI.yml's quality job restores this entry with a hand-built key and path list, so the
+      # `with:` inputs here and that list must stay equal. The cache-name is the action's own
+      # default, written out.
       - uses: julia-actions/cache@v3
         id: cache
         with:
@@ -423,8 +424,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Bump the action's tag and `version` together to update JETLS, here and in
-      # release-gate.yml.
+      # Bump the action's tag and `version` together to update JETLS, here and in CI.yml's
+      # `jetls` job (its `rev`), whose cache key and paths follow this job's.
       - uses: aviatesk/JETLS.jl/.github/actions/check@2026-11-23
         with:
           files: src/Bramble.jl

@@ -173,9 +173,11 @@ const ENZYME_EXT_IGNORE = (
     :_mf_data,
     # `_ActionTarget`, `_ReplayTarget`, `ActionSink`, `_replay_point!`,
     # `_scatter_linear_point!`, `_write_components!`, `_mask_bit`, `SeparableWeights`,
-    # `_BandArg`: the assembly and replay
+    # `_BandArg`, `MarkedIndicesUnion`: the assembly and replay
     # targets, sinks and per-point steps, the mask word reader and the separable weights
-    # the `@batch` bodies take in their signatures. Not public.
+    # the `@batch` bodies take in their signatures. `_mask_hand` passes a union mask's word
+    # vectors across `@batch`, as BramblePolyesterExt does; the main list already declares
+    # `MarkedIndicesUnion` for that extension. Not public.
     :_ActionTarget,
     :_ReplayTarget,
     :ActionSink,
@@ -185,8 +187,6 @@ const ENZYME_EXT_IGNORE = (
     :_mask_bit,
     :SeparableWeights,
     :_BandArg,
-    # `MarkedIndicesUnion` (BrambleEnzymePolyesterExt): the mask type whose word vectors a
-    # `@batch` body is handed (`_mask_hand`). Not public.
     :MarkedIndicesUnion,
     # `_AssemblyCache`, `_BilinearPoint`, `_LinearPoint`, `_FillBlock`, `BilinearForm`,
     # `GhostMatrixFreeOperator`, `AbstractMeshType` (BrambleEnzymeExt): the assembly types
@@ -200,15 +200,18 @@ const ENZYME_EXT_IGNORE = (
     :GhostMatrixFreeOperator,
     :AbstractMeshType,
     # `_assemble_relation`, `_dense_block_solve`, `_nonsingular`, `_copy_markers`,
-    # `_refresh!`, `_composite_structure` (BrambleEnzymeExt): the ghost relation's assembly,
-    # its block solve and the flag of that solve, which the relation rules replace, and
-    # three helpers they mark inactive. Not public.
+    # `_refresh!`, `_composite_structure`, `_relation_ghosts!`, `_check_composite_ghosts`
+    # (BrambleEnzymeExt): the ghost relation's assembly, its block solve and the flag of that
+    # solve, which the relation rules replace, and five helpers they mark inactive. Not
+    # public.
     :_assemble_relation,
     :_dense_block_solve,
     :_nonsingular,
     :_copy_markers,
     :_refresh!,
     :_composite_structure,
+    :_relation_ghosts!,
+    :_check_composite_ghosts,
     # `_pde_solve_adjoint` and `_check_square_for_adjoint` are the adjoint solve and its
     # squareness check that both AD extensions' `pde_solve` rules share.
     # `_fdm_adjoint_symmetric` is the stub the Kronecker extension fills and the rule for
