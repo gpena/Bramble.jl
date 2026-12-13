@@ -81,6 +81,8 @@ policy. Each Enzyme cell holds both modes, reverse then forward, unless it says 
 | kronecker | `kronecker_apply_sparse`: `SparseMatrixCSC` of a `KroneckerLinearOperator`, each term's scale a parameter | works | works | works | works |
 | kronecker | `kronecker_block_sparse`: `SparseMatrixCSC` of a `KroneckerBlockOperator`, each term's scale a parameter | works | works | works | works |
 | kronecker | `kronecker_ghost_closures`: the 1D closures of a ghost space, the Robin coefficient a parameter | works | works | works | works |
+| kronecker | `kronecker_operator_sparse`: `SparseMatrixCSC(kronecker_operator(a))` with the form `a` built inside the function, three scalar coefficients a parameter each | works | works (185 s, 3.3 GB) | not run | works (129 s, 3.3 GB) |
+| kronecker | `kronecker_operator_ghost`: the same for a form on a constrained ghost space, two coefficients a parameter | works | works (230 s, 3.7 GB) | not run | works (235 s, 4.2 GB) |
 | fdm_solve | `fdm_solve(a, F; dirichlet = :boundary)` on a constant form built inside the function, `F` active, 2D | works | works | works | works |
 | fdm_solve | the same with a coefficient of the form active | throws `ArgumentError` | throws `ArgumentError` in both modes (D4) | throws `ArgumentError` in both modes | throws `ArgumentError` in both modes |
 | gmg_solve | `gmg_solve(build, Ωₕ, b)`, `b` active, 2D | works | works | works | works |

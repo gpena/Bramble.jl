@@ -2,7 +2,7 @@ module SpaceAdCoverageTests
 
 using Test
 using Bramble
-using Bramble: D₋ₓ, D₋ᵧ, D₋₂, Mₓ, Mᵧ, M₂, εₕ, Δₕ!, CpuPolyester, CpuSerial, CpuThreaded,
+using Bramble: D₊ₓ, D₋ₓ, D₋ᵧ, D₋₂, Mₓ, Mᵧ, M₂, εₕ, Δₕ!, CpuPolyester, CpuSerial, CpuThreaded,
                GhostVector, update_ghosts!, centered_difference!, semidiscretize_rhs,
                ast_sparsity_detector, dirac, polygon, polygon_spaces, sparse_factorize,
                KroneckerTerm, KroneckerLinearOperator, KroneckerBlockOperator, _KronBlock,
@@ -311,7 +311,8 @@ end
 # Enzyme differentiates the triplets that the three sites `push!` or `append!` (#1509). The
 # operator is built once, outside `f`; `f(p)` rebuilds it with each term's scales replaced
 # by a parameter (term `k` takes `p[mod1(k, NP)]`), keeping its factors, `line` and `rows`.
-# It does not go through `_kron_term`, whose `line` is a `Union`, nor `kronecker_operator`.
+# It builds the terms directly, so the scale is the only active field and the cells pin the
+# three sites on their own; `kronecker_operator_sparse` differentiates `kronecker_operator`.
 _kron_scaled(t::KroneckerTerm, c) = KroneckerTerm((c,), t.factors, t.line, t.rows, t.symmetric)
 
 function _kron_rescaled(K::KroneckerLinearOperator{T, D}, p, offset::Int = 0) where {T, D}
@@ -350,8 +351,8 @@ function build_kronecker_block_sparse(policy, kind)
 end
 
 # The closures `_ghost_kron_closures` builds for a ghost space, the Robin coefficient `p[1]`
-# making their values active. It does not use `kronecker_operator(::GhostBilinearForm)`,
-# which aborts Enzyme at ghost_kronecker.jl:136.
+# making their values active. It calls `_ghost_kron_closures` directly, so the cell pins the
+# closures on their own; `kronecker_operator_ghost` differentiates `kronecker_operator`.
 function build_kronecker_ghost_closures(policy, kind)
     W = gridspace(ghost_mesh(policy, (7, 6)); ghosts = (:xmin, :xmax, :ymax))
     function f(p)
@@ -362,6 +363,28 @@ function build_kronecker_ghost_closures(policy, kind)
         return sum(abs2, nonzeros(Es[1])) + sum(abs2, nonzeros(Es[2]))
     end
     return f, [1.3]
+end
+
+# `kronecker_operator` itself, built inside `f` (gpena/Bramble.jl#1524): the `SparseMatrixCSC`
+# of the operator of a form whose coefficients are the parameters.
+function build_kronecker_operator_sparse(policy, kind)
+    W = gridspace(_mesh(policy, kind))
+    function f(p)
+        a = form(W, W,
+            (U, V) -> p[1] * inner₊(∇ₕ(U), ∇ₕ(V)) + p[2] * innerₕ(U, D₋ᵧ(V)) + p[3] * innerₕ(U, V))
+        return sum(abs2, nonzeros(SparseMatrixCSC(kronecker_operator(a))))
+    end
+    return f, _start()
+end
+
+# The same through `kronecker_operator(::GhostBilinearForm)`, on `_ghost_space`.
+function build_kronecker_operator_ghost(policy, kind)
+    C = _ghost_space(policy, kind)
+    function f(p)
+        a = form(C, C, (U, V) -> p[1] * innerₕ(D₊ₓ(U), V) + p[2] * innerₕ(U, V))
+        return sum(abs2, nonzeros(SparseMatrixCSC(kronecker_operator(a))))
+    end
+    return f, [0.8, 0.6]
 end
 
 # A ghost space: the parameters scale the form's coefficients, the relation data are
@@ -959,6 +982,13 @@ const CELLS = (
         kinds = (:nonuniform,)),
     cell(:kronecker_block_sparse, "kronecker", :operators, build_kronecker_block_sparse),
     cell(:kronecker_apply_sparse, "kronecker", :operators, build_kronecker_apply_sparse),
+    # `kronecker_operator` built inside `f` (gpena/Bramble.jl#1524). The ghost cell has a group
+    # of its own: both modes compile in 230 to 235 s and peak at 3.7 to 4.2 GB, one child per
+    # policy at 1 thread (2026-12-13), and half `:a`'s shared child holds a dozen groups.
+    cell(:kronecker_operator_sparse, "kronecker", :operators, build_kronecker_operator_sparse,
+        kinds = (:nonuniform,)),
+    cell(:kronecker_operator_ghost, "kronecker", :kronecker_ghost, build_kronecker_operator_ghost,
+        kinds = (:nonuniform,)),
     # `Δₕ` in the form and the parameters in its coefficients (gpena/Bramble.jl#1152): both
     # modes under all three policies, 115 to 169 s and 2.3 to 3.3 GB per threaded cell
     # (docs/notes/internals/ad_reductions/1152_ghost_matrix.md). `CpuSerial` failed with
@@ -1376,9 +1406,12 @@ end
 # the relation cells, and `levelset` and `factor_matrix` have aborted in LLVM. `polygon`
 # took a `CpuThreaded` batch child past 10 GB of footprint after eight groups (2026-11-17).
 # `ghost_composite` compiled past 10 GB after the other ghost cells in one process.
+# `kronecker_ghost` compiles a ghost reverse at 4.9 to 6.1 GB, too much to share the
+# `:a` half's child with a dozen groups.
 # So do the `slow` groups, which have no measurement.
 const SOLO_GROUPS = (:ghost_fast, :relation_data, :relation_robin, :relation_conormal,
-    :relation_composite, :ghost_composite, :threed, :levelset, :factor_matrix, :polygon)
+    :relation_composite, :ghost_composite, :threed, :levelset, :factor_matrix, :polygon,
+    :kronecker_ghost)
 solo(group) = group in SOLO_GROUPS || any(c -> c.group === group && c.slow, CELLS)
 
 _want(x::Union{Symbol, String}, ::Symbol) = x
@@ -1478,7 +1511,7 @@ if CHILD == ""
             groups = (:dense, :assemble, :three, :boundary, :geometry, :solve, :operators, :ghost_fast,
                 :relation_data, :relation_robin, :relation_conormal,
                 :relation_composite, :ghost_composite, :inputs, :levelset, :polygon, :factor_matrix,
-                :factor_kept, :rank_one, :fdm, :gmg_load, :gmg_coefficient, :chebyshev, :ilu)
+                :kronecker_ghost, :factor_kept, :rank_one, :fdm, :gmg_load, :gmg_coefficient, :chebyshev, :ilu)
             WITH_3D_TESTS && (groups = (groups..., :threed))
             SLOW && (groups = (groups..., unique(c.group for c in CELLS if c.slow)...))
             for pname in keys(POLICIES), half in (:a, :b)
