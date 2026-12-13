@@ -232,7 +232,7 @@ end
     end
     return y
 end
-@noinline function _kron_line_apply!(y, F1, L::_KronTridiag, x, c, off::Int, xoff::Int, m::Int)
+@noinline function _kron_line_apply!(y, F1::_KronCSCLike, L::_KronTridiag, x, c, off::Int, xoff::Int, m::Int)
     isempty(L.dg) && return _kron_line_apply!(y, nothing, F1, x, c, off, xoff, m)
     return _kron_line_apply!(y, F1, _KronSweep(L.dg, L.sub), x, c, off, xoff, m)
 end
