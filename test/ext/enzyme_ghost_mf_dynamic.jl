@@ -5,7 +5,7 @@ module ExtEnzymeGhostMfDynamicTests
 # space and the vector are non-const globals, so Enzyme meets `*` as a dynamic call and
 # tapes it in split mode, where `mul!`'s body failed with an "Illegal calling convention
 # fixup"; BrambleEnzymeExt's reverse rule for that `mul!` (ext/BrambleEnzymeExt/
-# ghost_matrix_free.jl) takes the call now. One cell a policy, each 10 to 18 minutes and up
+# ghost_matrix_free.jl) takes the call now. One cell a policy, each 10 to 19 minutes and up
 # to 4.2 GB alone, so a Weekly `ad-*` shard runs one of them (`GHOST_MF_DYNAMIC_SHARDS`).
 #
 # Enzyme is not in test/Project.toml: load it first, through a temporary environment

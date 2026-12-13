@@ -102,6 +102,7 @@ policy. Each Enzyme cell holds both modes, reverse then forward, unless it says 
 | ghost | `Δₕ!` on a `GhostVector` | works | works | works | works |
 | ghost | `centered_difference!` on a `GhostVector` | works | works | works | works |
 | ghost | the residual `sd(du, u, p, t)` of a ghost `semidiscretize`, time-dependent relation data, `Δₕ` in the form | works | works | works | works |
+| ghost | `op * x` with a ghost `matrix_free_operator` reached by a dynamic call, the form's coefficient a parameter | works | reverse works, forward not run (was "Illegal calling convention fixup", #1525) | reverse works, forward not run | reverse works, forward not run |
 | sparse Jacobian | `AutoSparse` with `ast_sparsity_detector`, 1D diffusion residual | works | works | works | works |
 | polygon | the datum `p₁ x₁ + p₂ x₂²` of `polygon_spaces`, mesh built outside the function | works | works (forward was `MethodError`, #1212) | works | works |
 | polygon | the coefficient and load of a form on the `polygon_spaces`, datum fixed | works | works (forward was `MethodError`, #1212) | works | works |
@@ -140,6 +141,11 @@ More facts about the table:
   there (1.2e-13 or better in both modes, asserted to 1e-5). The polygon `works` cells, reverse,
   match ForwardDiff to 6.6e-16 or better, and `ghost_data` and `ghost_robin` to 1.3e-16 or
   better (`ad_reductions/1171_geometric_inputs.md` and `ad_reductions/1153_constrained.md`).
+- The dynamic ghost matrix-free product (#1525) differentiates in reverse under `CpuSerial`,
+  `CpuThreaded` and `CpuPolyester`, and under `CpuThreadTeams` too, which the matrix has no
+  column for. Forward mode is not run. Measured on Julia 1.13.4, Enzyme 0.13.221, 2 threads.
+  The cause, the rule and the per-policy figures are in
+  `ad_reductions/1525_ghost_mf_reverse.md`.
 - The ghost load, `Δₕ!` and `centered_difference!` cells differentiate in both modes under
   all three policies. Enzyme reverse of the load under the threaded policies was
   gpena/Bramble.jl#1157, `Δₕ!` reverse under `CpuPolyester` was gpena/Bramble.jl#1127, and
