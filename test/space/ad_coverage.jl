@@ -400,6 +400,28 @@ function build_kronecker_operator_ref33(policy, kind)
     return f, [0.1 * k for k in 1:17]
 end
 
+# A `Ref` coefficient inside one side of a term (gpena/Bramble.jl#1530): `U + Ref(p[1]) * D₋ₓ(U)`
+# in the first argument of `innerₕ`, and a `Ref` on the other term.
+function build_kronecker_operator_live(policy, kind)
+    W = gridspace(_mesh(policy, kind))
+    function f(p)
+        a = form(W, W,
+            (U, V) -> innerₕ(U + Ref(p[1]) * D₋ₓ(U), V) + Ref(p[2]) * innerₕ(U, D₋ᵧ(V)))
+        return sum(abs2, nonzeros(SparseMatrixCSC(kronecker_operator(a))))
+    end
+    return f, [0.8, 0.6]
+end
+
+# The same on a constrained ghost space (gpena/Bramble.jl#1530).
+function build_kronecker_operator_ghost_live(policy, kind)
+    C = _ghost_space(policy, kind)
+    function f(p)
+        a = form(C, C, (U, V) -> innerₕ(U + Ref(p[1]) * D₊ₓ(U), V) + Ref(p[2]) * innerₕ(U, V))
+        return sum(abs2, nonzeros(SparseMatrixCSC(kronecker_operator(a))))
+    end
+    return f, [0.8, 0.6]
+end
+
 # The same through `kronecker_operator(::GhostBilinearForm)`, on `_ghost_space`.
 function build_kronecker_operator_ghost(policy, kind)
     C = _ghost_space(policy, kind)
@@ -1024,6 +1046,13 @@ const CELLS = (
         kinds = (:nonuniform,)),
     cell(:kronecker_operator_ref33, "kronecker", :kronecker_many, build_kronecker_operator_ref33,
         fwd = :throws, fwd_err = "deserves_argbox", kinds = (:nonuniform,)),
+    # A `Ref` inside one side of a term (gpena/Bramble.jl#1530), both modes. The plain cell
+    # shares half `:a`'s child. The ghost cell has a group of its own: both modes take
+    # 4 minutes at 4.9 GB, and `kronecker_ghost`'s child compiles at 4 to 6 GB.
+    cell(:kronecker_operator_live, "kronecker", :operators, build_kronecker_operator_live,
+        kinds = (:nonuniform,)),
+    cell(:kronecker_operator_ghost_live, "kronecker", :kronecker_ghost_live,
+        build_kronecker_operator_ghost_live, kinds = (:nonuniform,)),
     # `Δₕ` in the form and the parameters in its coefficients (gpena/Bramble.jl#1152): both
     # modes under all three policies, 115 to 169 s and 2.3 to 3.3 GB per threaded cell
     # (docs/notes/internals/ad_reductions/1152_ghost_matrix.md). `CpuSerial` failed with
@@ -1444,11 +1473,12 @@ end
 # `kronecker_ghost` compiles a ghost reverse at 4.9 to 6.1 GB, too much to share the
 # `:a` half's child with a dozen groups. `kronecker_many` compiles a 33-term reverse for
 # 16 to 18 minutes at 4.3 GB, then forward up to its throw for about 10 minutes at 2.6 to
-# 3.4 GB.
+# 3.4 GB. `kronecker_ghost_live` takes both modes at 4.7 to 4.9 GB, and in one child
+# with `kronecker_ghost` the two would sit near the 10 GB cap.
 # So do the `slow` groups, which have no measurement.
 const SOLO_GROUPS = (:ghost_fast, :relation_data, :relation_robin, :relation_conormal,
     :relation_composite, :ghost_composite, :threed, :levelset, :factor_matrix, :polygon,
-    :kronecker_ghost, :kronecker_many)
+    :kronecker_ghost, :kronecker_many, :kronecker_ghost_live)
 solo(group) = group in SOLO_GROUPS || any(c -> c.group === group && c.slow, CELLS)
 
 _want(x::Union{Symbol, String}, ::Symbol) = x
@@ -1548,8 +1578,8 @@ if CHILD == ""
             groups = (:dense, :assemble, :three, :boundary, :geometry, :solve, :operators, :ghost_fast,
                 :relation_data, :relation_robin, :relation_conormal,
                 :relation_composite, :ghost_composite, :inputs, :levelset, :polygon, :factor_matrix,
-                :kronecker_ghost, :kronecker_many, :factor_kept, :rank_one, :fdm, :gmg_load, :gmg_coefficient,
-                :chebyshev, :ilu)
+                :kronecker_ghost, :kronecker_many, :kronecker_ghost_live, :factor_kept, :rank_one, :fdm,
+                :gmg_load, :gmg_coefficient, :chebyshev, :ilu)
             WITH_3D_TESTS && (groups = (groups..., :threed))
             SLOW && (groups = (groups..., unique(c.group for c in CELLS if c.slow)...))
             for pname in keys(POLICIES), half in (:a, :b)
