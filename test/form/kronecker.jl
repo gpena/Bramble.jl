@@ -547,6 +547,23 @@ _kron_invokes(ci) = [string(s.args[1]) for s in ci.code if s isa Expr && s.head 
         c[] = 2c[]
         @test isapprox(K * x, assemble(a) * x; rtol = 1e-12)
 
+        # #1530: a `Ref` inside a side counts too, so the number scale of the other term
+        # becomes a `Ref`. Above 8 pieces a term's fold splits in halves: the face form
+        # projects to 16 terms.
+        c = Ref(1.5)
+        ain = form(Wₕ, Wₕ, (u, v) -> innerₕ(u + c * D₋ₓ(u), v) + 0.5 * innerₕ(u, D₋ᵧ(v)))
+        Kin = kronecker_operator(ain)
+        @test all(t -> all(s -> s isa Base.RefValue{Float64}, t.scales), Kin.terms)
+        @test isapprox(Kin * x, assemble(ain) * x; rtol = 1e-12)
+        c[] = 2c[]
+        @test isapprox(Kin * x, assemble(ain) * x; rtol = 1e-12)
+        aΓ = form(Wₕ, Wₕ, (u, v) -> inner_Γ(u + c * D₋ₓ(u), v + D₋ᵧ(v); markers = (:boundary,)))
+        KΓ = kronecker_operator(aΓ)
+        @test length(KΓ.terms) == 16
+        @test isapprox(KΓ * x, assemble(aΓ) * x; rtol = 1e-12)
+        c[] = 3c[]
+        @test isapprox(KΓ * x, assemble(aΓ) * x; rtol = 1e-12)
+
         p = (1.5,)
         an = form(Wₕ, Wₕ, (u, v) -> p[1] * innerₕ(D₋ₓ(u), v) + 2 * innerₕ(D₋ᵧ(u), v))
         Kn = kronecker_operator(an)

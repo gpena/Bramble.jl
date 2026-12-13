@@ -73,6 +73,8 @@ refactors that keep behaviour do not.
   ghost one or a mixed derivative (#1524).
 - Enzyme reverse differentiates `kronecker_operator` for forms mixing `Ref` and number
   coefficients and for forms of more than 32 `Ref`-scaled terms (#1529).
+- Enzyme reverse differentiates `kronecker_operator` for a form with a `Ref` coefficient inside
+  one side of a term, on scalar, composite and ghost spaces (#1530).
 - `export_vtk(filename, Wₕ, "u" => uₕ)` with a space in place of the mesh writes the snapshot
   instead of failing with a `FieldError` (#1472).
 - `pde_solve` takes a complex load of the other precision on a real symmetric matrix, and a
