@@ -80,24 +80,36 @@ another leaf holds a `Ref` or an `Int`. Enzyme's reverse throws
 `IllegalTypeAnalysisException` on such a loop (#1529). `T` is the mesh's element type, the
 build's starting `T`.
 
-`V` is the `promote_type` of every number scale type and every `Ref` element type, a plain
-float number counting as `T`: the build narrows such a scale to `T` anyway (`_kron_in`), so
-a `Float64` beside a `Dual{Float32}` on a Float32 mesh keeps the operator `Dual{Float32}`.
+`V` is the `promote_type` of `T`, every number scale type and every `Ref` element type, a
+plain float number counting as `T`: the build narrows such a scale to `T` anyway
+(`_kron_in`), so a `Float64` beside a `Dual{Float32}` on a Float32 mesh keeps the operator
+`Dual{Float32}`. `T` itself takes part so that `V` loses nothing the build kept: an `Int`
+beside a `Ref{Float32}` on a Float64 mesh is not rounded to Float32, and a negative `Int`
+beside a `UInt` is not converted to an unsigned type.
 
   - With a `Ref` among the scales, each number becomes a `Ref{V}` and each user `Ref`
     stays the same object, so it is still read at every `mul!`.
   - With no `Ref` and number scales of more than one type, each becomes a plain `V`.
-  - Otherwise `leaves` comes back as it is.
+  - Otherwise, or when `V` is not concrete, `leaves` comes back as it is.
+
+The generator only picks the shape. `promote_type` runs in the emitted body, in the
+caller's world, so promotion rules from packages loaded after Bramble (ForwardDiff's
+`Dual`) apply; inference folds it to a constant.
 """
 @generated function _kron_unify_scales(::Type{T}, leaves::Tuple) where {T}
     Ss = Any[S for L in fieldtypes(leaves) for S in fieldtypes(fieldtype(L, 1))]
     isempty(Ss) && return :leaves
     anyref = any(S -> S <: Base.RefValue, Ss)
     !anyref && all(==(Ss[1]), Ss) && return :leaves
-    V = promote_type((S <: Base.RefValue ? eltype(S) : S <: AbstractFloat ? T : S for S in Ss)...)
+    # `T` for a plain float, a `Ref`'s element type (its parameter), any other type as is.
+    Vs = Any[S <: Base.RefValue ? S.parameters[1] : S <: AbstractFloat ? :T : S for S in Ss]
     f = anyref ? :_kron_live_scales : :_kron_number_scales
-    ex = [:(($f($V, leaves[$k][1]), leaves[$k][2])) for k in 1:fieldcount(leaves)]
-    return :(tuple($(ex...)))
+    ex = [:(($f(V, leaves[$k][1]), leaves[$k][2])) for k in 1:fieldcount(leaves)]
+    return quote
+        V = promote_type(T, $(Vs...))
+        isconcretetype(V) || return leaves
+        return tuple($(ex...))
+    end
 end
 
 @inline _kron_coeff_factor(c::Number) = c

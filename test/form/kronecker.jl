@@ -557,6 +557,30 @@ _kron_invokes(ci) = [string(s.args[1]) for s in ci.code if s isa Expr && s.head 
         @test scale_types(kronecker_operator(af)) == [Tuple{Float64}]
         ai = form(Wₕ, Wₕ, (u, v) -> 3 * innerₕ(D₋ₓ(u), v) + 2 * innerₕ(D₋ᵧ(u), v))
         @test scale_types(kronecker_operator(ai)) == [Tuple{Int}]
+
+        # The promotion sees ForwardDiff's rules, loaded after Bramble: a `Dual` scale
+        # promotes to a concrete `Dual`, never `Real`, and `mul!` stays 0 B.
+        d = ForwardDiff.Dual{:kron}(0.8, 1.0)
+        Dd = typeof(d)
+        ad = form(Wₕ, Wₕ, (u, v) -> Ref(d) * innerₕ(u, v) + 2.5 * innerₕ(D₋ₓ(u), v))
+        Kd = kronecker_operator(ad)
+        @test scale_types(Kd) == [Tuple{Base.RefValue{Dd}}]
+        xd, yd = Dd.(x), zeros(Dd, ndofs(Wₕ))
+        mul!(yd, Kd, xd)
+        @test _kron_alloc_no_scratch(yd, Kd, xd) == 0
+        @test ForwardDiff.partials.(yd, 1) ≈ ForwardDiff.partials.(assemble(ad) * xd, 1)
+        add = form(Wₕ, Wₕ, (u, v) -> d * innerₕ(u, v) + 2 * innerₕ(D₋ₓ(u), v))
+        @test scale_types(kronecker_operator(add)) == [Tuple{Dd}]
+
+        # `V` takes in the mesh's element type, so it loses nothing the build kept: an
+        # `Int` beside a `Ref{Float32}` is not rounded to Float32, and a negative `Int`
+        # beside a `UInt` is not converted to an unsigned type.
+        a32 = form(Wₕ, Wₕ, (u, v) -> Ref(1.5f0) * innerₕ(u, v) + 16777217 * innerₕ(D₋ₓ(u), v))
+        @test isapprox(kronecker_operator(a32) * x, assemble(a32) * x; rtol = 1e-14)
+        au = form(Wₕ, Wₕ, (u, v) -> UInt(2) * innerₕ(u, v) + (-3) * innerₕ(D₋ₓ(u), v))
+        Ku = kronecker_operator(au)
+        @test scale_types(Ku) == [Tuple{Float64}]
+        @test isapprox(Ku * x, assemble(au) * x; rtol = 1e-12)
     end
 
     # Ruling (S2.5): for a pure `inner_Γ` form, `assemble(a)` stores explicit zeros on the
