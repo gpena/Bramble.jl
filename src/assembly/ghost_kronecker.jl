@@ -30,8 +30,10 @@ function kronecker_operator(a::GhostBilinearForm)
 end
 
 # `@noinline`, as the plain build is. The mass diagonals are typed (an untyped
-# comprehension makes `T` a `DataType` under Enzyme), the cache is typed and the terms
-# gather in a `Vector{Any}`, as in `_kron_build`: Enzyme's reverse needs all three (#1524).
+# comprehension makes `T` a `DataType` under Enzyme), the cache is typed, the terms
+# gather in a `Vector{Any}` and a term's pieces are folded by `_kron_fold`, each pushed by
+# `_ghost_kron_piece!`, as in `_kron_build`: Enzyme's reverse needs all four (#1524,
+# #1530).
 @noinline function _kron_operator(a::GhostBilinearForm{D}) where {D}
     D == 1 && _throw_not_separable_dim(D)
     _ghost_kron_polygon(a) && _throw_ghost_kron_polygon("kronecker_operator")
@@ -57,17 +59,8 @@ end
         P = _ghost_kron_project(term, Ωp, spaces)
         P === nothing && _throw_ghost_not_separable_term(term, Ωp)
         reads_coef |= _kron_reads_coef(term)
-        for (live, padded) in P
-            _ghost_kron_reads_absent(padded, G) &&
-                _throw_ghost_not_separable(Wu,
-                    "a term reads the absent padded points (beyond two ghosted facets, as a " *
-                    "mixed derivative does), where the separable closure is not 0")
-            # Terms that reduce to the same 1D matrix on an axis share one (`_kron_cached!`).
-            factors = ntuple(d -> _kron_factor(seen[d],
-                    sparse(transpose(Ev[d]) * padded[d] * Eu[d]), mass[d]), Val(D))
-            T = promote_type(T, map(eltype, factors)...)
-            T = promote_type(T, typeof(_kron_coeff(T, (scales..., live...))))
-            push!(acc, _kron_term((scales..., live...), factors))
+        T = _kron_fold(T, P) do S, piece
+            _ghost_kron_piece!(acc, S, seen, mass, Eu, Ev, G, Wu, scales, piece)
         end
     end
     terms = Tuple(acc)
@@ -76,6 +69,24 @@ end
     K = KroneckerLinearOperator{T, D, typeof(terms), typeof(policy), typeof(G)}(
         terms, dims, prod(dims), policy, G, _mesh_version(_walk_mesh(G)))
     return K, reads_coef
+end
+
+# One `(live, padded)` piece of a ghost term, as `_kron_piece!`: refused if it reads the
+# absent padded points, else its reduced factors pushed to `acc` and `T` widened.
+@noinline function _ghost_kron_piece!(acc::Vector{Any}, ::Type{T}, seen, mass::Tuple{Vararg{Any, D}},
+        Eu, Ev, G, Wu, scales::Tuple, piece) where {T, D}
+    live, padded = piece
+    _ghost_kron_reads_absent(padded, G) &&
+        _throw_ghost_not_separable(Wu,
+            "a term reads the absent padded points (beyond two ghosted facets, as a " *
+            "mixed derivative does), where the separable closure is not 0")
+    # Terms that reduce to the same 1D matrix on an axis share one (`_kron_cached!`).
+    factors = ntuple(d -> _kron_factor(seen[d],
+            sparse(transpose(Ev[d]) * padded[d] * Eu[d]), mass[d]), Val(D))
+    S1 = promote_type(T, map(eltype, factors)...)
+    S2 = promote_type(S1, typeof(_kron_coeff(S1, (scales..., live...))))
+    push!(acc, _kron_term((scales..., live...), factors))
+    return S2
 end
 
 # The trial and test spaces may come from two `gridspace` calls, each with a `GhostMesh` of

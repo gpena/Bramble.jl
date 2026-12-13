@@ -71,6 +71,19 @@ _kron_live_scale(::Type{V}, c) where {V} = Ref{V}(c)
 _kron_live_scales(::Type{V}, s::Tuple) where {V} = map(c -> _kron_live_scale(V, c), s)
 _kron_number_scales(::Type{V}, s::Tuple) where {V} = map(c -> convert(V, c), s)
 
+# Pushes to `out` the `Ref` type of every `OperatorScale{D, <:Base.RefValue}` inside the
+# type `T`, a term's: the scales `_kron_live` takes out of the sides. Runs in a generator.
+function _kron_type_refs!(out::Vector{Any}, @nospecialize(T))
+    T isa DataType || return out
+    if T <: OperatorScale && T.parameters[2] isa Type && T.parameters[2] <: Base.RefValue
+        push!(out, T.parameters[2])
+    end
+    for P in T.parameters
+        P isa Type && _kron_type_refs!(out, P)
+    end
+    return out
+end
+
 """
     _kron_unify_scales(T, leaves::Tuple) -> Tuple
 
@@ -80,6 +93,11 @@ another leaf holds a `Ref` or an `Int`. Enzyme's reverse throws
 `IllegalTypeAnalysisException` on such a loop (#1529). `T` is the mesh's element type, the
 build's starting `T`.
 
+A `Ref` inside a side of a term, `innerₕ(u + Ref(a) * D₋ₓ(u), v)`, is a scale too: the
+build takes it out of the term (`_kron_live`) and puts it beside the leaf's own scales, so
+the generator collects such `Ref`s from each term's type (`_kron_type_refs!`) and counts
+them with the leaf scales.
+
 `V` is the `promote_type` of `T`, every number scale type and every `Ref` element type, a
 plain float number counting as `T`: the build narrows such a scale to `T` anyway
 (`_kron_in`), so a `Float64` beside a `Dual{Float32}` on a Float32 mesh keeps the operator
@@ -87,8 +105,9 @@ plain float number counting as `T`: the build narrows such a scale to `T` anyway
 beside a `Ref{Float32}` on a Float64 mesh is not rounded to Float32, and a negative `Int`
 beside a `UInt` is not converted to an unsigned type.
 
-  - With a `Ref` among the scales, each number becomes a `Ref{V}` and each user `Ref`
-    stays the same object, so it is still read at every `mul!`.
+  - With a `Ref` among the scales or inside a term, each number becomes a `Ref{V}` and
+    each user `Ref` stays the same object, so it is still read at every `mul!`. A leaf with
+    no scale stays as it is.
   - With no `Ref` and number scales of more than one type, each becomes a plain `V`.
   - Otherwise, or when `V` is not concrete, `leaves` comes back as it is.
 
@@ -99,10 +118,13 @@ caller's world, so promotion rules from packages loaded after Bramble (ForwardDi
 @generated function _kron_unify_scales(::Type{T}, leaves::Tuple) where {T}
     Ss = Any[S for L in fieldtypes(leaves) for S in fieldtypes(fieldtype(L, 1))]
     isempty(Ss) && return :leaves
-    anyref = any(S -> S <: Base.RefValue, Ss)
+    inner = Any[]
+    foreach(L -> _kron_type_refs!(inner, fieldtype(L, 2)), fieldtypes(leaves))
+    anyref = any(S -> S <: Base.RefValue, Ss) || !isempty(inner)
     !anyref && all(==(Ss[1]), Ss) && return :leaves
     # `T` for a plain float, a `Ref`'s element type (its parameter), any other type as is.
     Vs = Any[S <: Base.RefValue ? S.parameters[1] : S <: AbstractFloat ? :T : S for S in Ss]
+    append!(Vs, Any[S.parameters[1] for S in inner])
     f = anyref ? :_kron_live_scales : :_kron_number_scales
     ex = [:(($f(V, leaves[$k][1]), leaves[$k][2])) for k in 1:fieldcount(leaves)]
     return quote
@@ -692,6 +714,42 @@ function _kron_cache(Ω::AbstractMeshType{D}) where {D}
     return (; Ω, version, Ωₕ, mass, seen)
 end
 
+# `S = f(S, xs[k])` for each entry of the tuple `xs`, `k` a literal, starting at `T`; returns
+# the last `S`. Above 8 entries the tuple splits in two halves, each folded out of line, as
+# `_kron_append!` does and for the same reason (#1529).
+@generated function _kron_fold(f::F, ::Type{T}, xs::Tuple) where {F, T}
+    n = fieldcount(xs)
+    if n <= 8
+        body = Expr(:block, :(S0 = T))
+        for k in 1:n
+            push!(body.args, :($(Symbol(:S, k)) = f($(Symbol(:S, k - 1)), xs[$k])))
+        end
+        push!(body.args, :(return $(Symbol(:S, n))))
+        return body
+    end
+    h = n ÷ 2
+    a = Expr(:tuple, [:(xs[$k]) for k in 1:h]...)
+    b = Expr(:tuple, [:(xs[$k]) for k in (h + 1):n]...)
+    return :(_kron_fold_half(f, _kron_fold_half(f, T, $a), $b))
+end
+
+@noinline _kron_fold_half(f::F, ::Type{T}, xs) where {F, T} = _kron_fold(f, T, xs)
+
+# One `(live, projected)` piece of a term with leaf scales `scales`: its factors (shared
+# through `seen`) pushed to `acc` as a term, and `T` widened by them and by the scales.
+@noinline function _kron_piece!(acc::Vector{Any}, ::Type{T}, seen, mass::Tuple{Vararg{Any, D}},
+        loc, be, scales::Tuple, piece) where {T, D}
+    live, projected = piece
+    factors = ntuple(d -> _kron_factor(seen[d], projected[d], mass[d]), Val(D))
+    S1 = promote_type(T, map(eltype, factors)...)
+    # A Dual or complex scale widens `S1`; a Float64 one on a Float32 mesh does not.
+    S2 = promote_type(S1, typeof(_kron_coeff(S1, (scales..., live...))))
+    t = _kron_term((scales..., live...), factors)
+    loc isa DeviceLocality && _kron_check_device(t)
+    push!(acc, _kron_to_storage(loc, be, t))
+    return S2
+end
+
 """
     _kron_build(cache, be, dims, leaves, block::String) -> (KroneckerLinearOperator, Bool)
 
@@ -704,6 +762,14 @@ The terms gather in a `Vector{Any}`, made a tuple once after the loop. Splatting
 that grows inside the loop gives `terms` a `Union` type, which Enzyme's reverse cannot
 analyse (#1524). Nested pairs, `(((), t1), t2)`, compile one flattening method per term:
 70 terms took 14.5 s on the first call, against 1.7 s with the vector.
+
+A term's pieces (`_kron_project`'s `(live, projected)` pairs) are folded with a literal
+index (`_kron_fold`), each pushed by an out-of-line `_kron_piece!`, not walked by a `for`.
+A term with a `Ref` inside a side, `innerₕ(u + Ref(a) * D₋ₓ(u), v)`, gives pieces of two
+types, `((), factors)` and `((a,), factors)`: a `for` holds a pointer to the `Ref` at one
+offset in one iteration and a factor's integers there in the other, and Enzyme's reverse
+refuses it (#1530). The loop over the leaves stays a `for`: their scales share one type
+(`_kron_unify_scales`), and folding it too compiled the reverse two to three times slower.
 """
 function _kron_build(cache, be, dims::NTuple{D, Int}, leaves, block::String) where {D}
     loc = locality(be)
@@ -715,14 +781,8 @@ function _kron_build(cache, be, dims::NTuple{D, Int}, leaves, block::String) whe
         P = _kron_project(term, Ωₕ)
         P === nothing && _throw_not_separable_term(term, Ωₕ, block)
         reads_coef |= _kron_reads_coef(term)
-        for (live, projected) in P
-            factors = ntuple(d -> _kron_factor(seen[d], projected[d], mass[d]), Val(D))
-            T = promote_type(T, map(eltype, factors)...)
-            # A Dual or complex scale widens `T`; a Float64 one on a Float32 mesh does not.
-            T = promote_type(T, typeof(_kron_coeff(T, (scales..., live...))))
-            t = _kron_term((scales..., live...), factors)
-            loc isa DeviceLocality && _kron_check_device(t)
-            push!(acc, _kron_to_storage(loc, be, t))
+        T = _kron_fold(T, P) do S, piece
+            _kron_piece!(acc, S, seen, mass, loc, be, scales, piece)
         end
     end
     terms = Tuple(acc)
