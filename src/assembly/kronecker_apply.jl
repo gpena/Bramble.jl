@@ -162,14 +162,30 @@ end
 # Appends `f(x)`'s `(i, j, v)` triplet to `I`, `J`, `V` for each `x` in the tuple `xs`, one
 # call per entry with a literal index. A `for` over a heterogeneous tuple has a `Union`
 # element, a tuple `map` turns untyped from 32 entries and a recursion on the tail widens
-# its argument there; each stops Enzyme's reverse pass (#1509).
+# its argument there; each stops Enzyme's reverse pass (#1509). Above 8 entries the tuple
+# splits in two halves, each appended by an out-of-line call, so no body holds more than 8
+# calls: with 33 terms in one body Enzyme's reverse pass compiled for about 12 minutes and
+# then failed (#1529). The triplets keep their order, so `sparse` sums them as before.
 @generated function _kron_append!(f::F, I, J, V, xs::Tuple) where {F}
-    calls = [:(_kron_append_one!(f, I, J, V, xs[$k])) for k in 1:fieldcount(xs)]
+    n = fieldcount(xs)
+    if n <= 8
+        calls = [:(_kron_append_one!(f, I, J, V, xs[$k])) for k in 1:n]
+        return quote
+            $(calls...)
+            return nothing
+        end
+    end
+    h = n ÷ 2
+    a = Expr(:tuple, [:(xs[$k]) for k in 1:h]...)
+    b = Expr(:tuple, [:(xs[$k]) for k in (h + 1):n]...)
     return quote
-        $(calls...)
+        _kron_append_half!(f, I, J, V, $a)
+        _kron_append_half!(f, I, J, V, $b)
         return nothing
     end
 end
+
+@noinline _kron_append_half!(f::F, I, J, V, xs) where {F} = _kron_append!(f, I, J, V, xs)
 
 # Out of line: each term's body compiles as a function of its own.
 @noinline function _kron_append_one!(f::F, I, J, V, x) where {F}
