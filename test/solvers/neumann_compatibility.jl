@@ -185,9 +185,11 @@ end
     @test npoints(Ωₕ, Tuple) == (9, 9)
 end
 
+# #1534: on an unseeded random Float32 mesh this failed on some CI runs (λf 0.14 against
+# 0.2). A random Float32 mesh can draw two points one or two ulps apart, where the Float32
+# system loses the multiplier. The meshes are seeded, so a failure names its seed.
 @testset "Float32" begin
-    X = interval(0.0f0, 1.0f0) × interval(0.0f0, 1.0f0)
-    Ωₕ = mesh(domain(X), (9, 9), (false, false))
+    Ω32 = domain(interval(0.0f0, 1.0f0) × interval(0.0f0, 1.0f0))
     function problem(s)
         return function (Ωₕ)
             C = constrained(gridspace(Ωₕ; ghosts = :boundary),
@@ -200,12 +202,15 @@ end
             return A, F, assemble(form(gridspace(Ωₕ), v -> innerₕ(x -> 1.0f0, v)))
         end
     end
-    @test eltype(first(problem(0.0f0)(Ωₕ))) === Float32
-    r, logs = _check(problem(0.0f0), Ωₕ)
-    @test isempty(logs) && r.compatible
-    r, logs = _check(problem(0.2f0), Ωₕ)
-    @test !r.compatible && length(logs) == 1
-    @test r.refined_λ ≈ 0.2f0 rtol = 0.02
+    @test eltype(first(problem(0.0f0)(_mesh(9, :random; Ω = Ω32, seed = 1)))) === Float32
+    for seed in 1:10
+        Ωₕ = _mesh(9, :random; Ω = Ω32, seed)
+        r, logs = _check(problem(0.0f0), Ωₕ)
+        @test isempty(logs) && r.compatible
+        r, logs = _check(problem(0.2f0), Ωₕ)
+        @test !r.compatible && length(logs) == 1
+        @test r.refined_λ ≈ 0.2f0 rtol = 0.02
+    end
 end
 
 @testset "A non-singular A is refused" begin
