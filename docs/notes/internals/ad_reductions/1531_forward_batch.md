@@ -12,7 +12,8 @@ Total 1094 s and 2.1 GB peak, default optimisation. The exit status is 0 whateve
 so a fixed Enzyme shows as `ok` on the width-9 line.
 
 Fix site: Enzyme upstream, `create_abi_wrapper` (Enzyme `src/compiler.jl:3809`, the
-`BatchDuplicated` argument branch). No Bramble change removes it (see "Moving the call").
+`BatchDuplicated` argument branch), reported as EnzymeAD/Enzyme.jl#4222. No Bramble change
+removes it (see "Moving the call").
 
 Workaround: a batch of 4 or fewer, `Enzyme.gradient(set_runtime_activity(Forward), Const(f),
 x; chunk = Val(4))`. DifferentiationInterface picks 9 for 17 parameters, so a caller going
@@ -126,6 +127,8 @@ docs/notes/internals/ad_reductions/1531_forward_batch.jl`: 470 s and 622 s, 1094
 2.1 GB maximum resident set size.
 
 ## Upstream report
+
+Filed as EnzymeAD/Enzyme.jl#4222 on 2026-12-13, with this text.
 
 Title: `create_abi_wrapper` asserts `isboxed == GPUCompiler.deserves_argbox(T)` in forward
 mode for a dynamic call with a large tuple of pointer-holding structs at batch width 9

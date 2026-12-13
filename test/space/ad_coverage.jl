@@ -1039,9 +1039,9 @@ const CELLS = (
     # `kronecker_many`: reverse takes 16 to 18 minutes at 4.3 GB, one child per policy at 1
     # thread (2026-12-13). Forward goes through DifferentiationInterface at batch width 9 for
     # 17 parameters, and Enzyme throws `AssertionError: isboxed == GPUCompiler.deserves_argbox(T)`
-    # while it compiles, after about 10.5 minutes (gpena/Bramble.jl#1531,
-    # `ad_reductions/1531_forward_batch.md`). Reverse is unchanged. The cell fails the day
-    # forward works: flip it to `:ok` then.
+    # while it compiles, after about 10.5 minutes (gpena/Bramble.jl#1531, upstream
+    # EnzymeAD/Enzyme.jl#4222, `ad_reductions/1531_forward_batch.md`). Reverse is
+    # unchanged. The cell fails the day forward works: flip it to `:ok` then.
     cell(:kronecker_operator_mixed, "kronecker", :operators, build_kronecker_operator_mixed,
         kinds = (:nonuniform,)),
     cell(:kronecker_operator_ref33, "kronecker", :kronecker_many, build_kronecker_operator_ref33,
