@@ -1015,12 +1015,15 @@ const CELLS = (
     # Forms with `Ref` coefficients (gpena/Bramble.jl#1529). The mixed cell runs both
     # modes in about 2 minutes at 3.3 GB. The 33-term form has a group of its own,
     # `kronecker_many`: reverse takes 16 to 18 minutes at 4.3 GB, one child per policy at 1
-    # thread (2026-12-13). Forward is not run: it failed with "Broken create_abi_wrapper
-    # function" (gpena/Bramble.jl#1531).
+    # thread (2026-12-13). Forward goes through DifferentiationInterface at batch width 9 for
+    # 17 parameters, and Enzyme throws `AssertionError: isboxed == GPUCompiler.deserves_argbox(T)`
+    # while it compiles, after about 10.5 minutes (gpena/Bramble.jl#1531,
+    # `ad_reductions/1531_forward_batch.md`). Reverse is unchanged. The cell fails the day
+    # forward works: flip it to `:ok` then.
     cell(:kronecker_operator_mixed, "kronecker", :operators, build_kronecker_operator_mixed,
         kinds = (:nonuniform,)),
     cell(:kronecker_operator_ref33, "kronecker", :kronecker_many, build_kronecker_operator_ref33,
-        fwd = :skip, kinds = (:nonuniform,)),
+        fwd = :throws, fwd_err = "deserves_argbox", kinds = (:nonuniform,)),
     # `Δₕ` in the form and the parameters in its coefficients (gpena/Bramble.jl#1152): both
     # modes under all three policies, 115 to 169 s and 2.3 to 3.3 GB per threaded cell
     # (docs/notes/internals/ad_reductions/1152_ghost_matrix.md). `CpuSerial` failed with
@@ -1440,7 +1443,8 @@ end
 # `ghost_composite` compiled past 10 GB after the other ghost cells in one process.
 # `kronecker_ghost` compiles a ghost reverse at 4.9 to 6.1 GB, too much to share the
 # `:a` half's child with a dozen groups. `kronecker_many` compiles a 33-term reverse for
-# 16 to 18 minutes at 4.3 GB.
+# 16 to 18 minutes at 4.3 GB, then forward up to its throw for about 10 minutes at 2.6 to
+# 3.4 GB.
 # So do the `slow` groups, which have no measurement.
 const SOLO_GROUPS = (:ghost_fast, :relation_data, :relation_robin, :relation_conormal,
     :relation_composite, :ghost_composite, :threed, :levelset, :factor_matrix, :polygon,

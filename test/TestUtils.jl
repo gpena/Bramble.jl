@@ -947,8 +947,9 @@ issetequal(keys(ENZYME_FILE_SHARDS), ENZYME_FILES) ||
 # run the halves measure 62 and 72 minutes under CpuSerial, 66 and 66 under CpuPolyester,
 # 77 and 71 under CpuThreaded. The ForwardDiff half of the file, every policy in this
 # process, runs on the CpuSerial `:a` shard only. It took 12 to 17 minutes on each of the
-# three shards before. `kronecker_many` (a 33-term reverse, 16 to 18 minutes a policy at 1
-# thread, 2026-12-13) joined `:b` after those figures.
+# three shards before. `kronecker_many` (a 33-term reverse of 16 to 18 minutes and a forward
+# that throws after about 10 minutes, a policy at 1 thread, 2026-12-13) joined `:b` after
+# those figures.
 const AD_COVERAGE_SHARDS = Dict("ad-2" => (:CpuSerial, :a), "ad-8" => (:CpuSerial, :b),
     "ad-5" => (:CpuPolyester, :a), "ad-9" => (:CpuPolyester, :b),
     "ad-6" => (:CpuThreaded, :a), "ad-10" => (:CpuThreaded, :b))
