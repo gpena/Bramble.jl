@@ -767,6 +767,11 @@ end
                 # `Core.MethodInstance` (src/utils/graph_copy.jl): one member of the
                 # `_Opaque` union of values `_graph_copy` treats as constants.
                 :MethodInstance,
+                # `SparseArrays.UMFPACK.UmfpackWS` (src/solvers/default_factorization.jl): the
+                # UMFPACK solve workspace `DefaultFactorization` keeps on Julia 1.14, where
+                # `ldiv!` takes it (JuliaSparse/SparseArrays.jl#1222); SparseArrays does not
+                # make it public.
+                :UmfpackWS,
                 # `physical_mesh`, `_is_polygon_trial`, `_polygon_element`,
                 # `_physical_values` (BrambleMakieExt): what `_ghost_plot_data` reads off a
                 # ghost-space element to plot it.
