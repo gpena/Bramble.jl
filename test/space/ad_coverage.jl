@@ -1015,8 +1015,8 @@ const CELLS = (
     # Forms with `Ref` coefficients (gpena/Bramble.jl#1529). The mixed cell runs both
     # modes in about 2 minutes at 3.3 GB. The 33-term form has a group of its own,
     # `kronecker_many`: reverse takes 16 to 18 minutes at 4.3 GB, one child per policy at 1
-    # thread (2026-12-13). Forward fails with "Broken create_abi_wrapper function" at
-    # `_kron_flatten` (gpena/Bramble.jl#1531), so it is not run.
+    # thread (2026-12-13). Forward is not run: it failed with "Broken create_abi_wrapper
+    # function" (gpena/Bramble.jl#1531).
     cell(:kronecker_operator_mixed, "kronecker", :operators, build_kronecker_operator_mixed,
         kinds = (:nonuniform,)),
     cell(:kronecker_operator_ref33, "kronecker", :kronecker_many, build_kronecker_operator_ref33,

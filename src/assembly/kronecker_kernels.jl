@@ -160,8 +160,8 @@ end
     return (w * wr, _kron_pick(sp, spr))
 end
 
-# The line of a host non-diagonal axis-1 factor. A symmetric tridiagonal one -- which the
-# `inner₊(D₋ₓ(u), D₋ₓ(v))` matrix `kronecker_operator` builds is -- is stored as its
+# The line of a host non-diagonal axis-1 factor. A symmetric tridiagonal one, such as the
+# `inner₊(D₋ₓ(u), D₋ₓ(v))` matrix `kronecker_operator` builds, is stored as its
 # diagonal and sub-diagonal, so the axis-1 term runs as a `@simd` loop along the line rather
 # than a CSC row gather, which took 18-20 ms of a 23-26 ms 2D 3000^2 / 3D 200^3 `Float32`
 # `mul!` (2026-09-24). `sub[i] = F[i + 1, i]`, which equals `F[i, i + 1]` since the factor
