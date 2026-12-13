@@ -229,6 +229,11 @@ const ENZYME_EXT_IGNORE = (
     # grid fit and its box bounds, which the geometry rules differentiate. Not public.
     :_levelset_grid,
     :_levelset_box_bounds,
+    # `_ghost_mf_mul!`, `_throw_ghost_mf_busy` (BrambleEnzymeExt): the ghost matrix-free
+    # product's body, which its reverse rule differentiates, and the error of its `busy`
+    # flag, which that rule takes as `mul!` does. Not public.
+    :_ghost_mf_mul!,
+    :_throw_ghost_mf_busy,
     # `Base.RefValue`, `Base.Broadcast.Broadcasted`, `Base.sigatomic_begin`,
     # `Base.sigatomic_end`: named in rule signatures for a `Ref` operand and a lazy
     # broadcast, and deferring SIGINT across a guarded `@batch` join. Base documents none
