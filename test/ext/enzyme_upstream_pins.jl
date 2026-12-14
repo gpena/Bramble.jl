@@ -62,10 +62,12 @@ const _PREAMBLE = """
     """
 
 # Runs `script` after the preamble in a child process of `threads` threads, with this
-# process's flags. Returns whether the child exited cleanly, whether it replaced the
-# method, and whether the derivative matched.
-function _pin(script; threads = 1)
-    cmd = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) --threads=$threads -e $(_PREAMBLE * script)`
+# process's flags, then `--check-bounds=$check_bounds` when given (the last flag wins).
+# Returns whether the child exited cleanly, whether it replaced the method, and whether the
+# derivative matched.
+function _pin(script; threads = 1, check_bounds = nothing)
+    bounds = check_bounds === nothing ? `` : `--check-bounds=$check_bounds`
+    cmd = `$(Base.julia_cmd()) $bounds --startup-file=no --project=$(Base.active_project()) --threads=$threads -e $(_PREAMBLE * script)`
     out = IOBuffer()
     proc = run(pipeline(ignorestatus(cmd); stdout = out, stderr = out))
     text = String(take!(out))
@@ -283,6 +285,39 @@ const _GHOST_RESIDUAL_DYNAMIC = raw"""
     _report(_relerr(got, ref) <= 1e-8, "relerr=$(_relerr(got, ref))")
     """
 
+# gpena/Bramble.jl#1537, nothing to revert. Enzyme reverse returns a zero gradient, with no
+# error, for a form whose terms a `sum` collects from a generator over two indices. The
+# derivative is gone in Enzyme's `sum` over a generator of `Iterators.product`, before `form`
+# runs, under every policy. The expression alone, with no `form`, already loses it. Forward
+# mode is exact. One index (`for k in 1:9`), a loop, or the terms written out are exact. A
+# user today sums over one index, which is what the control below runs; it must match
+# ForwardDiff, so a script that dies of a typo fails it. The child prints `PIN_REPLACED true`
+# once its setup ran, just before the Enzyme call. Both run with `--check-bounds=auto`: under
+# the `yes` this file inherits, Enzyme stops with an `EnzymeInternalError` on the one-index
+# form, and on a loop over the same terms (gpena/Bramble.jl#1544). A pin that cannot tell
+# that from the zero gradient would pass for the wrong reason. Copied from
+# docs/notes/internals/ad_reductions/1537_product_generator.md, which says more.
+const _BLOCK_GENERATOR_PRODUCT = raw"""
+    W = gridspace(_ghost_mesh(Serial(), (9, 8)), Val(3))
+    f(p) = sum(abs2, nonzeros(assemble(form(W, W,
+        (u, v) -> sum(p[i + 3(j - 1)] * innerₕ(u(i), v(j)) for i in 1:3, j in 1:3)))))
+    x = collect(0.1:0.1:0.9)
+    ref = ForwardDiff.gradient(f, x)
+    _replaced(true)
+    got = only(Enzyme.gradient(set_runtime_activity(Enzyme.Reverse), Enzyme.Const(f), x))
+    _report(_relerr(got, ref) <= 1e-10, "relerr=$(_relerr(got, ref))")
+    """
+const _BLOCK_GENERATOR_ONE_INDEX = raw"""
+    W = gridspace(_ghost_mesh(Serial(), (9, 8)), Val(3))
+    f(p) = sum(abs2, nonzeros(assemble(form(W, W,
+        (u, v) -> sum(p[k] * innerₕ(u(mod1(k, 3)), v(cld(k, 3))) for k in 1:9)))))
+    x = collect(0.1:0.1:0.9)
+    ref = ForwardDiff.gradient(f, x)
+    _replaced(true)
+    got = only(Enzyme.gradient(set_runtime_activity(Enzyme.Reverse), Enzyme.Const(f), x))
+    _report(_relerr(got, ref) <= 1e-10, "relerr=$(_relerr(got, ref))")
+    """
+
 # Bare reproducer of #1159, in a child because it segfaults: a closure captures a struct
 # placed past byte 512, where Enzyme's type analysis stops (`maxtypeoffset`), and a dynamic
 # call reads a mutable object through it. Copied from
@@ -404,6 +439,30 @@ if RUN_ENZYME
         only(only(Enzyme.gradient(set_runtime_activity(Enzyme.Forward),
             Enzyme.Const(_RelSlotLoss{k}()), [2.0])))
     end
+
+    # Copied from docs/notes/internals/ad_reductions/1537_product_generator.md: `+` grows the
+    # accumulator's type each step, so `sum` over the two-index generator has no fixed one.
+    struct _S1537
+        s::Float64
+    end
+    struct _A1537{X, Y}
+        a::X
+        b::Y
+    end
+    Base.:+(a::Union{_S1537, _A1537}, b::Union{_S1537, _A1537}) = _A1537(a, b)
+    _val1537(x::_S1537) = x.s^2
+    _val1537(x::_A1537) = _val1537(x.a) + _val1537(x.b)
+    _gen1537(p) = _val1537(sum(_S1537(p[i + 3(j - 1)]) for i in 1:3, j in 1:3))
+    _gen1_1537(p) = _val1537(sum(_S1537(p[k]) for k in 1:9))
+    # The derivative of `Σ pₖ²` is `2p`.
+    function _gen1537_ok()
+        p = collect(0.1:0.1:0.9)
+        return collect(only(Enzyme.gradient(Enzyme.Reverse, Enzyme.Const(_gen1537), p))) ≈ 2 .* p
+    end
+    function _gen1_1537_ok()
+        p = collect(0.1:0.1:0.9)
+        return collect(only(Enzyme.gradient(Enzyme.Reverse, Enzyme.Const(_gen1_1537), p))) ≈ 2 .* p
+    end
 end
 
 @testset verbose=true "Enzyme upstream pins" begin
@@ -433,6 +492,17 @@ end
             @test replaced
             @test_broken ok
             replaced, ok = _pin("Enzyme.API.maxtypeoffset!(4096)\n" * _GHOST_RESIDUAL_DYNAMIC)
+            @test replaced
+            @test ok
+        end
+
+        # gpena/Bramble.jl#1537: see `_BLOCK_GENERATOR_PRODUCT`. The control sums over one
+        # index, the workaround.
+        @testset "two-index generator form (#1537)" begin
+            replaced, ok = _pin(_BLOCK_GENERATOR_PRODUCT; check_bounds = "auto")
+            @test replaced
+            @test_broken ok
+            replaced, ok = _pin(_BLOCK_GENERATOR_ONE_INDEX; check_bounds = "auto")
             @test replaced
             @test ok
         end
@@ -496,6 +566,15 @@ end
         # (gpena/Bramble.jl#1180).
         @testset "bare: growing push! (Enzyme.jl#4143)" begin
             @test_broken _four_pushes_ok()
+        end
+
+        # The Bramble-free reproducer of #1537 (EnzymeAD/Enzyme.jl#4228): `sum` over a
+        # generator of `Iterators.product` drops the derivative when the accumulator's type
+        # changes each step. The one-index sum beside it is exact. Bramble's block forms with
+        # two-index generators lose their gradient through it (see `_BLOCK_GENERATOR_PRODUCT`).
+        @testset "bare: two-index sum (#1537)" begin
+            @test _gen1_1537_ok()
+            @test_broken _gen1537_ok()
         end
     end
 end
