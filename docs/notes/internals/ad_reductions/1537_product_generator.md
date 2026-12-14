@@ -27,6 +27,9 @@ Workaround: write the same terms so that no two-index generator sums them.
   `acc = acc + ...`.
 - The terms written out.
 
+Under `--check-bounds=yes`, the flag `Pkg.test` sets, the one-index form and the written-out
+one fail to compile in Enzyme instead (gpena/Bramble.jl#1544).
+
 Enzyme: 0.13.221, Julia 1.13.4, macOS arm64. Runtime activity does not matter, nor does
 the optimisation level (`-O1` and the default drop it alike).
 
@@ -95,9 +98,7 @@ not a clean zero. The `Const` ranges did not reproduce, so the literal ranges ma
 So the drop takes `sum` or `foldl` (Base's `_foldl_impl`, which peels the first element and
 loops over `Iterators.rest`) over a `Generator` of an `Iterators.product` with literal
 ranges, and an accumulator whose type changes each step. With the accumulator's type fixed
-(`plain`), or one index, or a loop, it is exact. No upstream issue matched when searched
-(`gh search issues --repo EnzymeAD/Enzyme.jl` for "product generator", "Iterators.product"
-and "zero gradient sum generator", 2026-12-13).
+(`plain`), or one index, or a loop, it is exact.
 
 ## Why Bramble cannot catch it
 
