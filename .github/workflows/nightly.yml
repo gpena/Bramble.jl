@@ -41,7 +41,8 @@ name: Nightly
 # report rather than gate (`continue-on-error`), and neither restore nor save a cache or
 # upload coverage: the cache entries and the coverage halves belong to the 1.13 legs. A
 # dispatch with `julia` set (`gh workflow run nightly.yml -f julia=1.14`) runs only that
-# Julia; set to anything but 1.13, it also skips quality, format and cache pruning.
+# Julia; set to anything but 1.13, it also skips format, cache pruning and the 1.13 `jetls`.
+# `quality` runs on both Julias the same way; `jetls-prerelease` is JETLS's 1.14 leg.
 # julia-nightly.yml does the same for `unit`, and Weekly.yml takes the same input.
 
 permissions:
@@ -356,35 +357,39 @@ jobs:
   quality:
     name: Quality (Aqua & JET, Julia ${{ matrix.version }})
     needs: changed
-    if: ${{ needs.changed.outputs.run == 'true' && (inputs.only == '' || inputs.only == 'quality') && (inputs.julia || '1.13') == '1.13' }}
+    if: ${{ needs.changed.outputs.run == 'true' && (inputs.only == '' || inputs.only == 'quality') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45  # a green run takes ~19 min; slower runners (2026-10-07) ran it past 30
+    # The 1.14 leg reports rather than gates and uses no cache, as in `slow`.
+    continue-on-error: ${{ matrix.version != '1.13' }}
     permissions:
       contents: read
       actions: write  # lets julia-actions/cache delete the superseded entry (delete-old-caches)
     strategy:
       fail-fast: false
       matrix:
-        # Julia 1.13 only; CI no longer runs 1.12.
+        # Julia 1.13, and the 1.14 prerelease series (see the header); CI no longer runs 1.12.
         #
         # Besides CI.yml's `quality` job on every PR, this is the only place the quality group
         # runs in CI. Weekly.yml used to re-derive it as part of `full`, on a 2x2 matrix, to
         # learn nothing this daily job had not already reported; `full` stopped implying
         # `quality` (test/runtests.jl) rather than this job's cadence being reduced, because a
         # quality regression found six days late is a quality regression found six days late.
-        version: ["1.13"]
+        version: ${{ fromJSON(inputs.julia && format('["{0}"]', inputs.julia) || '["1.13", "1.14"]') }}
     steps:
       - uses: actions/checkout@v7
 
       - uses: julia-actions/setup-julia@v3
         with:
           version: ${{ matrix.version }}
+          include-all-prereleases: ${{ matrix.version != '1.13' }}
 
       # CI.yml's quality job restores this entry with a hand-built key and path list, so the
       # `with:` inputs here and that list must stay equal. The cache-name is the action's own
       # default, written out.
       - uses: julia-actions/cache@v3
         id: cache
+        if: ${{ matrix.version == '1.13' }}
         with:
           cache-name: julia-cache;workflow=Nightly;job=quality
           cache-compiled: "true"
@@ -408,7 +413,7 @@ jobs:
       # As in `slow`: the old entry goes just before the post step saves the new one. This
       # entry is the largest, about 2.2 GB.
       - name: Delete the superseded cache entry
-        if: ${{ github.ref == 'refs/heads/main' && (inputs.julia || '1.13') == '1.13' }}
+        if: ${{ github.ref == 'refs/heads/main' && matrix.version == '1.13' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/delete_superseded_cache.sh "${{ steps.cache.outputs.cache-key }}"
@@ -429,12 +434,42 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Bump the action's tag and `version` together to update JETLS, here and in CI.yml's
-      # `jetls` job (its `rev`), whose cache key and paths follow this job's.
+      # Bump the action's tag and `version` together to update JETLS, here, in
+      # `jetls-prerelease` and in CI.yml's `jetls` job (their `rev`); CI.yml's cache key and
+      # paths follow this job's.
       - uses: aviatesk/JETLS.jl/.github/actions/check@2026-11-23
         with:
           files: src/Bramble.jl
           version: "2026-11-23"
+
+  # `jetls` on the 1.14 prerelease series. The action's steps are written out, as in CI.yml's
+  # `jetls` job: the action's setup-julia cannot install a prerelease, and its cache step
+  # would save a 1.14 entry under the key prefix CI.yml restores for 1.13. Reports rather
+  # than gates, and uses no cache, as the other 1.14 legs.
+  jetls-prerelease:
+    name: JETLS check (Julia ${{ inputs.julia || '1.14' }})
+    needs: changed
+    if: ${{ needs.changed.outputs.run == 'true' && (inputs.only == '' || inputs.only == 'jetls') && (inputs.julia || '1.14') != '1.13' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: ${{ inputs.julia || '1.14' }}
+          include-all-prereleases: true
+      # Keep `rev` with the tag and `version` of `jetls` above.
+      - name: Install jetls
+        run: |
+          julia --startup-file=no -e '
+            using Pkg
+            Pkg.Apps.add(; url="https://github.com/aviatesk/JETLS.jl", rev="2026-11-23")'
+          echo "$HOME/.julia/bin" >> "$GITHUB_PATH"
+      - name: Run jetls check
+        run: jetls check --quiet --progress=none src/Bramble.jl
 
   # Keeps the repository under its 10 GB Actions cache quota. julia-actions/cache never
   # deletes old entries on the default branch (it leaves them to GitHub's eviction). The
