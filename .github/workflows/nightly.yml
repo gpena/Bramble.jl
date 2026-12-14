@@ -36,12 +36,13 @@ name: Nightly
 # to precompile (`WorldView` not defined in `Compiler`), JET refuses to run, and SparseArrays'
 # `lu` recurses without end on a `Dual` matrix. Delete the `if:` to bring it back.
 #
-# A dispatch with `julia` set to a prerelease series (`gh workflow run nightly.yml -f
-# julia=1.14`) runs `slow` and `convergence` on that Julia's newest build, beta or rc, to see
-# what the coming release does to Bramble. That run skips quality, format and cache pruning,
-# and neither restores nor saves a cache or uploads coverage: the cache entries and the
-# coverage halves belong to the 1.13 runs. julia-nightly.yml does the same for `unit`, and
-# Weekly.yml takes the same input.
+# `slow` and `convergence` run on two Julias: 1.13, and the 1.14 prerelease series on its
+# newest build, beta or rc, to see what the coming release does to Bramble. The 1.14 legs
+# report rather than gate (`continue-on-error`), and neither restore nor save a cache or
+# upload coverage: the cache entries and the coverage halves belong to the 1.13 legs. A
+# dispatch with `julia` set (`gh workflow run nightly.yml -f julia=1.14`) runs only that
+# Julia; set to anything but 1.13, it also skips quality, format and cache pruning.
+# julia-nightly.yml does the same for `unit`, and Weekly.yml takes the same input.
 
 permissions:
   contents: read
@@ -55,14 +56,14 @@ on:
         description: "Run one job (slow, convergence, quality, jetls or format); empty runs them all"
         default: ""
       julia:
-        description: "Julia for slow and convergence: 1.13, or a prerelease series such as 1.14 (see the header)"
-        default: "1.13"
+        description: "Julia for slow and convergence: 1.13, or a prerelease series such as 1.14 (see the header); empty runs both"
+        default: ""
 
 # Per ref, so a dispatch on a throwaway branch doesn't queue behind main's scheduled run or
-# behind another branch's dispatch, and per Julia, so a prerelease dispatch doesn't wait on a
-# 1.13 run.
+# behind another branch's dispatch, and per Julia, so a one-Julia dispatch doesn't wait on a
+# full run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.julia || '1.13' }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.julia || 'all' }}
   cancel-in-progress: false
 
 env:
@@ -95,10 +96,11 @@ jobs:
   # `unit` plus the deferred blocks (test/TestUtils.jl's `WITH_SLOW_TESTS` names them, with
   # what each one costs), so a block that moved off the gate is not thereby moved off macOS.
   #
-  # It gates — no `continue-on-error` — because, unlike the `test` job below, it runs a
-  # released compiler over Bramble's own code: a red leg here is Bramble's, not upstream's.
+  # The 1.13 legs gate (no `continue-on-error`) because, unlike the `test` job below, they
+  # run a released compiler over Bramble's own code: a red leg there is Bramble's, not
+  # upstream's. The 1.14 legs run a prerelease, so they only report (see the header).
   #
-  # Keep the version in step with CI.yml's matrix.
+  # Keep the released version in step with CI.yml's matrix.
   #
   # macOS only, split over CI.yml's shards (BRAMBLE_TEST_SHARD in test/TestUtils.jl). As one
   # job the group outgrew a runner: on 2026-10-20 (run 39411520084) the macOS leg took 3h59
@@ -112,13 +114,14 @@ jobs:
   # the codecov-action's `use_oidc: true`; Weekly.yml's `full` job explains why the job fails
   # without it, and why the codecov step has `continue-on-error: true` (#909).
   slow:
-    name: Julia ${{ inputs.julia || '1.13' }} + deferred tests (macOS-latest, ${{ matrix.shard }})
+    name: Julia ${{ matrix.julia }} + deferred tests (macOS-latest, ${{ matrix.shard }})
     needs: changed
     if: ${{ needs.changed.outputs.run == 'true' && (inputs.only == '' || inputs.only == 'slow') }}
     runs-on: macOS-latest
     # 180, for the slowest shard (ghost, 75 min of tests) behind a cold cache's 30 min of
     # precompiling, on a runner like 2026-10-19's, 1.2 to 1.9 times slower in every file.
     timeout-minutes: 180
+    continue-on-error: ${{ matrix.julia != '1.13' }}
     permissions:
       contents: read
       actions: write  # lets julia-actions/cache delete the superseded entry (delete-old-caches)
@@ -128,16 +131,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        julia: ${{ fromJSON(inputs.julia && format('["{0}"]', inputs.julia) || '["1.13", "1.14"]') }}
         shard: [forms-1, forms-2, ghost, rest]
     steps:
       - uses: actions/checkout@v7
 
       - uses: julia-actions/setup-julia@v3
         with:
-          version: ${{ inputs.julia || '1.13' }}
+          version: ${{ matrix.julia }}
           # A prerelease series (1.14 today) has only betas and rcs, which setup-julia skips
           # unless told; 1.13 must not pick up a 1.13.x rc.
-          include-all-prereleases: ${{ (inputs.julia || '1.13') != '1.13' }}
+          include-all-prereleases: ${{ matrix.julia != '1.13' }}
 
       # Shared with CI.yml's `test` job, which restores this entry with a hand-built list
       # that must match the inputs here: `cache-name`, `include-matrix: "false"`,
@@ -148,7 +152,7 @@ jobs:
       # the same as that job's.
       - uses: julia-actions/cache@v3
         id: cache
-        if: ${{ (inputs.julia || '1.13') == '1.13' }}
+        if: ${{ matrix.julia == '1.13' }}
         with:
           cache-compiled: "true"
           cache-name: julia-cache;unit-and-slow;julia=1.13
@@ -169,7 +173,7 @@ jobs:
       - uses: julia-actions/julia-runtest@v1
         with:
           optimize: "1"
-          coverage: ${{ (inputs.julia || '1.13') == '1.13' }}
+          coverage: ${{ matrix.julia == '1.13' }}
         env:
           BRAMBLE_TEST_GROUP: slow
           BRAMBLE_TEST_SHARD: ${{ matrix.shard }}
@@ -181,9 +185,9 @@ jobs:
           BRAMBLE_TEST_MAXRSS_FRACTION: 0.7
 
       - uses: julia-actions/julia-processcoverage@v1
-        if: ${{ (inputs.julia || '1.13') == '1.13' }}
+        if: ${{ matrix.julia == '1.13' }}
       - uses: codecov/codecov-action@v7
-        if: ${{ (inputs.julia || '1.13') == '1.13' }}
+        if: ${{ matrix.julia == '1.13' }}
         continue-on-error: true  # an upload failure must not fail a job whose tests passed (#909)
         with:
           files: lcov.info
@@ -192,7 +196,7 @@ jobs:
           flags: suite
           fail_ci_if_error: false
       - uses: actions/upload-artifact@v7
-        if: ${{ always() && (inputs.julia || '1.13') == '1.13' }}
+        if: ${{ always() && matrix.julia == '1.13' }}
         with:
           name: lcov-suite-${{ matrix.shard }}
           path: lcov.info
@@ -203,7 +207,7 @@ jobs:
       # to finish deletes and saves, the others find nothing to delete and their save is a
       # no-op.
       - name: Delete the superseded cache entry
-        if: ${{ github.ref == 'refs/heads/main' && (inputs.julia || '1.13') == '1.13' }}
+        if: ${{ github.ref == 'refs/heads/main' && matrix.julia == '1.13' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/delete_superseded_cache.sh "${{ steps.cache.outputs.cache-key }}"
@@ -216,31 +220,36 @@ jobs:
   # shard (the three space/autodiff files) runs here too, in a second step, so its
   # coverage lands in the same part and the `slow` matrix keeps four shards.
   convergence:
-    name: Julia ${{ inputs.julia || '1.13' }} + convergence studies (macOS-latest)
+    name: Julia ${{ matrix.julia }} + convergence studies (macOS-latest)
     needs: changed
     if: ${{ needs.changed.outputs.run == 'true' && (inputs.only == '' || inputs.only == 'convergence') }}
     runs-on: macOS-latest
     timeout-minutes: 120
+    continue-on-error: ${{ matrix.julia != '1.13' }}  # as in `slow`
     permissions:
       contents: read
       actions: write  # lets julia-actions/cache delete the superseded entry (delete-old-caches)
       id-token: write
     env:
       JULIA_NUM_THREADS: 3
+    strategy:
+      fail-fast: false
+      matrix:
+        julia: ${{ fromJSON(inputs.julia && format('["{0}"]', inputs.julia) || '["1.13", "1.14"]') }}
     steps:
       - uses: actions/checkout@v7
 
       - uses: julia-actions/setup-julia@v3
         with:
-          version: ${{ inputs.julia || '1.13' }}
+          version: ${{ matrix.julia }}
           # A prerelease series (1.14 today) has only betas and rcs, which setup-julia skips
           # unless told; 1.13 must not pick up a 1.13.x rc.
-          include-all-prereleases: ${{ (inputs.julia || '1.13') != '1.13' }}
+          include-all-prereleases: ${{ matrix.julia != '1.13' }}
 
       # Its own entry, not `slow`'s: two jobs saving one key race, and only the newest is kept.
       - uses: julia-actions/cache@v3
         id: cache
-        if: ${{ (inputs.julia || '1.13') == '1.13' }}
+        if: ${{ matrix.julia == '1.13' }}
         with:
           cache-compiled: "true"
           cache-name: julia-cache;convergence;julia=1.13
@@ -254,7 +263,7 @@ jobs:
       - uses: julia-actions/julia-runtest@v1
         with:
           optimize: "1"
-          coverage: ${{ (inputs.julia || '1.13') == '1.13' }}
+          coverage: ${{ matrix.julia == '1.13' }}
         env:
           BRAMBLE_TEST_GROUP: convergence
           BRAMBLE_TEST_MAXRSS_FRACTION: 0.7
@@ -262,16 +271,16 @@ jobs:
       - uses: julia-actions/julia-runtest@v1
         with:
           optimize: "1"
-          coverage: ${{ (inputs.julia || '1.13') == '1.13' }}
+          coverage: ${{ matrix.julia == '1.13' }}
         env:
           BRAMBLE_TEST_GROUP: slow
           BRAMBLE_TEST_SHARD: autodiff
           BRAMBLE_TEST_MAXRSS_FRACTION: 0.7
 
       - uses: julia-actions/julia-processcoverage@v1
-        if: ${{ (inputs.julia || '1.13') == '1.13' }}
+        if: ${{ matrix.julia == '1.13' }}
       - uses: codecov/codecov-action@v7
-        if: ${{ (inputs.julia || '1.13') == '1.13' }}
+        if: ${{ matrix.julia == '1.13' }}
         continue-on-error: true  # an upload failure must not fail a job whose tests passed (#909)
         with:
           files: lcov.info
@@ -280,14 +289,14 @@ jobs:
           flags: suite
           fail_ci_if_error: false
       - uses: actions/upload-artifact@v7
-        if: ${{ always() && (inputs.julia || '1.13') == '1.13' }}
+        if: ${{ always() && matrix.julia == '1.13' }}
         with:
           name: lcov-suite-convergence
           path: lcov.info
           if-no-files-found: warn
       # As in `slow`: the old entry goes just before the post step saves the new one.
       - name: Delete the superseded cache entry
-        if: ${{ github.ref == 'refs/heads/main' && (inputs.julia || '1.13') == '1.13' }}
+        if: ${{ github.ref == 'refs/heads/main' && matrix.julia == '1.13' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/delete_superseded_cache.sh "${{ steps.cache.outputs.cache-key }}"
