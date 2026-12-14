@@ -295,7 +295,9 @@ const _GHOST_RESIDUAL_DYNAMIC = raw"""
 # once its setup ran, just before the Enzyme call. Both run with `--check-bounds=auto`: under
 # the `yes` this file inherits, Enzyme stops with an `EnzymeInternalError` on the one-index
 # form, and on a loop over the same terms (gpena/Bramble.jl#1544). A pin that cannot tell
-# that from the zero gradient would pass for the wrong reason. Copied from
+# that from the zero gradient would pass for the wrong reason. The `auto` override stays
+# until the testset "one-index, check-bounds=yes" of #1544 turns into an
+# Unexpected Pass; then drop it from both #1537 pins in the same change. Copied from
 # docs/notes/internals/ad_reductions/1537_product_generator.md, which says more.
 const _BLOCK_GENERATOR_PRODUCT = raw"""
     W = gridspace(_ghost_mesh(Serial(), (9, 8)), Val(3))
@@ -317,6 +319,19 @@ const _BLOCK_GENERATOR_ONE_INDEX = raw"""
     got = only(Enzyme.gradient(set_runtime_activity(Enzyme.Reverse), Enzyme.Const(f), x))
     _report(_relerr(got, ref) <= 1e-10, "relerr=$(_relerr(got, ref))")
     """
+
+# gpena/Bramble.jl#1544 (EnzymeAD/Enzyme.jl#3953), nothing to revert. Under
+# `--check-bounds=yes` Enzyme reverse stops with an `EnzymeInternalError`, "Illegal GC setup
+# in which rerooting is required", while compiling `assemble` of a form with eight scaled
+# terms (seven on a composite space); seven terms on a scalar space are exact. Julia's
+# default `auto` is unaffected: the `auto` control of `_BLOCK_GENERATOR_ONE_INDEX` in the
+# #1537 testset runs the same script and matches ForwardDiff, so the flag is the only
+# difference. The script is that one, with nine terms; the child runs it through `_pin`, so
+# the flag is explicit and a failed compile cannot take this file's own process down. Each
+# failing compile writes about 500 MB of `Could not find use of stored value` warnings, so
+# `_QUIET` silences them before the first Enzyme call. Copied from
+# docs/notes/internals/ad_reductions/1544_check_bounds.md, which says more.
+const _QUIET = "Base.CoreLogging.disable_logging(Base.CoreLogging.Warn)\n"
 
 # Bare reproducer of #1159, in a child because it segfaults: a closure captures a struct
 # placed past byte 512, where Enzyme's type analysis stops (`maxtypeoffset`), and a dynamic
@@ -465,6 +480,102 @@ if RUN_ENZYME
     end
 end
 
+# The Bramble-free reproducer of #1544 (EnzymeAD/Enzyme.jl#3953): Enzyme reverse fails to
+# compile with `EnzymeInternalError` and `Illegal GC setup in which rerooting is required`
+# once the tape of a callee compiled for a dynamic call grows just past 32 KiB. `Form` holds
+# two vectors and a sum of `N` scales built with `+`, as a Bramble form holds its spaces and
+# its tree of `OperatorScale`s; `g` stands for `assemble` and returns `Mat`, a stand-in for
+# `SparseMatrixCSC`, so the return is an sret with three GC roots. Eight terms fail and seven
+# pass. Both the dynamic call (`Base.inferencebarrier`) and the `@noinline` on `sweep!` are
+# needed. Do not raise `N`: past about 50 KiB of tape (twelve terms at `K = 170`) Enzyme hits
+# another assertion, `Illegal calling convention fixup`. Unlike Bramble, this fails under
+# `--check-bounds=auto` too; the pin runs it under `yes` like the Bramble one. `ok` is
+# whether the gradient was computed, and `VERBOSE_ERRORS` keeps the message in the child's
+# output. Copied from docs/notes/internals/ad_reductions/1544_rerooting.jl, with `_replaced`
+# before the Enzyme call and `_report` after, which says more.
+const _REROOTING_SETUP = raw"""
+    Enzyme.Compiler.VERBOSE_ERRORS[] = true
+    struct Scale
+        c::Float64
+    end
+    struct Add{A, B}
+        a::A
+        b::B
+    end
+    Base.:+(a::Union{Scale, Add}, b::Union{Scale, Add}) = Add(a, b)
+    struct Form{T}
+        x::Vector{Float64}
+        y::Vector{Float64}
+        t::T
+    end
+    struct Mat
+        m::Int
+        n::Int
+        colptr::Vector{Int}
+        rowval::Vector{Int}
+        nzval::Vector{Float64}
+    end
+    const K = 170
+    @eval function acc!(w, s::Scale, x, y)
+        $([:(w[$i] = w[$i] * sin(s.c * x[$i] * y[$i])) for i in 1:K]...)
+        return nothing
+    end
+    function acc!(w, s::Add, x, y)
+        acc!(w, s.a, x, y)
+        acc!(w, s.b, x, y)
+    end
+    @noinline function sweep!(w, F::Form)
+        acc!(w, F.t, F.x, F.y)
+        return nothing
+    end
+    @noinline function g(F::Form)
+        n = length(F.x)
+        colptr = Vector{Int}(undef, n + 1)
+        rowval = Vector{Int}(undef, n)
+        nz = ones(n)
+        for i in 1:n
+            colptr[i] = i
+            rowval[i] = i
+        end
+        colptr[n + 1] = n + 1
+        w = ones(n)
+        sweep!(w, F)
+        for i in 1:n
+            nz[i] = w[i]
+        end
+        return Mat(n, n, colptr, rowval, nz)
+    end
+    const X = collect(range(0.1, 1.0; length = K))
+    const Y = collect(range(0.2, 2.0; length = K))
+    function loss(N)
+        tree = join(["Scale(p[$k])" for k in 1:N], " + ")
+        return eval(Meta.parse("p -> sum(abs2, (g(Base.inferencebarrier(Form(X, Y, $tree)))::Mat).nzval)"))
+    end
+    function run_case(f, p)
+        try
+            Enzyme.gradient(set_runtime_activity(Enzyme.Reverse), Enzyme.Const(f), p)
+            return true, "ok"
+        catch e
+            m = sprint(showerror, e)
+            return false, occursin("rerooting is required", m) ? "rerooting" : first(split(m, '\n'))
+        end
+    end
+    """
+const _REROOTING_BIG = _QUIET * _REROOTING_SETUP * raw"""
+    f = loss(8)
+    p = collect(0.1:0.1:0.8)
+    _replaced(true)
+    ok, detail = Base.invokelatest(run_case, f, p)
+    _report(ok, detail)
+    """
+const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
+    f = loss(7)
+    p = collect(0.1:0.1:0.7)
+    _replaced(true)
+    ok, detail = Base.invokelatest(run_case, f, p)
+    _report(ok, detail)
+    """
+
 @testset verbose=true "Enzyme upstream pins" begin
     if RUN_ENZYME
         @testset "revert: $name" for (name, script, threads) in (
@@ -505,6 +616,14 @@ end
             replaced, ok = _pin(_BLOCK_GENERATOR_ONE_INDEX; check_bounds = "auto")
             @test replaced
             @test ok
+        end
+
+        # gpena/Bramble.jl#1544: see `_QUIET`. The nine-term one-index form of the testset
+        # above, under the flag that stops it.
+        @testset "one-index, check-bounds=yes (#1544)" begin
+            replaced, ok = _pin(_QUIET * _BLOCK_GENERATOR_ONE_INDEX; check_bounds = "yes")
+            @test replaced
+            @test_broken ok
         end
 
         # --- Bare pins --------------------------------------------------------------------- #
@@ -575,6 +694,17 @@ end
         @testset "bare: two-index sum (#1537)" begin
             @test _gen1_1537_ok()
             @test_broken _gen1537_ok()
+        end
+
+        # The Bramble-free reproducer of #1544 (EnzymeAD/Enzyme.jl#3953): seven terms are the
+        # control, eight the pin (see `_REROOTING_SETUP`).
+        @testset "bare: sret rerooting (#1544)" begin
+            replaced, ok = _pin(_REROOTING_SMALL; check_bounds = "yes")
+            @test replaced
+            @test ok
+            replaced, ok = _pin(_REROOTING_BIG; check_bounds = "yes")
+            @test replaced
+            @test_broken ok
         end
     end
 end

@@ -28,7 +28,7 @@ Workaround: write the same terms so that no two-index generator sums them.
 - The terms written out.
 
 Under `--check-bounds=yes`, the flag `Pkg.test` sets, the one-index form and the written-out
-one fail to compile in Enzyme instead (gpena/Bramble.jl#1544).
+one fail to compile in Enzyme instead (gpena/Bramble.jl#1544, `1544_check_bounds.md`).
 
 Enzyme: 0.13.221, Julia 1.13.4, macOS arm64. Runtime activity does not matter, nor does
 the optimisation level (`-O1` and the default drop it alike).
