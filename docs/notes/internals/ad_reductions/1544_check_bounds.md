@@ -22,7 +22,9 @@ Reproduces (Bramble-free): the same command with `1544_rerooting.jl` prints
 Fix site: Enzyme upstream, `FixupJuliaCallingConvention.cpp` (the sret rerooting check). No
 Bramble change removes it.
 
-Upstream: not filed yet
+Upstream: EnzymeAD/Enzyme.jl#3953 (open) fixes it, once its two unqualified `value_type`
+calls are written `LLVM.value_type` ("Upstream fix" below). Twelve or more terms fail with a
+second error, probably EnzymeAD/Enzyme.jl#3429 (PR EnzymeAD/Enzyme.jl#3435).
 
 Workaround: none in Bramble. Under `--check-bounds=auto`, Julia's default, the same forms
 differentiate. Under `yes`, a scalar form of seven or fewer scaled terms differentiates, and
@@ -74,8 +76,9 @@ exact match, not a dropped gradient.
 
 With `Enzyme.Compiler.VERBOSE_ERRORS[] = true`, the message of `v1k8` is `Illegal GC setup
 in which rerooting is required`. Without it, the log shows only `EnzymeInternalError`, so
-the nine-term cases of the issue were never seen to give this message. Which of the two
-errors below they hit is unknown.
+the nine-term cases of the issue were never seen to give this message. They take the same
+path as `v1k8`, though: on EnzymeAD/Enzyme.jl#3953, which changes only that path, `k8` and
+`k9` fail and pass together ("Upstream fix" below).
 
 The message is raised for `augmented_julia_assemble_<n>_inner_<m>wrap`, the sret wrapper of
 `assemble(::BilinearForm)`, which carries `"enzymejl_returnRoots"="7"`. Its by-value
@@ -91,8 +94,8 @@ for `v1k9` and `v2k9` together). A script or pin that runs a failing case must s
 warnings (`Logging.disable_logging(Logging.Warn)`) or send the child's stderr to a file,
 never to an `IOBuffer`.
 
-No Enzyme.jl or Enzyme issue mentions "rerooting is required" or "Illegal GC setup" (searched
-2026-12-14).
+No open Enzyme.jl or Enzyme issue mentions "rerooting is required" or "Illegal GC setup"
+(searched 2026-12-14). The open PR EnzymeAD/Enzyme.jl#3953 quotes the message and fixes it.
 
 `1544_rerooting.jl` reproduces the error without Bramble: a `Form` with two vectors and a
 sum of `N` scales built with `+`, and a `g` standing for `assemble` that returns a stand-in
@@ -109,13 +112,39 @@ give `rerooting`, seven pass. What it shows, and what it does not:
 - Only the sret type and returnRoots match Bramble's wrapper (`sret({ ptr, Mat, Mat })`,
   `"enzymejl_returnRoots"="7"`). The by-value form's element types differ: nested `[1 x
   double]` here, `{ double }` in Bramble.
-- The suspected mechanism, from the script's header: Julia does not store inline a type with
-  GC pointers and a field over 32767 bytes, so the sret declares the tape as one boxed
-  pointer, while the wrapper still writes it inline past the end of the sret. That was
-  inferred from the IR, not confirmed against Enzyme's source or a fix.
+- The mechanism, from the script's header: Julia does not store inline a type with GC
+  pointers and a field over 32767 bytes, so the sret declares the tape as one boxed pointer,
+  while the wrapper still writes it inline past the end of the sret. EnzymeAD/Enzyme.jl#3953
+  gives the same diagnosis, and boxing the tape fixes the script ("Upstream fix" below).
 - The toy fails under `auto` too, Bramble only under `yes`. Why Bramble needs `yes` is a
   guess, not measured: its `@inbounds` loops keep their bounds checks under `yes`, and the
   extra branches may enlarge its tape past the limit.
+
+## Upstream fix
+
+EnzymeAD/Enzyme.jl#3953, "Box a tape that Julia does not store inline" (open, head
+`340e7797`), boxes such a tape in the wrapper. Tested on 2026-12-14 against its parent commit
+`75b93bf2`, both Enzyme 0.13.222, all under `--check-bounds=yes`:
+
+| Case | Parent | PR | PR with `LLVM.value_type` |
+|---|---|---|---|
+| `1544_rerooting.jl`, `big` (8) | `rerooting` | `UndefVarError` | `ok` |
+| `1544_rerooting.jl`, `small` (7) | `ok` | `ok` | `ok` |
+| The same script at 12 and 16 terms | `Illegal calling convention fixup` | same | same |
+| `1544_check_bounds.jl`, `k7` | | `ok` 1.2e-16 | |
+| `k8`, `k9` | | `UndefVarError` | `ok` 3.8e-16, 1.5e-16 |
+| `k12` | | `AssertionError` | `AssertionError` |
+| `v3k9`, the issue's form | | | `ok` 3.8e-16 |
+
+As filed, the PR's `box_tape_if_not_inline!` calls `value_type` unqualified, and
+`Enzyme.Compiler` does not have it in scope, so the eight-term case reaches the new code and
+throws `UndefVarError`. Qualifying both calls (and `addrspace`) with `LLVM.` makes it work.
+
+Twelve terms fail on every build. The toy's message is `Illegal calling convention fixup`;
+Bramble's was not captured. EnzymeAD/Enzyme.jl#3429 reports that message, and its PR
+EnzymeAD/Enzyme.jl#3435 traces it to the same 32 KiB layout limit, but that PR sits on
+Enzyme 0.13.198, which refuses Julia 1.13 (`AssertionError: VERSION < v"1.13"`), so it could
+not be tested here.
 
 ## Not a Bramble bounds bug
 

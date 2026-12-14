@@ -320,7 +320,7 @@ const _BLOCK_GENERATOR_ONE_INDEX = raw"""
     _report(_relerr(got, ref) <= 1e-10, "relerr=$(_relerr(got, ref))")
     """
 
-# gpena/Bramble.jl#1544 (EnzymeAD/Enzyme.jl#TBD), nothing to revert. Under
+# gpena/Bramble.jl#1544 (EnzymeAD/Enzyme.jl#3953), nothing to revert. Under
 # `--check-bounds=yes` Enzyme reverse stops with an `EnzymeInternalError`, "Illegal GC setup
 # in which rerooting is required", while compiling `assemble` of a form with eight scaled
 # terms (seven on a composite space); seven terms on a scalar space are exact. Julia's
@@ -480,7 +480,7 @@ if RUN_ENZYME
     end
 end
 
-# The Bramble-free reproducer of #1544 (EnzymeAD/Enzyme.jl#TBD): Enzyme reverse fails to
+# The Bramble-free reproducer of #1544 (EnzymeAD/Enzyme.jl#3953): Enzyme reverse fails to
 # compile with `EnzymeInternalError` and `Illegal GC setup in which rerooting is required`
 # once the tape of a callee compiled for a dynamic call grows just past 32 KiB. `Form` holds
 # two vectors and a sum of `N` scales built with `+`, as a Bramble form holds its spaces and
@@ -696,7 +696,7 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
             @test_broken _gen1537_ok()
         end
 
-        # The Bramble-free reproducer of #1544 (EnzymeAD/Enzyme.jl#TBD): seven terms are the
+        # The Bramble-free reproducer of #1544 (EnzymeAD/Enzyme.jl#3953): seven terms are the
         # control, eight the pin (see `_REROOTING_SETUP`).
         @testset "bare: sret rerooting (#1544)" begin
             replaced, ok = _pin(_REROOTING_SMALL; check_bounds = "yes")
