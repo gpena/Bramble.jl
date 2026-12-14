@@ -1,0 +1,48 @@
+
+[first_call.CpuPolyester]
+runs_s = [0.196485494, 0.156421077, 0.170533772, 0.162014587, 0.141477112]
+s = 0.162014587
+
+[first_call.CpuSerial]
+runs_s = [0.11702896, 0.117985189, 0.117459678, 0.114993819, 0.113948469]
+s = 0.11702896
+
+[first_call.CpuThreadTeams]
+runs_s = [1.951151245, 1.94731648, 1.946511185, 1.944804041, 1.980304561]
+s = 1.94731648
+
+[first_call.CpuThreaded]
+runs_s = [2.10169382, 2.117947948, 2.083794946, 2.104739597, 2.07622971]
+s = 2.10169382
+
+[load.Polyester]
+image_bytes = 105156652
+invalidations = 3157
+load_runs_s = [0.56093047, 0.623309433, 0.559895638, 0.561994974, 0.563183593]
+load_s = 0.561994974
+
+[load.ThreadTeams]
+image_bytes = 81488981
+invalidations = 0
+load_runs_s = [0.32526111, 0.347355324, 0.31850989, 0.328259516, 0.325070869]
+load_s = 0.32526111
+[meta]
+arch = "x86_64"
+child_threads = 4
+commit = "d4d2f5e0-dirty"
+cpu = "Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz"
+date = "2026-12-13T16:45:22"
+governor = "schedutil"
+julia = "1.13.5"
+julia_exclusive = "1"
+load1_end = 1.83
+load1_start = 1.9
+machine = "sauron"
+os = "linux"
+phase = "baseline"
+scale = "full"
+script = "policy_parity_load"
+threads = 4
+
+[skipped]
+Metal = "Metal runs only on macOS (Sys.isapple() is false on linux)"
