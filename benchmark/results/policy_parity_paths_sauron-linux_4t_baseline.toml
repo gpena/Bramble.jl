@@ -14,6 +14,10 @@ part_dates = ["2026-12-12T23:31:06", "2026-12-13T01:07:29", "2026-12-13T01:52:29
 part_load1_start = [1.03, 1.18, 0.85, 1.8, 1.68]
 parts = 5
 phase = "baseline"
+remeasured_date = "2026-12-14T09:23:44"
+remeasured_load1_start = 1.0
+remeasured_rows = 28
+remeasured_runs = 9
 scale = "full"
 script = "policy_parity_paths"
 threads = 4
@@ -416,7 +420,8 @@ case = "Mcₓ! 2D"
 dim = 2
 eq_threaded = "bitwise"
 family = "divh"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [129, 129]
 team_regions = 1
 
@@ -432,15 +437,15 @@ team_regions = 1
     CpuThreaded = "bitwise"
 
     [rows.ratios]
-    team_over_polyester = [1.023867993623713, 1.1756195000809804, 1.1508741636088926, 1.1740358500814776, 1.1720249390078612]
-    team_over_serial = [0.30899752958002863, 0.35424258198854763, 0.34585198157877667, 0.35012635262100694, 0.3509301646050453]
-    team_over_threaded = [0.48949536560247164, 0.5718187070006827, 0.5322950983328342, 0.554091468416735, 0.5624414611301904]
+    team_over_polyester = [1.0563756625344956, 1.0532761788120024, 0.7175311884438608, 1.0808713199151445, 1.0741611952644368, 1.078014919187733, 1.0803061754021794, 1.0699689601655458, 1.0701164294954721]
+    team_over_serial = [0.3965664671446425, 0.4342337793486493, 0.2966555668162733, 0.30249058789458444, 0.3012760095700718, 0.3007660066483596, 0.3019545273234942, 0.29881528570396587, 0.2985311631599841]
+    team_over_threaded = [0.705930566126105, 0.7001628285647824, 0.5094269257862678, 0.5620123755716976, 0.5436289900575615, 0.5466246388232204, 0.5455319706498952, 0.5584205197435032, 0.5428177701948946]
 
     [rows.runs_us]
-    CpuPolyester = [4.6422, 4.63075, 4.633, 4.6025, 4.61125]
-    CpuSerial = [15.382, 15.368, 15.417, 15.433, 15.4005]
-    CpuThreadTeams = [4.753, 5.444, 5.332, 5.4035, 5.4045]
-    CpuThreaded = [9.71, 9.5205, 10.017, 9.752, 9.609]
+    CpuPolyester = [5.70725, 5.7155, 5.71125, 3.8654, 3.8686, 3.8608000000000002, 3.854, 3.866, 3.865]
+    CpuSerial = [15.203, 13.8635, 13.814, 13.812, 13.793, 13.838, 13.7885, 13.843, 13.8545]
+    CpuThreadTeams = [6.029, 6.02, 4.098, 4.178, 4.1555, 4.162, 4.1635, 4.1365, 4.136]
+    CpuThreaded = [8.5405, 8.598, 8.044333333333332, 7.434, 7.644, 7.614, 7.632, 7.4075, 7.6195]
 [[rows]]
 case = "Mcₓ! 2D"
 dim = 2
@@ -566,7 +571,8 @@ case = "Dcₓ! 2D"
 dim = 2
 eq_threaded = "bitwise"
 family = "divh"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [33, 33]
 team_regions = 1
 
@@ -582,15 +588,15 @@ team_regions = 1
     CpuThreaded = "bitwise"
 
     [rows.ratios]
-    team_over_polyester = [1.1694520837740636, 1.0777278731836195, 1.1759788359788361, 1.1602478839177752, 1.1598149511092422]
-    team_over_serial = [0.6184275294222938, 0.5703324236052079, 0.621560248780706, 0.6133658492930015, 0.6169739138216475]
-    team_over_threaded = [0.339203534392833, 0.3502782166655217, 0.4332891453524641, 0.3590935883161962, 0.3665271132376396]
+    team_over_polyester = [1.051541575833074, 1.0487419609612998, 1.0595353339787028, 1.0457129861269046, 1.0576531411561962, 1.0591396316779746, 1.060139023417469, 1.0455680399500624, 1.0585935463691811]
+    team_over_serial = [0.377887456352404, 0.37819451282280797, 0.3785132474042249, 0.37414965986394555, 0.37764029356484385, 0.37788095770865965, 0.37842856503646694, 0.37483775679183634, 0.37869802622745374]
+    team_over_threaded = [0.3165369832192744, 0.3150927565955067, 0.3198449465822067, 0.31378436708266866, 0.3161764705882353, 0.30812388815399355, 0.3199659510072827, 0.3083768027002148, 0.3204715462550895]
 
     [rows.runs_us]
-    CpuPolyester = [2.3635, 2.365625, 2.3625, 2.3628571428571425, 2.37775]
-    CpuSerial = [4.469399999999999, 4.4702, 4.4698, 4.469600000000001, 4.4698]
-    CpuThreadTeams = [2.764, 2.5495, 2.77825, 2.7415, 2.75775]
-    CpuThreaded = [8.1485, 7.2785, 6.412, 7.6345, 7.524]
+    CpuPolyester = [1.6055, 1.6114545454545455, 1.5964545454545456, 1.598909090909091, 1.59575, 1.5944545454545456, 1.5955454545454546, 1.602, 1.5985833333333332]
+    CpuSerial = [4.4676, 4.4686, 4.4688, 4.4688, 4.4692, 4.469, 4.4698, 4.4686, 4.4686]
+    CpuThreadTeams = [1.68825, 1.69, 1.6915, 1.672, 1.68775, 1.68875, 1.6915, 1.675, 1.69225]
+    CpuThreaded = [5.3335, 5.3635, 5.2885, 5.3285, 5.338, 5.48075, 5.2865, 5.431666666666667, 5.2805]
 [[rows]]
 case = "Dcₓ! 2D"
 dim = 2
@@ -2546,7 +2552,8 @@ case = "curl₊ₕ! 2D"
 dim = 2
 eq_threaded = "bitwise"
 family = "divh"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [33, 33]
 team_regions = 2
 
@@ -2562,15 +2569,15 @@ team_regions = 2
     CpuThreaded = "bitwise"
 
     [rows.ratios]
-    team_over_polyester = [1.074147094119664, 1.1087951859765404, 1.1137485074734224, 1.0992642313153478, 1.1415600855558952]
-    team_over_serial = [0.7209734954547199, 0.7313341258580358, 0.7424812030075189, 0.7350955267398143, 0.7525322283609576]
-    team_over_threaded = [0.339372765680858, 0.3789567809239941, 0.3852891410371255, 0.38151842781195866, 0.38251813714018257]
+    team_over_polyester = [1.0516414987373088, 1.063388625592417, 1.040410288129478, 1.0526519251584971, 1.0456675075940896, 1.043961700813343, 1.0577121087314663, 1.0561890511325527, 1.0518606085526316]
+    team_over_serial = [0.4694401840490798, 0.47503164192843167, 0.46436102910164495, 0.4700049863833378, 0.46738004832585434, 0.46656441717791414, 0.4728967660260099, 0.4711523707227252, 0.4709469566217926]
+    team_over_threaded = [0.33287112561174553, 0.34117015122717126, 0.32462206497266, 0.33191126279863487, 0.3322699386503068, 0.32688588007736946, 0.33179909560723514, 0.3329267300967716, 0.3327101284344009]
 
     [rows.runs_us]
-    CpuPolyester = [5.833, 5.73325, 5.79275, 5.81025, 5.72725]
-    CpuSerial = [8.690333333333333, 8.692333333333334, 8.689333333333334, 8.688666666666666, 8.688]
-    CpuThreadTeams = [6.2655, 6.357, 6.451666666666667, 6.387, 6.538]
-    CpuThreaded = [18.462, 16.775, 16.745, 16.741, 17.092]
+    CpuPolyester = [3.8806, 3.8824, 3.8802, 3.8802, 3.8846, 3.8851999999999998, 3.8848000000000003, 3.8762, 3.8912]
+    CpuSerial = [8.693333333333333, 8.691, 8.693666666666665, 8.690333333333333, 8.691, 8.693333333333333, 8.689, 8.689333333333334, 8.691]
+    CpuThreadTeams = [4.081, 4.1285, 4.037, 4.0845, 4.062, 4.056, 4.109, 4.094, 4.093]
+    CpuThreaded = [12.26, 12.101, 12.436, 12.306, 12.225, 12.408, 12.384, 12.297, 12.302]
 [[rows]]
 case = "curl₊ₕ! 2D"
 dim = 2
@@ -3896,7 +3903,8 @@ case = "Mcₓ! 3D"
 dim = 3
 eq_threaded = "bitwise"
 family = "divh"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [17, 17, 17]
 team_regions = 1
 
@@ -3912,15 +3920,15 @@ team_regions = 1
     CpuThreaded = "bitwise"
 
     [rows.ratios]
-    team_over_polyester = [1.0881194277420692, 1.1071557698101837, 1.1170481927710842, 1.1152997703372416, 0.9392417257276543]
-    team_over_serial = [0.622597636786409, 0.623123034007953, 0.6287084065125552, 0.6266639726157649, 0.5407139801302467]
-    team_over_threaded = [0.3166787352160271, 0.3381320450885668, 0.3445405475710477, 0.33086851022884156, 0.294803680186601]
+    team_over_polyester = [1.039357045143639, 1.0408770979967517, 1.0170799802923305, 1.0484596937834347, 1.056397048302365, 1.0241646778042959, 1.0378179932307021, 1.040035099265109, 1.0412013281014185]
+    team_over_serial = [0.4191140776699029, 0.4191497093023256, 0.4084840862919609, 0.4177581578862262, 0.41696922754191484, 0.4155973076364341, 0.4190712900096994, 0.4159227985524729, 0.41640511830033794]
+    team_over_threaded = [0.31697056843908705, 0.32347167694896245, 0.32907939600584507, 0.3253061352976359, 0.33301114762549133, 0.33101918812072123, 0.3349321705426357, 0.32252432027937145, 0.3357831208021026]
 
     [rows.runs_us]
-    CpuPolyester = [2.4115, 2.370714285714286, 2.3714285714285714, 2.363714285714286, 2.4221666666666666]
-    CpuSerial = [4.214600000000001, 4.21225, 4.2134, 4.2068, 4.2074]
-    CpuThreadTeams = [2.624, 2.62475, 2.649, 2.63625, 2.275]
-    CpuThreaded = [8.286, 7.7625, 7.6885, 7.967666666666667, 7.717]
+    CpuPolyester = [1.6613636363636362, 1.6622999999999999, 1.6606363636363637, 1.6427272727272728, 1.6307, 1.676, 1.6652727272727272, 1.6576363636363638, 1.6565]
+    CpuSerial = [4.12, 4.128, 4.1348, 4.1228, 4.131399999999999, 4.130199999999999, 4.124, 4.145, 4.142]
+    CpuThreadTeams = [1.72675, 1.73025, 1.689, 1.7223333333333333, 1.7226666666666668, 1.7165, 1.72825, 1.724, 1.72475]
+    CpuThreaded = [5.447666666666667, 5.349, 5.1325, 5.2945, 5.173, 5.1855, 5.16, 5.345333333333333, 5.1365]
 [[rows]]
 case = "Mcₓ! 3D"
 dim = 3
@@ -6806,7 +6814,8 @@ case = "div̽ₕ! 3D"
 dim = 3
 eq_threaded = "bitwise"
 family = "divh"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [33, 33, 33]
 team_regions = 3
 
@@ -6822,15 +6831,15 @@ team_regions = 3
     CpuThreaded = "bitwise"
 
     [rows.ratios]
-    team_over_polyester = [1.106691961297239, 0.9377006904375771, 0.9736938443284167, 1.1074911884364604, 1.1155778394316782]
-    team_over_serial = [0.3555541623282627, 0.297846535812623, 0.29767243609994143, 0.3556725949269121, 0.35586299956344014]
-    team_over_threaded = [0.8713208838824861, 0.8532694830812749, 0.8413952319628105, 0.8434484043844839, 0.9679225893366034]
+    team_over_polyester = [0.997413811586124, 1.0003653380182562, 0.9985706777079355, 0.9976846765246566, 0.995443422043652, 0.9975365232542553, 0.9958184006454673, 0.9943056206873451, 0.9978187177597642]
+    team_over_serial = [0.29545681882052577, 0.2955629914885376, 0.295558342394971, 0.2955361813564744, 0.2948068050841269, 0.29539621946563216, 0.29490005628060606, 0.2945411651145142, 0.29556401170949775]
+    team_over_threaded = [0.785620048593183, 0.8896092727255354, 0.8840507110467463, 0.8856973610024053, 0.8867333928648173, 0.8892529081715558, 0.8827129839734831, 0.8840628052703058, 0.8896494547817694]
 
     [rows.runs_us]
-    CpuPolyester = [404.829, 400.181, 385.157, 404.582, 401.885]
-    CpuSerial = [1260.064, 1259.877, 1259.858, 1259.785, 1259.85]
-    CpuThreadTeams = [448.021, 375.25, 375.025, 448.071, 448.334]
-    CpuThreaded = [514.186, 439.779, 445.718, 531.237, 463.192]
+    CpuPolyester = [373.136, 372.258, 372.904, 373.166, 373.087, 373.05, 373.063, 373.175, 373.175]
+    CpuSerial = [1259.646, 1259.948, 1259.89, 1259.751, 1259.764, 1259.769, 1259.759, 1259.756, 1259.832]
+    CpuThreadTeams = [372.171, 372.394, 372.371, 372.302, 371.387, 372.131, 371.503, 371.05, 372.361]
+    CpuThreaded = [473.729, 418.604, 421.21, 420.349, 418.826, 418.476, 420.865, 419.71, 418.548]
 [[rows]]
 case = "div̽ₕ! 3D"
 dim = 3
@@ -8096,7 +8105,8 @@ case = "∇ₕ! 2D"
 dim = 2
 eq_threaded = "bitwise"
 family = "divh"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [513, 513]
 team_regions = 2
 
@@ -8112,15 +8122,15 @@ team_regions = 2
     CpuThreaded = "bitwise"
 
     [rows.ratios]
-    team_over_polyester = [1.0015797788309637, 1.0046318273236938, 1.004820479186659, 1.0047069424381907, 1.0047246010889064]
-    team_over_serial = [0.2607587917770636, 0.5214506000208301, 0.521112605702745, 0.5210654466934596, 0.5210869421729689]
-    team_over_threaded = [0.9328595454741472, 1.861758791893623, 1.794255134912762, 1.796736987070548, 1.7957420031811282]
+    team_over_polyester = [1.0012882810781638, 1.0012643276604947, 1.0012569083750764, 1.0013012842788591, 1.0020719891465477, 1.0011533449776817, 1.0011256453052826, 1.0010941404344034, 1.0012328610138663]
+    team_over_serial = [0.2608764746078748, 0.26085844722471035, 0.2608634513300333, 0.2606496947744285, 0.2608618038273737, 0.26085982863915447, 0.26084406193428333, 0.2608521026136932, 0.26086895799782706]
+    team_over_threaded = [0.9309368861882363, 0.9311763927256974, 0.9320776923553421, 0.9331057303248854, 0.9323971760497373, 0.9326710987824596, 0.9329233949102181, 0.9332733729278768, 0.9324252679269186]
 
     [rows.runs_us]
-    CpuPolyester = [539.949, 1076.465, 1076.449, 1076.495, 1076.493]
-    CpuSerial = [2073.955, 2073.928, 2075.632, 2075.674, 2075.621]
-    CpuThreadTeams = [540.802, 1081.451, 1081.638, 1081.562, 1081.579]
-    CpuThreaded = [579.725, 580.876, 602.834, 601.959, 602.302]
+    CpuPolyester = [541.031, 540.999, 541.01, 541.004, 541.026, 541.035, 541.023, 541.064, 541.018]
+    CpuSerial = [2076.569, 2076.54, 2076.527, 2078.299, 2078.292, 2076.437, 2076.459, 2076.487, 2076.464]
+    CpuThreadTeams = [541.728, 541.683, 541.69, 541.708, 542.147, 541.659, 541.632, 541.656, 541.685]
+    CpuThreaded = [581.917, 581.719, 581.164, 580.543, 581.455, 580.761, 580.575, 580.383, 580.942]
 [[rows]]
 case = "∇ₕ! 3D"
 dim = 3
@@ -8696,7 +8706,8 @@ case = "type_cached_assemble! 2D"
 dim = 2
 eq_threaded = "bitwise"
 family = "bilinear"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [129, 129]
 team_regions = 5
 
@@ -8712,21 +8723,22 @@ team_regions = 5
     CpuThreaded = "approx"
 
     [rows.ratios]
-    team_over_polyester = [1.075673982617399, 1.0896774464158383, 1.1486502071675708, 1.2853104302934077, 1.1252830985750217]
-    team_over_serial = [0.9157821505770398, 0.8516638751631689, 0.8011669946387366, 0.9769891724256979, 0.8557163615055245]
-    team_over_threaded = [0.6242363807697933, 0.9297064990540886, 0.7672984957085465, 0.9987540770129489, 0.7422892683851942]
+    team_over_polyester = [1.1036148459781878, 1.103814044727878, 1.1031338904694168, 1.1060256145071705, 1.106254840032191, 1.1039396384214173, 1.1038249178023072, 1.1026733252214527, 1.1050228917217766]
+    team_over_serial = [0.853232434966705, 0.7016424302093538, 0.7272841836256213, 0.7017852907072651, 0.8535084173900819, 0.8539383125159317, 0.727503313510914, 0.7020025203179553, 0.7010400773585383]
+    team_over_threaded = [1.0866403696018867, 0.9618623652791436, 0.8479628778546789, 0.9649252928272838, 0.9747350922494414, 0.9636128289946786, 0.8681665724778539, 0.9614607206912882, 0.9640787085491714]
 
     [rows.runs_us]
-    CpuPolyester = [571.491, 524.502, 468.22, 510.791, 511.306]
-    CpuSerial = [671.271, 671.084, 671.297, 671.988, 672.377]
-    CpuThreadTeams = [614.738, 571.538, 537.821, 656.525, 575.364]
-    CpuThreaded = [984.784, 614.751, 700.928, 657.344, 775.121]
+    CpuPolyester = [527.685, 528.127, 449.92, 526.967, 526.856, 528.018, 449.526, 528.443, 526.828]
+    CpuSerial = [682.535, 830.842, 682.432, 830.509, 682.872, 682.602, 682.056, 830.054, 830.419]
+    CpuThreadTeams = [582.361, 582.954, 496.322, 582.839, 582.837, 582.9, 496.198, 582.7, 582.157]
+    CpuThreaded = [535.928, 606.068, 585.311, 604.025, 597.944, 604.911, 571.547, 606.057, 603.848]
 [[rows]]
 case = "type_cached_assemble! 2D"
 dim = 2
 eq_threaded = "bitwise"
 family = "bilinear"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [513, 513]
 team_regions = 5
 
@@ -8742,15 +8754,15 @@ team_regions = 5
     CpuThreaded = "approx"
 
     [rows.ratios]
-    team_over_polyester = [1.252920479126926, 1.112991570328258, 1.1384614182296897, 1.4062986328759688, 1.0773847473051377]
-    team_over_serial = [0.9786189963452492, 1.046728652814951, 0.79333013294302, 0.6900080604568951, 0.8410555770937306]
-    team_over_threaded = [0.6409559398874562, 0.7948904567187158, 0.5993590513134314, 0.597530157741676, 0.6269920999892579]
+    team_over_polyester = [1.0849459897025777, 1.104450709465201, 1.0393240562977364, 1.083200410548475, 1.0841388733180422, 1.084191335200703, 1.0533967827539166, 1.0849162633078469, 1.0674353021360263]
+    team_over_serial = [0.6962894316070889, 0.6965493724604092, 0.7108715499568966, 0.7013698181214024, 0.6947085066282334, 0.6949450801356782, 0.7132188520061672, 0.6948683875888133, 0.7885974230702576]
+    team_over_threaded = [0.5538288226641206, 0.5657383930699655, 0.47856439590442734, 0.7340347643801994, 0.6758539205536676, 0.6754381384317913, 0.539443740488709, 0.5543793452852713, 0.5443830809660869]
 
     [rows.runs_us]
-    CpuPolyester = [10484.153, 12640.943, 9340.927, 9336.534, 10466.675]
-    CpuSerial = [13422.803, 13441.175, 13404.615, 19028.698, 13407.718]
-    CpuThreadTeams = [13135.81, 14069.263, 10634.285, 13129.955, 11276.636]
-    CpuThreaded = [20494.092, 17699.625, 17742.762, 21973.711, 17985.292]
+    CpuPolyester = [10201.388, 10020.717, 9189.286, 10195.142, 10195.335, 10200.444, 9088.394, 10186.753, 10188.358]
+    CpuSerial = [15895.624, 15888.878, 13435.122, 15745.448, 15910.499, 15913.823, 13423.208, 15904.845, 13790.83]
+    CpuThreadTeams = [11067.955, 11067.388, 9550.646, 11043.382, 11053.159, 11059.233, 9573.685, 11051.774, 10875.413]
+    CpuThreaded = [19984.433, 19562.731, 19956.867, 15044.767, 16354.361, 16373.421, 17747.328, 19935.4, 19977.5]
 [[rows]]
 case = "dirichlet_bc! matrix 2D"
 dim = 2
@@ -9986,7 +9998,8 @@ case = "jacobian! form 2D"
 dim = 2
 eq_threaded = "bitwise"
 family = "bilinear"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [513, 513]
 team_regions = 5
 
@@ -10002,15 +10015,15 @@ team_regions = 5
     CpuThreaded = "bitwise"
 
     [rows.ratios]
-    team_over_polyester = [1.2500137924946761, 0.9434457143951142, 1.4374688780581781, 1.3918549017858899, 1.0591669891826232]
-    team_over_serial = [0.8436328945315005, 0.6377907763073002, 0.874697079129672, 0.9371556204200443, 0.7156679536929454]
-    team_over_threaded = [0.6168584357401177, 0.4657475338177093, 0.6367667081397322, 0.6859786127310394, 0.60640118445894]
+    team_over_polyester = [1.0229155548509141, 1.014725102850433, 1.008329036982218, 1.0218985898104254, 1.0212340967729112, 1.0116174813324963, 0.8757397088957649, 1.0178846083378823, 1.0233727317815506]
+    team_over_serial = [0.6970928545301803, 0.5778304963053016, 0.5018949414212786, 0.5821476812457927, 0.5822075895646838, 0.5755234098064037, 0.5003541817261552, 0.581699722790597, 0.5829145782518963]
+    team_over_threaded = [0.8234957263869608, 0.5319448239231258, 0.7880294409112403, 0.5334550428883726, 0.9753842898071851, 0.581568682989547, 0.47832908581970124, 0.5738469216969715, 0.7916124164133572]
 
     [rows.runs_us]
-    CpuPolyester = [4168.934, 4178.64, 3737.315, 4170.582, 4175.504]
-    CpuSerial = [6177.124, 6181.212, 6141.868, 6194.11, 6179.62]
-    CpuThreadTeams = [5211.225, 3942.32, 5372.274, 5804.845, 4422.556]
-    CpuThreaded = [8448.008, 8464.5, 8436.801, 8462.137, 7293.119]
+    CpuPolyester = [4238.562, 4247.916, 3710.513, 4250.776, 4251.417, 4246.015, 4257.925, 4257.292, 4250.252]
+    CpuSerial = [6219.675, 7459.743, 7454.584, 7461.787, 7457.292, 7463.368, 7452.389, 7449.603, 7461.8]
+    CpuThreadTeams = [4335.691, 4310.467, 3741.418, 4343.862, 4341.692, 4295.343, 3728.834, 4333.432, 4349.592]
+    CpuThreaded = [5264.983, 8103.222, 4747.815, 8142.883, 4451.263, 7385.788, 7795.541, 7551.547, 5494.598]
 [[rows]]
 case = "jacobian! semidiscrete 2D"
 dim = 2
@@ -10346,7 +10359,8 @@ case = "assemble! one label 3D"
 dim = 3
 eq_threaded = "bitwise"
 family = "bilinear"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [65, 65, 65]
 team_regions = 7
 
@@ -10362,15 +10376,15 @@ team_regions = 7
     CpuThreaded = "approx"
 
     [rows.ratios]
-    team_over_polyester = [1.048027321034236, 1.271823862985046, 1.3210009176128779, 1.5865703038735033, 1.1994862650924305]
-    team_over_serial = [0.8278778837350129, 1.0032239891447225, 0.948375109374147, 1.2477922943092887, 1.1104959470543545]
-    team_over_threaded = [0.6347446310088581, 0.8126750257642095, 0.6911759661538188, 0.9330840281969125, 1.1665842048328607]
+    team_over_polyester = [1.1564363013981933, 1.16666928101353, 1.1706708871047167, 1.1701040738880413, 1.186579446143669, 1.1664268858456024, 1.1704606080612947, 1.1666182632171094, 1.1674605515782326]
+    team_over_serial = [0.8946957126464423, 0.7816334882315048, 0.7920997466502406, 0.7836996800367716, 0.817106910139366, 0.7958123954093138, 0.7831617487984086, 0.7829365717744223, 0.7815711572164006]
+    team_over_threaded = [0.9708391675131948, 0.7689734590784072, 0.8280497881668595, 0.7816709844182569, 0.9170420023609919, 0.7754468190732485, 0.8081655662445167, 0.7759139884149928, 0.7784744174159312]
 
     [rows.runs_us]
-    CpuPolyester = [16551.35, 16548.617, 14689.201, 16461.817, 19163.58]
-    CpuSerial = [20952.688, 20979.289, 20460.731, 20931.232, 20699.266]
-    CpuThreadTeams = [17346.267, 21046.926, 19404.448, 26117.83, 22986.451]
-    CpuThreaded = [27327.946, 25898.33, 28074.541, 27990.866, 19704.065]
+    CpuPolyester = [16053.288, 16065.198, 16032.459, 16066.47, 16084.135, 16091.084, 16067.196, 16090.451, 16071.809]
+    CpuSerial = [20749.63, 23978.979, 23694.911, 23988.069, 23356.924, 23584.796, 24012.945, 23975.651, 24007.031]
+    CpuThreadTeams = [18564.605, 18742.773, 18768.733, 18799.442, 19085.104, 18769.073, 18806.02, 18771.414, 18763.203]
+    CpuThreaded = [19122.225, 24373.758, 22666.189, 24050.326, 20811.592, 24204.204, 23270.009, 24192.648, 24102.53]
 [[rows]]
 case = "assemble! two labels 3D"
 dim = 3
@@ -10436,7 +10450,8 @@ case = "assemble! two labels 3D"
 dim = 3
 eq_threaded = "bitwise"
 family = "bilinear"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [65, 65, 65]
 team_regions = 7
 
@@ -10452,15 +10467,15 @@ team_regions = 7
     CpuThreaded = "approx"
 
     [rows.ratios]
-    team_over_polyester = [1.1815306031271209, 1.1835699685565733, 1.0545866701607183, 1.4981133433458422, 1.1806731237798003]
-    team_over_serial = [0.7872029394906878, 0.7867829753732597, 0.9832268579714613, 0.9838890879992014, 0.7757149235014396]
-    team_over_threaded = [0.77938068248467, 0.9178526399019656, 0.9331718730966991, 1.094434692772702, 0.8337725032507747]
+    team_over_polyester = [1.1997851490013607, 1.1996559731908252, 1.199956266013707, 1.1982367867307973, 1.1959166363266263, 1.2147021978677246, 1.1972686820364045, 1.187222881077944, 1.2018672688871408]
+    team_over_serial = [0.8070648420787389, 0.8062790260193691, 0.7929155115640646, 0.8018152235489873, 0.9236683621974939, 0.7939201766563726, 0.7931920340641524, 0.7847399541923429, 0.8917880161120504]
+    team_over_threaded = [0.9686316645743455, 0.7956767976087972, 0.7550487367704525, 0.9958019005707951, 0.7853124117195388, 0.7945516359975419, 0.7575227604780158, 0.7745747723306852, 0.7717645596245907]
 
     [rows.runs_us]
-    CpuPolyester = [15902.999, 15904.437, 22613.671, 15894.784, 15909.793]
-    CpuSerial = [23869.169, 23925.294, 24254.907, 24202.106, 24215.423]
-    CpuThreadTeams = [18789.88, 18824.014, 23848.076, 23812.188, 18784.265]
-    CpuThreaded = [24108.732, 20508.754, 25555.931, 21757.523, 22529.245]
+    CpuPolyester = [15867.741, 15877.251, 15845.8, 15881.346, 15894.837, 15663.454, 15879.733, 15852.4, 15671.337]
+    CpuSerial = [23589.034, 23623.632, 23980.193, 23733.165, 20579.789, 23965.17, 23969.362, 23982.89, 21120.341]
+    CpuThreadTeams = [19037.88, 19047.239, 19014.267, 19029.613, 19008.9, 19026.432, 19012.307, 18820.332, 18834.867]
+    CpuThreaded = [19654.406, 23938.412, 25182.834, 19109.838, 24205.526, 23946.124, 25098.001, 24297.631, 24404.939]
 [[rows]]
 case = "assemble_add! 3D"
 dim = 3
@@ -11696,7 +11711,8 @@ case = "jacobian! form 3D"
 dim = 3
 eq_threaded = "bitwise"
 family = "bilinear"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [65, 65, 65]
 team_regions = 5
 
@@ -11712,15 +11728,15 @@ team_regions = 5
     CpuThreaded = "bitwise"
 
     [rows.ratios]
-    team_over_polyester = [1.2137475281211894, 1.211962894376824, 1.0450055266891214, 1.2037141400438833, 1.2172298199687104]
-    team_over_serial = [0.6371549408757764, 0.6392580475822419, 0.5487013545368078, 0.6339262971290305, 0.6383857569468078]
-    team_over_threaded = [0.5120581809942432, 0.5248754120074873, 0.5257332013906525, 0.512161538169515, 0.5796308321303087]
+    team_over_polyester = [1.2194545924456823, 1.2264675027418817, 1.2191069185177437, 1.2192756637687192, 1.2247228509870804, 1.223534894404109, 1.2224543935169987, 1.2213107506301004, 1.223994515288382]
+    team_over_serial = [0.7651154831645388, 0.6375322843989653, 0.635712947179051, 0.6397113560315466, 0.6373048700627654, 0.63615763145211, 0.6371355573622356, 0.6398021783932633, 0.63734626338322]
+    team_over_threaded = [0.7124755773126752, 0.5133141088045386, 0.6343541626223533, 0.5128184773826837, 0.6674894847568298, 0.5132623826632041, 0.5493280266763967, 0.5962225300772092, 0.6666014259437646]
 
     [rows.runs_us]
-    CpuPolyester = [4379.26, 4398.902, 4366.086, 4393.48, 4376.517]
-    CpuSerial = [8342.266, 8339.834, 8315.241, 8342.443, 8344.84]
-    CpuThreadTeams = [5315.316, 5331.306, 4562.584, 5288.494, 5327.227]
-    CpuThreaded = [10380.297, 10157.279, 8678.516, 10325.832, 9190.724]
+    CpuPolyester = [4376.067, 4361.968, 4377.137, 4381.722, 4365.702, 4362.433, 4370.815, 4376.683, 4371.424]
+    CpuSerial = [6974.653, 8391.437, 8394.037, 8351.465, 8389.666, 8390.356, 8386.162, 8354.598, 8395.121]
+    CpuThreadTeams = [5336.415, 5349.812, 5336.198, 5342.527, 5346.775, 5337.589, 5343.122, 5345.29, 5350.599]
+    CpuThreaded = [7489.962, 10422.102, 8412.017, 10417.969, 8010.276, 10399.338, 9726.651, 8965.26, 8026.684]
 [[rows]]
 case = "jacobian! semidiscrete 3D"
 dim = 3
@@ -12146,7 +12162,8 @@ case = "assemble_parallel! 3D"
 dim = 3
 eq_threaded = "bitwise"
 family = "bilinear"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [65, 65, 65]
 team_regions = 7
 
@@ -12162,15 +12179,15 @@ team_regions = 7
     CpuThreaded = "bitwise"
 
     [rows.ratios]
-    team_over_polyester = [0.9215351531332353, 1.5337627467237376, 1.3554854321991057, 1.5245759637675487, 1.53180344889279]
-    team_over_serial = [0.7246669460213672, 0.8967567308357691, 0.9828648011174212, 0.8971290497513917, 1.1937846879342222]
-    team_over_threaded = [0.809636337531124, 0.9252191458029063, 0.8320751881582408, 0.831618940427877, 1.0998862502092663]
+    team_over_polyester = [1.3372065370006794, 1.3359144673706598, 1.326303029587698, 1.3304924160654434, 1.3307931406967939, 1.3340341572950931, 1.3412515753160519, 1.3303491504229028, 1.3346648117622228]
+    team_over_serial = [1.2927475541306912, 0.9383851766080177, 1.3129724860439387, 1.200511951165653, 1.015821138293082, 1.3036691887272436, 0.9972115510941431, 1.0454637079855753, 1.3307480713711444]
+    team_over_threaded = [0.8681083300915322, 1.0808844952637175, 0.9260049136560369, 0.8697973042983195, 1.3154141272047464, 0.9936936498251459, 0.8726859767248261, 0.8721170795903895, 0.8700462234857651]
 
     [rows.runs_us]
-    CpuPolyester = [12746.09, 9741.817, 9803.676, 9772.455, 9770.324]
-    CpuSerial = [16208.784, 16661.861, 13520.415, 16607.254, 12536.78]
-    CpuThreadTeams = [11745.97, 14941.636, 13288.74, 14898.85, 14966.216]
-    CpuThreaded = [14507.711, 16149.294, 15970.6, 17915.477, 13607.058]
+    CpuPolyester = [8754.596, 8786.448, 8811.331, 8801.5, 8811.274, 8795.837, 8749.038, 8802.968, 8793.984]
+    CpuSerial = [9055.676, 12508.662, 8900.792, 9754.446, 11543.354, 9000.709, 11767.474, 11201.748, 8819.867]
+    CpuThreadTeams = [11706.703, 11737.943, 11686.495, 11710.329, 11725.983, 11733.947, 11734.661, 11711.021, 11737.021]
+    CpuThreaded = [13485.302, 10859.572, 12620.338, 13463.285, 8914.29, 11808.415, 13446.602, 13428.267, 13490.112]
 [[rows]]
 case = "assemble! bilinear 2D"
 dim = 2
@@ -12476,7 +12493,8 @@ case = "avgₕ! 2D"
 dim = 2
 eq_threaded = "bitwise"
 family = "fills"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [129, 129]
 team_regions = 1
 
@@ -12492,15 +12510,15 @@ team_regions = 1
     CpuThreaded = "bitwise"
 
     [rows.ratios]
-    team_over_polyester = [1.0054172251434856, 0.8576979752458446, 1.002847026955038, 1.0047944425708695, 1.0042632050788682]
-    team_over_serial = [0.29054025115344245, 0.24925714328519954, 0.24917289299211384, 0.2920514986517223, 0.29161802474900766]
-    team_over_threaded = [1.1092247791972663, 0.9476625931841753, 0.8140365477305038, 1.1101193725229608, 1.1067317100908127]
+    team_over_polyester = [0.9967359598825246, 1.0057245044757033, 1.0067676474668616, 1.0069858441417554, 1.0157518851050842, 1.0068615480863345, 1.0058076796259106, 1.0069102450248255, 1.0072750855447103]
+    team_over_serial = [0.24542922149797072, 0.24942085324730992, 0.24725244431944682, 0.24722497335070104, 0.24941323242190525, 0.24724971457987335, 0.24942314351322167, 0.2472109506769844, 0.24727308093535427]
+    team_over_threaded = [0.8371286723759305, 0.954767363836179, 0.9459331991913562, 0.9459529277373698, 0.954107505070994, 0.9460054561011393, 0.9541341143519275, 0.9459192984535166, 0.9459112968966236]
 
     [rows.runs_us]
-    CpuPolyester = [465.552, 465.538, 397.959, 465.539, 465.143]
-    CpuSerial = [1611.047, 1601.924, 1601.667, 1601.673, 1601.842]
-    CpuThreadTeams = [468.074, 399.291, 399.092, 467.771, 467.126]
-    CpuThreaded = [421.983, 421.343, 490.263, 421.37, 422.077]
+    CpuPolyester = [400.424, 400.384, 396.445, 396.373, 396.397, 396.412, 400.332, 396.368, 396.284]
+    CpuSerial = [1626.2, 1614.444, 1614.253, 1614.489, 1614.353, 1614.287, 1614.353, 1614.439, 1614.276]
+    CpuThreadTeams = [399.117, 402.676, 399.128, 399.142, 402.641, 399.132, 402.657, 399.107, 399.167]
+    CpuThreaded = [476.769, 421.753, 421.941, 421.947, 422.008, 421.913, 422.013, 421.925, 421.992]
 [[rows]]
 case = "avgₕ! 2D"
 dim = 2
@@ -13586,7 +13604,8 @@ case = "broadcast 3D"
 dim = 3
 eq_threaded = "bitwise"
 family = "fills"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [17, 17, 17]
 team_regions = 1
 
@@ -13602,15 +13621,15 @@ team_regions = 1
     CpuThreaded = "bitwise"
 
     [rows.ratios]
-    team_over_polyester = [1.0937517574939544, 1.145234224164211, 1.1202507502161638, 1.1288414704859098, 1.1317463506093477]
-    team_over_serial = [0.9800725681045902, 1.0130887026870845, 0.9934036939313985, 0.9909540430482838, 0.9844769338303822]
-    team_over_threaded = [0.27386406308674427, 0.3517062210363713, 0.30119999999999997, 0.3305936693384051, 0.3109465550547328]
+    team_over_polyester = [1.054922850844967, 1.049750465160763, 1.086347301918507, 1.0585237990250116, 1.1031449941425608, 1.2017825218214322, 1.2227488151658767, 1.2493753123438283, 1.077446662472116]
+    team_over_serial = [0.6036186186186187, 0.6023397939584425, 0.603747906197655, 0.5991714766089473, 0.6139094501614812, 1.072990387662406, 1.072567489343788, 1.0449866764198756, 0.6079295154185022]
+    team_over_threaded = [0.24740091901206207, 0.25737137400023874, 0.25249562171628726, 0.24684375892602112, 0.2760885352530706, 0.32311215726191234, 0.3129529541825329, 0.5027146591594611, 0.2924318869828456]
 
     [rows.runs_us]
-    CpuPolyester = [2.222625, 2.186888888888889, 2.184555555555556, 2.15575, 2.1334285714285715]
-    CpuSerial = [2.4804285714285714, 2.4721428571428574, 2.4635, 2.455714285714286, 2.4525714285714284]
-    CpuThreadTeams = [2.431, 2.5045, 2.44725, 2.4335, 2.4145]
-    CpuThreaded = [8.876666666666667, 7.121, 8.125, 7.361, 7.765]
+    CpuPolyester = [1.361, 1.3692142857142857, 1.3271538461538461, 1.3607, 1.3210714285714287, 2.1131111111111114, 2.083625, 2.001, 1.3448461538461538]
+    CpuSerial = [2.3785714285714286, 2.38625, 2.388, 2.403875, 2.3738571428571427, 2.36675, 2.375375, 2.392375, 2.3835]
+    CpuThreadTeams = [1.43575, 1.4373333333333334, 1.44175, 1.4403333333333332, 1.4573333333333331, 2.5395, 2.54775, 2.5, 1.449]
+    CpuThreaded = [5.803333333333333, 5.584666666666667, 5.71, 5.835, 5.2785, 7.8595, 8.141, 4.973, 4.955]
 [[rows]]
 case = "broadcast 3D"
 dim = 3
@@ -13796,7 +13815,8 @@ case = "lift! scaled 2D"
 dim = 2
 eq_threaded = "bitwise"
 family = "ghost"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [129, 129]
 team_regions = 4
 
@@ -13812,15 +13832,15 @@ team_regions = 4
     CpuThreaded = "bitwise"
 
     [rows.ratios]
-    team_over_polyester = [1.100717571297148, 1.1070897187918465, 1.0986113162948736, 1.0877443967572722, 1.101446587537092]
-    team_over_serial = [0.3404313435383828, 0.3383274033488309, 0.3383649372660986, 0.33700037503835617, 0.3374738612601145]
-    team_over_threaded = [0.5155996828351777, 0.554008525212665, 0.5630086686603323, 0.5443414410279944, 0.5511935256338865]
+    team_over_polyester = [1.036144578313253, 1.035132154091262, 1.03308012741975, 1.0341443467593538, 1.030544326023929, 1.0351279426816786, 1.0325372525005103, 1.03508915426141, 1.0312933496532029]
+    team_over_serial = [0.2901152685024243, 0.2895852618827213, 0.28922274816491733, 0.28810663021189337, 0.2877519839460002, 0.28927586640885117, 0.28922992475356224, 0.2894622475353965, 0.2890220336851253]
+    team_over_threaded = [0.5799917699236432, 0.5872033741193918, 0.5780357387687948, 0.5844425956738769, 0.5766611827072479, 0.5804711176416568, 0.5824294761082327, 0.5550195166878645, 0.5766133631407259]
 
     [rows.runs_us]
-    CpuPolyester = [27.175, 26.884, 27.076, 27.261, 26.96]
-    CpuSerial = [87.865, 87.971, 87.911, 87.991, 87.992]
-    CpuThreadTeams = [29.912, 29.763, 29.746, 29.653, 29.695]
-    CpuThreaded = [58.014, 53.723, 52.834, 54.475, 53.874]
+    CpuPolyester = [24.485, 24.479, 24.486, 24.455, 24.489, 24.425, 24.495, 24.452, 24.51]
+    CpuSerial = [87.448, 87.501, 87.462, 87.78, 87.704, 87.401, 87.446, 87.438, 87.457]
+    CpuThreadTeams = [25.37, 25.339, 25.296, 25.29, 25.237, 25.283, 25.292, 25.31, 25.277]
+    CpuThreaded = [43.742, 43.152, 43.762, 43.272, 43.764, 43.556, 43.425, 45.602, 43.837]
 [[rows]]
 case = "lift! scaled 2D"
 dim = 2
@@ -15986,7 +16006,8 @@ case = "diff₊ₓ! 3D"
 dim = 3
 eq_threaded = "bitwise"
 family = "other"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [17, 17, 17]
 team_regions = 1
 
@@ -16002,15 +16023,15 @@ team_regions = 1
     CpuThreaded = "bitwise"
 
     [rows.ratios]
-    team_over_polyester = [1.0533340423269169, 1.0874491574665892, 1.202654867256637, 1.2230064860740177, 1.22468134414832]
-    team_over_serial = [0.2667878787878788, 0.45257786805958594, 0.5040882481010209, 0.5167577501571795, 0.511394977500363]
-    team_over_threaded = [0.2214954211532656, 0.35505596660975147, 0.2623937543285274, 0.27420286135882466, 0.25801122955488653]
+    team_over_polyester = [1.2307132910413119, 1.2810714989166831, 1.3296088200996503, 2.1584403233475986, 1.0995805709646869, 1.0899392302498312, 1.0721065620451813, 1.18148931172187, 1.101424130134405]
+    team_over_serial = [0.5106048350858272, 0.4866660680614169, 0.5104535076330753, 0.5091529073941135, 0.2603606027987083, 0.2587987071287485, 0.25291088222122704, 0.28364538687119334, 0.2621003900820517]
+    team_over_threaded = [0.4420827389443651, 0.28993647609495155, 0.2944541287365227, 0.49914229162084894, 0.22702385608134534, 0.22831683168316833, 0.22153574580759047, 0.2779398762157383, 0.2262822580645161]
 
     [rows.runs_us]
-    CpuPolyester = [1.0447777777777778, 1.721, 1.7326666666666668, 1.7473333333333332, 1.726]
-    CpuSerial = [4.125, 4.1352, 4.1338, 4.1354, 4.1334]
-    CpuThreadTeams = [1.1005, 1.8715, 2.0838, 2.137, 2.1138000000000003]
-    CpuThreaded = [4.9685, 5.271, 7.9415, 7.7935, 8.192666666666666]
+    CpuPolyester = [1.8465714285714288, 1.6923333333333332, 1.715090909090909, 1.0515, 1.0558571428571428, 1.0578571428571428, 1.0535333333333332, 1.06425, 1.0614666666666668]
+    CpuSerial = [4.4508, 4.4548000000000005, 4.4674, 4.4576, 4.4592, 4.4552, 4.466, 4.433, 4.4606]
+    CpuThreadTeams = [2.2725999999999997, 2.168, 2.2804, 2.2696, 1.161, 1.153, 1.1295, 1.2574, 1.169125]
+    CpuThreaded = [5.140666666666667, 7.4775, 7.7445, 4.547, 5.114, 5.05, 5.0985, 4.524, 5.166666666666667]
 [[rows]]
 case = "diff₊ₓ! 3D"
 dim = 3
@@ -16256,7 +16277,8 @@ case = "diff₋₂! 3D"
 dim = 3
 eq_threaded = "bitwise"
 family = "other"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [17, 17, 17]
 team_regions = 1
 
@@ -16272,15 +16294,15 @@ team_regions = 1
     CpuThreaded = "bitwise"
 
     [rows.ratios]
-    team_over_polyester = [1.0909363814801984, 1.1070641077991017, 1.0825363658281766, 1.1047142358281923, 1.1058809828810992]
-    team_over_serial = [0.3756226520105746, 0.3772366773340754, 0.37458286985539485, 0.37848601870376397, 0.3774099318403115]
-    team_over_threaded = [0.2534677015523285, 0.2566695067689103, 0.2529339968078115, 0.25197621112625446, 0.2868682596743497]
+    team_over_polyester = [1.112801589554357, 1.119841157282655, 1.0919583372431265, 1.113006396588486, 1.1023288637967539, 1.062067015410717, 1.0992170818505338, 1.154876200101061, 1.1631488588164007]
+    team_over_serial = [0.3720250521920668, 0.37480419613613714, 0.3680265654648956, 0.370826426710869, 0.3696691437497042, 0.35591774850753344, 0.36598890942698703, 0.6499052132701422, 0.6564548304360217]
+    team_over_threaded = [0.2510180560891279, 0.2397522317361997, 0.25482853764288527, 0.24916467780429594, 0.25383515340613627, 0.2420726991492653, 0.2558393797833217, 0.3625475888324873, 0.3996356696738376]
 
     [rows.runs_us]
-    CpuPolyester = [1.2372857142857143, 1.2245, 1.2443, 1.2272857142857143, 1.2267142857142859]
-    CpuSerial = [3.5935, 3.5935, 3.596, 3.5821666666666667, 3.5945]
-    CpuThreadTeams = [1.3497999999999999, 1.3556, 1.347, 1.3558, 1.3565999999999998]
-    CpuThreaded = [5.325333333333333, 5.2815, 5.3255, 5.380666666666667, 4.729]
+    CpuPolyester = [1.1743333333333332, 1.1751666666666667, 1.1841111111111111, 1.1725, 1.1808333333333332, 1.1788333333333332, 1.1708333333333332, 1.979, 1.9804000000000002]
+    CpuSerial = [3.5126666666666666, 3.5111666666666665, 3.5133333333333336, 3.5191666666666666, 3.5211666666666663, 3.5176666666666665, 3.5165, 3.5166666666666666, 3.509]
+    CpuThreadTeams = [1.3068, 1.316, 1.293, 1.305, 1.3016666666666667, 1.252, 1.287, 2.2855, 2.3035]
+    CpuThreaded = [5.206, 5.489, 5.074, 5.2375, 5.128, 5.172, 5.0305, 6.304, 5.764]
 [[rows]]
 case = "diff₋₂! 3D"
 dim = 3
@@ -16736,7 +16758,8 @@ case = "evaluate! 3D"
 dim = 3
 eq_threaded = "bitwise"
 family = "linear"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [33, 33, 33]
 team_regions = 1
 
@@ -16752,15 +16775,15 @@ team_regions = 1
     CpuThreaded = "bitwise"
 
     [rows.ratios]
-    team_over_polyester = [1.8366766506981416, 1.1279260725603857, 1.1465230377339874, 1.0789290370978977, 1.1423487862667085]
-    team_over_serial = [1.079664789291648, 0.44278336504484916, 0.6680132111165692, 0.4213088570691254, 0.6612804720252575]
-    team_over_threaded = [1.0089543785641746, 0.6338363305315142, 0.9372855257369116, 0.8643010444984977, 0.9154521874955218]
+    team_over_polyester = [1.2034517312486026, 1.20054962715351, 1.189848961005644, 1.191144277016986, 1.1897530537257108, 1.1331945713608826, 1.0720557421758072, 1.0228757083741877, 1.0200653682862726]
+    team_over_serial = [0.7823310901749664, 0.819287018605952, 0.7798123200437149, 0.8135617268118592, 0.7696487555743523, 0.7442498874706174, 0.6917950809117054, 0.6595036806068983, 0.6488174969727494]
+    team_over_threaded = [0.7323831507222127, 0.7530126857885904, 0.98079604554496, 0.7488710625323362, 0.9455237819635903, 0.8798102820805908, 0.9298035595811578, 0.8755325429057107, 0.8750894283092088]
 
     [rows.runs_us]
-    CpuPolyester = [112.513, 112.651, 111.491, 111.974, 111.845]
-    CpuSerial = [191.402, 286.962, 191.354, 286.754, 193.21]
-    CpuThreadTeams = [206.65, 127.062, 127.827, 120.812, 127.766]
-    CpuThreaded = [204.816, 200.465, 136.38, 139.78, 139.566]
+    CpuPolyester = [120.751, 124.448, 124.736, 125.162, 120.836, 118.188, 120.268, 120.346, 118.712]
+    CpuSerial = [185.75, 182.361, 190.324, 183.251, 186.793, 179.953, 186.376, 186.654, 186.638]
+    CpuThreadTeams = [145.318, 149.406, 148.417, 149.086, 143.765, 133.93, 128.934, 123.099, 121.094]
+    CpuThreaded = [198.418, 198.411, 151.323, 199.081, 152.048, 152.226, 138.668, 140.599, 138.379]
 [[rows]]
 case = "evaluate! 3D"
 dim = 3
@@ -16916,7 +16939,8 @@ case = "w_cycle! 3D"
 dim = 3
 eq_threaded = "bitwise"
 family = "vcycle"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [7, 6, 5]
 team_regions = 42
 
@@ -16932,15 +16956,15 @@ team_regions = 42
     CpuThreaded = "approx"
 
     [rows.ratios]
-    team_over_polyester = [1.1452896027155062, 1.118823436120918, 1.126384423472135, 1.1238654031115447, 1.1502220089217894]
-    team_over_serial = [0.6608770232669465, 0.6465854331606847, 0.6479956095442612, 0.6493169974376823, 0.6639769676458805]
-    team_over_threaded = [0.728673424842509, 0.7320240870635235, 0.7211422820145895, 0.7352084216603372, 0.7407551940016743]
+    team_over_polyester = [1.081607303975929, 1.084192816183498, 1.080093437709187, 1.0819489135184523, 1.0819163566409107, 1.0827847065227323, 1.0832642562234003, 1.0836776182044725, 1.084347398532102]
+    team_over_serial = [0.5477383091036266, 0.548057228839873, 0.5476638432020305, 0.5483337125002264, 0.5479416068973431, 0.5486629454960917, 0.548137612768701, 0.5490679965323612, 0.5482057511369731]
+    team_over_threaded = [0.7638320089149125, 0.7688891650204674, 0.7624963190442136, 0.7665336851363236, 0.7681637122252215, 0.6911703166410935, 0.6913855292522046, 0.7697231636105462, 0.770826434820016]
 
     [rows.runs_us]
-    CpuPolyester = [578.603, 580.096, 577.587, 580.162, 579.256]
-    CpuSerial = [1002.71, 1003.773, 1003.996, 1004.169, 1003.458]
-    CpuThreadTeams = [662.668, 649.025, 650.585, 652.024, 666.273]
-    CpuThreaded = [909.417, 886.617, 902.159, 886.856, 899.451]
+    CpuPolyester = [503.178, 502.24, 503.437, 503.46, 503.184, 503.378, 503.061, 503.217, 502.351]
+    CpuSerial = [993.615, 993.555, 992.87, 993.406, 993.542, 993.415, 994.181, 993.183, 993.647]
+    CpuThreadTeams = [544.241, 544.525, 543.759, 544.718, 544.403, 545.05, 544.948, 545.325, 544.723]
+    CpuThreaded = [712.514, 708.197, 713.13, 710.625, 708.707, 788.59, 788.197, 708.469, 706.674]
 [[rows]]
 case = "fmg! 3D"
 dim = 3
@@ -18236,7 +18260,8 @@ case = "assemble! 40 two-label 2D"
 dim = 2
 eq_threaded = "bitwise"
 family = "linear"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [129, 129]
 team_regions = 40
 
@@ -18252,21 +18277,22 @@ team_regions = 40
     CpuThreaded = "bitwise"
 
     [rows.ratios]
-    team_over_polyester = [1.1789088984898792, 1.1794740811250415, 1.1791431346103016, 1.0288788834467395, 1.1794884216645674]
-    team_over_serial = [0.37425422544051157, 0.3743180695346046, 0.37460942041958356, 0.37233299174343265, 0.3729829629189336]
-    team_over_threaded = [0.7135098705357352, 0.8173425376548058, 0.8155875049223278, 0.7929079630745184, 0.817347493035744]
+    team_over_polyester = [1.2917838971938107, 1.291998716203318, 1.2925327340289672, 1.292428939199823, 1.2916942598345722, 1.2923773557984102, 1.2924014268498232, 1.292280447092608, 1.2925909779350933]
+    team_over_serial = [0.7667756477295335, 0.7642044458754692, 0.7643871553662968, 0.7671326686123535, 0.7667437201225925, 0.7642769040628777, 0.7671271850707493, 0.7644759676445642, 0.7669809253312448]
+    team_over_threaded = [0.96505590600487, 0.9677686726315173, 0.965866433392671, 0.9714444512330923, 0.9696000157435378, 0.9681055817393198, 0.9702090234313794, 0.9692662477422764, 0.9677081201796167]
 
     [rows.runs_us]
-    CpuPolyester = [1031.838, 1031.642, 1032.811, 1183.356, 1032.1]
-    CpuSerial = [3250.312, 3250.698, 3250.938, 3270.003, 3263.822]
-    CpuThreadTeams = [1216.443, 1216.795, 1217.832, 1217.53, 1217.35]
-    CpuThreaded = [1704.872, 1488.721, 1493.196, 1535.525, 1489.391]
+    CpuPolyester = [1906.5, 1906.844, 1906.655, 1906.853, 1907.175, 1906.307, 1906.858, 1906.898, 1906.149]
+    CpuSerial = [3211.873, 3223.797, 3224.039, 3212.576, 3212.921, 3223.528, 3212.539, 3223.446, 3212.428]
+    CpuThreadTeams = [2462.786, 2463.64, 2464.414, 2464.472, 2463.487, 2463.668, 2464.426, 2464.247, 2463.871]
+    CpuThreaded = [2551.962, 2545.691, 2551.506, 2536.915, 2540.725, 2544.834, 2540.098, 2542.384, 2546.089]
 [[rows]]
 case = "assemble! 40 two-label 2D"
 dim = 2
 eq_threaded = "bitwise"
 family = "linear"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [513, 513]
 team_regions = 40
 
@@ -18282,15 +18308,15 @@ team_regions = 40
     CpuThreaded = "bitwise"
 
     [rows.ratios]
-    team_over_polyester = [1.0329016382368705, 1.197686738498331, 1.202053450651724, 1.1943818818201013, 1.1918592538341686]
-    team_over_serial = [0.35462976840229227, 0.4091747848788819, 0.35346218308209043, 0.40793687793347916, 0.40870671157716193]
-    team_over_threaded = [0.8987216047161892, 1.0624201307801537, 0.8907411235562157, 0.919518876674113, 1.0397931394980422]
+    team_over_polyester = [1.1633348866752253, 1.1635054445662867, 1.1643316746059686, 1.161649637155258, 1.1598498783024211, 1.1633611351189643, 1.1634848699953966, 1.2151267469035565, 1.2156001526216647]
+    team_over_serial = [0.6671326199443677, 0.6698808683504287, 0.6687973632317283, 0.6697576535192583, 0.6697859589942593, 0.6696123101880348, 0.669769091691009, 0.3563116978141269, 0.3563628829897671]
+    team_over_threaded = [1.298239845870704, 1.4892331380616168, 1.305652937734926, 1.302604944227342, 1.3104290015570474, 1.4930871664686949, 1.830208234941224, 0.9714015600538333, 0.9735048935349513]
 
     [rows.runs_us]
-    CpuPolyester = [17231.452, 17234.368, 14783.019, 17215.195, 17212.206]
-    CpuSerial = [50188.666, 50446.349, 50274.06, 50403.673, 50193.761]
-    CpuThreadTeams = [17798.395, 20641.374, 17769.979, 20561.517, 20514.527]
-    CpuThreaded = [19804.125, 19428.636, 19949.656, 22361.169, 19729.431]
+    CpuPolyester = [29390.396, 29402.342, 29388.394, 29462.188, 29505.928, 29395.474, 29393.613, 14961.115, 14965.11]
+    CpuSerial = [51250.489, 51068.461, 51163.237, 51100.185, 51094.602, 51070.674, 51060.917, 51021.763, 51047.937]
+    CpuThreadTeams = [34190.873, 34209.785, 34217.838, 34224.74, 34222.447, 34197.552, 34199.024, 18179.651, 18191.59]
+    CpuThreaded = [26336.33, 22971.41, 26207.453, 26274.075, 26115.453, 22903.922, 18685.865, 18714.867, 18686.696]
 [[rows]]
 case = "smooth! jacobi 2D"
 dim = 2
@@ -18626,7 +18652,8 @@ case = "smooth! red-black cached geometry 2D"
 dim = 2
 eq_threaded = "bitwise"
 family = "vcycle"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [513, 513]
 team_regions = 2
 
@@ -18642,15 +18669,15 @@ team_regions = 2
     CpuThreaded = "bitwise"
 
     [rows.ratios]
-    team_over_polyester = [1.0567510391256179, 1.2672402480619034, 1.1633811245513845, 1.5940345313807287, 1.1533381371974827]
-    team_over_serial = [0.6843121170678702, 0.6958685560640664, 0.6968529883019412, 0.7502789646857696, 0.6950155417333378]
-    team_over_threaded = [0.8315502461639287, 1.2048356380066423, 1.4948473690970587, 0.8450204301655566, 0.9397406624635277]
+    team_over_polyester = [1.0231809770403018, 1.0341062713379006, 1.0198856024510432, 1.0246779211629526, 1.024495058303482, 1.0266833721859823, 1.0232667658849492, 1.0249483499615235, 1.027552446045007]
+    team_over_serial = [0.4981187376098771, 0.41396902767912086, 0.4307240790510308, 0.4146618220676274, 0.41415632693655946, 0.41675468084056194, 0.42913901301822055, 0.4139395902105552, 0.5029246456581021]
+    team_over_threaded = [1.1227845486775585, 0.9815783464010353, 0.9666242934630194, 0.9341540456660407, 0.9293950130193248, 0.9292702221676318, 0.8092525119379228, 0.938294223604017, 0.970315716353995]
 
     [rows.runs_us]
-    CpuPolyester = [1945.145, 2766.245, 3001.179, 1709.17, 1823.532]
-    CpuSerial = [3003.796, 5037.585, 5010.404, 3631.284, 3026.046]
-    CpuThreadTeams = [2055.534, 3505.497, 3491.515, 2724.476, 2103.149]
-    CpuThreaded = [2471.93, 2909.523, 2335.7, 3224.154, 2238.01]
+    CpuPolyester = [1482.293, 1483.862, 1287.615, 1487.524, 1487.647, 1488.53, 1271.943, 1484.026, 1484.478]
+    CpuSerial = [3044.764, 3706.729, 3048.866, 3675.846, 3679.98, 3667.023, 3032.903, 3674.57, 3033.017]
+    CpuThreadTeams = [1516.654, 1534.471, 1313.22, 1524.233, 1524.087, 1528.249, 1301.537, 1521.05, 1525.379]
+    CpuThreaded = [1350.797, 1563.269, 1358.563, 1631.672, 1639.87, 1644.569, 1608.32, 1621.08, 1572.044]
 [[rows]]
 case = "assemble_parallel! linear 2D"
 dim = 2
@@ -18776,7 +18803,8 @@ case = "assemble_parallel! linear 3D"
 dim = 3
 eq_threaded = "bitwise"
 family = "linear"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [33, 33, 33]
 team_regions = 1
 
@@ -18792,15 +18820,15 @@ team_regions = 1
     CpuThreaded = "bitwise"
 
     [rows.ratios]
-    team_over_polyester = [1.1175979382927568, 1.1047934202034904, 1.1153424657534248, 1.0443541261707017, 1.115208507032243]
-    team_over_serial = [0.7396802103979265, 0.8200682872139836, 0.8150150150150149, 0.7717342172668373, 0.8543486000293188]
-    team_over_threaded = [0.7784842497969172, 0.7981766958315973, 0.8298763645258941, 0.8181760095416596, 0.8105621839639979]
+    team_over_polyester = [1.1532777077067364, 1.1397275345435718, 1.1526691656433787, 1.1512440863513798, 1.15543840357062, 1.1525472977335829, 1.1501594341302344, 1.1528002328138136, 1.0598049446656101]
+    team_over_serial = [0.8798544288181593, 0.8761006915078852, 0.8871272600661542, 0.8860554996333992, 0.8880078547370777, 0.8882005349256701, 0.8871271801146082, 0.8870518275235748, 0.8066306468852041]
+    team_over_threaded = [0.8878059103243956, 0.8777928696930802, 0.8904268597104342, 0.8868600427881984, 0.8976807297032441, 0.8869316770186335, 0.8840368753032509, 0.8863571384175524, 0.8168511990467205]
 
     [rows.runs_us]
-    CpuPolyester = [69.457, 72.829, 73.0, 73.567, 73.163]
-    CpuSerial = [104.944, 98.115, 99.9, 99.555, 95.502]
-    CpuThreadTeams = [77.625, 80.461, 81.42, 76.83, 81.592]
-    CpuThreaded = [99.713, 100.806, 98.111, 93.904, 100.661]
+    CpuPolyester = [61.842, 61.806, 61.892, 61.933, 61.838, 61.948, 61.781, 61.852, 77.619]
+    CpuSerial = [81.06, 80.404, 80.418, 80.469, 80.461, 80.385, 80.099, 80.382, 101.981]
+    CpuThreadTeams = [71.321, 70.442, 71.341, 71.3, 71.45, 71.398, 71.058, 71.303, 82.261]
+    CpuThreaded = [80.334, 80.249, 80.12, 80.396, 79.594, 80.5, 80.379, 80.445, 100.705]
 [[rows]]
 case = "assemble_parallel! linear 3D"
 dim = 3
@@ -19196,7 +19224,8 @@ case = "semidiscrete rhs csr 2D"
 dim = 2
 eq_threaded = "approx"
 family = "semidiscrete"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [33, 33]
 team_regions = 2
 
@@ -19212,15 +19241,15 @@ team_regions = 2
     CpuThreaded = "approx"
 
     [rows.ratios]
-    team_over_polyester = [1.0679773408863713, 1.1212428805052725, 1.1207622298065985, 1.1017964071856288, 1.1136818687430479]
-    team_over_serial = [0.8055799924594698, 0.8351394489247311, 0.8244967987613508, 0.8238346305130136, 0.8391936632999455]
-    team_over_threaded = [0.49538873718378074, 0.5425694482344594, 0.5241553604682095, 0.5294750430292599, 0.5290915816730963]
+    team_over_polyester = [1.1608752630951908, 1.1605995717344753, 1.169164242158543, 1.066822794691647, 1.0548544939479785, 1.0425653255910412, 1.0685806250648946, 1.062146306006957, 1.0608150470219435]
+    team_over_serial = [0.8051894393257034, 0.8051830148970412, 0.8065407456285053, 0.5644308607302164, 0.8428330383966419, 0.828314865922478, 0.8485035864457086, 0.8405439829080898, 0.830191765138815]
+    team_over_threaded = [0.4168377823408624, 0.44027257547723275, 0.44192615356803905, 0.41123013962445837, 0.5101888296547257, 0.5334801294635751, 0.5444373908903348, 0.5421348314606742, 0.5465116279069767]
 
     [rows.runs_us]
-    CpuPolyester = [9.003, 8.8665, 8.79, 8.9345, 8.99]
-    CpuSerial = [11.9355, 11.904, 11.9485, 11.949, 11.9305]
-    CpuThreadTeams = [9.615, 9.9415, 9.8515, 9.844, 10.012]
-    CpuThreaded = [19.409, 18.323, 18.795, 18.592, 18.923]
+    CpuPolyester = [8.393666666666666, 8.406, 8.363666666666665, 6.405, 9.7075, 9.644, 9.631, 9.6305, 9.57]
+    CpuSerial = [12.1015, 12.1165, 12.124, 12.106, 12.1495, 12.1385, 12.129, 12.1695, 12.2285]
+    CpuThreadTeams = [9.744, 9.756, 9.7785, 6.833, 10.24, 10.0545, 10.2915, 10.229, 10.152]
+    CpuThreaded = [23.376, 22.159, 22.127, 16.616, 20.071, 18.847, 18.903, 18.868, 18.576]
 [[rows]]
 case = "semidiscrete rhs csr 2D"
 dim = 2
@@ -19976,7 +20005,8 @@ case = "mul! kron stiffness 3D"
 dim = 3
 eq_threaded = "bitwise"
 family = "matrix_free"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [65, 65, 65]
 team_regions = 1
 
@@ -19992,15 +20022,15 @@ team_regions = 1
     CpuThreaded = "bitwise"
 
     [rows.ratios]
-    team_over_polyester = [1.1112455747028844, 0.9564712660481035, 1.1124038759612405, 1.1093430305531198, 1.1112689556755269]
-    team_over_serial = [0.3261493174217538, 0.280776022123017, 0.27922869259529326, 0.32673053611725644, 0.324315797528504]
-    team_over_threaded = [0.9325722099156498, 0.9367618975431149, 0.8408244866799446, 1.087469213963219, 1.0868707973456144]
+    team_over_polyester = [1.086454762594817, 1.0859761398039627, 1.0863124234929675, 1.0860060639057747, 1.086994198721871, 1.086327826430138, 1.0860902997584245, 1.085993521138721, 1.0864430998905816]
+    team_over_serial = [0.2751017443791489, 0.27541632272700495, 0.2755067387767308, 0.2755986507778562, 0.2758038608130329, 0.2755477921051031, 0.27551762140361574, 0.27555274178175254, 0.27538957498665484]
+    team_over_threaded = [0.9635068034219849, 0.96292498172717, 0.9634443289855297, 0.962674258743101, 0.9641722672880884, 0.9642721735795007, 0.9636142794448164, 0.9632177185858627, 0.9638592400843956]
 
     [rows.runs_us]
-    CpuPolyester = [465.223, 465.164, 400.004, 465.288, 465.296]
-    CpuSerial = [1585.093, 1584.594, 1593.554, 1579.785, 1594.338]
-    CpuThreadTeams = [516.977, 444.916, 444.966, 516.164, 517.069]
-    CpuThreaded = [554.356, 474.951, 529.202, 474.647, 475.741]
+    CpuPolyester = [400.244, 400.332, 400.29, 400.402, 400.429, 400.346, 400.289, 400.379, 400.298]
+    CpuSerial = [1580.677, 1578.523, 1578.328, 1577.798, 1578.165, 1578.336, 1577.939, 1577.952, 1579.221]
+    CpuThreadTeams = [434.847, 434.751, 434.84, 434.839, 435.264, 434.907, 434.75, 434.809, 434.901]
+    CpuThreaded = [451.317, 451.49, 451.339, 451.699, 451.438, 451.021, 451.166, 451.413, 451.208]
 [[rows]]
 case = "semidiscrete rhs csr 3D"
 dim = 3
@@ -20066,7 +20096,8 @@ case = "semidiscrete rhs csr 3D"
 dim = 3
 eq_threaded = "approx"
 family = "semidiscrete"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [65, 65, 65]
 team_regions = 2
 
@@ -20082,15 +20113,15 @@ team_regions = 2
     CpuThreaded = "approx"
 
     [rows.ratios]
-    team_over_polyester = [1.0333886892760402, 1.0102920977847114, 1.1997157791692312, 1.1646887379081463, 1.1510573724990238]
-    team_over_serial = [0.6962598192046056, 0.6952760399978007, 0.5819675221993451, 0.593444709304998, 0.6272124021409786]
-    team_over_threaded = [0.638598895164028, 0.5962906243513094, 0.600186396898458, 0.5152178770825427, 0.5401711734410172]
+    team_over_polyester = [1.1426519275012625, 1.177313996771114, 1.5819951642046075, 1.062709811888241, 1.0579237554470942, 1.059688234653193, 0.9896336271106219, 1.059208087437758, 1.0543507957738403]
+    team_over_serial = [0.5882451499067217, 0.5556762300969679, 0.7440308827056002, 0.49297949025928367, 0.5788964860755461, 0.4916559064974857, 0.5455591958460598, 0.4911423931122966, 0.577100131551088]
+    team_over_threaded = [0.6787450522894879, 0.639956765887606, 0.7679406976064007, 0.6063750849612396, 0.5833256042023988, 0.6270026976847864, 0.5496880053600904, 0.583065694152596, 0.5812341729974677]
 
     [rows.runs_us]
-    CpuPolyester = [4505.388, 4293.391, 2971.633, 3181.274, 3401.072]
-    CpuSerial = [6686.896, 6238.643, 6125.969, 6243.537, 6241.632]
-    CpuThreadTeams = [4655.817, 4337.579, 3565.115, 3705.194, 3914.829]
-    CpuThreaded = [7290.675, 7274.27, 5940.013, 7191.509, 7247.386]
+    CpuPolyester = [3564.2, 4353.204, 4340.134, 3790.3, 3792.848, 3790.479, 3786.088, 3784.635, 3784.618]
+    CpuSerial = [6923.372, 9223.155, 9228.207, 8170.703, 6931.367, 8169.791, 6867.889, 8162.024, 6914.424]
+    CpuThreadTeams = [4072.64, 5125.088, 6866.071, 4027.989, 4012.544, 4016.726, 3746.84, 4008.716, 3990.315]
+    CpuThreaded = [6000.25, 8008.491, 8940.887, 6642.735, 6878.738, 6406.234, 6816.303, 6875.239, 6865.245]
 [[rows]]
 case = "semidiscrete rhs refill 3D"
 dim = 3
@@ -20156,7 +20187,8 @@ case = "semidiscrete rhs refill 3D"
 dim = 3
 eq_threaded = "approx"
 family = "semidiscrete"
-order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+runs = 9
 size = [65, 65, 65]
 team_regions = 3
 
@@ -20172,15 +20204,15 @@ team_regions = 3
     CpuThreaded = "approx"
 
     [rows.ratios]
-    team_over_polyester = [1.1365849280039495, 1.1344923875583652, 1.168117217459439, 1.1832087445548027, 1.1403198330630417]
-    team_over_serial = [0.5927300383561271, 0.5945616103922498, 0.5571446357567011, 0.6159834257980092, 0.4966073276098397]
-    team_over_threaded = [0.5466679866787365, 0.5080956631727351, 0.4819837474275078, 0.5736686909773594, 0.533044791028954]
+    team_over_polyester = [1.0852166852726708, 1.0784647151201057, 1.057261698580161, 1.0754176497926684, 1.0672954942409887, 1.0747312231539385, 1.066880447667097, 1.0813071010378135, 1.0853077459903637]
+    team_over_serial = [0.5531348141859029, 0.5521746134260881, 0.5053387231087065, 0.46663730225561767, 0.5429022865528689, 0.5521413165135103, 0.5107622958005003, 0.46948497953539864, 0.5497952555078132]
+    team_over_threaded = [0.6120474339179011, 0.5260651490429632, 0.4923453937506724, 0.537201233496013, 0.4966425425578254, 0.5050800501612074, 0.4362145596861066, 0.4882646305621804, 0.5136843301831937]
 
     [rows.runs_us]
-    CpuPolyester = [4902.005, 4899.742, 4497.487, 4925.671, 4892.865]
-    CpuSerial = [9399.802, 9349.275, 9429.494, 9461.451, 11235.096]
-    CpuThreadTeams = [5571.545, 5558.72, 5253.592, 5828.097, 5579.431]
-    CpuThreaded = [10191.826, 10940.302, 10899.936, 10159.343, 10467.096]
+    CpuPolyester = [4776.236, 4805.727, 4458.041, 4813.303, 4769.829, 4822.402, 4461.887, 4814.93, 4771.63]
+    CpuSerial = [9370.683, 9386.174, 9327.043, 11092.793, 9377.041, 9386.702, 9319.991, 11089.637, 9419.301]
+    CpuThreadTeams = [5183.251, 5182.807, 4713.316, 5176.311, 5090.817, 5182.786, 4760.3, 5206.418, 5178.687]
+    CpuThreaded = [8468.708, 9852.025, 9573.19, 9635.702, 10250.465, 10261.316, 10912.749, 10663.107, 10081.458]
 [[rows]]
 case = "v_cycle! scaled 3D"
 dim = 3

@@ -13,6 +13,14 @@ Every verdict here is provisional until the imac run (see "imac (macOS)" below).
 - One process per policy set; the four policies are timed in the same process, with the
   order rotated from run to run, so the ratios are paired inside a run.
 - 5 runs on every row, 513² and 65³ included. A row's figure is the median of the 5 runs.
+  The rows flagged `:time_inconclusive` at 2 and 4 threads, in paths and AD, and two 4 thread
+  rows kept for the S3.7 and S3.8 decisions (`w_cycle! 3D` and `semidiscrete rhs refill 3D`
+  at 4 threads) were measured again with 9 runs, in four timing runs started at 1-minute
+  loads of 1.00, 1.58, 1.63 and 1.97, all printed `clean`. Those rows carry `runs = 9` in
+  the TOML and the 9 runs replace the 5; the other row fields are unchanged and the TOML
+  meta records `remeasured_rows`, `remeasured_runs`, `remeasured_date` and
+  `remeasured_load1_start`. The `_threaded_ghost_mf` rows were not measured again (compile
+  cost, gpena/Bramble.jl#1543).
 - Timing runs use `BRAMBLE_JULIA_TIMING=1` and `JULIA_EXCLUSIVE=1` (threads pinned to CPUs
   0 to n-1) and start only when the 1-minute load is below 2.0. Every run of this baseline
   printed `clean`; none was `NOISY`. The start load of each part is in the TOML meta
@@ -55,10 +63,10 @@ sections below.
 | file | rows | gaps | `:time` | `:time_inconclusive` | `:bytes` | `:serial_fallback` |
 |---|---|---|---|---|---|---|
 | paths 1 thread | 669 | 214 | 209 | 5 | | |
-| paths 2 threads | 681 | 211 | 70 | 20 | | 121 |
-| paths 4 threads | 681 | 267 | 120 | 26 | | 121 |
-| AD 2 threads | 150 | 100 | 29 | 7 | 64 | |
-| AD 4 threads | 150 | 105 | 29 | 13 | 63 | |
+| paths 2 threads | 681 | 204 | 76 | 7 | | 121 |
+| paths 4 threads | 681 | 250 | 125 | 4 | | 121 |
+| AD 2 threads | 150 | 98 | 33 | 1 | 64 | |
+| AD 4 threads | 150 | 99 | 31 | 5 | 63 | |
 | workloads 2 threads | 12 | 0 | | | | |
 | workloads 4 threads | 12 | 1 | | | 1 | |
 
@@ -74,14 +82,19 @@ Paths at 4 threads (the 2 thread list differs in size, not in kind):
   serially, so it cannot match a policy that threads them.
 - `:time` on the assembly family: `assemble!` (plain, boundary, one label, two labels,
   bilinear, linear, `Δₕ² both`, 40 restricted and 40 products), `assemble_add!`,
-  `assemble_parallel!`, `jacobian! form`, with medians 1.13 to 1.99 at 4 threads and up to
+  `assemble_parallel!`, `jacobian! form`, with medians 1.10 to 1.99 at 4 threads and up to
   1.97 at 2 (`assemble_add! 3D 33×33×33`).
 - `:time` on small stencil and face operators at 33×33 and 17×17×17: `D₋ₓ!`, `D₊ₓ!`, `D₋ᵧ!`,
   `D₊ᵧ!`, `D̃ₓ!`, `Dcᵧ!`, `M…!`, `S₊ₓ!`, `S₋₂!`, `jump…!`, `div…!`, `curl…!`, `ε…!`, `diff…!`,
   with medians 1.15 to 1.46. These are the sizes where one region's launch cost shows.
 - `:time` on the incomplete factorisations: `ldiv! ilu rows` (median 4.11 at 2D 33×33,
   5.82 at 2 threads) and `ilu0! rows` (1.57 at 2D 33×33).
-- `:time_inconclusive` (26 rows at 4 threads) needs more than 5 runs before it counts.
+- `:time_inconclusive` after the 9 run re-measure: of the 26 rows at 4 threads, 7 became
+  `:time`, 15 no gap and 4 stay inconclusive (`diff₊ₓ!` and `diff₋₂!` 3D 17×17×17,
+  `evaluate!` 3D 33×33×33, `assemble_parallel! linear` 3D 33×33×33). Of the 20 at 2 threads,
+  6 became `:time`, 7 no gap and 7 stay inconclusive. The two kept rows (`w_cycle! 3D` and
+  `semidiscrete rhs refill 3D`) fell from `:time` to no gap, with medians 1.083 and 1.075.
+  The `w_cycle!` row is `7×6×5`, the fixed size of the V-cycle cases, not 65³.
 
 AD (2 and 4 threads):
 
@@ -2539,7 +2552,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | Mₓ! 3D | 65×65×65 | 343.0 | 191.0 | 230.0 | 171.0 | 0.877 |
 | M₊ₓ! 3D | 17×17×17 | 5.04 | 8.32 | 2.98 | 2.92 | 0.983 |
 | M₊ₓ! 3D | 33×33×33 | 52.4 | 26.8 | 19.3 | 21.1 | 1.094 |
-| M₊ₓ! 3D | 65×65×65 | 392.0 | 217.0 | 197.0 | 194.0 | 1.154 |
+| M₊ₓ! 3D | 65×65×65 | 389.0 | 217.0 | 201.0 | 195.0 | 1.145 |
 | Mcₓ! 3D | 17×17×17 | 4.15 | 7.86 | 3.17 | 3.26 | 1.017 |
 | Mcₓ! 3D | 33×33×33 | 44.7 | 24.3 | 19.2 | 20.7 | 1.072 |
 | Mcₓ! 3D | 65×65×65 | 353.0 | 210.0 | 211.0 | 178.0 | 1.015 |
@@ -2567,7 +2580,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | D₊ᵧ! 3D | 17×17×17 | 18.8 | 14.9 | 10.8 | 10.4 | 0.968 |
 | D₊ᵧ! 3D | 33×33×33 | 142.0 | 77.7 | 73.9 | 73.6 | 0.996 |
 | D₊ᵧ! 3D | 65×65×65 | 1077.0 | 605.0 | 645.0 | 545.0 | 0.957 |
-| Mᵧ! 3D | 17×17×17 | 4.25 | 7.6 | 2.89 | 3.24 | 1.119 |
+| Mᵧ! 3D | 17×17×17 | 4.28 | 7.6 | 2.93 | 2.82 | 0.965 |
 | Mᵧ! 3D | 33×33×33 | 44.4 | 24.2 | 19.0 | 20.1 | 1.055 |
 | Mᵧ! 3D | 65×65×65 | 340.0 | 194.0 | 194.0 | 168.0 | 1.027 |
 | M₊ᵧ! 3D | 17×17×17 | 3.63 | 7.8 | 2.76 | 3.14 | 1.135 |
@@ -2614,7 +2627,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | jump₂! 3D | 65×65×65 | 347.0 | 203.0 | 209.0 | 181.0 | 1.015 |
 | Dc₂! 3D | 17×17×17 | 18.4 | 14.8 | 10.5 | 10.3 | 0.987 |
 | Dc₂! 3D | 33×33×33 | 137.0 | 74.2 | 69.8 | 70.1 | 1.004 |
-| Dc₂! 3D | 65×65×65 | 1076.0 | 570.0 | 644.0 | 664.0 | 1.166 |
+| Dc₂! 3D | 65×65×65 | 1076.0 | 569.0 | 646.0 | 546.0 | 0.967 |
 | D̃₂! 3D | 17×17×17 | 18.9 | 15.1 | 11.2 | 10.7 | 0.957 |
 | D̃₂! 3D | 33×33×33 | 141.0 | 77.5 | 74.0 | 73.5 | 0.994 |
 | D̃₂! 3D | 65×65×65 | 1089.0 | 584.0 | 645.0 | 560.0 | 0.959 |
@@ -2659,7 +2672,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | curl̽ₕ! 3D | 65×65×65 | 21919.0 | 14671.0 | 12214.0 | 12060.0 | 1.029 |
 | ∇cₕ! 3D | 17×17×17 | 58.1 | 48.3 | 33.1 | 32.6 | 0.986 |
 | ∇cₕ! 3D | 33×33×33 | 426.0 | 235.0 | 220.0 | 220.0 | 1.001 |
-| ∇cₕ! 3D | 65×65×65 | 3274.0 | 1750.0 | 1962.0 | 2022.0 | 1.149 |
+| ∇cₕ! 3D | 65×65×65 | 3277.0 | 1756.0 | 1665.0 | 1662.0 | 0.998 |
 | ∇̃ₕ! 3D | 17×17×17 | 56.5 | 47.1 | 32.5 | 31.9 | 0.983 |
 | ∇̃ₕ! 3D | 33×33×33 | 421.0 | 235.0 | 220.0 | 219.0 | 0.998 |
 | ∇̃ₕ! 3D | 65×65×65 | 3262.0 | 1808.0 | 1945.0 | 1661.0 | 0.963 |
@@ -2690,7 +2703,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | assemble! boundary 2D | 33×33 | 43.7 | 70.3 | 43.4 | 50.5 | 1.163 |
 | assemble! boundary 2D | 129×129 | 640.0 | 1046.0 | 709.0 | 845.0 | 1.192 |
 | assemble! boundary 2D | 513×513 | 13467.0 | 23558.0 | 13388.0 | 16363.0 | 1.229 |
-| assemble! one label 2D | 33×33 | 42.9 | 75.8 | 43.1 | 50.5 | 1.17 |
+| assemble! one label 2D | 33×33 | 42.8 | 69.1 | 44.7 | 50.7 | 1.135 |
 | assemble! one label 2D | 129×129 | 642.0 | 817.0 | 669.0 | 843.0 | 1.297 |
 | assemble! one label 2D | 513×513 | 13084.0 | 23223.0 | 12908.0 | 16255.0 | 1.249 |
 | assemble! two labels 2D | 33×33 | 43.1 | 69.5 | 43.6 | 51.4 | 1.178 |
@@ -2700,8 +2713,8 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | assemble_add! 2D | 129×129 | 370.0 | 246.0 | 272.0 | 390.0 | 1.587 |
 | assemble_add! 2D | 513×513 | 7078.0 | 4984.0 | 5320.0 | 6393.0 | 1.457 |
 | type_cached_assemble! 2D | 33×33 | 46.6 | 80.4 | 47.7 | 50.0 | 1.052 |
-| type_cached_assemble! 2D | 129×129 | 687.0 | 1731.0 | 731.0 | 782.0 | 1.113 |
-| type_cached_assemble! 2D | 513×513 | 13934.0 | 27996.0 | 13300.0 | 20418.0 | 1.606 |
+| type_cached_assemble! 2D | 129×129 | 680.0 | 1365.0 | 695.0 | 793.0 | 1.161 |
+| type_cached_assemble! 2D | 513×513 | 13850.0 | 27025.0 | 13173.0 | 18165.0 | 1.426 |
 | dirichlet_bc! matrix 2D | 33×33 | 16.3 | 16.1 | 16.2 | 16.1 | 1.0 |
 | dirichlet_bc! matrix 2D | 129×129 | 243.0 | 245.0 | 245.0 | 241.0 | 0.985 |
 | dirichlet_bc! matrix 2D | 513×513 | 3812.0 | 3840.0 | 3834.0 | 3820.0 | 0.996 |
@@ -2743,7 +2756,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | reaction_density! (:l, :b) 2D | 513×513 | 6032.0 | 5996.0 | 6011.0 | 5965.0 | 0.996 |
 | jacobian! form 2D | 33×33 | 23.1 | 54.8 | 27.4 | 24.9 | 0.912 |
 | jacobian! form 2D | 129×129 | 348.0 | 405.0 | 345.0 | 283.0 | 0.823 |
-| jacobian! form 2D | 513×513 | 6238.0 | 11423.0 | 5605.0 | 7522.0 | 1.261 |
+| jacobian! form 2D | 513×513 | 6262.0 | 11291.0 | 5728.0 | 6633.0 | 1.03 |
 | jacobian! semidiscrete 2D | 33×33 | 4.8 | 4.98 | 4.94 | 5.33 | 1.078 |
 | jacobian! semidiscrete 2D | 129×129 | 115.0 | 115.0 | 114.0 | 115.0 | 1.01 |
 | jacobian! semidiscrete 2D | 513×513 | 3646.0 | 3598.0 | 3616.0 | 3657.0 | 1.016 |
@@ -2755,7 +2768,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | assemble! boundary 3D | 65×65×65 | 23426.0 | 33299.0 | 21795.0 | 26899.0 | 1.176 |
 | assemble! one label 3D | 17×17×17 | 272.0 | 416.0 | 298.0 | 363.0 | 1.214 |
 | assemble! one label 3D | 33×33×33 | 2168.0 | 3761.0 | 2748.0 | 4054.0 | 1.534 |
-| assemble! one label 3D | 65×65×65 | 20552.0 | 34699.0 | 20555.0 | 26138.0 | 1.272 |
+| assemble! one label 3D | 65×65×65 | 20558.0 | 35387.0 | 20745.0 | 26227.0 | 1.303 |
 | assemble! two labels 3D | 17×17×17 | 275.0 | 331.0 | 299.0 | 362.0 | 1.312 |
 | assemble! two labels 3D | 33×33×33 | 2214.0 | 2628.0 | 2472.0 | 3772.0 | 1.529 |
 | assemble! two labels 3D | 65×65×65 | 20629.0 | 33883.0 | 20557.0 | 25770.0 | 1.309 |
@@ -2763,8 +2776,8 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | assemble_add! 3D | 33×33×33 | 1235.0 | 842.0 | 1158.0 | 1652.0 | 1.966 |
 | assemble_add! 3D | 65×65×65 | 12675.0 | 11085.0 | 9485.0 | 13091.0 | 1.394 |
 | type_cached_assemble! 3D | 17×17×17 | 345.0 | 388.0 | 296.0 | 288.0 | 0.97 |
-| type_cached_assemble! 3D | 33×33×33 | 2538.0 | 4155.0 | 2418.0 | 3218.0 | 1.331 |
-| type_cached_assemble! 3D | 65×65×65 | 21986.0 | 38626.0 | 19790.0 | 26145.0 | 1.434 |
+| type_cached_assemble! 3D | 33×33×33 | 2489.0 | 5411.0 | 2407.0 | 3238.0 | 1.375 |
+| type_cached_assemble! 3D | 65×65×65 | 21941.0 | 40928.0 | 19596.0 | 26583.0 | 1.379 |
 | dirichlet_bc! matrix 3D | 17×17×17 | 99.7 | 98.2 | 98.0 | 100.0 | 1.02 |
 | dirichlet_bc! matrix 3D | 33×33×33 | 688.0 | 697.0 | 684.0 | 701.0 | 1.026 |
 | dirichlet_bc! matrix 3D | 65×65×65 | 5552.0 | 5450.0 | 5562.0 | 5561.0 | 1.02 |
@@ -2807,7 +2820,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | assemble! Δₕ³ 2D | 33×33 | 5939.0 | 4193.0 | 3767.0 | 3318.0 | 0.898 |
 | assemble! Δₕ³ 2D | 129×129 | 92093.0 | 52652.0 | 51056.0 | 51288.0 | 1.006 |
 | assemble! Δₕ³ 2D | 513×513 | 1.457986e6 | 811168.0 | 795335.0 | 801121.0 | 1.007 |
-| assemble! Δₕ² both 2D | 33×33 | 2386.0 | 2491.0 | 1955.0 | 1951.0 | 1.207 |
+| assemble! Δₕ² both 2D | 33×33 | 2456.0 | 2475.0 | 1871.0 | 1963.0 | 1.049 |
 | assemble! Δₕ² both 2D | 129×129 | 40188.0 | 34580.0 | 31601.0 | 33648.0 | 1.095 |
 | assemble! Δₕ² 3D | 7×6×5 | 254.0 | 225.0 | 178.0 | 169.0 | 0.952 |
 | assemble_parallel! 2D | 33×33 | 55.9 | 55.5 | 28.7 | 34.3 | 1.2 |
@@ -2817,7 +2830,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | assemble_parallel! 3D | 33×33×33 | 2432.0 | 3094.0 | 1679.0 | 2401.0 | 1.429 |
 | assemble_parallel! 3D | 65×65×65 | 19166.0 | 20564.0 | 13854.0 | 19499.0 | 1.412 |
 | assemble! bilinear 2D | 33×33 | 24.2 | 34.8 | 21.7 | 28.6 | 1.317 |
-| assemble! bilinear 2D | 129×129 | 351.0 | 370.0 | 484.0 | 686.0 | 1.856 |
+| assemble! bilinear 2D | 129×129 | 353.0 | 318.0 | 322.0 | 448.0 | 1.408 |
 | assemble! bilinear 2D | 513×513 | 7250.0 | 9905.0 | 6837.0 | 9378.0 | 1.373 |
 | assemble! bilinear 3D | 17×17×17 | 166.0 | 152.0 | 154.0 | 236.0 | 1.551 |
 | assemble! bilinear 3D | 33×33×33 | 1380.0 | 2087.0 | 1448.0 | 2247.0 | 1.552 |
@@ -2962,13 +2975,13 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | diṽₕ! 3D | 33×33×33 | 428.0 | 279.0 | 248.0 | 246.0 | 0.983 |
 | diṽₕ! 3D | 65×65×65 | 3495.0 | 3504.0 | 2447.0 | 2440.0 | 0.997 |
 | assemble! linear 3D | 17×17×17 | 17.9 | 23.6 | 15.3 | 15.4 | 1.015 |
-| assemble! linear 3D | 33×33×33 | 142.0 | 149.0 | 101.0 | 116.0 | 1.148 |
+| assemble! linear 3D | 33×33×33 | 142.0 | 174.0 | 109.0 | 115.0 | 1.088 |
 | assemble! linear 3D | 65×65×65 | 1272.0 | 2412.0 | 1015.0 | 1489.0 | 1.237 |
 | assemble_add! linear 3D | 17×17×17 | 16.7 | 16.7 | 10.9 | 13.0 | 1.187 |
 | assemble_add! linear 3D | 33×33×33 | 129.0 | 92.9 | 68.5 | 89.2 | 1.3 |
 | assemble_add! linear 3D | 65×65×65 | 966.0 | 676.0 | 487.0 | 676.0 | 1.388 |
 | evaluate! 3D | 17×17×17 | 21.1 | 22.2 | 14.9 | 17.1 | 1.151 |
-| evaluate! 3D | 33×33×33 | 195.0 | 227.0 | 180.0 | 211.0 | 1.167 |
+| evaluate! 3D | 33×33×33 | 187.0 | 222.0 | 179.0 | 207.0 | 1.157 |
 | evaluate! 3D | 65×65×65 | 1579.0 | 1793.0 | 1573.0 | 1727.0 | 1.099 |
 | fdm_solve! 3D | 17×17×17 | 146.0 | 147.0 | 147.0 | 146.0 | 0.994 |
 | fdm_solve! 3D | 33×33×33 | 1028.0 | 1024.0 | 1026.0 | 1027.0 | 1.003 |
@@ -2986,12 +2999,12 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | ldiv! chebyshev 3D | 65×65×65 | 28484.0 | 36459.0 | 32001.0 | 20324.0 | 0.665 |
 | ldiv! ilu0 3D | 17×17×17 | 92.7 | 93.2 | 146.0 | 148.0 | 1.588 |
 | ldiv! ilu0 3D | 33×33×33 | 740.0 | 738.0 | 842.0 | 752.0 | 1.018 |
-| ldiv! ilu0 3D | 65×65×65 | 7379.0 | 7581.0 | 8497.0 | 8334.0 | 1.101 |
+| ldiv! ilu0 3D | 65×65×65 | 7590.0 | 7473.0 | 7961.0 | 8670.0 | 1.159 |
 | ilu0! 3D | 17×17×17 | 276.0 | 281.0 | 279.0 | 287.0 | 1.033 |
 | ilu0! 3D | 33×33×33 | 2600.0 | 2419.0 | 2432.0 | 2426.0 | 1.003 |
 | ilu0! 3D | 65×65×65 | 22276.0 | 21857.0 | 22179.0 | 23576.0 | 1.078 |
 | ilu0! rows 3D | 17×17×17 | 300.0 | 298.0 | 293.0 | 314.0 | 1.071 |
-| ilu0! rows 3D | 33×33×33 | 2668.0 | 2416.0 | 2286.0 | 2740.0 | 1.199 |
+| ilu0! rows 3D | 33×33×33 | 2614.0 | 2656.0 | 2418.0 | 2913.0 | 1.207 |
 | ilu0! rows 3D | 65×65×65 | 37438.0 | 37731.0 | 35384.0 | 38172.0 | 1.079 |
 | ldiv! ilu rows 3D | 17×17×17 | 104.0 | 106.0 | 165.0 | 185.0 | 1.751 |
 | ldiv! ilu rows 3D | 33×33×33 | 978.0 | 991.0 | 812.0 | 826.0 | 1.017 |
@@ -3007,7 +3020,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | mul! matrix-free 3D | 65×65×65 | 1894.0 | 1766.0 | 1297.0 | 1427.0 | 1.066 |
 | _mf_colour_mul! matrix-free 3D | 17×17×17 | 63.2 | 48.9 | 40.0 | 38.7 | 0.967 |
 | _mf_colour_mul! matrix-free 3D | 33×33×33 | 354.0 | 449.0 | 264.0 | 216.0 | 0.837 |
-| _mf_colour_mul! matrix-free 3D | 65×65×65 | 2525.0 | 2518.0 | 1945.0 | 2175.0 | 1.118 |
+| _mf_colour_mul! matrix-free 3D | 65×65×65 | 2549.0 | 2515.0 | 1926.0 | 1864.0 | 0.971 |
 | mul! Kronecker 3D | 17×17×17 | 47.5 | 33.2 | 23.4 | 28.0 | 1.194 |
 | mul! Kronecker 3D | 33×33×33 | 269.0 | 170.0 | 157.0 | 146.0 | 0.927 |
 | mul! Kronecker 3D | 65×65×65 | 1826.0 | 942.0 | 1035.0 | 911.0 | 0.967 |
@@ -3034,7 +3047,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | smooth! red-black cached geometry 2D | 513×513 | 4415.0 | 2637.0 | 3017.0 | 3395.0 | 1.193 |
 | assemble_parallel! linear 2D | 33×33 | 6.21 | 8.85 | 2.78 | 2.16 | 0.765 |
 | assemble_parallel! linear 2D | 129×129 | 45.6 | 46.0 | 28.6 | 27.0 | 0.924 |
-| assemble_parallel! linear 2D | 513×513 | 1300.0 | 1524.0 | 715.0 | 972.0 | 1.229 |
+| assemble_parallel! linear 2D | 513×513 | 1374.0 | 1545.0 | 1047.0 | 1069.0 | 1.153 |
 | assemble_parallel! linear 3D | 17×17×17 | 24.2 | 24.1 | 15.6 | 16.4 | 1.055 |
 | assemble_parallel! linear 3D | 33×33×33 | 120.0 | 119.0 | 90.1 | 107.0 | 1.193 |
 | assemble_parallel! linear 3D | 65×65×65 | 1868.0 | 2352.0 | 1553.0 | 1183.0 | 0.762 |
@@ -3075,7 +3088,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | normₕ 3D | 33×33×33 | 545.0 | 18.6 | 13.8 | 13.7 | 0.995 |
 | normₕ 3D | 65×65×65 | 3959.0 | 101.0 | 93.2 | 95.9 | 1.028 |
 | mul! kron stiffness 3D | 17×17×17 | 42.2 | 28.3 | 20.5 | 24.1 | 1.179 |
-| mul! kron stiffness 3D | 33×33×33 | 239.0 | 145.0 | 115.0 | 130.0 | 1.13 |
+| mul! kron stiffness 3D | 33×33×33 | 240.0 | 152.0 | 115.0 | 130.0 | 1.133 |
 | mul! kron stiffness 3D | 65×65×65 | 1631.0 | 863.0 | 775.0 | 828.0 | 1.068 |
 | semidiscrete rhs csr 3D | 17×17×17 | 75.3 | 79.8 | 51.2 | 56.3 | 1.1 |
 | semidiscrete rhs csr 3D | 33×33×33 | 582.0 | 810.0 | 471.0 | 430.0 | 0.913 |
@@ -4472,23 +4485,20 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | Δₕ! 2D | 33×33 | serial_fallback | no team region |
 | Δₕ! 2D | 129×129 | serial_fallback | no team region |
 | Δₕ! 2D | 513×513 | serial_fallback | no team region |
-| M₊ₓ! 3D | 65×65×65 | time_inconclusive | median 1.154, minimum 0.979 |
-| Mᵧ! 3D | 17×17×17 | time_inconclusive | median 1.119, minimum 1.008 |
+| M₊ₓ! 3D | 65×65×65 | time_inconclusive | median 1.145, minimum 0.944 |
 | M₊ᵧ! 3D | 17×17×17 | time | median 1.135, minimum 1.129 |
 | M₊₂! 3D | 33×33×33 | time | median 1.196, minimum 1.191 |
 | jump₂! 3D | 33×33×33 | time | median 1.222, minimum 1.219 |
-| Dc₂! 3D | 65×65×65 | time_inconclusive | median 1.166, minimum 0.822 |
 | Δₕ! 3D | 17×17×17 | serial_fallback | no team region |
 | Δₕ! 3D | 33×33×33 | serial_fallback | no team region |
 | Δₕ! 3D | 65×65×65 | serial_fallback | no team region |
-| ∇cₕ! 3D | 65×65×65 | time_inconclusive | median 1.149, minimum 0.937 |
 | assemble! 2D | 33×33 | time | median 1.174, minimum 1.152 |
 | assemble! 2D | 129×129 | time | median 1.138, minimum 1.135 |
 | assemble! 2D | 513×513 | time | median 1.327, minimum 1.283 |
 | assemble! boundary 2D | 33×33 | time | median 1.163, minimum 1.159 |
 | assemble! boundary 2D | 129×129 | time | median 1.192, minimum 1.189 |
 | assemble! boundary 2D | 513×513 | time | median 1.229, minimum 1.216 |
-| assemble! one label 2D | 33×33 | time_inconclusive | median 1.17, minimum 1.068 |
+| assemble! one label 2D | 33×33 | time | median 1.135, minimum 1.123 |
 | assemble! one label 2D | 129×129 | time | median 1.297, minimum 1.197 |
 | assemble! one label 2D | 513×513 | time | median 1.249, minimum 1.205 |
 | assemble! two labels 2D | 33×33 | time | median 1.178, minimum 1.17 |
@@ -4497,8 +4507,8 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | assemble_add! 2D | 33×33 | time | median 1.25, minimum 1.211 |
 | assemble_add! 2D | 129×129 | time | median 1.587, minimum 1.43 |
 | assemble_add! 2D | 513×513 | time | median 1.457, minimum 1.252 |
-| type_cached_assemble! 2D | 129×129 | time_inconclusive | median 1.113, minimum 1.021 |
-| type_cached_assemble! 2D | 513×513 | time_inconclusive | median 1.606, minimum 1.092 |
+| type_cached_assemble! 2D | 129×129 | time_inconclusive | median 1.161, minimum 1.084 |
+| type_cached_assemble! 2D | 513×513 | time_inconclusive | median 1.426, minimum 1.019 |
 | dirichlet_bc! matrix 2D | 33×33 | serial_fallback | no team region |
 | dirichlet_bc! matrix 2D | 129×129 | serial_fallback | no team region |
 | dirichlet_bc! matrix 2D | 513×513 | serial_fallback | no team region |
@@ -4538,7 +4548,6 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | reaction_density! (:l, :b) 2D | 33×33 | serial_fallback | no team region |
 | reaction_density! (:l, :b) 2D | 129×129 | serial_fallback | no team region |
 | reaction_density! (:l, :b) 2D | 513×513 | serial_fallback | no team region |
-| jacobian! form 2D | 513×513 | time_inconclusive | median 1.261, minimum 0.936 |
 | jacobian! semidiscrete 2D | 33×33 | serial_fallback | no team region |
 | jacobian! semidiscrete 2D | 129×129 | serial_fallback | no team region |
 | jacobian! semidiscrete 2D | 513×513 | serial_fallback | no team region |
@@ -4550,15 +4559,15 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | assemble! boundary 3D | 65×65×65 | time | median 1.176, minimum 1.115 |
 | assemble! one label 3D | 17×17×17 | time | median 1.214, minimum 1.201 |
 | assemble! one label 3D | 33×33×33 | time | median 1.534, minimum 1.388 |
-| assemble! one label 3D | 65×65×65 | time_inconclusive | median 1.272, minimum 1.097 |
+| assemble! one label 3D | 65×65×65 | time | median 1.303, minimum 1.19 |
 | assemble! two labels 3D | 17×17×17 | time | median 1.312, minimum 1.21 |
 | assemble! two labels 3D | 33×33×33 | time | median 1.529, minimum 1.335 |
 | assemble! two labels 3D | 65×65×65 | time | median 1.309, minimum 1.215 |
 | assemble_add! 3D | 17×17×17 | time | median 1.573, minimum 1.469 |
 | assemble_add! 3D | 33×33×33 | time | median 1.966, minimum 1.606 |
 | assemble_add! 3D | 65×65×65 | time | median 1.394, minimum 1.37 |
-| type_cached_assemble! 3D | 33×33×33 | time_inconclusive | median 1.331, minimum 1.068 |
-| type_cached_assemble! 3D | 65×65×65 | time_inconclusive | median 1.434, minimum 1.097 |
+| type_cached_assemble! 3D | 33×33×33 | time | median 1.375, minimum 1.34 |
+| type_cached_assemble! 3D | 65×65×65 | time | median 1.379, minimum 1.128 |
 | dirichlet_bc! matrix 3D | 17×17×17 | serial_fallback | no team region |
 | dirichlet_bc! matrix 3D | 33×33×33 | serial_fallback | no team region |
 | dirichlet_bc! matrix 3D | 65×65×65 | serial_fallback | no team region |
@@ -4598,7 +4607,6 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | jacobian! semidiscrete 3D | 17×17×17 | serial_fallback | no team region |
 | jacobian! semidiscrete 3D | 33×33×33 | serial_fallback | no team region |
 | jacobian! semidiscrete 3D | 65×65×65 | serial_fallback | no team region |
-| assemble! Δₕ² both 2D | 33×33 | time_inconclusive | median 1.207, minimum 0.993 |
 | assemble_parallel! 2D | 33×33 | time | median 1.2, minimum 1.151 |
 | assemble_parallel! 2D | 129×129 | time | median 1.338, minimum 1.33 |
 | assemble_parallel! 2D | 513×513 | time | median 1.23, minimum 1.13 |
@@ -4606,7 +4614,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | assemble_parallel! 3D | 33×33×33 | time | median 1.429, minimum 1.412 |
 | assemble_parallel! 3D | 65×65×65 | time | median 1.412, minimum 1.202 |
 | assemble! bilinear 2D | 33×33 | time | median 1.317, minimum 1.295 |
-| assemble! bilinear 2D | 129×129 | time_inconclusive | median 1.856, minimum 1.05 |
+| assemble! bilinear 2D | 129×129 | time | median 1.408, minimum 1.388 |
 | assemble! bilinear 2D | 513×513 | time | median 1.373, minimum 1.362 |
 | assemble! bilinear 3D | 17×17×17 | time | median 1.551, minimum 1.537 |
 | assemble! bilinear 3D | 33×33×33 | time | median 1.552, minimum 1.551 |
@@ -4645,13 +4653,12 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | ldiv! ic 2D | 33×33 | serial_fallback | no team region |
 | ldiv! ic 2D | 129×129 | serial_fallback | no team region |
 | ldiv! ic 2D | 513×513 | serial_fallback | no team region |
-| assemble! linear 3D | 33×33×33 | time_inconclusive | median 1.148, minimum 0.981 |
 | assemble! linear 3D | 65×65×65 | time | median 1.237, minimum 1.195 |
 | assemble_add! linear 3D | 17×17×17 | time | median 1.187, minimum 1.182 |
 | assemble_add! linear 3D | 33×33×33 | time | median 1.3, minimum 1.297 |
 | assemble_add! linear 3D | 65×65×65 | time | median 1.388, minimum 1.141 |
 | evaluate! 3D | 17×17×17 | time | median 1.151, minimum 1.142 |
-| evaluate! 3D | 33×33×33 | time_inconclusive | median 1.167, minimum 1.087 |
+| evaluate! 3D | 33×33×33 | time | median 1.157, minimum 1.12 |
 | fdm_solve! 3D | 17×17×17 | serial_fallback | no team region |
 | fdm_solve! 3D | 33×33×33 | serial_fallback | no team region |
 | fdm_solve! 3D | 65×65×65 | serial_fallback | no team region |
@@ -4659,11 +4666,11 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | ldiv! jacobi 3D | 33×33×33 | serial_fallback | no team region |
 | ldiv! jacobi 3D | 65×65×65 | serial_fallback | no team region |
 | ldiv! ilu0 3D | 17×17×17 | time | median 1.588, minimum 1.574 |
-| ldiv! ilu0 3D | 65×65×65 | time_inconclusive | median 1.101, minimum 1.044 |
+| ldiv! ilu0 3D | 65×65×65 | time_inconclusive | median 1.159, minimum 1.021 |
 | ilu0! 3D | 17×17×17 | serial_fallback | no team region |
 | ilu0! 3D | 33×33×33 | serial_fallback | no team region |
 | ilu0! 3D | 65×65×65 | serial_fallback | no team region |
-| ilu0! rows 3D | 33×33×33 | time_inconclusive | median 1.199, minimum 1.083 |
+| ilu0! rows 3D | 33×33×33 | time_inconclusive | median 1.207, minimum 1.052 |
 | ldiv! ilu rows 3D | 17×17×17 | time | median 1.751, minimum 1.241 |
 | ic0! 3D | 17×17×17 | serial_fallback | no team region |
 | ic0! 3D | 33×33×33 | serial_fallback | no team region |
@@ -4671,15 +4678,14 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | ldiv! ic 3D | 17×17×17 | serial_fallback | no team region |
 | ldiv! ic 3D | 33×33×33 | serial_fallback | no team region |
 | ldiv! ic 3D | 65×65×65 | serial_fallback | no team region |
-| _mf_colour_mul! matrix-free 3D | 65×65×65 | time_inconclusive | median 1.118, minimum 0.859 |
 | mul! Kronecker 3D | 17×17×17 | time | median 1.194, minimum 1.192 |
 | assemble! 40 restricted 2D | 129×129 | time | median 1.226, minimum 1.225 |
 | assemble! 40 two-label 2D | 129×129 | time | median 1.165, minimum 1.164 |
 | smooth! red-black cached geometry 2D | 513×513 | time | median 1.193, minimum 1.159 |
-| assemble_parallel! linear 2D | 513×513 | time_inconclusive | median 1.229, minimum 0.94 |
+| assemble_parallel! linear 2D | 513×513 | time_inconclusive | median 1.153, minimum 0.804 |
 | assemble_parallel! linear 3D | 33×33×33 | time | median 1.193, minimum 1.192 |
 | mul! kron stiffness 3D | 17×17×17 | time | median 1.179, minimum 1.179 |
-| mul! kron stiffness 3D | 33×33×33 | time_inconclusive | median 1.13, minimum 0.93 |
+| mul! kron stiffness 3D | 33×33×33 | time_inconclusive | median 1.133, minimum 0.931 |
 
 - `:time`: slower than the best of CpuThreaded and CpuPolyester in every run
 - `:time_inconclusive`: slower than the best of CpuThreaded and CpuPolyester in the median but not in every run: measure again
@@ -4737,14 +4743,14 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | _batch_bilinear_colour_replay! | di_reverse |  | 1208.0 | 2525.0 | 2182.0 | 2461.0 | 1.064 |
 | _batch_linear_colour_sweep! | forwarddiff |  | 6.02 | 16.2 | 10.1 | 8.13 | 0.804 |
 | _batch_linear_colour_sweep! | enzyme_forward |  | 8.14 | 24.6 | 19.9 | 14.3 | 0.718 |
-| _batch_linear_colour_sweep! | enzyme_reverse |  | 12.2 | 559.0 | 464.0 | 462.0 | 1.194 |
+| _batch_linear_colour_sweep! | enzyme_reverse |  | 12.0 | 622.0 | 419.0 | 535.0 | 1.273 |
 | _batch_linear_colour_sweep! | di_forward |  | 13.7 | 31.3 | 26.6 | 20.2 | 0.761 |
-| _batch_linear_colour_sweep! | di_reverse |  | 12.2 | 586.0 | 544.0 | 548.0 | 1.172 |
+| _batch_linear_colour_sweep! | di_reverse |  | 12.0 | 644.0 | 424.0 | 518.0 | 1.243 |
 | _batch_linear_band_sweep! | forwarddiff |  | 60.5 | 75.7 | 66.5 | 65.5 | 0.991 |
 | _batch_linear_band_sweep! | enzyme_forward |  | 57.3 | 81.1 | 75.4 | 70.6 | 0.936 |
 | _batch_linear_band_sweep! | enzyme_reverse |  | 134.0 | 2196.0 | 1268.0 | 1465.0 | 1.155 |
 | _batch_linear_band_sweep! | di_forward |  | 67.7 | 93.5 | 88.3 | 82.0 | 0.925 |
-| _batch_linear_band_sweep! | di_reverse |  | 133.0 | 2596.0 | 1271.0 | 1438.0 | 1.134 |
+| _batch_linear_band_sweep! | di_reverse |  | 111.0 | 2645.0 | 1173.0 | 1501.0 | 1.276 |
 | _batch_difference_engine! | forwarddiff |  | 72.4 | 73.2 | 59.0 | 59.0 | 1.001 |
 | _batch_difference_engine! | enzyme_forward |  | 62.3 | 71.6 | 71.6 | 72.7 | 1.016 |
 | _batch_difference_engine! | enzyme_reverse |  | 102.0 | 157.0 | 78.7 | 81.9 | 1.042 |
@@ -4800,8 +4806,8 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | _team_for_mixed_capture | enzyme_reverse |  | 2.21 | 44.3 | 22.2 | 30.0 | 1.358 |
 | _team_for_mixed_capture | di_forward |  | 8.78 | 16.7 | 11.2 | 11.1 | 0.989 |
 | _team_for_mixed_capture | di_reverse |  | 2.21 | 44.4 | 22.3 | 30.1 | 1.351 |
-| _threaded_broadcast_overwrite | forwarddiff |  | 87.9 | 155.0 | 91.7 | 111.0 | 1.224 |
-| _threaded_broadcast_overwrite | enzyme_forward |  | 82.7 | 132.0 | 95.1 | 107.0 | 1.139 |
+| _threaded_broadcast_overwrite | forwarddiff |  | 90.0 | 153.0 | 97.1 | 121.0 | 1.082 |
+| _threaded_broadcast_overwrite | enzyme_forward |  | 84.1 | 118.0 | 96.5 | 112.0 | 1.143 |
 | _threaded_broadcast_overwrite | enzyme_reverse |  | 151.0 | 317.0 | 237.0 | 240.0 | 1.01 |
 | _threaded_broadcast_overwrite | di_forward |  | 94.3 | 150.0 | 111.0 | 116.0 | 1.028 |
 | _threaded_broadcast_overwrite | di_reverse |  | 152.0 | 317.0 | 237.0 | 240.0 | 1.01 |
@@ -4825,10 +4831,10 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | _threaded_ghost_star | enzyme_reverse |  | 24.6 | 143.0 | 87.7 | 93.7 | 1.065 |
 | _threaded_ghost_star | di_forward |  | 16.9 | 38.0 | 26.7 | 23.4 | 0.878 |
 | _threaded_ghost_star | di_reverse |  | 25.5 | 157.0 | 87.8 | 93.9 | 1.058 |
-| _team_csr_spmv | forwarddiff |  | 318.0 | 317.0 | 335.0 | 351.0 | 1.107 |
+| _team_csr_spmv | forwarddiff |  | 316.0 | 322.0 | 339.0 | 367.0 | 1.142 |
 | _team_csr_spmv | enzyme_forward |  | 273.0 | 271.0 | 301.0 | 297.0 | 1.095 |
 | _team_csr_spmv | enzyme_reverse |  | 611.0 | 628.0 | 300.0 | 1446.0 | 4.841 |
-| _team_csr_spmv | di_forward |  | 275.0 | 277.0 | 301.0 | 303.0 | 1.108 |
+| _team_csr_spmv | di_forward |  | 303.0 | 295.0 | 337.0 | 323.0 | 1.095 |
 | _team_csr_spmv | di_reverse |  | 610.0 | 628.0 | 299.0 | 1663.0 | 4.915 |
 | _threaded_dot_line | forwarddiff |  | 6.55 | 11.0 | 3.57 | 3.46 | 0.929 |
 | _threaded_dot_line | enzyme_forward |  | 5.26 | 16.4 | 9.85 | 13.7 | 1.405 |
@@ -5031,13 +5037,13 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | _batch_bilinear_band_replay! [di_reverse] |  | bytes | 4104040 B against 3625000 B |
 | _batch_bilinear_colour_replay! [enzyme_reverse] |  | bytes | 638632 B against 535416 B |
 | _batch_bilinear_colour_replay! [di_reverse] |  | bytes | 642808 B against 535416 B |
-| _batch_linear_colour_sweep! [enzyme_reverse] |  | time_inconclusive | median 1.194, minimum 0.995 |
+| _batch_linear_colour_sweep! [enzyme_reverse] |  | time | median 1.273, minimum 1.243 |
 | _batch_linear_colour_sweep! [enzyme_reverse] |  | bytes | 245936 B against 204096 B |
-| _batch_linear_colour_sweep! [di_reverse] |  | time_inconclusive | median 1.172, minimum 0.982 |
+| _batch_linear_colour_sweep! [di_reverse] |  | time | median 1.243, minimum 1.207 |
 | _batch_linear_colour_sweep! [di_reverse] |  | bytes | 241760 B against 204096 B |
 | _batch_linear_band_sweep! [enzyme_reverse] |  | time | median 1.155, minimum 1.153 |
 | _batch_linear_band_sweep! [enzyme_reverse] |  | bytes | 1120504 B against 964400 B |
-| _batch_linear_band_sweep! [di_reverse] |  | time_inconclusive | median 1.134, minimum 0.92 |
+| _batch_linear_band_sweep! [di_reverse] |  | time | median 1.276, minimum 1.157 |
 | _batch_linear_band_sweep! [di_reverse] |  | bytes | 1110064 B against 966488 B |
 | _batch_difference_engine! [enzyme_forward] |  | bytes | 204744 B against 204592 B |
 | _batch_difference_engine! [enzyme_reverse] |  | bytes | 81792 B against 81640 B |
@@ -5070,20 +5076,18 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | _team_for_mixed_capture [enzyme_reverse] |  | bytes | 10784 B against 8480 B |
 | _team_for_mixed_capture [di_reverse] |  | time | median 1.351, minimum 1.33 |
 | _team_for_mixed_capture [di_reverse] |  | bytes | 10784 B against 8480 B |
-| _threaded_broadcast_overwrite [forwarddiff] |  | time_inconclusive | median 1.224, minimum 0.93 |
-| _threaded_broadcast_overwrite [enzyme_forward] |  | time_inconclusive | median 1.139, minimum 0.857 |
+| _threaded_broadcast_overwrite [enzyme_forward] |  | time_inconclusive | median 1.143, minimum 1.03 |
 | _threaded_unit_overwrite_x [enzyme_reverse] |  | bytes | 4392192 B against 4273408 B |
 | _threaded_unit_overwrite_x [di_reverse] |  | bytes | 4392192 B against 4273408 B |
 | _threaded_kron_scaled [enzyme_reverse] |  | time | median 3.169, minimum 2.667 |
 | _threaded_kron_scaled [enzyme_reverse] |  | bytes | 221016 B against 126448 B |
 | _threaded_kron_scaled [di_reverse] |  | time | median 3.181, minimum 2.677 |
 | _threaded_kron_scaled [di_reverse] |  | bytes | 221112 B against 126448 B |
-| _team_csr_spmv [forwarddiff] |  | time_inconclusive | median 1.107, minimum 1.099 |
+| _team_csr_spmv [forwarddiff] |  | time | median 1.142, minimum 1.128 |
 | _team_csr_spmv [forwarddiff] |  | bytes | 862168 B against 862104 B |
 | _team_csr_spmv [enzyme_forward] |  | bytes | 865736 B against 865160 B |
 | _team_csr_spmv [enzyme_reverse] |  | time | median 4.841, minimum 4.203 |
 | _team_csr_spmv [enzyme_reverse] |  | bytes | 840624 B against 345984 B |
-| _team_csr_spmv [di_forward] |  | time_inconclusive | median 1.108, minimum 1.042 |
 | _team_csr_spmv [di_forward] |  | bytes | 865688 B against 865176 B |
 | _team_csr_spmv [di_reverse] |  | time | median 4.915, minimum 3.759 |
 | _team_csr_spmv [di_reverse] |  | bytes | 840624 B against 345984 B |
@@ -5216,12 +5220,12 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | M₊ₓ! 2D | 129×129 | 13.9 | 9.45 | 4.55 | 4.51 | 1.002 |
 | M₊ₓ! 2D | 513×513 | 317.0 | 88.6 | 83.4 | 83.3 | 0.998 |
 | Mcₓ! 2D | 33×33 | 0.693 | 6.89 | 1.3 | 1.22 | 0.938 |
-| Mcₓ! 2D | 129×129 | 15.4 | 9.71 | 4.63 | 5.4 | 1.172 |
+| Mcₓ! 2D | 129×129 | 13.8 | 7.63 | 3.87 | 4.16 | 1.07 |
 | Mcₓ! 2D | 513×513 | 331.0 | 92.0 | 86.8 | 86.7 | 0.999 |
 | jumpₓ! 2D | 33×33 | 0.428 | 6.98 | 1.22 | 0.913 | 0.753 |
 | jumpₓ! 2D | 129×129 | 12.8 | 9.59 | 4.1 | 4.75 | 1.161 |
 | jumpₓ! 2D | 513×513 | 310.0 | 88.5 | 82.7 | 83.3 | 1.009 |
-| Dcₓ! 2D | 33×33 | 4.47 | 7.52 | 2.36 | 2.76 | 1.16 |
+| Dcₓ! 2D | 33×33 | 4.47 | 5.33 | 1.6 | 1.69 | 1.058 |
 | Dcₓ! 2D | 129×129 | 66.3 | 22.9 | 18.6 | 18.5 | 0.994 |
 | Dcₓ! 2D | 513×513 | 1039.0 | 297.0 | 317.0 | 320.0 | 1.072 |
 | D̃ₓ! 2D | 33×33 | 4.2 | 7.62 | 1.97 | 2.63 | 1.34 |
@@ -5287,7 +5291,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | curlₕ! 2D | 33×33 | 8.72 | 16.7 | 5.57 | 6.32 | 1.137 |
 | curlₕ! 2D | 129×129 | 135.0 | 68.3 | 51.8 | 50.6 | 1.001 |
 | curlₕ! 2D | 513×513 | 2185.0 | 1758.0 | 1116.0 | 1149.0 | 1.082 |
-| curl₊ₕ! 2D | 33×33 | 8.69 | 16.8 | 5.79 | 6.39 | 1.109 |
+| curl₊ₕ! 2D | 33×33 | 8.69 | 12.3 | 3.88 | 4.08 | 1.052 |
 | curl₊ₕ! 2D | 129×129 | 135.0 | 67.9 | 52.3 | 52.6 | 1.005 |
 | curl₊ₕ! 2D | 513×513 | 2334.0 | 1798.0 | 1119.0 | 1141.0 | 1.079 |
 | curlcₕ! 2D | 33×33 | 8.78 | 16.9 | 5.62 | 6.4 | 1.144 |
@@ -5332,7 +5336,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | M₊ₓ! 3D | 17×17×17 | 4.88 | 7.38 | 1.92 | 2.41 | 1.26 |
 | M₊ₓ! 3D | 33×33×33 | 53.0 | 14.3 | 8.61 | 9.35 | 1.086 |
 | M₊ₓ! 3D | 65×65×65 | 388.0 | 107.0 | 99.1 | 101.0 | 1.014 |
-| Mcₓ! 3D | 17×17×17 | 4.21 | 7.76 | 2.37 | 2.62 | 1.107 |
+| Mcₓ! 3D | 17×17×17 | 4.13 | 5.19 | 1.66 | 1.72 | 1.04 |
 | Mcₓ! 3D | 33×33×33 | 44.1 | 13.0 | 9.14 | 8.8 | 0.963 |
 | Mcₓ! 3D | 65×65×65 | 347.0 | 96.9 | 93.7 | 90.3 | 0.963 |
 | jumpₓ! 3D | 17×17×17 | 4.16 | 7.39 | 1.83 | 2.36 | 1.25 |
@@ -5429,7 +5433,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | divcₕ! 3D | 33×33×33 | 428.0 | 179.0 | 155.0 | 149.0 | 0.963 |
 | divcₕ! 3D | 65×65×65 | 3501.0 | 2297.0 | 1527.0 | 1549.0 | 1.045 |
 | div̽ₕ! 3D | 17×17×17 | 167.0 | 76.2 | 56.7 | 55.8 | 0.986 |
-| div̽ₕ! 3D | 33×33×33 | 1260.0 | 463.0 | 402.0 | 448.0 | 1.107 |
+| div̽ₕ! 3D | 33×33×33 | 1260.0 | 420.0 | 373.0 | 372.0 | 0.998 |
 | div̽ₕ! 3D | 65×65×65 | 9913.0 | 4343.0 | 3556.0 | 3588.0 | 0.991 |
 | Δₕ! 3D | 17×17×17 | 164.0 | 164.0 | 164.0 | 164.0 | 1.0 |
 | Δₕ! 3D | 33×33×33 | 1261.0 | 1261.0 | 1261.0 | 1261.0 | 1.0 |
@@ -5472,7 +5476,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | ε̽ₕ! 3D | 65×65×65 | 31223.0 | 9486.0 | 9020.0 | 9026.0 | 1.002 |
 | ∇ₕ! 2D | 33×33 | 8.48 | 11.2 | 3.12 | 3.33 | 1.066 |
 | ∇ₕ! 2D | 129×129 | 131.0 | 44.0 | 35.1 | 35.4 | 1.007 |
-| ∇ₕ! 2D | 513×513 | 2076.0 | 602.0 | 1076.0 | 1082.0 | 1.796 |
+| ∇ₕ! 2D | 513×513 | 2077.0 | 581.0 | 541.0 | 542.0 | 1.001 |
 | ∇ₕ! 3D | 17×17×17 | 56.4 | 30.9 | 29.3 | 31.6 | 1.079 |
 | ∇ₕ! 3D | 33×33×33 | 425.0 | 135.0 | 119.0 | 118.0 | 0.99 |
 | ∇ₕ! 3D | 65×65×65 | 3239.0 | 950.0 | 976.0 | 1021.0 | 1.046 |
@@ -5492,8 +5496,8 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | assemble_add! 2D | 129×129 | 371.0 | 145.0 | 147.0 | 206.0 | 1.426 |
 | assemble_add! 2D | 513×513 | 7195.0 | 3884.0 | 2653.0 | 3635.0 | 1.371 |
 | type_cached_assemble! 2D | 33×33 | 46.7 | 75.7 | 40.9 | 41.1 | 1.004 |
-| type_cached_assemble! 2D | 129×129 | 671.0 | 701.0 | 511.0 | 575.0 | 1.125 |
-| type_cached_assemble! 2D | 513×513 | 13423.0 | 17985.0 | 10467.0 | 13130.0 | 1.138 |
+| type_cached_assemble! 2D | 129×129 | 683.0 | 604.0 | 527.0 | 583.0 | 1.104 |
+| type_cached_assemble! 2D | 513×513 | 15889.0 | 19563.0 | 10188.0 | 11052.0 | 1.084 |
 | dirichlet_bc! matrix 2D | 33×33 | 16.1 | 16.0 | 16.0 | 16.0 | 0.999 |
 | dirichlet_bc! matrix 2D | 129×129 | 244.0 | 243.0 | 243.0 | 243.0 | 1.0 |
 | dirichlet_bc! matrix 2D | 513×513 | 3829.0 | 3754.0 | 3867.0 | 3904.0 | 1.04 |
@@ -5535,7 +5539,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | reaction_density! (:l, :b) 2D | 513×513 | 5930.0 | 5983.0 | 6050.0 | 5950.0 | 0.994 |
 | jacobian! form 2D | 33×33 | 23.3 | 52.8 | 23.4 | 22.8 | 0.973 |
 | jacobian! form 2D | 129×129 | 346.0 | 285.0 | 215.0 | 217.0 | 1.013 |
-| jacobian! form 2D | 513×513 | 6180.0 | 8448.0 | 4171.0 | 5211.0 | 1.25 |
+| jacobian! form 2D | 513×513 | 7457.0 | 7386.0 | 4250.0 | 4333.0 | 1.018 |
 | jacobian! semidiscrete 2D | 33×33 | 4.73 | 4.66 | 4.68 | 4.67 | 1.001 |
 | jacobian! semidiscrete 2D | 129×129 | 116.0 | 116.0 | 116.0 | 116.0 | 1.0 |
 | jacobian! semidiscrete 2D | 513×513 | 3612.0 | 3608.0 | 3638.0 | 3627.0 | 1.005 |
@@ -5547,10 +5551,10 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | assemble! boundary 3D | 65×65×65 | 20666.0 | 23496.0 | 16499.0 | 19385.0 | 1.195 |
 | assemble! one label 3D | 17×17×17 | 273.0 | 281.0 | 214.0 | 266.0 | 1.244 |
 | assemble! one label 3D | 33×33×33 | 2186.0 | 2921.0 | 1913.0 | 2492.0 | 1.303 |
-| assemble! one label 3D | 65×65×65 | 20931.0 | 27328.0 | 16549.0 | 21047.0 | 1.272 |
+| assemble! one label 3D | 65×65×65 | 23976.0 | 24050.0 | 16067.0 | 18769.0 | 1.167 |
 | assemble! two labels 3D | 17×17×17 | 275.0 | 303.0 | 293.0 | 399.0 | 1.332 |
 | assemble! two labels 3D | 33×33×33 | 2690.0 | 1722.0 | 1802.0 | 2243.0 | 1.302 |
-| assemble! two labels 3D | 65×65×65 | 24202.0 | 22529.0 | 15904.0 | 18824.0 | 1.182 |
+| assemble! two labels 3D | 65×65×65 | 23733.0 | 24206.0 | 15868.0 | 19014.0 | 1.2 |
 | assemble_add! 3D | 17×17×17 | 171.0 | 93.3 | 84.6 | 133.0 | 1.574 |
 | assemble_add! 3D | 33×33×33 | 1234.0 | 452.0 | 553.0 | 900.0 | 1.994 |
 | assemble_add! 3D | 65×65×65 | 12360.0 | 6018.0 | 6020.0 | 8190.0 | 1.363 |
@@ -5592,7 +5596,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | reaction_density! (:l, :b) 3D | 65×65×65 | 9462.0 | 9463.0 | 9446.0 | 9459.0 | 1.002 |
 | jacobian! form 3D | 17×17×17 | 111.0 | 102.0 | 67.3 | 79.9 | 1.188 |
 | jacobian! form 3D | 33×33×33 | 821.0 | 738.0 | 527.0 | 656.0 | 1.245 |
-| jacobian! form 3D | 65×65×65 | 8342.0 | 10157.0 | 4379.0 | 5315.0 | 1.212 |
+| jacobian! form 3D | 65×65×65 | 8390.0 | 8965.0 | 4371.0 | 5343.0 | 1.222 |
 | jacobian! semidiscrete 3D | 17×17×17 | 44.2 | 44.3 | 44.1 | 44.1 | 1.001 |
 | jacobian! semidiscrete 3D | 33×33×33 | 345.0 | 341.0 | 343.0 | 340.0 | 0.995 |
 | jacobian! semidiscrete 3D | 65×65×65 | 5199.0 | 5243.0 | 5231.0 | 5157.0 | 0.985 |
@@ -5607,7 +5611,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | assemble_parallel! 2D | 513×513 | 9624.0 | 10429.0 | 5562.0 | 7090.0 | 1.282 |
 | assemble_parallel! 3D | 17×17×17 | 174.0 | 173.0 | 128.0 | 166.0 | 1.289 |
 | assemble_parallel! 3D | 33×33×33 | 1651.0 | 1964.0 | 1152.0 | 1546.0 | 1.342 |
-| assemble_parallel! 3D | 65×65×65 | 16209.0 | 15971.0 | 9772.0 | 14899.0 | 1.525 |
+| assemble_parallel! 3D | 65×65×65 | 9754.0 | 13428.0 | 8796.0 | 11726.0 | 1.334 |
 | assemble! bilinear 2D | 33×33 | 24.5 | 45.5 | 21.8 | 25.5 | 1.173 |
 | assemble! bilinear 2D | 129×129 | 353.0 | 255.0 | 217.0 | 278.0 | 1.276 |
 | assemble! bilinear 2D | 513×513 | 7330.0 | 7278.0 | 5031.0 | 6305.0 | 1.307 |
@@ -5618,7 +5622,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | Rₕ! 2D | 129×129 | 101.0 | 31.8 | 27.3 | 28.8 | 1.058 |
 | Rₕ! 2D | 513×513 | 1598.0 | 438.0 | 487.0 | 440.0 | 1.006 |
 | avgₕ! 2D | 33×33 | 105.0 | 31.4 | 27.1 | 27.4 | 1.011 |
-| avgₕ! 2D | 129×129 | 1602.0 | 422.0 | 466.0 | 467.0 | 1.107 |
+| avgₕ! 2D | 129×129 | 1614.0 | 422.0 | 396.0 | 399.0 | 1.007 |
 | avgₕ! 2D | 513×513 | 25434.0 | 6432.0 | 7353.0 | 6303.0 | 1.004 |
 | Rₕ! composite 2D | 33×33 | 13.3 | 16.2 | 5.89 | 6.48 | 1.1 |
 | Rₕ! composite 2D | 129×129 | 202.0 | 71.8 | 54.7 | 58.1 | 1.062 |
@@ -5655,14 +5659,14 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | broadcast 2D | 33×33 | 0.358 | 6.82 | 1.49 | 1.12 | 0.751 |
 | broadcast 2D | 129×129 | 13.9 | 10.8 | 5.51 | 5.68 | 1.035 |
 | broadcast 2D | 513×513 | 250.0 | 113.0 | 108.0 | 108.0 | 1.001 |
-| broadcast 3D | 17×17×17 | 2.46 | 7.76 | 2.18 | 2.43 | 1.129 |
+| broadcast 3D | 17×17×17 | 2.38 | 5.71 | 1.36 | 1.45 | 1.086 |
 | broadcast 3D | 33×33×33 | 34.0 | 15.9 | 11.3 | 12.3 | 1.093 |
 | broadcast 3D | 65×65×65 | 266.0 | 118.0 | 112.0 | 112.0 | 0.998 |
 | update_ghosts! scaled 2D | 33×33 | 1.76 | 23.1 | 4.3 | 3.25 | 0.757 |
 | update_ghosts! scaled 2D | 129×129 | 6.95 | 24.4 | 5.87 | 7.31 | 1.245 |
 | update_ghosts! scaled 2D | 513×513 | 35.9 | 31.9 | 13.0 | 13.7 | 1.061 |
 | lift! scaled 2D | 33×33 | 7.0 | 34.2 | 6.63 | 8.61 | 1.301 |
-| lift! scaled 2D | 129×129 | 88.0 | 53.9 | 27.1 | 29.7 | 1.101 |
+| lift! scaled 2D | 129×129 | 87.5 | 43.7 | 24.5 | 25.3 | 1.034 |
 | lift! scaled 2D | 513×513 | 1322.0 | 434.0 | 400.0 | 396.0 | 0.989 |
 | mul! ghost matrix-free 2D | 33×33 | 282.0 | 109.0 | 90.2 | 88.3 | 0.979 |
 | mul! ghost matrix-free 2D | 129×129 | 3695.0 | 1375.0 | 1227.0 | 1065.0 | 0.868 |
@@ -5735,7 +5739,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | diff₋ₓ! 3D | 17×17×17 | 4.06 | 5.2 | 1.06 | 1.11 | 1.052 |
 | diff₋ₓ! 3D | 33×33×33 | 45.0 | 13.9 | 9.17 | 8.45 | 0.921 |
 | diff₋ₓ! 3D | 65×65×65 | 336.0 | 100.0 | 90.5 | 90.9 | 1.004 |
-| diff₊ₓ! 3D | 17×17×17 | 4.13 | 7.79 | 1.73 | 2.08 | 1.203 |
+| diff₊ₓ! 3D | 17×17×17 | 4.46 | 5.11 | 1.06 | 1.26 | 1.181 |
 | diff₊ₓ! 3D | 33×33×33 | 45.3 | 14.4 | 9.22 | 8.59 | 0.911 |
 | diff₊ₓ! 3D | 65×65×65 | 332.0 | 97.5 | 92.1 | 88.5 | 0.959 |
 | diff₋ᵧ! 3D | 17×17×17 | 3.65 | 4.92 | 1.39 | 1.38 | 0.993 |
@@ -5744,7 +5748,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | diff₊ᵧ! 3D | 17×17×17 | 3.61 | 5.41 | 1.35 | 1.34 | 0.991 |
 | diff₊ᵧ! 3D | 33×33×33 | 42.2 | 11.6 | 7.91 | 7.75 | 0.98 |
 | diff₊ᵧ! 3D | 65×65×65 | 321.0 | 94.0 | 90.1 | 88.3 | 0.98 |
-| diff₋₂! 3D | 17×17×17 | 3.59 | 5.33 | 1.23 | 1.36 | 1.105 |
+| diff₋₂! 3D | 17×17×17 | 3.52 | 5.21 | 1.18 | 1.3 | 1.113 |
 | diff₋₂! 3D | 33×33×33 | 44.1 | 12.1 | 7.96 | 7.76 | 0.975 |
 | diff₋₂! 3D | 65×65×65 | 346.0 | 99.4 | 96.2 | 94.9 | 0.987 |
 | diff₊₂! 3D | 17×17×17 | 3.61 | 5.43 | 1.19 | 1.35 | 1.134 |
@@ -5760,13 +5764,13 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | assemble_add! linear 3D | 33×33×33 | 128.0 | 51.7 | 38.5 | 48.5 | 1.261 |
 | assemble_add! linear 3D | 65×65×65 | 964.0 | 378.0 | 290.0 | 352.0 | 1.346 |
 | evaluate! 3D | 17×17×17 | 20.4 | 19.8 | 14.2 | 14.0 | 0.99 |
-| evaluate! 3D | 33×33×33 | 193.0 | 140.0 | 112.0 | 128.0 | 1.142 |
+| evaluate! 3D | 33×33×33 | 186.0 | 152.0 | 121.0 | 144.0 | 1.19 |
 | evaluate! 3D | 65×65×65 | 2319.0 | 1177.0 | 988.0 | 1124.0 | 1.137 |
 | fdm_solve! 3D | 17×17×17 | 147.0 | 146.0 | 147.0 | 146.0 | 1.001 |
 | fdm_solve! 3D | 33×33×33 | 1031.0 | 1034.0 | 1037.0 | 1036.0 | 1.002 |
 | fdm_solve! 3D | 65×65×65 | 10107.0 | 10098.0 | 9815.0 | 9680.0 | 0.986 |
 | v_cycle! 3D | 7×6×5 | 849.0 | 645.0 | 456.0 | 489.0 | 1.073 |
-| w_cycle! 3D | 7×6×5 | 1004.0 | 899.0 | 579.0 | 652.0 | 1.126 |
+| w_cycle! 3D | 7×6×5 | 994.0 | 711.0 | 503.0 | 545.0 | 1.083 |
 | fmg! 3D | 7×6×5 | 1022.0 | 975.0 | 623.0 | 654.0 | 1.048 |
 | prolongate! 3D | 7×6×5 | 2.17 | 30.5 | 5.84 | 5.14 | 0.885 |
 | ldiv! multigrid 3D | 7×6×5 | 850.0 | 648.0 | 452.0 | 486.0 | 1.073 |
@@ -5810,8 +5814,8 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | assemble! 40 restricted 2D | 129×129 | 1205.0 | 727.0 | 366.0 | 434.0 | 1.185 |
 | assemble! 40 restricted 2D | 513×513 | 17314.0 | 6274.0 | 4910.0 | 5492.0 | 1.298 |
 | assemble! 40 two-label 2D | 33×33 | 221.0 | 509.0 | 158.0 | 159.0 | 1.005 |
-| assemble! 40 two-label 2D | 129×129 | 3251.0 | 1493.0 | 1032.0 | 1217.0 | 1.179 |
-| assemble! 40 two-label 2D | 513×513 | 50274.0 | 19804.0 | 17215.0 | 20515.0 | 1.194 |
+| assemble! 40 two-label 2D | 129×129 | 3213.0 | 2545.0 | 1907.0 | 2464.0 | 1.292 |
+| assemble! 40 two-label 2D | 513×513 | 51071.0 | 22971.0 | 29394.0 | 34199.0 | 1.306 |
 | smooth! jacobi 2D | 33×33 | 29.5 | 18.8 | 18.4 | 14.1 | 0.768 |
 | smooth! jacobi 2D | 129×129 | 228.0 | 142.0 | 194.0 | 112.0 | 0.834 |
 | smooth! jacobi 2D | 513×513 | 3101.0 | 2664.0 | 3232.0 | 1869.0 | 0.736 |
@@ -5823,12 +5827,12 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | smooth! red-black 2D | 513×513 | 10856.0 | 8087.0 | 4199.0 | 4295.0 | 1.053 |
 | smooth! red-black cached geometry 2D | 33×33 | 14.2 | 19.9 | 12.8 | 11.9 | 0.934 |
 | smooth! red-black cached geometry 2D | 129×129 | 170.0 | 105.0 | 89.8 | 87.8 | 0.973 |
-| smooth! red-black cached geometry 2D | 513×513 | 3631.0 | 2472.0 | 1945.0 | 2724.0 | 1.267 |
+| smooth! red-black cached geometry 2D | 513×513 | 3667.0 | 1608.0 | 1484.0 | 1524.0 | 1.025 |
 | assemble_parallel! linear 2D | 33×33 | 9.11 | 9.04 | 3.78 | 2.95 | 0.78 |
 | assemble_parallel! linear 2D | 129×129 | 38.9 | 39.5 | 25.8 | 24.4 | 0.945 |
 | assemble_parallel! linear 2D | 513×513 | 1091.0 | 1131.0 | 626.0 | 604.0 | 0.964 |
 | assemble_parallel! linear 3D | 17×17×17 | 17.8 | 17.4 | 12.8 | 12.3 | 0.957 |
-| assemble_parallel! linear 3D | 33×33×33 | 99.6 | 99.7 | 73 | 80.5 | 1.115 |
+| assemble_parallel! linear 3D | 33×33×33 | 80.4 | 80.4 | 61.9 | 71.3 | 1.153 |
 | assemble_parallel! linear 3D | 65×65×65 | 1591.0 | 1890.0 | 830.0 | 1004.0 | 1.146 |
 | dot innerₕ 2D | 33×33 | 17.2 | 6.96 | 1.5 | 1.63 | 1.091 |
 | dot innerₕ 2D | 129×129 | 253.0 | 10.0 | 4.8 | 5.7 | 1.187 |
@@ -5842,7 +5846,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | mul! kron stiffness 2D | 33×33 | 4.47 | 8.32 | 2.26 | 2.59 | 1.147 |
 | mul! kron stiffness 2D | 129×129 | 55.1 | 21.0 | 16.3 | 16.1 | 0.987 |
 | mul! kron stiffness 2D | 513×513 | 884.0 | 255.0 | 268.0 | 282.0 | 1.062 |
-| semidiscrete rhs csr 2D | 33×33 | 11.9 | 18.8 | 8.93 | 9.85 | 1.114 |
+| semidiscrete rhs csr 2D | 33×33 | 12.1 | 18.9 | 9.57 | 10.1 | 1.067 |
 | semidiscrete rhs csr 2D | 129×129 | 191.0 | 241.0 | 103.0 | 105.0 | 1.03 |
 | semidiscrete rhs csr 2D | 513×513 | 4721.0 | 5468.0 | 2988.0 | 3338.0 | 1.088 |
 | semidiscrete rhs refill 2D | 33×33 | 17.9 | 28.2 | 12.9 | 13.0 | 1.007 |
@@ -5868,13 +5872,13 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | normₕ 3D | 65×65×65 | 4002.0 | 55.6 | 50.8 | 50.7 | 1.0 |
 | mul! kron stiffness 3D | 17×17×17 | 42.6 | 18.9 | 11.6 | 14.3 | 1.231 |
 | mul! kron stiffness 3D | 33×33×33 | 240.0 | 74.8 | 60.9 | 68.9 | 1.13 |
-| mul! kron stiffness 3D | 65×65×65 | 1585.0 | 476.0 | 465.0 | 516.0 | 1.111 |
+| mul! kron stiffness 3D | 65×65×65 | 1578.0 | 451.0 | 400.0 | 435.0 | 1.086 |
 | semidiscrete rhs csr 3D | 17×17×17 | 74.9 | 75.8 | 36.2 | 39.0 | 1.076 |
 | semidiscrete rhs csr 3D | 33×33×33 | 574.0 | 801.0 | 291.0 | 285.0 | 0.981 |
-| semidiscrete rhs csr 3D | 65×65×65 | 6242.0 | 7247.0 | 3401.0 | 3915.0 | 1.151 |
+| semidiscrete rhs csr 3D | 65×65×65 | 8162.0 | 6865.0 | 3790.0 | 4017.0 | 1.06 |
 | semidiscrete rhs refill 3D | 17×17×17 | 131.0 | 98.5 | 51.8 | 55.2 | 1.064 |
 | semidiscrete rhs refill 3D | 33×33×33 | 987.0 | 912.0 | 423.0 | 398.0 | 0.963 |
-| semidiscrete rhs refill 3D | 65×65×65 | 9429.0 | 10467.0 | 4900.0 | 5572.0 | 1.14 |
+| semidiscrete rhs refill 3D | 65×65×65 | 9386.0 | 10081.0 | 4776.0 | 5179.0 | 1.075 |
 | v_cycle! scaled 3D | 17×17×17 | 4098.0 | 2288.0 | 1626.0 | 1707.0 | 1.05 |
 | v_cycle! scaled 3D | 33×33×33 | 20438.0 | 11342.0 | 10493.0 | 8513.0 | 0.812 |
 | v_cycle! scaled 3D | 65×65×65 | 113325.0 | 56347.0 | 61465.0 | 47307.0 | 0.839 |
@@ -7263,9 +7267,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 |---|---|---|---|
 | D₋ₓ! 2D | 33×33 | time | median 1.189, minimum 1.182 |
 | D₊ₓ! 2D | 33×33 | time | median 1.299, minimum 1.256 |
-| Mcₓ! 2D | 129×129 | time_inconclusive | median 1.172, minimum 1.024 |
 | jumpₓ! 2D | 129×129 | time | median 1.161, minimum 1.138 |
-| Dcₓ! 2D | 33×33 | time_inconclusive | median 1.16, minimum 1.078 |
 | D̃ₓ! 2D | 33×33 | time | median 1.34, minimum 1.332 |
 | D₋ᵧ! 2D | 33×33 | time | median 1.297, minimum 1.288 |
 | D₊ᵧ! 2D | 33×33 | time | median 1.302, minimum 1.17 |
@@ -7282,7 +7284,6 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | Δₕ! 2D | 129×129 | serial_fallback | no team region |
 | Δₕ! 2D | 513×513 | serial_fallback | no team region |
 | curlₕ! 2D | 33×33 | time | median 1.137, minimum 1.124 |
-| curl₊ₕ! 2D | 33×33 | time_inconclusive | median 1.109, minimum 1.074 |
 | curlcₕ! 2D | 33×33 | time | median 1.144, minimum 1.126 |
 | curl̃ₕ! 2D | 33×33 | time | median 1.198, minimum 1.181 |
 | ∇̃ₕ! 2D | 33×33 | time | median 1.199, minimum 1.151 |
@@ -7291,7 +7292,6 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | ε₊ₕ! 2D | 33×33 | time | median 1.232, minimum 1.209 |
 | ε̽ₕ! 2D | 33×33 | time | median 1.157, minimum 1.143 |
 | M₊ₓ! 3D | 17×17×17 | time | median 1.26, minimum 1.241 |
-| Mcₓ! 3D | 17×17×17 | time_inconclusive | median 1.107, minimum 0.939 |
 | jumpₓ! 3D | 17×17×17 | time | median 1.25, minimum 1.206 |
 | S₊ₓ! 3D | 17×17×17 | time | median 1.394, minimum 1.245 |
 | S₋ₓ! 3D | 17×17×17 | time | median 1.282, minimum 1.278 |
@@ -7308,11 +7308,9 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | S₊₂! 3D | 17×17×17 | time | median 1.31, minimum 1.267 |
 | S₋₂! 3D | 17×17×17 | time | median 1.325, minimum 1.269 |
 | divₕ! 3D | 65×65×65 | time | median 1.363, minimum 1.297 |
-| div̽ₕ! 3D | 33×33×33 | time_inconclusive | median 1.107, minimum 0.938 |
 | Δₕ! 3D | 17×17×17 | serial_fallback | no team region |
 | Δₕ! 3D | 33×33×33 | serial_fallback | no team region |
 | Δₕ! 3D | 65×65×65 | serial_fallback | no team region |
-| ∇ₕ! 2D | 513×513 | time_inconclusive | median 1.796, minimum 1.002 |
 | assemble! 2D | 33×33 | time | median 1.185, minimum 1.158 |
 | assemble! 2D | 129×129 | time | median 1.205, minimum 1.145 |
 | assemble! 2D | 513×513 | time | median 1.286, minimum 1.237 |
@@ -7326,8 +7324,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | assemble_add! 2D | 33×33 | time | median 1.204, minimum 1.189 |
 | assemble_add! 2D | 129×129 | time | median 1.426, minimum 1.402 |
 | assemble_add! 2D | 513×513 | time | median 1.371, minimum 1.367 |
-| type_cached_assemble! 2D | 129×129 | time_inconclusive | median 1.125, minimum 1.076 |
-| type_cached_assemble! 2D | 513×513 | time_inconclusive | median 1.138, minimum 1.077 |
+| type_cached_assemble! 2D | 129×129 | time | median 1.104, minimum 1.103 |
 | dirichlet_bc! matrix 2D | 33×33 | serial_fallback | no team region |
 | dirichlet_bc! matrix 2D | 129×129 | serial_fallback | no team region |
 | dirichlet_bc! matrix 2D | 513×513 | serial_fallback | no team region |
@@ -7367,7 +7364,6 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | reaction_density! (:l, :b) 2D | 33×33 | serial_fallback | no team region |
 | reaction_density! (:l, :b) 2D | 129×129 | serial_fallback | no team region |
 | reaction_density! (:l, :b) 2D | 513×513 | serial_fallback | no team region |
-| jacobian! form 2D | 513×513 | time_inconclusive | median 1.25, minimum 0.943 |
 | jacobian! semidiscrete 2D | 33×33 | serial_fallback | no team region |
 | jacobian! semidiscrete 2D | 129×129 | serial_fallback | no team region |
 | jacobian! semidiscrete 2D | 513×513 | serial_fallback | no team region |
@@ -7379,10 +7375,10 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | assemble! boundary 3D | 65×65×65 | time | median 1.195, minimum 1.157 |
 | assemble! one label 3D | 17×17×17 | time | median 1.244, minimum 1.166 |
 | assemble! one label 3D | 33×33×33 | time | median 1.303, minimum 1.174 |
-| assemble! one label 3D | 65×65×65 | time_inconclusive | median 1.272, minimum 1.048 |
+| assemble! one label 3D | 65×65×65 | time | median 1.167, minimum 1.156 |
 | assemble! two labels 3D | 17×17×17 | time | median 1.332, minimum 1.156 |
 | assemble! two labels 3D | 33×33×33 | time | median 1.302, minimum 1.115 |
-| assemble! two labels 3D | 65×65×65 | time_inconclusive | median 1.182, minimum 1.055 |
+| assemble! two labels 3D | 65×65×65 | time | median 1.2, minimum 1.187 |
 | assemble_add! 3D | 17×17×17 | time | median 1.574, minimum 1.57 |
 | assemble_add! 3D | 33×33×33 | time | median 1.994, minimum 1.966 |
 | assemble_add! 3D | 65×65×65 | time | median 1.363, minimum 1.358 |
@@ -7421,7 +7417,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | reaction_density! (:l, :b) 3D | 65×65×65 | serial_fallback | no team region |
 | jacobian! form 3D | 17×17×17 | time | median 1.188, minimum 1.184 |
 | jacobian! form 3D | 33×33×33 | time | median 1.245, minimum 1.243 |
-| jacobian! form 3D | 65×65×65 | time_inconclusive | median 1.212, minimum 1.045 |
+| jacobian! form 3D | 65×65×65 | time | median 1.222, minimum 1.219 |
 | jacobian! semidiscrete 3D | 17×17×17 | serial_fallback | no team region |
 | jacobian! semidiscrete 3D | 33×33×33 | serial_fallback | no team region |
 | jacobian! semidiscrete 3D | 65×65×65 | serial_fallback | no team region |
@@ -7432,14 +7428,13 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | assemble_parallel! 2D | 513×513 | time | median 1.282, minimum 1.227 |
 | assemble_parallel! 3D | 17×17×17 | time | median 1.289, minimum 1.276 |
 | assemble_parallel! 3D | 33×33×33 | time | median 1.342, minimum 1.333 |
-| assemble_parallel! 3D | 65×65×65 | time_inconclusive | median 1.525, minimum 0.922 |
+| assemble_parallel! 3D | 65×65×65 | time | median 1.334, minimum 1.326 |
 | assemble! bilinear 2D | 33×33 | time | median 1.173, minimum 1.16 |
 | assemble! bilinear 2D | 129×129 | time | median 1.276, minimum 1.274 |
 | assemble! bilinear 2D | 513×513 | time | median 1.307, minimum 1.234 |
 | assemble! bilinear 3D | 17×17×17 | time | median 1.35, minimum 1.326 |
 | assemble! bilinear 3D | 33×33×33 | time | median 1.45, minimum 1.366 |
 | assemble! bilinear 3D | 65×65×65 | time | median 1.33, minimum 1.293 |
-| avgₕ! 2D | 129×129 | time_inconclusive | median 1.107, minimum 0.948 |
 | πₕ! 2D | 33×33 | time | median 1.206, minimum 1.19 |
 | πₕ! 2D | 129×129 | time | median 1.197, minimum 1.149 |
 | πₕ! matrix 2D | 33×33 | serial_fallback | no team region |
@@ -7448,10 +7443,8 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | πₕ! matrix 3D | 17×17×17 | serial_fallback | no team region |
 | πₕ! matrix 3D | 33×33×33 | serial_fallback | no team region |
 | πₕ! matrix 3D | 65×65×65 | serial_fallback | no team region |
-| broadcast 3D | 17×17×17 | time_inconclusive | median 1.129, minimum 1.094 |
 | update_ghosts! scaled 2D | 129×129 | time | median 1.245, minimum 1.218 |
 | lift! scaled 2D | 33×33 | time | median 1.301, minimum 1.281 |
-| lift! scaled 2D | 129×129 | time_inconclusive | median 1.101, minimum 1.088 |
 | diff₋ₓ! 2D | 33×33 | time | median 1.196, minimum 1.169 |
 | diff₋ₓ! 2D | 129×129 | time | median 1.147, minimum 1.133 |
 | diff₊ₓ! 2D | 33×33 | time | median 1.185, minimum 1.109 |
@@ -7478,18 +7471,17 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | ldiv! ic 2D | 129×129 | serial_fallback | no team region |
 | ldiv! ic 2D | 513×513 | serial_fallback | no team region |
 | mul! Kronecker 2D | 33×33 | time | median 1.112, minimum 1.11 |
-| diff₊ₓ! 3D | 17×17×17 | time_inconclusive | median 1.203, minimum 1.053 |
-| diff₋₂! 3D | 17×17×17 | time_inconclusive | median 1.105, minimum 1.083 |
+| diff₊ₓ! 3D | 17×17×17 | time_inconclusive | median 1.181, minimum 1.072 |
+| diff₋₂! 3D | 17×17×17 | time_inconclusive | median 1.113, minimum 1.062 |
 | diff₊₂! 3D | 17×17×17 | time | median 1.134, minimum 1.127 |
 | assemble! linear 3D | 65×65×65 | time | median 1.225, minimum 1.206 |
 | assemble_add! linear 3D | 33×33×33 | time | median 1.261, minimum 1.258 |
 | assemble_add! linear 3D | 65×65×65 | time | median 1.346, minimum 1.21 |
-| evaluate! 3D | 33×33×33 | time_inconclusive | median 1.142, minimum 1.079 |
+| evaluate! 3D | 33×33×33 | time_inconclusive | median 1.19, minimum 1.02 |
 | evaluate! 3D | 65×65×65 | time | median 1.137, minimum 1.135 |
 | fdm_solve! 3D | 17×17×17 | serial_fallback | no team region |
 | fdm_solve! 3D | 33×33×33 | serial_fallback | no team region |
 | fdm_solve! 3D | 65×65×65 | serial_fallback | no team region |
-| w_cycle! 3D | 7×6×5 | time | median 1.126, minimum 1.119 |
 | ldiv! jacobi 3D | 17×17×17 | serial_fallback | no team region |
 | ldiv! jacobi 3D | 33×33×33 | serial_fallback | no team region |
 | ldiv! jacobi 3D | 65×65×65 | serial_fallback | no team region |
@@ -7510,24 +7502,19 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | assemble! 40 products 2D | 513×513 | time | median 1.111, minimum 1.101 |
 | assemble! 40 restricted 2D | 129×129 | time | median 1.185, minimum 1.166 |
 | assemble! 40 restricted 2D | 513×513 | time | median 1.298, minimum 1.117 |
-| assemble! 40 two-label 2D | 129×129 | time_inconclusive | median 1.179, minimum 1.029 |
-| assemble! 40 two-label 2D | 513×513 | time_inconclusive | median 1.194, minimum 1.033 |
-| smooth! red-black cached geometry 2D | 513×513 | time_inconclusive | median 1.267, minimum 1.057 |
-| assemble_parallel! linear 3D | 33×33×33 | time_inconclusive | median 1.115, minimum 1.044 |
+| assemble! 40 two-label 2D | 129×129 | time | median 1.292, minimum 1.292 |
+| assemble! 40 two-label 2D | 513×513 | time | median 1.306, minimum 1.215 |
+| assemble_parallel! linear 3D | 33×33×33 | time_inconclusive | median 1.153, minimum 1.06 |
 | assemble_parallel! linear 3D | 65×65×65 | time | median 1.146, minimum 1.104 |
 | dot innerₕ 2D | 129×129 | time | median 1.187, minimum 1.144 |
 | dot inner₊ₓ 2D | 33×33 | time | median 1.252, minimum 1.134 |
 | mul! kron stiffness 2D | 33×33 | time | median 1.147, minimum 1.125 |
-| semidiscrete rhs csr 2D | 33×33 | time_inconclusive | median 1.114, minimum 1.068 |
 | prolongate! scaled 2D | 33×33 | time | median 1.224, minimum 1.217 |
 | dot innerₕ 3D | 17×17×17 | time | median 1.257, minimum 1.228 |
 | dot inner₊ₓ 3D | 17×17×17 | time | median 1.226, minimum 1.177 |
 | normₕ 3D | 17×17×17 | time | median 1.157, minimum 1.14 |
 | mul! kron stiffness 3D | 17×17×17 | time | median 1.231, minimum 1.224 |
 | mul! kron stiffness 3D | 33×33×33 | time | median 1.13, minimum 1.128 |
-| mul! kron stiffness 3D | 65×65×65 | time_inconclusive | median 1.111, minimum 0.956 |
-| semidiscrete rhs csr 3D | 65×65×65 | time_inconclusive | median 1.151, minimum 1.01 |
-| semidiscrete rhs refill 3D | 65×65×65 | time | median 1.14, minimum 1.134 |
 
 - `:time`: slower than the best of CpuThreaded and CpuPolyester in every run
 - `:time_inconclusive`: slower than the best of CpuThreaded and CpuPolyester in the median but not in every run: measure again
@@ -7568,11 +7555,11 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | _batch_axis_for! | enzyme_reverse |  | 123.0 | 330.0 | 125.0 | 258.0 | 2.049 |
 | _batch_axis_for! | di_forward |  | 79.8 | 77.6 | 61.3 | 63.5 | 1.034 |
 | _batch_axis_for! | di_reverse |  | 123.0 | 265.0 | 124.0 | 256.0 | 2.059 |
-| _batch_scatter_for! | forwarddiff |  | 81.9 | 47.9 | 37.4 | 45.8 | 1.215 |
-| _batch_scatter_for! | enzyme_forward |  | 150.0 | 81.5 | 80.3 | 79.2 | 1.142 |
+| _batch_scatter_for! | forwarddiff |  | 96.9 | 75.7 | 61.3 | 63.7 | 1.039 |
+| _batch_scatter_for! | enzyme_forward |  | 149.0 | 106.0 | 111.0 | 91.9 | 0.969 |
 | _batch_scatter_for! | enzyme_reverse |  | 260.0 | 283.0 | 259.0 | 259.0 | 1.001 |
 | _batch_scatter_for! | di_forward |  | 161.0 | 93.4 | 80.9 | 81.1 | 0.989 |
-| _batch_scatter_for! | di_reverse |  | 260.0 | 611.0 | 270.0 | 310.0 | 1.161 |
+| _batch_scatter_for! | di_reverse |  | 257.0 | 336.0 | 280.0 | 320.0 | 1.161 |
 | _batch_bilinear_band_replay! | forwarddiff |  | 1132.0 | 1323.0 | 1145.0 | 1225.0 | 1.078 |
 | _batch_bilinear_band_replay! | enzyme_forward |  | 1646.0 | 1638.0 | 1329.0 | 1411.0 | 1.064 |
 | _batch_bilinear_band_replay! | enzyme_reverse |  | 13375.0 | 13424.0 | 11281.0 | 12089.0 | 1.074 |
@@ -7585,12 +7572,12 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | _batch_bilinear_colour_replay! | di_reverse |  | 1216.0 | 4697.0 | 2743.0 | 2927.0 | 1.066 |
 | _batch_linear_colour_sweep! | forwarddiff |  | 5.98 | 23.6 | 11.3 | 11.2 | 0.985 |
 | _batch_linear_colour_sweep! | enzyme_forward |  | 7.98 | 30.6 | 28.2 | 21.0 | 0.753 |
-| _batch_linear_colour_sweep! | enzyme_reverse |  | 12.0 | 888.0 | 760.0 | 761.0 | 1.145 |
+| _batch_linear_colour_sweep! | enzyme_reverse |  | 14.4 | 1598.0 | 1536.0 | 1579.0 | 1.038 |
 | _batch_linear_colour_sweep! | di_forward |  | 14.0 | 37.6 | 35.7 | 25.9 | 0.735 |
-| _batch_linear_colour_sweep! | di_reverse |  | 12.4 | 897.0 | 750.0 | 898.0 | 1.264 |
+| _batch_linear_colour_sweep! | di_reverse |  | 14.5 | 1581.0 | 1523.0 | 1576.0 | 1.04 |
 | _batch_linear_band_sweep! | forwarddiff |  | 51.2 | 80.2 | 60.6 | 61.1 | 1.005 |
 | _batch_linear_band_sweep! | enzyme_forward |  | 67.5 | 79.9 | 78.9 | 72.8 | 0.923 |
-| _batch_linear_band_sweep! | enzyme_reverse |  | 133.0 | 2609.0 | 1694.0 | 1961.0 | 1.146 |
+| _batch_linear_band_sweep! | enzyme_reverse |  | 132.0 | 3001.0 | 2265.0 | 2519.0 | 1.116 |
 | _batch_linear_band_sweep! | di_forward |  | 81.9 | 139.0 | 95.2 | 94.3 | 0.984 |
 | _batch_linear_band_sweep! | di_reverse |  | 132.0 | 3047.0 | 1707.0 | 1972.0 | 1.154 |
 | _batch_difference_engine! | forwarddiff |  | 87.6 | 68.3 | 63.3 | 62.9 | 0.993 |
@@ -7649,15 +7636,15 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | _team_for_mixed_capture | di_forward |  | 9.16 | 16.2 | 12.7 | 11.5 | 0.928 |
 | _team_for_mixed_capture | di_reverse |  | 2.23 | 54.4 | 28.4 | 38.7 | 1.366 |
 | _threaded_broadcast_overwrite | forwarddiff |  | 104.0 | 122.0 | 100.0 | 114.0 | 1.04 |
-| _threaded_broadcast_overwrite | enzyme_forward |  | 82.6 | 120.0 | 96.9 | 109.0 | 1.124 |
+| _threaded_broadcast_overwrite | enzyme_forward |  | 99.4 | 151.0 | 145.0 | 121.0 | 0.837 |
 | _threaded_broadcast_overwrite | enzyme_reverse |  | 153.0 | 351.0 | 269.0 | 283.0 | 1.055 |
-| _threaded_broadcast_overwrite | di_forward |  | 93.3 | 152.0 | 110.0 | 134.0 | 1.133 |
+| _threaded_broadcast_overwrite | di_forward |  | 133.0 | 183.0 | 157.0 | 162.0 | 1.033 |
 | _threaded_broadcast_overwrite | di_reverse |  | 153.0 | 345.0 | 275.0 | 287.0 | 1.033 |
 | _threaded_unit_overwrite_x | forwarddiff |  | 139.0 | 173.0 | 114.0 | 121.0 | 1.064 |
 | _threaded_unit_overwrite_x | enzyme_forward |  | 195.0 | 233.0 | 214.0 | 189.0 | 0.882 |
 | _threaded_unit_overwrite_x | enzyme_reverse |  | 971.0 | 9693.0 | 4379.0 | 5322.0 | 1.218 |
 | _threaded_unit_overwrite_x | di_forward |  | 202.0 | 241.0 | 210.0 | 194.0 | 0.922 |
-| _threaded_unit_overwrite_x | di_reverse |  | 964.0 | 8516.0 | 4358.0 | 5045.0 | 1.238 |
+| _threaded_unit_overwrite_x | di_reverse |  | 1183.0 | 8715.0 | 4267.0 | 4799.0 | 1.128 |
 | _threaded_kron_scaled | forwarddiff |  | 118.0 | 104.0 | 87.6 | 90.3 | 1.041 |
 | _threaded_kron_scaled | enzyme_forward |  | 126.0 | 110.0 | 119.0 | 91.0 | 0.846 |
 | _threaded_kron_scaled | enzyme_reverse |  | 390.0 | 588.0 | 150.0 | 326.0 | 2.507 |
@@ -7665,12 +7652,12 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | _threaded_kron_scaled | di_reverse |  | 392.0 | 590.0 | 151.0 | 328.0 | 2.219 |
 | _threaded_ghost_backward | forwarddiff |  | 7.25 | 24.0 | 9.32 | 9.3 | 0.996 |
 | _threaded_ghost_backward | enzyme_forward |  | 11.0 | 32.2 | 20.1 | 19.0 | 0.945 |
-| _threaded_ghost_backward | enzyme_reverse |  | 25.1 | 145.0 | 87.4 | 96.8 | 1.101 |
+| _threaded_ghost_backward | enzyme_reverse |  | 25.0 | 124.0 | 74.0 | 83.1 | 1.126 |
 | _threaded_ghost_backward | di_forward |  | 16.1 | 38.5 | 26.2 | 24.5 | 0.93 |
-| _threaded_ghost_backward | di_reverse |  | 25.6 | 149.0 | 87.4 | 99.5 | 1.139 |
+| _threaded_ghost_backward | di_reverse |  | 25.6 | 123.0 | 74.0 | 83.0 | 1.122 |
 | _threaded_ghost_star | forwarddiff |  | 7.43 | 23.5 | 8.94 | 9.27 | 1.036 |
 | _threaded_ghost_star | enzyme_forward |  | 11.4 | 32.8 | 20.1 | 19.3 | 0.961 |
-| _threaded_ghost_star | enzyme_reverse |  | 24.6 | 146.0 | 88.9 | 98.7 | 1.106 |
+| _threaded_ghost_star | enzyme_reverse |  | 26.1 | 124.0 | 73.9 | 81.8 | 1.109 |
 | _threaded_ghost_star | di_forward |  | 16.3 | 39.3 | 25.9 | 24.3 | 0.936 |
 | _threaded_ghost_star | di_reverse |  | 26.7 | 148.0 | 90.4 | 99.4 | 1.099 |
 | _team_csr_spmv | forwarddiff |  | 320.0 | 318.0 | 315.0 | 357.0 | 1.135 |
@@ -7872,20 +7859,16 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | _batch_axis_for! [enzyme_reverse] |  | bytes | 189000 B against 61920 B |
 | _batch_axis_for! [di_reverse] |  | time | median 2.059, minimum 1.786 |
 | _batch_axis_for! [di_reverse] |  | bytes | 189000 B against 61920 B |
-| _batch_scatter_for! [forwarddiff] |  | time_inconclusive | median 1.215, minimum 1.007 |
-| _batch_scatter_for! [enzyme_forward] |  | time_inconclusive | median 1.142, minimum 0.98 |
 | _batch_scatter_for! [enzyme_reverse] |  | bytes | 311352 B against 246752 B |
-| _batch_scatter_for! [di_reverse] |  | time_inconclusive | median 1.161, minimum 0.61 |
+| _batch_scatter_for! [di_reverse] |  | time_inconclusive | median 1.161, minimum 0.997 |
 | _batch_scatter_for! [di_reverse] |  | bytes | 311416 B against 246752 B |
 | _batch_bilinear_band_replay! [enzyme_reverse] |  | bytes | 4579112 B against 4060136 B |
 | _batch_bilinear_band_replay! [di_reverse] |  | bytes | 4579112 B against 4060136 B |
 | _batch_bilinear_colour_replay! [enzyme_reverse] |  | bytes | 850456 B against 726120 B |
 | _batch_bilinear_colour_replay! [di_reverse] |  | bytes | 850456 B against 726120 B |
-| _batch_linear_colour_sweep! [enzyme_reverse] |  | time_inconclusive | median 1.145, minimum 0.865 |
 | _batch_linear_colour_sweep! [enzyme_reverse] |  | bytes | 393424 B against 349008 B |
-| _batch_linear_colour_sweep! [di_reverse] |  | time_inconclusive | median 1.264, minimum 1.021 |
 | _batch_linear_colour_sweep! [di_reverse] |  | bytes | 380896 B against 328128 B |
-| _batch_linear_band_sweep! [enzyme_reverse] |  | time_inconclusive | median 1.146, minimum 1.022 |
+| _batch_linear_band_sweep! [enzyme_reverse] |  | time | median 1.116, minimum 1.111 |
 | _batch_linear_band_sweep! [enzyme_reverse] |  | bytes | 1292824 B against 1122552 B |
 | _batch_linear_band_sweep! [di_reverse] |  | time | median 1.154, minimum 1.125 |
 | _batch_linear_band_sweep! [di_reverse] |  | bytes | 1292824 B against 1122552 B |
@@ -7919,19 +7902,17 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | _team_for_mixed_capture [enzyme_reverse] |  | bytes | 15600 B against 12512 B |
 | _team_for_mixed_capture [di_reverse] |  | time | median 1.366, minimum 1.313 |
 | _team_for_mixed_capture [di_reverse] |  | bytes | 15600 B against 12512 B |
-| _threaded_broadcast_overwrite [enzyme_forward] |  | time_inconclusive | median 1.124, minimum 1.031 |
-| _threaded_broadcast_overwrite [di_forward] |  | time_inconclusive | median 1.133, minimum 1.064 |
 | _threaded_unit_overwrite_x [enzyme_reverse] |  | time | median 1.218, minimum 1.149 |
 | _threaded_unit_overwrite_x [enzyme_reverse] |  | bytes | 4911712 B against 4691136 B |
-| _threaded_unit_overwrite_x [di_reverse] |  | time_inconclusive | median 1.238, minimum 1.077 |
+| _threaded_unit_overwrite_x [di_reverse] |  | time | median 1.128, minimum 1.115 |
 | _threaded_unit_overwrite_x [di_reverse] |  | bytes | 4911712 B against 4691136 B |
 | _threaded_kron_scaled [enzyme_reverse] |  | time | median 2.507, minimum 2.167 |
 | _threaded_kron_scaled [enzyme_reverse] |  | bytes | 250904 B against 126512 B |
 | _threaded_kron_scaled [di_reverse] |  | time | median 2.219, minimum 2.109 |
 | _threaded_kron_scaled [di_reverse] |  | bytes | 251000 B against 126512 B |
-| _threaded_ghost_backward [enzyme_reverse] |  | time_inconclusive | median 1.101, minimum 0.946 |
-| _threaded_ghost_backward [di_reverse] |  | time_inconclusive | median 1.139, minimum 1.071 |
-| _threaded_ghost_star [enzyme_reverse] |  | time_inconclusive | median 1.106, minimum 0.942 |
+| _threaded_ghost_backward [enzyme_reverse] |  | time_inconclusive | median 1.126, minimum 1.084 |
+| _threaded_ghost_backward [di_reverse] |  | time_inconclusive | median 1.122, minimum 0.844 |
+| _threaded_ghost_star [enzyme_reverse] |  | time_inconclusive | median 1.109, minimum 0.907 |
 | _team_csr_spmv [forwarddiff] |  | time | median 1.135, minimum 1.104 |
 | _team_csr_spmv [forwarddiff] |  | bytes | 862168 B against 862104 B |
 | _team_csr_spmv [enzyme_forward] |  | bytes | 865736 B against 865160 B |
