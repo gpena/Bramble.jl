@@ -1,15 +1,17 @@
 name: Julia DEV
 
-# On-demand run of the `unit` test group against Julia 1.14, for finding out
-# what the coming release does to Bramble. Nothing triggers it but `workflow_dispatch`, and nothing depends on
-# it: it is not a gate and not part of the release procedure.
+# On-demand run of the `unit` test group against Julia nightly, the `master` branch (1.15-DEV
+# today), for an early look at the release after the next. The group runs as its five
+# shards (`BRAMBLE_TEST_SHARD`, test/TestUtils.jl) on parallel runners, as in CI.yml, so
+# the run takes about the slowest shard instead of the whole group. Nothing triggers it but
+# `workflow_dispatch`, and nothing depends on it: it is not a gate and not part of the
+# release procedure.
 #
 #   gh workflow run julia-nightly.yml -f os=macos-latest
 #
-# The longer suites run on the prerelease through the `julia` input of nightly.yml (`slow`,
-# `convergence`) and Weekly.yml (the extension and Enzyme shards, `grids`):
+# The 1.14 prerelease runs every night in nightly.yml (`slow`, `convergence`, `quality`,
+# JETLS), and on demand in Weekly.yml (the extension and Enzyme shards, `grids`):
 #
-#   gh workflow run nightly.yml -f julia=1.14
 #   gh workflow run Weekly.yml -f julia=1.14
 
 permissions:
@@ -30,20 +32,25 @@ concurrency:
 
 jobs:
   test:
-    name: Julia DEV - unit - ${{ inputs.os }}
+    name: Julia DEV - ${{ inputs.os }} - ${{ matrix.shard }}
     runs-on: ${{ inputs.os }}
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every `unit` shard of test/TestUtils.jl's `TEST_SHARDS`; together they are the
+        # whole group.
+        shard: [forms-1, forms-2, ghost, rest, autodiff]
     steps:
       - uses: actions/checkout@v7
 
       - uses: julia-actions/setup-julia@v3
         with:
-          # `1.14` is the 1.14 release channel (a beta until 1.14.0 is out).
-          version: "1.14"
-          # 1.14 has only prereleases so far; without this setup-julia finds no match.
-          include-all-prereleases: true
+          # The latest `master` build. setup-julia has no `1.15` to match until a 1.15
+          # prerelease is tagged.
+          version: "nightly"
 
-      # Each prerelease is a new build, and a compiled cache from another build is invalid anyway.
+      # Each nightly is a new build, and a compiled cache from another build is invalid anyway.
       - uses: julia-actions/cache@v3
         with:
           cache-compiled: "false"
@@ -60,4 +67,5 @@ jobs:
           coverage: "false"
         env:
           BRAMBLE_TEST_GROUP: unit
+          BRAMBLE_TEST_SHARD: ${{ matrix.shard }}
           JULIA_NUM_THREADS: ${{ inputs.os == 'macos-latest' && 3 || 4 }}

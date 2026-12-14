@@ -36,7 +36,7 @@ name: Weekly
 # julia=1.14`) runs the `full` shards and `grids` on that Julia's newest build, beta or rc.
 # That run skips the coverage floor and the security audit, and neither restores nor saves a
 # cache or uploads coverage: those belong to the 1.13 runs. nightly.yml takes the same input,
-# and julia-nightly.yml runs `unit` on the prerelease.
+# and julia-nightly.yml runs `unit` on Julia nightly (1.15-DEV).
 #
 # A dispatch with `shard` set runs that one job and nothing else: an `ad-*` or `ext-*` name
 # runs that `full` shard, `grids` the `grids` job, and any other name that `downgrade` shard
