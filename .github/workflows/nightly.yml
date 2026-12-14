@@ -43,7 +43,7 @@ name: Nightly
 # dispatch with `julia` set (`gh workflow run nightly.yml -f julia=1.14`) runs only that
 # Julia; set to anything but 1.13, it also skips format, cache pruning and the 1.13 `jetls`.
 # `quality` runs on both Julias the same way; `jetls-prerelease` is JETLS's 1.14 leg.
-# julia-nightly.yml does the same for `unit`, and Weekly.yml takes the same input.
+# Weekly.yml takes the same input; julia-nightly.yml runs `unit` on Julia nightly (1.15-DEV).
 
 permissions:
   contents: read
