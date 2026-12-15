@@ -67,23 +67,8 @@ const _CenteredKernel = Base.RefValue{typeof(Bramble._centered_average_band!)}
 
 # --- The average engines ----------------------------------------------------------- #
 
-# One lane's tangent on band `b`: the band kernel on the tangent of `in_ref`, or zero over
-# the slab where `in_ref` is inactive in that lane. `extra` is `(dir, dim_val)` or
-# `(dim_val,)`.
-@inline function _avg_tangent_lane!(band!::K, d_out, d_in, dims, extra, n, b) where {K}
-    d_out === nothing && return nothing
-    if d_in === nothing
-        for i in _slab_block(dims, n, b)
-            @inbounds d_out[i] = zero(eltype(d_out))
-        end
-    else
-        band!(d_out, d_in, dims, extra..., n, b)
-    end
-    return nothing
-end
-
 @inline function _avg_tangent_band!(band!::K, d_outs, d_ins, dims, extra, n, b) where {K}
-    map((o, i) -> _avg_tangent_lane!(band!, o, i, dims, extra, n, b), d_outs, d_ins)
+    map((o, i) -> _average_tangent!(band!, o, i, dims, extra, n, b), d_outs, d_ins)
     return nothing
 end
 

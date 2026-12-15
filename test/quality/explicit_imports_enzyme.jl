@@ -38,10 +38,11 @@ end
 # the Enzyme extensions alone.
 const ENZYME_EXT_IGNORE = (
     # `_graph_copy`, `_accumulate!`, `_add`, `_has_float`, `_zero_bits`, `_slab`, `_slab_block`,
-    # `_zero_lane!`, `_spacing_target`, `_copy_spacing`, `_entered!`
+    # `_zero_lane!`, `_spacing_target`, `_copy_spacing`, `_entered!`, `_difference_tangent!`,
+    # `_difference_adjoint!`, `_average_tangent!`, `_difference_tape`
     # (src/utils/graph_copy.jl): the copy walkers both extensions' rules run, copying a
-    # value's graph to give a task its own shadow, and the counter of rule entries. Not
-    # public.
+    # value's graph to give a task its own shadow, the counter of rule entries, and the
+    # lane bodies and difference tape both threaded rules share. Not public.
     :_graph_copy,
     :_accumulate!,
     :_add,
@@ -53,6 +54,10 @@ const ENZYME_EXT_IGNORE = (
     :_spacing_target,
     :_copy_spacing,
     :_entered!,
+    :_difference_tangent!,
+    :_difference_adjoint!,
+    :_average_tangent!,
+    :_difference_tape,
     # `_Buffer`, `_Opaque`, `_copy_value`, `_fill_copy!` (BrambleEnzymePolyesterExt): the
     # walkers' wrapper types and leaf copies, which its `@batch` rules extend. Not public.
     :_Buffer,
