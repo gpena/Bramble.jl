@@ -48,6 +48,12 @@ _rank_one_rhs(K, K̇, ::Nothing, u) = -_rank_one_apply(K, K̇, u)
 _rank_one_rhs(_, ::Nothing, Ḟ, u) = Ḟ
 _rank_one_rhs(K, K̇, Ḟ, u) = Ḟ - _rank_one_apply(K, K̇, u)
 
+# The keywords of `pde_solve` pick the backend and the border, none a value the solution is
+# differentiated in. A keyword held in a variable would otherwise reach the rules as active
+# (the rule on a `SparseMatrixCSC` is in `BrambleEnzymeExt.jl`, its declaration is here).
+EnzymeRules.inactive_kwarg(::typeof(pde_solve), K::Bramble.RankOneUpdate, F; kwargs...) = nothing
+EnzymeRules.inactive_kwarg(::typeof(pde_solve), A::SparseMatrixCSC, F; kwargs...) = nothing
+
 function EnzymeRules.forward(
         config::FwdConfig,
         ::Const{typeof(pde_solve)},
@@ -336,6 +342,8 @@ function EnzymeRules.reverse(
     end
     return (nothing, nothing, nothing)
 end
+
+EnzymeRules.inactive_kwarg(::typeof(Bramble.sparse_factorize), A::SparseMatrixCSC; kwargs...) = nothing
 
 # `sparse_factorize` is kept out of Enzyme. A matrix without a shadow gives a factorization
 # with the matrix's activity, none, and its shadow, if one is asked for, is the factorization
