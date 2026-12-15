@@ -2,9 +2,9 @@ module SolversILUPreconditionerTests
 
 using Test
 using Bramble
-using Bramble: ILU0Preconditioner, ilu0!
+using Bramble: ILU0Preconditioner, ilu0!, CpuSerial, CpuThreaded
 using LinearAlgebra: ldiv!, tril, triu, I
-using SparseArrays: sprand, spdiagm, sparse, nonzeros
+using SparseArrays: SparseMatrixCSC, sprand, spdiagm, sparse, nonzeros
 using Random: MersenneTwister
 
 # `ilu_preconditioner` (solvers/ilu_preconditioner.jl) against references that share no code
@@ -90,6 +90,29 @@ end
         @test_throws ArgumentError ilu_preconditioner(sparse([2, 1], [1, 2], [1.0, 1.0], 2, 2))
         @test_throws DimensionMismatch ilu_preconditioner(sprand(rng, 3, 4, 0.5))
         @test_throws DimensionMismatch ldiv!(zeros(2), ilu_preconditioner(sparse(1.0I, 3, 3)), zeros(3))
+    end
+
+    @testset "integer matrix refused, Rational exact" begin
+        # the factors keep the element type, which an `Int` cannot hold once ILU(0) divides,
+        # nor the parts of a `Complex{Int}`
+        Ai = sparse([4 -1 0; -1 4 -1; 0 -1 4])
+        for policy in (CpuSerial(), CpuThreaded()), A in (Ai, complex(Ai))
+            e = try
+                ilu_preconditioner(A; policy = policy)
+                nothing
+            catch err
+                err
+            end
+            @test e isa ArgumentError
+            @test occursin(string(typeof(A)), e.msg)
+        end
+        @test_throws ArgumentError ilu_preconditioner(Matrix(Ai))
+        # tridiagonal: ILU(0) is the exact LU, and nothing leaves `Rational`
+        Aq = SparseMatrixCSC{Rational{Int}, Int}(Ai)
+        bq = Rational{Int}[1, 2, 3]
+        x = ilu_preconditioner(Aq) \ bq
+        @test eltype(x) === Rational{Int}
+        @test x == Matrix(Aq) \ bq
     end
 end
 

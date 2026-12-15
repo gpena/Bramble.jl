@@ -177,6 +177,10 @@ gives an `ILU0RowPreconditioner`: its rows stay in natural order and run seriall
 every policy except `CpuPolyester` and `CpuThreadTeams`, which thread its levels as above.
 A zero-based `SparseMatrixCSR` is converted to `SparseMatrixCSC` first.
 
+The factors keep the matrix's element type, so a matrix of integer entries (`Integer`, `Bool`
+included, or `Complex` of either) is refused with an `ArgumentError` under every policy and
+storage; convert it with `float` first. A `Rational` matrix factors exactly.
+
 A form on ghost spaces ([`GhostGridSpace`](@ref)) is assembled to its reduced matrix,
 `assemble(a; dirichlet, dirichlet_components)`, and factorised as any other.
 
@@ -194,7 +198,9 @@ uₕ = solve(a, l; dirichlet = bcs, preconditioner = :ilu0, solver = KrylovJL_GM
 See also [`ILU0Preconditioner`](@ref), [`ILU0RowPreconditioner`](@ref), [`ilu0!`](@ref), [`amg_preconditioner`](@ref), [`linear_problem`](@ref), [`assemble`](@ref).
 """
 function ilu_preconditioner(A::AbstractMatrix; policy::ExecutionPolicy = CpuSerial())
-    return _ilu_for(_as_csc(A), policy)
+    C = _as_csc(A)
+    _check_ilu0_eltype(C)
+    return _ilu_for(C, policy)
 end
 
 function ilu_preconditioner(
@@ -212,6 +218,19 @@ _ilu_for(A, ::ExecutionPolicy) = _ilu0(A)
 _ilu_for(A, policy::Union{CpuPolyester, CpuThreadTeams}) = _ilu0_rows(A, policy)
 
 _ilu0(A) = _throw_unsupported_matrix("ilu_preconditioner", A)
+
+# The factors live in a buffer of `A`'s element type, which an integer type cannot hold once
+# ILU(0) divides; factoring in `float` instead would return a preconditioner of another
+# element type than the caller's. `Complex{Int}` fails the same way; a `Rational` matrix
+# factors exactly. Every engine, the CSR one included, refuses through this check.
+_ilu0_integer(::Type) = false
+_ilu0_integer(::Type{<:Union{Integer, Complex{<:Integer}}}) = true
+
+function _check_ilu0_eltype(A)
+    _ilu0_integer(eltype(A)) &&
+        _throw_unsupported_matrix("ilu_preconditioner", A, "a matrix with non-integer entries")
+    return nothing
+end
 
 function _ilu0(A::SparseMatrixCSC)
     colptr, rowval, diagptr = _ilu0_setup(A)

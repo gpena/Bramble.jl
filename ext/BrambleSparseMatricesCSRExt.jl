@@ -192,6 +192,7 @@ end
 # factors and `ldiv!` equal the serial CSC ones bit for bit. A zero-based matrix takes the
 # `AbstractMatrix` method and converts to CSC.
 function Bramble.ilu_preconditioner(A::SparseMatrixCSR{1}; policy::ExecutionPolicy = CpuSerial())
+    Bramble._check_ilu0_eltype(A)
     return _ilu_csr(A, policy)
 end
 

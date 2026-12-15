@@ -14,7 +14,7 @@ using Bramble: ILU0Preconditioner, ILU0RowPreconditioner, ilu0!, CpuPolyester, C
 using Polyester: Polyester
 using ThreadTeams: ThreadTeams
 using LinearAlgebra: ldiv!
-using SparseArrays: nonzeros, findnz, sparse
+using SparseArrays: SparseMatrixCSC, nonzeros, findnz, sparse
 using SparseMatricesCSR: SparseMatrixCSR, sparsecsr
 using ..TestUtils: WITH_3D_TESTS, seeded_mesh
 
@@ -157,6 +157,28 @@ end
         @test_throws ArgumentError ilu_preconditioner(nodiag; policy = policy)
         zeropiv = sparsecsr(Val(1), [1, 1, 2], [1, 2, 2], [0.0, 1.0, 1.0], 2, 2)
         @test_throws ArgumentError ilu_preconditioner(zeropiv; policy = policy)
+    end
+end
+
+@testset "ILU(0) rows, Int refused, Rational: $(nameof(typeof(policy)))" for policy in (
+    CpuSerial(), CpuPolyester(), CpuThreadTeams())
+    Ai = sparse([4 -1 0; -1 4 -1; 0 -1 4])
+    Ci = sparsecsr(Val(1), findnz(Ai)..., 3, 3)
+    Cz = sparsecsr(Val(1), findnz(complex(Ai))..., 3, 3)
+    inputs = policy isa CpuSerial ? (Ci, Cz) : (Ai, Ci, Cz)
+    for A in inputs
+        e = storage_error(() -> ilu_preconditioner(A; policy = policy))
+        @test e isa ArgumentError
+        @test occursin(string(typeof(A)), e.msg)
+    end
+    # tridiagonal: ILU(0) is the exact LU, and nothing leaves `Rational`
+    Aq = SparseMatrixCSC{Rational{Int}, Int}(Ai)
+    Cq = sparsecsr(Val(1), findnz(Aq)..., 3, 3)
+    bq = Rational{Int}[1, 2, 3]
+    for A in (Aq, Cq)
+        x = ilu_preconditioner(A; policy = policy) \ bq
+        @test eltype(x) === Rational{Int}
+        @test x == Matrix(Aq) \ bq
     end
 end
 
