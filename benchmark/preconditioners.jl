@@ -14,9 +14,8 @@
 #
 # ILU(0) is timed under `CpuSerial` and `CpuPolyester`. IC(0) has no policy keyword and no
 # threaded engine, so it has `CpuSerial` rows only. The size is past the 2D Polyester
-# crossover that `benchmark/ilu_threading.jl` records (36,864 dofs), so the threaded rows
-# measure threading and not its overhead. Needs `using Polyester` (loaded by `benchmarks.jl`)
-# for the `CpuPolyester()` rows.
+# crossover that `benchmark/ilu_threading.jl` records (36,864 dofs). The `CpuPolyester()` rows
+# need `using Polyester`, which `benchmarks.jl` loads.
 #===========================================================================#
 
 using LinearAlgebra: ldiv!
