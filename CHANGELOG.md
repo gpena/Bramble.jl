@@ -24,12 +24,15 @@ refactors that keep behaviour do not.
 
 - **Breaking.** `:suitesparse`, `:spqr` and `:sparspak` are gone from `pde_solve` and
   `sparse_factorize`, with every `suitesparse_*` and `sparspak_*` function. Use `:default`,
-  `:accelerate` or `:mumps`. `BigFloat`, `Float16` and `Rational` matrices lose direct sparse
-  factorization.
+  `:accelerate` or `:mumps`. `BigFloat` matrices lose direct sparse factorization; `:default`
+  converts a `Float16`, integer or `Rational` matrix to a machine float before factoring it.
 
 ### Changed
 
 - `sparse_factorize` and `refactor!` work without loading SuiteSparse.
+- `ilu_preconditioner` no longer needs ILUZero.jl: the zero-fill ILU is part of Bramble, as
+  `ILU0Preconditioner` with `ilu0!` to refactor in place, and the ILUZero extension is gone.
+- The AppleAccelerate extension loads with AppleAccelerate 0.8 as well as 0.7.
 - The red-black Gauss-Seidel sweep updates each colour inside its product when the form has
   cached geometry, and in threaded bands otherwise: a sweep takes 0.70 to 0.98 of the time on
   two threads. The V-cycle of a live-weights form is no faster (#875).
