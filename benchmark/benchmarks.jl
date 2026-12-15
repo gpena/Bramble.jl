@@ -530,6 +530,10 @@ end
 include(joinpath(@__DIR__, "ghost_vs_plain.jl"))
 SUITE["ghost vs plain"] = _ghost_vs_plain_group()
 
+# --- 13. IC(0) and ILU(0) setup, refactor and apply ------------------------- #
+include(joinpath(@__DIR__, "preconditioners.jl"))
+SUITE["preconditioners 2D"] = _preconditioner_group()
+
 # --- allocation bounds, which are the part worth gating ------------------- #
 #
 # The number an operator is allowed to allocate is one output vector: the
@@ -630,7 +634,15 @@ const ALLOCATION_BOUNDS = Dict(
     ("precision 1D", "assemble! Double64") => 0,
     ("precision 1D", "innerₕ Float32") => 0,
     ("precision 1D", "innerₕ Float64") => 0,
-    ("precision 1D", "innerₕ Double64") => 0)
+    ("precision 1D", "innerₕ Double64") => 0,
+    # refactor and apply write into factors that exist: `ilu0!`, `ic0!` and `ldiv!` allocate
+    # nothing, under `CpuSerial` and `CpuPolyester` alike. Setup builds the pattern and is not gated.
+    ("preconditioners 2D", "ILU(0) refactor, CpuSerial") => 0,
+    ("preconditioners 2D", "ILU(0) refactor, CpuPolyester") => 0,
+    ("preconditioners 2D", "ILU(0) apply, CpuSerial") => 0,
+    ("preconditioners 2D", "ILU(0) apply, CpuPolyester") => 0,
+    ("preconditioners 2D", "IC(0) refactor, CpuSerial") => 0,
+    ("preconditioners 2D", "IC(0) apply, CpuSerial") => 0)
 
 """
 	check_allocations(results)

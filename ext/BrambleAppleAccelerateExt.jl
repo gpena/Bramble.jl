@@ -3,6 +3,7 @@ module BrambleAppleAccelerateExt
 using Bramble: Bramble, AccelerateFactorization
 using LinearAlgebra: LinearAlgebra, ldiv!, ishermitian, diag, opnorm, norm
 using SparseArrays: SparseArrays, SparseMatrixCSC
+using PrecompileTools: @setup_workload, @compile_workload
 
 # This module implements only the *sparse* `_accelerate_factorize`/`accelerate_refactor!`
 # hooks below, over AppleAccelerate.jl's `libSparse` bindings (`AAFactorization` and
@@ -603,6 +604,23 @@ end
 
 function LinearAlgebra.factorize(A::SparseMatrixCSC, ::Type{<:AccelerateFactorization}; kwargs...)
     return Bramble._accelerate_factorize(A; kwargs...)
+end
+
+# Warms one `Float64` `accelerate_solve`, which the core workload cannot reach. AppleAccelerate
+# 0.8 makes the first call infer more of its own code than 0.7 did (gpena/Bramble.jl#1563).
+# macOS only: elsewhere the call throws.
+if Sys.isapple() && Bramble.PRECOMPILE_WORKLOAD
+    @setup_workload begin
+        Ωₕ = Bramble.mesh(Bramble.domain(Bramble.interval(0.0, 1.0)), 5, true)
+        Wₕ = Bramble.gridspace(Ωₕ)
+        a = Bramble.form(Wₕ, Wₕ, (u, v) -> Bramble.innerₕ(u, v) + Bramble.inner₊(Bramble.∇ₕ(u), Bramble.∇ₕ(v)))
+        A = Bramble.assemble(a)
+        F = ones(size(A, 1))
+
+        @compile_workload begin
+            Bramble.accelerate_solve(A, F)
+        end
+    end
 end
 
 end

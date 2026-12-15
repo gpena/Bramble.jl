@@ -443,6 +443,9 @@ end
                 :_csc_position,
                 :_rank_one_sparse,
                 :accelerate_factorize,
+                # `accelerate_solve` (BrambleAppleAccelerateExt): the one call its
+                # precompile workload runs (gpena/Bramble.jl#1563). Not public.
+                :accelerate_solve,
                 :_check_symmetrize_square,
                 :_negate_into!,
                 :_negate_into_generic!,

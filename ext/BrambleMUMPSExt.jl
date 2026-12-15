@@ -128,6 +128,7 @@ function Bramble._mumps_factorize(
 )
     _ensure_mpi_init()
 
+    sym = sym === nothing ? :auto : sym
     sym_flag = _mumps_sym_flag(A, sym)
     Tv = _mumps_val_type(eltype(A))
     A_mat = convert(SparseMatrixCSC{Tv, Int}, A)
