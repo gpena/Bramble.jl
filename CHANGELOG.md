@@ -60,6 +60,7 @@ refactors that keep behaviour do not.
   restriction runs an unrolled interior loop (#870). A 2D W-cycle on 4 levels runs 1.6 times
   faster. The red-black Gauss-Seidel smoother updates each colour from a colour-restricted
   product (#875), 1.5 to 2.8 times faster on operators with Dirichlet rows.
+- The Enzyme compat floor is 0.13.221, the version the Enzyme extension was checked on.
 
 ### Fixed
 
@@ -104,6 +105,22 @@ refactors that keep behaviour do not.
 - Enzyme's reverse mode through a ghost-space `matrix_free_operator` product runs and matches
   ForwardDiff when the operator or vector is held in a non-const global or a boxed capture,
   where it threw "Illegal calling convention fixup" (#1525).
+- `divₕ!`, `curlₕ!`, `Δₕ!` and the strain tensor refuse a host-backed destination on a device
+  space with an `ArgumentError` naming the operator.
+- `deepcopy` of a matrix-free operator keeps aliasing, so `deepcopy((op, op))` returns one
+  operator twice, and the copy keeps the cached geometry instead of evaluating weights live.
+- `fact \ b` on a kept CHOLMOD factorization takes a complex load of the other precision
+  (`ComplexF32` on a `Float64` factor, or the reverse) where it threw an `InexactError`.
+- `ilu_preconditioner` refuses integer matrices with an `ArgumentError` (use `float` first)
+  where it threw an `InexactError`; `Rational` matrices still factor exactly.
+- Enzyme's forward mode through `pde_solve(::RankOneUpdate, F)` with a constant load no longer
+  adds `K⁻¹F` to the tangent, which gave a wrong derivative with no error.
+- A one-based `SparseMatrixCSR` whose `rowptr` starts past slot 1 factors with
+  `ilu_preconditioner` on every engine, where `CpuPolyester` and `CpuThreadTeams` threw.
+- `pde_solve`, the sparse factorizations and the ODE path read a one-based `SparseMatrixCSR`
+  whose rows start past slot 1 correctly, where they shifted its columns (#1564).
+- Enzyme 0.13.223: reverse mode through ghost spaces, ghost `kronecker_operator` and composite
+  ghost loads, under coverage and with solver keywords such as `solver = :default`, runs again.
 
 ## [4.3.3] - 2026-12-04
 
