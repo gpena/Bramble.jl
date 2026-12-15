@@ -601,7 +601,7 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
         # gpena/Bramble.jl#1226, EnzymeAD/Enzyme.jl#4142: see `_COMPOSITE_RELATIONS_CALL`. The
         # upstream fix landed in Enzyme 0.13.223; the `@inline` workaround stays while the floor
         # is 0.13.221.
-        @testset "revert: _composite_relations kept a call, forward (#1226, Enzyme.jl#4142)" begin
+        @testset "revert: composite relations call (#1226)" begin
             replaced, ok = _pin(_COMPOSITE_RELATIONS_CALL; threads = 1)
             @test replaced
             @test ok broken = pkgversion(Enzyme) < v"0.13.223"
