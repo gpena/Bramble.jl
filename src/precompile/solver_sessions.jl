@@ -27,6 +27,10 @@ function _pc_solver_session()
     A = assemble(a; dirichlet = :boundary)
     F = assemble(l; dirichlet = :boundary => x -> 0.0)
 
+    # Keep the first rectangular `pde_solve` warm: the QR solve it reaches and the `\` on a
+    # `QRSparse` inside it.
+    _sparse_qr_solve(A, F)
+    qr(A) \ F
     pde_solve(A, F)
     pde_solve([A; A[1:1, :]], [F; F[1]])  # rectangular `A`: the sparse QR route
 
@@ -69,6 +73,8 @@ function _pc_solver_session()
         Core.kwcall,
         (NamedTuple{(:solver,), Tuple{Symbol}}, typeof(pde_solve), typeof(A), typeof(F))
     )
+    # The same lookup for the QR solve, so the first rectangular `pde_solve` stays warm.
+    precompile(_sparse_qr_solve, (typeof(A), typeof(F)))
 
     # The matrix-free path, which nothing above reaches: the
     # operator's apply and the Jacobi and Chebyshev preconditioners in 1D, 2D and 3D on
