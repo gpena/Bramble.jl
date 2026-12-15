@@ -1,5 +1,5 @@
-# region_markers.jl: region labelling for polygon and level-set markers, moved out of
-# `marker.jl`, which keeps the marker table, the symbol and condition markers, and `set_markers!`.
+# region_markers.jl: region labelling for polygon and level-set markers. `marker.jl` keeps
+# the marker table, the symbol and condition markers, and `set_markers!`.
 
 #=
 A polygon marker classifies each node by its signed distance s to the polygon's boundary:

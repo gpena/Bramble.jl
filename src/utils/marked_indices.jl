@@ -6,11 +6,9 @@
 #===========================================================================#
 # Walking a boundary mask
 #
-# The general-purpose chunk-skipping walk over a `BitVector`'s set bits. Lives here, not
-# in `form/dirichlet_constraints.jl` where it used to be written out by hand a second time
-# (as `_each_marked`) and a third (inside `_dot_masked`, twice): a bit-walk is a
-# linear-algebra utility, with Dirichlet boundary conditions one caller among several
-# (gpena/Bramble.jl#71).
+# The general-purpose chunk-skipping walk over a `BitVector`'s set bits, written once here:
+# a bit-walk is a linear-algebra utility, with Dirichlet boundary conditions one caller
+# among several (gpena/Bramble.jl#71).
 #===========================================================================#
 
 """

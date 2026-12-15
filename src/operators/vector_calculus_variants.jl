@@ -1,7 +1,7 @@
 # vector_calculus_variants.jl
 
-# The centered, tilde and cross-weighted vector calculus families and the `⋅`/`×` contractions,
-# moved out of `vector_calculus.jl`, which keeps the base operators and the engines they share.
+# The centered, tilde and cross-weighted vector calculus families and the `⋅`/`×`
+# contractions. `vector_calculus.jl` holds the base operators and the engines they share.
 
 # --- Centered vector calculus ------------------------------------- #
 #

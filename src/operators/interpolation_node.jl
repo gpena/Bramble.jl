@@ -401,8 +401,8 @@ end
 #
 # `_bind_interp_spaces` then supplies each interpolation with the leaf whose degrees of freedom
 # it names -- the trial leaf for a trial-side node, the test leaf for a test-side one. Nothing
-# validates the two against each other any more: the node is given that leaf and has no other
-# space to disagree with, which is what dropping `πₕ`'s space argument bought.
+# validates the two against each other: the node is given that leaf and has no other space
+# to disagree with.
 #
 # Both are decided by the operator's type alone, allowing each rung to fold to a constant.
 

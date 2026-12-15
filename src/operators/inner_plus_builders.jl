@@ -1,6 +1,6 @@
 # inner_plus_builders.jl
 
-# The `inner₊` builders, moved out of `inner.jl`. It sits before `inner.jl`.
+# The `inner₊` builders. It sits before `inner.jl`, which uses them.
 
 # There is deliberately no `innerₕ` over gradient tuples. `inner₊` has one because its
 # weights are directional and the tuple is what supplies the directions; `InnerH` carries a

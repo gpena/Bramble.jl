@@ -9,7 +9,7 @@ Each rule below either speeds up assembly or is needed for a form to assemble.
 meshes, machine and timings behind each rule. Most of this rewrites only three node types,
 `OperatorAdd`, `OperatorScale` and `GridFunctionScale`, exactly what `ast.jl`'s `+`, `*`
 and `/` overloads build. That matters because the router splits work on `OperatorAdd` alone
-(`_visit_operator_add*` in `stencil_eval.jl`); every other node is one routed term, one mesh
+(`_visit_operator_add*` in `ast/traits.jl`); every other node is one routed term, one mesh
 sweep, however large the subtree underneath it. The rules kept for speed:
 
   - Zeros (rule 3): `0 * A` collapses to a zero term with a one-point sparsity pattern

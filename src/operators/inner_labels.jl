@@ -1,7 +1,6 @@
 # inner_labels.jl
 
-# Label resolution for the inner products, moved out of `inner.jl`. It sits before
-# `inner.jl`.
+# Label resolution for the inner products. It sits before `inner.jl`, which uses it.
 
 # A bare symbol is the common spelling and reads better than a one-tuple. Normalized here
 # rather than by a second method, since a keyword's type does not take part in dispatch.

@@ -513,10 +513,10 @@ function _vectorial_expr(
     the latter: each entry of the tuple is then itself a composite grid function.
     """
 
-    # One method, not four. The per-dimension unrolling is `_vectorial_apply` above,
-    # shared by every family: it used to be generated here as three `alias(arg, ::Val{D})`
-    # methods, and that two-argument signature is the one the dimensional entry point needs
-    # for the *direction* (gpena/Bramble.jl#74).
+    # One method for every dimension. The per-dimension unrolling is `_vectorial_apply`
+    # above, shared by every family. No `alias(arg, ::Val{D})` method is generated here:
+    # that two-argument signature is the one the dimensional entry point needs for the
+    # *direction* (gpena/Bramble.jl#74).
     #
     # `Val(_op_dim(arg))` is read off the mesh *type*, or off `D` in a `LazyOp{D}`, so it is
     # a literal by the time `_vectorial_apply` dispatches on it; no `Val` here is ever built

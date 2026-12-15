@@ -61,21 +61,14 @@ end
 # again) fall through to here.
 _is_source_only(::LazyOp) = false
 
-# The value of a source-only subtree at a grid point: `_contracted_left_stencil`
-# (operators/inner.jl) reads it from the subtree's own `local_stencil`, correctly
-# re-evaluated at every neighbour because a source is `PointDependentStencil`
-# (operators/interpolation.jl).
-
 # ==============================================================================
 # 4. Walking an OperatorAdd tree: shared by every router in linear.jl/bilinear.jl
 # ==============================================================================
 
 # Functions across `linear.jl`/`bilinear.jl`/`jacobian_pattern.jl` (`_check_block_meshes`,
 # `_route_terms!`, `_route_terms_parallel!`, `_pattern_blocks_jacobian!`) walk a form's
-# `OperatorAdd` tree to send each summand where it belongs, all with the same shape: recurse left, recurse right, done. Recursing the tree
-# rather than flattening it into a vector of terms first preserves concrete types: a
-# flattened vector is `Vector{Any}` and makes every term a dynamic read, whereas recursing
-# keeps each term concretely typed at its own call and costs nothing.
+# `OperatorAdd` tree to send each summand where it belongs. All visit the summands flat,
+# through `_summands`, rather than recursing left and right (see the walks below for why).
 #
 # They differ only in how many arguments sit before `op` and what (if anything) the caller
 # reads back; nothing does: every call site above these six is a bare statement, the
