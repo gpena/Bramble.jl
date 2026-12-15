@@ -278,6 +278,11 @@ jobs:
     # 60, not nightly.yml's 45: nightly's entry can be missing or stale, and a cold run can
     # spend its first 30 minutes precompiling under coverage (JET alone takes five).
     timeout-minutes: 60
+    # Must match nightly.yml's `quality` job exactly (see the comment there). Left unset,
+    # Julia compiles for the runner's own CPU and rejects nightly's images whenever the
+    # two runs land on different CPU models.
+    env:
+      JULIA_CPU_TARGET: "generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1);x86-64-v4,-rdrnd,base(1)"
     permissions:
       contents: read
     steps:
