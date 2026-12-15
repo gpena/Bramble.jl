@@ -1315,6 +1315,17 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
                     Enzyme.BatchDuplicated(K, (shadow(ṗ1), K)),
                     Enzyme.BatchDuplicated(F, (ṗ1[iF], ṗ2[iF]))))
                 @test collect(values(bat)) ≈ [J * ṗ1, J[:, iF] * ṗ2[iF]] rtol=1e-8
+
+                # So is `F` as its own shadow: no tangent alone, and in a batch the lane equal
+                # to `F` is zero while the other lane is `K⁻¹Ḟ`.
+                u̇ = only(Enzyme.autodiff(fwd, Enzyme.Const(solve), Enzyme.Duplicated,
+                    Enzyme.Const(K), Enzyme.Duplicated(F, F)))
+                @test maximum(abs, u̇) <= 1e-12
+                bat = only(Enzyme.autodiff(fwd, Enzyme.Const(solve), Enzyme.BatchDuplicated,
+                    Enzyme.Const(K), Enzyme.BatchDuplicated(F, (ṗ1[iF], F))))
+                l1, l2 = values(bat)
+                @test l1 ≈ J[:, iF] * ṗ1[iF] rtol=1e-8
+                @test maximum(abs, l2) <= 1e-12
             end
 
             # A `K.A` that is not a `SparseMatrixCSC` is refused by name, in both modes, and
