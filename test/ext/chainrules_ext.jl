@@ -237,7 +237,8 @@ using ..TestUtils: _fd
         Aq = SparseMatrixCSC{Rational{Int}, Int}(A)
         Fq = Rational{Int}[1, 2, 3]
         uq, _ = rrule(Bramble.pde_solve, Aq, Fq)
-        @test eltype(uq) === eltype(Bramble.pde_solve(Aq, Fq))
+        # `pde_solve(Aq, Fq)` is `Float64` on Julia 1.14 (#1385), so this one is Broken there.
+        @test eltype(uq) === eltype(Bramble.pde_solve(Aq, Fq)) broken = VERSION >= v"1.14-"
         @test uq == Bramble.pde_solve(Aq, Fq)
         _, pullback = rrule(Bramble.pde_solve, A, [1.0, 2.0, 3.0])
         @test pullback([1.0, -2.0, 0.5])[2] isa SparseMatrixCSC{Float64, Int}
