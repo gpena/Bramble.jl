@@ -533,7 +533,8 @@ end
     return nothing
 end
 
-# `_mf_rb_rows!` on the rows whose last index lies in `cut`.
+# `x[q] += dinv[q] * (b[q] - r[q])` on the live rows of the colour whose last index lies in
+# `cut`, in the line order of `_mf_gather_rows!`. `_mf_rb_walk!` passes the full range.
 @inline function _mf_rb_band_rows!(s::_RBSink, sp, ro::Int, cut::UnitRange{Int})
     st, mask = s.store, s.action.mask
     grid_inds = indices(mesh(_unwalk(sp)))
