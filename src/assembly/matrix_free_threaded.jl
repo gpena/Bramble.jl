@@ -543,8 +543,7 @@ end
     ax = (Base.front(ax)..., intersect(last(ax), cut))
     r1 = first(ax)
     @inbounds for J in CartesianIndices(Base.tail(ax))
-        i0 = first(r1) +
-             mod(first(r1) - 1 + sum(Tuple(J); init = 0) - length(J) - s.colour, 2)
+        i0 = _rb_first_row(first(r1), J, s.colour)
         for i in i0:2:last(r1)
             q = lin[CartesianIndex(i, Tuple(J)...)] + ro
             _mf_live(mask, q) && (st.x[q] += st.dinv[q] * (st.b[q] - st.r[q]))

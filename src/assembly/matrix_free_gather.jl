@@ -271,6 +271,11 @@ end
     return nothing
 end
 
+# The first row of `colour` (`0` red, `1` black) at or after row `i1` on the line `J`: the
+# row whose zero-based index sum has the colour's parity.
+@inline _rb_first_row(i1::Int, J::CartesianIndex, colour::Int) = i1 +
+    mod(i1 - 1 + sum(Tuple(J); init = 0) - length(J) - colour, 2)
+
 # The rows of one colour (`live`, `_ColourRows`) among `rows`: on each line every other row,
 # from the line's first row of the colour, split as above into its rows nearer a face,
 # guarded, and its unguarded run. The run carries no stencil from one row to the next, as
@@ -279,8 +284,7 @@ end
     r1 = first(rows)
     c1 = intersect(r1, first(inner))
     @inbounds for J in CartesianIndices(Base.tail(rows))
-        i0 = first(r1) +
-             mod(first(r1) - 1 + sum(Tuple(J); init = 0) - length(J) - live.colour, 2)
+        i0 = _rb_first_row(first(r1), J, live.colour)
         if !isempty(c1) && all(map(in, Tuple(J), Base.tail(inner)))
             # The rows after the run start past its last one, or at its start when it is
             # empty: `last` of an empty stride is `last(c1)`, which skips a row.
