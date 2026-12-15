@@ -466,6 +466,8 @@ end
 # Both walkers recurse over the leaves (`_foldl_leaves_from`) even when they share a type:
 # the runtime-indexed loop of `_foldl_leaves` makes Enzyme 0.13.223 abort the reverse pass
 # of a composite ghost load ("Illegal address space propagation").
+# The recursion costs first-call compile time on wide spaces: at 32 leaves, 9-38% more
+# than the loop. Up to 8 leaves the two compile in the same time.
 
 # `f(leaf_space, offset)`, for each leaf the term routes to.
 @inline function each_routed_leaf(f::F, term, leaves) where {F}
