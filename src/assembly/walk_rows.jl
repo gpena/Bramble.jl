@@ -1,5 +1,5 @@
-# walk_rows.jl: the walk over some of the grid's points (#884), moved out of
-# `bilinear_traversal.jl`. It follows the walk's interior and boundary geometry there.
+# walk_rows.jl: the walk over some of the grid's points (#884), which cuts the interior and
+# boundary regions of `bilinear_traversal.jl` into pieces of whole ranges.
 
 # --- a walk over some of the grid's points (#884) ---------------------------------- #
 #

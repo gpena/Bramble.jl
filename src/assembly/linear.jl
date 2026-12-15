@@ -444,10 +444,9 @@ end
 
 #=
 The rule that carries the semantics of composite linear forms: **a term naming no component
-goes to every leaf; a term naming one goes to that leaf alone.** It used to be stated in a
-comment and then implemented three times over, once per consumer -- scatter into `b`,
-contract into an accumulator, sweep threaded. It is now written once
-here, and the three consumers differ only in what they do per leaf.
+goes to every leaf; a term naming one goes to that leaf alone.** It is written once, here;
+the three consumers (scatter into `b`, contract into an accumulator, sweep threaded) differ
+only in what they do per leaf.
 
 Recursing the tree rather than flattening it into a vector of terms first avoids allocation
 (see `_summands` and `_visit_operator_add2` in ast/traits.jl, and

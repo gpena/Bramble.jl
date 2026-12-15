@@ -1,6 +1,6 @@
 # scatter_seam.jl: the storage and device scatter seam (`_scatter_position`, `_scatter_add!`
-# and the helpers around them), moved out of `bilinear_traversal.jl`. It is included right
-# before `bilinear_traversal.jl`, as the leading chunk of its source.
+# and the helpers around them). It is included right before `bilinear_traversal.jl`, as the
+# leading chunk of its source.
 
 # --- Utility helpers -------------------------------------------------------------- #
 

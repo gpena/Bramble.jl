@@ -1,7 +1,6 @@
 # form_eltype.jl
 
-# Element-type probing of form stencils, moved out of `linear.jl`. Retained code calls it at
-# run time only.
+# Element-type probing of form stencils.
 
 # A Dirichlet condition can return a richer type than the form does: a boundary value built
 # from a `ForwardDiff.Dual` or a complex number, say, while every weight in the form stays

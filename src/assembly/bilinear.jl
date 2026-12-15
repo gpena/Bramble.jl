@@ -180,7 +180,7 @@ _no_segments(::Val{1}) = _NO_SEGMENTS_1
 _no_segments(::Val{2}) = _NO_SEGMENTS_2
 _no_segments(::Val{3}) = _NO_SEGMENTS_3
 
-# The pattern a fresh cache holds: shared and never written through, as `_NO_SEGMENTS_D` is;
+# The pattern a fresh cache holds: shared and never written through, as `_NO_SEGMENTS_1..3` are;
 # `_keep_pattern!` assigns its own copies.
 const _NO_PATTERN = Int[]
 
