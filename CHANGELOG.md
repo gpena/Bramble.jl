@@ -60,6 +60,9 @@ refactors that keep behaviour do not.
   restriction runs an unrolled interior loop (#870). A 2D W-cycle on 4 levels runs 1.6 times
   faster. The red-black Gauss-Seidel smoother updates each colour from a colour-restricted
   product (#875), 1.5 to 2.8 times faster on operators with Dirichlet rows.
+- The AppleAccelerate extension precompiles one `Float64` `accelerate_solve`, so the first
+  `accelerate_solve(A, F)` in a session takes about 0.2 ms instead of about 300 ms, for about
+  0.27 s more extension precompile (#1563).
 
 ### Fixed
 
@@ -104,6 +107,10 @@ refactors that keep behaviour do not.
 - Enzyme's reverse mode through a ghost-space `matrix_free_operator` product runs and matches
   ForwardDiff when the operator or vector is held in a non-const global or a boxed capture,
   where it threw "Illegal calling convention fixup" (#1525).
+- `sparse_factorize(A; sym = nothing)` with `:default` or `:mumps` means `sym = :auto`, as it
+  already did with Accelerate, instead of throwing "Unknown symmetry option: nothing", and a
+  symmetric positive definite matrix keeps the Cholesky route. `pde_solve(A, F; sym = nothing)`
+  sends a symmetric matrix to Accelerate as `:auto` does (#1559).
 
 ## [4.3.3] - 2026-12-04
 
