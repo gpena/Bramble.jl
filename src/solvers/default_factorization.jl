@@ -140,6 +140,7 @@ function _default_factorize(A::SparseMatrixCSC; sym = :auto, kwargs...)
     m, n = size(A)
     m == n || throw(DimensionMismatch("Matrix must be square for sparse direct solve, got $(m)×$(n)"))
 
+    sym = sym === nothing ? :auto : sym
     sym_flag = _default_sym_flag(A, sym)
 
     if sym_flag === :spd && sym === :auto
