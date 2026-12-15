@@ -44,6 +44,21 @@ const MESHES = (:uniform, :nonuniform)
 const ENZYME_TOML = "[deps]\nEnzyme = \"7da242da-08ed-463a-9acd-ee780be4f1d9\"\n"
 const CHILD = get(ENV, "BRAMBLE_AD_COVERAGE_CHILD", "")
 
+# The version of the Enzyme this environment resolves, read from its Project.toml so that the
+# parent need not load Enzyme. `v"0"` without Enzyme.
+function _enzyme_version()
+    id = Base.identify_package("Enzyme")
+    path = id === nothing ? nothing : Base.locate_package(id)
+    path === nothing && return v"0"
+    return VersionNumber(Base.parsed_toml(joinpath(dirname(dirname(path)), "Project.toml"))["version"])
+end
+
+# Past 0.13.221 forward mode on a ghost space ends the process with a segmentation fault
+# (docs/notes/internals/ad_reductions/ghost_forward_offset.md): the cells that reach it are
+# `:aborts` there and `:ok` up to 0.13.221.
+const GHOST_FORWARD = _enzyme_version() > v"0.13.221" ? :aborts : :ok
+const GHOST_FORWARD_ERR = "Segmentation fault"
+
 # --- The calls ---------------------------------------------------------------------- #
 
 _basis(n) = randn(MersenneTwister(SEED), n, NP)
@@ -1106,13 +1121,18 @@ const CELLS = (
     # 2.92 GB, forward (1.2e-16) in 190 s and 2.06 GB (ad_reductions/1229_composite_ghost.md).
     # A child of its own: after the other cells of `ghost_fast` in one process the compile
     # passed the 10 GB cap (11 GB), and the threaded policies were not run.
+    # Forward under `CpuSerial` segfaults in `_check_ghost_host` while the form is built on Enzyme
+    # past 0.13.221 (`GHOST_FORWARD`); reverse passes on both.
     cell(:ghost_composite, "ghost", :ghost_composite, build_ghost_composite,
         rev = (CpuSerial = :ok, CpuThreaded = :skip, CpuPolyester = :skip),
-        fwd = (CpuSerial = :ok, CpuThreaded = :skip, CpuPolyester = :skip),
+        fwd = (CpuSerial = GHOST_FORWARD, CpuThreaded = :skip, CpuPolyester = :skip),
+        fwd_err = (CpuSerial = GHOST_FORWARD_ERR, CpuThreaded = "", CpuPolyester = ""),
         kinds = (:nonuniform,)),
     # The load of `assemble(a, l)` alone (gpena/Bramble.jl#1127, the load half). The threaded
-    # reverse is #1157 and the forward under Enzyme #1159, both fixed.
-    cell(:ghost_load, "ghost", :ghost_fast, build_ghost_load, kinds = (:nonuniform,)),
+    # reverse is #1157 and the forward under Enzyme #1159, both fixed. Forward segfaults in
+    # `_padded` under all three policies on Enzyme past 0.13.221 (`GHOST_FORWARD`).
+    cell(:ghost_load, "ghost", :ghost_fast, build_ghost_load, kinds = (:nonuniform,),
+        fwd = GHOST_FORWARD, fwd_err = GHOST_FORWARD_ERR),
     # `Δₕ!` on a `GhostVector`, reverse under `CpuPolyester` fixed (#1127).
     cell(:ghost_runtime, "ghost", :ghost_fast, build_ghost_runtime,
         rev = (CpuSerial = :ok, CpuThreaded = :ok, CpuPolyester = :ok),
@@ -1200,14 +1220,12 @@ const CELLS = (
         oracle = oracle_gmg_coefficient, tol = 1e-6,
         rev = :ok, fwd = :throws, fwd_err = "forward mode"),
     # The λmax estimate under ForwardDiff works since gpena/Bramble.jl#1169 was fixed. Under
-    # Enzyme `CpuSerial` stops in the type analysis, in both modes on both meshes, and the two
-    # threaded policies match ForwardDiff. `CpuThreaded` returned a gradient of zeros while the
-    # inactive matrix-free plan held the form, so the coefficients were read from it; the plan
-    # now keeps only the form's identity and the wrapper inlines (#1168).
-    cell(:chebyshev, "chebyshev", :chebyshev, build_chebyshev,
-        rev = (CpuSerial = :throws, CpuThreaded = :ok, CpuPolyester = :ok),
-        fwd = (CpuSerial = :throws, CpuThreaded = :ok, CpuPolyester = :ok),
-        rev_err = (CpuSerial = "IllegalTypeAnalysisException", CpuThreaded = "", CpuPolyester = "")),
+    # Enzyme all three policies match ForwardDiff in both modes (measured on 0.13.221 and
+    # 0.13.223, 2026-12-15); `CpuSerial` stopped in the type analysis before. `CpuThreaded`
+    # returned a gradient of zeros while the inactive matrix-free plan held the form, so the
+    # coefficients were read from it; the plan now keeps only the form's identity and the
+    # wrapper inlines (#1168).
+    cell(:chebyshev, "chebyshev", :chebyshev, build_chebyshev),
     cell(:ilu, "ilu_preconditioner", :ilu, build_ilu),
     cell(:ilu_threaded, "ilu_preconditioner", :ilu, build_ilu_threaded),
     cell(:ilu_csr, "ilu_preconditioner", :ilu, build_ilu_csr),
