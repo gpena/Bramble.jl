@@ -275,6 +275,7 @@ function _ilu_csr_shift(P::ILU0RowPreconditioner, A::SparseMatrixCSR{1})
     rowptr = A.rowptr
     d = P.perm[P.rlo[1]] - Int(rowptr[1])
     for i in 1:(P.n), (k, q) in enumerate(P.rlo[i]:P.rhi[i])
+
         P.perm[q] == rowptr[i] + k - 1 + d || return 0
     end
     return d

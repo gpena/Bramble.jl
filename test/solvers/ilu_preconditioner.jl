@@ -97,6 +97,7 @@ end
         # nor the parts of a `Complex{Int}`
         Ai = sparse([4 -1 0; -1 4 -1; 0 -1 4])
         for policy in (CpuSerial(), CpuThreaded()), A in (Ai, complex(Ai))
+
             e = try
                 ilu_preconditioner(A; policy = policy)
                 nothing

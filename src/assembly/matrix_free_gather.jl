@@ -273,8 +273,9 @@ end
 
 # The first row of `colour` (`0` red, `1` black) at or after row `i1` on the line `J`: the
 # row whose zero-based index sum has the colour's parity.
-@inline _rb_first_row(i1::Int, J::CartesianIndex, colour::Int) = i1 +
-    mod(i1 - 1 + sum(Tuple(J); init = 0) - length(J) - colour, 2)
+@inline function _rb_first_row(i1::Int, J::CartesianIndex, colour::Int)
+    return i1 + mod(i1 - 1 + sum(Tuple(J); init = 0) - length(J) - colour, 2)
+end
 
 # The rows of one colour (`live`, `_ColourRows`) among `rows`: on each line every other row,
 # from the line's first row of the colour, split as above into its rows nearer a face,

@@ -879,7 +879,7 @@ else
         # εₕ! and its variants refuse under the strain tensor's name, not a difference operator's.
         host_eps = ntuple(_ -> ntuple(_ -> Bramble.VectorElement(zeros(Float32, 20), W2), 2), 2)
         strain_msg = "the strain tensor (εₕ!, εcₕ!, ε₊ₕ!, ε̽ₕ!)" *
-            " was given a host-backed destination on a device-backed space"
+                     " was given a host-backed destination on a device-backed space"
         @test_throws strain_msg Bramble.εₕ!(host_eps, v2)
         @test_throws strain_msg Bramble.εcₕ!(host_eps, v2)
     end

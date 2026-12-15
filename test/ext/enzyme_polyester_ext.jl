@@ -774,7 +774,7 @@ end
             # Float32 padding bug: gpena/Bramble.jl#1280, upstream EnzymeAD/Enzyme.jl#3849.
             # Fixed in Enzyme 0.13.223; the workaround stays while the floor is 0.13.221.
             @test err <= 1e-4 broken = pkgversion(Enzyme) < v"0.13.223"
-            byref =(q, pol) -> _f32_bands_case(q, pol, Val(:ref))
+            byref = (q, pol) -> _f32_bands_case(q, pol, Val(:ref))
             @test byref(p, CpuPolyester()) ≈ byref(p, CpuSerial())
             for q in (p, [0.7, -0.4])
                 err, ran = _reverse_error(byref, q, "_batch_run_bands!")

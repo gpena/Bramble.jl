@@ -304,6 +304,7 @@ end
 # Whether `f(i, q)` holds for every slot `q` of every row `i`, in row order.
 @inline function _ilu_all_slots(f::F, P::ILU0RowPreconditioner) where {F}
     @inbounds for i in 1:(P.n), q in P.rlo[i]:P.rhi[i]
+
         f(i, q) || return false
     end
     return true
