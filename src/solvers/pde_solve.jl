@@ -28,7 +28,7 @@
 # one that routes away.
 function _default_wants_accelerate(A, sym)
     s = _normalize_sym(sym)
-    return s === :spd || s === :symmetric || (s === :auto && sym !== nothing && issymmetric(A))
+    return s === :spd || s === :symmetric || (s === :auto && issymmetric(A))
 end
 
 # Accelerate factors `Float32`, `Float64` and their complex types only. `:default` sends it

@@ -479,6 +479,22 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         finalize(fact)
     end
 
+    # `sym = nothing` is `sym = :auto` (gpena/Bramble.jl#1559).
+    @testset "sym = nothing is :auto" begin
+        S = sparse([2.0 -1.0 0.0; -1.0 2.0 -1.0; 0.0 -1.0 2.0])
+        N = sparse([2.0 -1.0 0.0; 0.0 2.0 -1.0; 0.0 0.0 2.0])
+        F = [1.0, 2.0, 3.0]
+        for A in (S, N)
+            ma = sparse_factorize(A; solver = :mumps, sym = :auto)
+            mn = sparse_factorize(A; solver = :mumps, sym = nothing)
+            @test mn.sym == ma.sym
+            @test (mn.auto === nothing) == (ma.auto === nothing)
+            @test mn \ F ≈ ma \ F
+            finalize(ma)
+            finalize(mn)
+        end
+    end
+
     @testset "Error handling & validation" begin
         p = poisson_system(Val(1), 5; source = x -> 1.0)
         validation_contract(
