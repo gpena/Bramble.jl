@@ -1,5 +1,5 @@
 # bilinear_sinks.jl: the sinks that plug into the traversal (`_CoordSink`, `ReplaySink` and
-# the others), moved out of `bilinear_traversal.jl`.
+# the others).
 
 # --- the sinks --------------------------------------------------------------------- #
 

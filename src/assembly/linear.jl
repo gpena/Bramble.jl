@@ -444,10 +444,9 @@ end
 
 #=
 The rule that carries the semantics of composite linear forms: **a term naming no component
-goes to every leaf; a term naming one goes to that leaf alone.** It used to be stated in a
-comment and then implemented three times over, once per consumer -- scatter into `b`,
-contract into an accumulator, sweep threaded. It is now written once
-here, and the three consumers differ only in what they do per leaf.
+goes to every leaf; a term naming one goes to that leaf alone.** It is written once, here;
+the three consumers (scatter into `b`, contract into an accumulator, sweep threaded) differ
+only in what they do per leaf.
 
 Recursing the tree rather than flattening it into a vector of terms first avoids allocation
 (see `_summands` and `_visit_operator_add2` in ast/traits.jl, and
@@ -464,10 +463,16 @@ end
 @inline _goes_to_leaf(::Nothing, ::Int) = true
 @inline _goes_to_leaf(target::Int, c::Int) = target == c
 
+# Both walkers recurse over the leaves (`_foldl_leaves_from`) even when they share a type:
+# the runtime-indexed loop of `_foldl_leaves` makes Enzyme 0.13.223 abort the reverse pass
+# of a composite ghost load ("Illegal address space propagation").
+# The recursion costs first-call compile time on wide spaces: at 32 leaves, 9-38% more
+# than the loop. Up to 8 leaves the two compile in the same time.
+
 # `f(leaf_space, offset)`, for each leaf the term routes to.
 @inline function each_routed_leaf(f::F, term, leaves) where {F}
     target = _routed_target(term, length(leaves))
-    _foldl_leaves(nothing, leaves) do _, c, leaf
+    _foldl_leaves_from(nothing, leaves, 1) do _, c, leaf
         _goes_to_leaf(target, c) && f(first(leaf), last(leaf))
         return nothing
     end
@@ -479,7 +484,7 @@ end
 # value is what keeps it concretely typed instead of captured and boxed.
 @inline function fold_routed_leaves(f::F, term, leaves, acc::T) where {F, T}
     target = _routed_target(term, length(leaves))
-    return _foldl_leaves(acc, leaves) do a, c, leaf
+    return _foldl_leaves_from(acc, leaves, 1) do a, c, leaf
         return _goes_to_leaf(target, c) ? f(first(leaf), last(leaf), a) : a
     end
 end

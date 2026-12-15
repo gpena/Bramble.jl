@@ -340,11 +340,22 @@ _mf_mat(a, dl) = dl === nothing ? assemble(a) : assemble(a; dirichlet = dl)
             dop = deepcopy(opt)
             @test Bramble._mf_plan_for(dop.plan, dop.form)
             @test !Bramble._mf_plan_for(opt.plan, dop.form)
+            d1, d2 = deepcopy((opt, opt))
+            @test d1 === d2
+            @test Bramble._mf_plan_for(d1.plan, d1.form)
             x = randn(size(opt, 2))
             y, yd = similar(x), similar(x)
             @test mul!(yd, dop, x) == mul!(y, opt, x)
             @test minimum(alloc_test(mul!, yd, dop, x) for _ in 1:5) ==
                   minimum(alloc_test(mul!, y, opt, x) for _ in 1:5)
+            # The cached geometry is renamed to the copied mesh: read live instead, the
+            # copy's weights round apart from the original's.
+            ag = form(Wc, Wc, (u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
+            opg = matrix_free_operator(ag; policy = Parallel())
+            @test opg.plan.geom isa Bramble._MFGeometry
+            g1, g2 = deepcopy((opg, opg))
+            @test g1 === g2
+            @test mul!(similar(x), g1, x) == mul!(similar(x), opg, x)
         end
     end
 

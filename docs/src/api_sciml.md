@@ -19,7 +19,8 @@ needing only the boundary data `g`, never its time derivative (see
 [the heat equation example](examples/heat_equation.md)).
 
 Nothing in this group needs a weak dependency except the last four and `solve(a, l)`
-below, which all require [SciMLBase.jl](https://github.com/SciML/SciMLBase.jl).
+below, which all require [SciMLBase.jl](https://github.com/SciML/SciMLBase.jl), and
+`jacobian!` on a semidiscretization with `coefficients`, which requires ForwardDiff.jl.
 `ode_function` and `ode_problem` build a SciMLBase `ODEFunction` and `ODEProblem` and need
 nothing else. `linear_problem` builds a `LinearProblem` for `LinearSolve`, and
 `nonlinear_problem` a `NonlinearProblem` for `NonlinearSolve`.

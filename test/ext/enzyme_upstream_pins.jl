@@ -26,6 +26,12 @@ module ExtEnzymeUpstreamPinsTests
 # wrong reason), and `PIN_OK true` when the derivative matches ForwardDiff. A crash prints
 # neither.
 #
+# On Julia 1.14 Enzyme does not work (gpena/Bramble.jl#1376), so test/runtests.jl skips
+# every other Enzyme file and this one runs only its "Enzyme on Julia 1.14 (#1376)"
+# testset, at the bottom: the other pins are Julia 1.13 pins. An Enzyme release that works
+# on 1.14 turns that testset red, the cue to lift the gate in
+# `__bramble_run_enzyme_files`.
+#
 # Enzyme is not in test/Project.toml: load it first, through a temporary environment
 # (test/ext/enzyme_policy_cases.jl says how). Without it the file runs nothing, and with it
 # the file runs only as its own `ENZYME_FILES` child.
@@ -61,16 +67,21 @@ const _PREAMBLE = """
     end
     """
 
+# The child of `_pin`: its process, finished, and its stdout and stderr.
+function _pin_run(script; threads = 1, check_bounds = nothing)
+    bounds = check_bounds === nothing ? `` : `--check-bounds=$check_bounds`
+    cmd = `$(Base.julia_cmd()) $bounds --startup-file=no --project=$(Base.active_project()) --threads=$threads -e $(_PREAMBLE * script)`
+    out = IOBuffer()
+    proc = run(pipeline(ignorestatus(cmd); stdout = out, stderr = out))
+    return proc, String(take!(out))
+end
+
 # Runs `script` after the preamble in a child process of `threads` threads, with this
 # process's flags, then `--check-bounds=$check_bounds` when given (the last flag wins).
 # Returns whether the child exited cleanly, whether it replaced the method, and whether the
 # derivative matched.
 function _pin(script; threads = 1, check_bounds = nothing)
-    bounds = check_bounds === nothing ? `` : `--check-bounds=$check_bounds`
-    cmd = `$(Base.julia_cmd()) $bounds --startup-file=no --project=$(Base.active_project()) --threads=$threads -e $(_PREAMBLE * script)`
-    out = IOBuffer()
-    proc = run(pipeline(ignorestatus(cmd); stdout = out, stderr = out))
-    text = String(take!(out))
+    proc, text = _pin_run(script; threads, check_bounds)
     # A crash leaves `exitcode` at 0 and sets `termsignal`: `success` reads both.
     replaced = occursin("PIN_REPLACED true", text)
     ok = success(proc) && occursin("PIN_OK true", text)
@@ -577,17 +588,24 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
     """
 
 @testset verbose=true "Enzyme upstream pins" begin
-    if RUN_ENZYME
+    if RUN_ENZYME && VERSION < v"1.14-"
         @testset "revert: $name" for (name, script, threads) in (
             ("unspecialised ghost form, forward (#1159, Enzyme.jl#4142)",
             _GHOST_FORM_UNSPECIALISED, 1),
-            ("_composite_relations kept a call, forward (#1226, Enzyme.jl#4142)",
-            _COMPOSITE_RELATIONS_CALL, 1),
             ("relation rows unreserved, λ reverse (#1180, Enzyme.jl#4143)",
             _RELATION_ROWS_UNRESERVED, 1))
             replaced, ok = _pin(script; threads)
             @test replaced
             @test_broken ok
+        end
+
+        # gpena/Bramble.jl#1226, EnzymeAD/Enzyme.jl#4142: see `_COMPOSITE_RELATIONS_CALL`.
+        # The upstream fix landed in Enzyme 0.13.223; the `@inline` workaround stays while
+        # the floor is 0.13.221.
+        @testset "revert: composite relations call (#1226)" begin
+            replaced, ok = _pin(_COMPOSITE_RELATIONS_CALL; threads = 1)
+            @test replaced
+            @test ok broken = pkgversion(Enzyme) < v"0.13.223"
         end
 
         # gpena/Bramble.jl#1168: see `_MF_INLINE`. Fixed in Bramble, so a plain `@test`.
@@ -608,11 +626,12 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
         end
 
         # gpena/Bramble.jl#1537: see `_BLOCK_GENERATOR_PRODUCT`. The control sums over one
-        # index, the workaround.
+        # index, the workaround. The upstream fix landed in Enzyme 0.13.223; the workaround
+        # stays while the floor is 0.13.221.
         @testset "two-index generator form (#1537)" begin
             replaced, ok = _pin(_BLOCK_GENERATOR_PRODUCT; check_bounds = "auto")
             @test replaced
-            @test_broken ok
+            @test ok broken = pkgversion(Enzyme) < v"0.13.223"
             replaced, ok = _pin(_BLOCK_GENERATOR_ONE_INDEX; check_bounds = "auto")
             @test replaced
             @test ok
@@ -674,10 +693,11 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
         # EnzymeAD/Enzyme.jl#4142. Slots 3 and 4 put their datum past byte 512 of the returned
         # tuple and get a tangent equal to it (4.5 and 4.3). Slots 1 and 2 are right today.
         # Bramble's `_composite_relations` is `@inline`, so the tuple is not passed through
-        # a call (gpena/Bramble.jl#1226).
+        # a call (gpena/Bramble.jl#1226). The upstream fix landed in Enzyme 0.13.223; the
+        # `@inline` workaround stays while the floor is 0.13.221.
         @testset "bare: tuple offset (Enzyme.jl#4142)" begin
             @test _rel_slot(1) ≈ 4.0 && _rel_slot(2) ≈ 4.0
-            @test_broken _rel_slot(3) ≈ 4.0 && _rel_slot(4) ≈ 4.0
+            @test _rel_slot(3) ≈ 4.0 && _rel_slot(4) ≈ 4.0 broken = pkgversion(Enzyme) < v"0.13.223"
         end
 
         # EnzymeAD/Enzyme.jl#4143 (#3908 is a reallocation bug of the same kind). Bramble's
@@ -691,9 +711,11 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
         # generator of `Iterators.product` drops the derivative when the accumulator's type
         # changes each step. The one-index sum beside it is exact. Bramble's block forms with
         # two-index generators lose their gradient through it (see `_BLOCK_GENERATOR_PRODUCT`).
+        # The upstream fix landed in Enzyme 0.13.223; the workaround stays while the floor
+        # is 0.13.221.
         @testset "bare: two-index sum (#1537)" begin
             @test _gen1_1537_ok()
-            @test_broken _gen1537_ok()
+            @test _gen1537_ok() broken = pkgversion(Enzyme) < v"0.13.223"
         end
 
         # The Bramble-free reproducer of #1544 (EnzymeAD/Enzyme.jl#3953): seven terms are the
@@ -705,6 +727,23 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
             replaced, ok = _pin(_REROOTING_BIG; check_bounds = "yes")
             @test replaced
             @test_broken ok
+        end
+    end
+
+    # The only testset that runs on Julia 1.14, where test/runtests.jl skips the other
+    # Enzyme files. It reuses `_MF_INLINE`, the threaded matrix-free reverse gradient, at 2
+    # threads. On 1.14.0-beta2 with Enzyme 0.13.221 every gradient died with SIGILL, a
+    # Bramble-free closure over a global struct included. 0.13.223 runs that closure and a
+    # single-threaded `assemble` gradient, so this is the first case still failing there (an
+    # LLVM error, with no signal). The child must fail on 1.14, by signal or by error. A
+    # release that runs it passes `ok` (Unexpected Pass) and fails the `!success` check, so
+    # the pin goes red.
+    if RUN_ENZYME
+        @testset "Enzyme on Julia 1.14 (#1376)" begin
+            proc, text = _pin_run(_MF_INLINE; threads = 2)
+            ok = success(proc) && occursin("PIN_OK true", text)
+            @test ok broken=VERSION >= v"1.14-"
+            VERSION >= v"1.14-" && @test !success(proc)
         end
     end
 end

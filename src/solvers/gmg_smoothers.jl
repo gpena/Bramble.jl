@@ -661,7 +661,7 @@ end
     cut = _band_range(1:last(rest), nbands, b)
     @inbounds for J in CartesianIndices((map(Base.OneTo, Base.front(rest))..., cut))
         base = n₁ * (lin[J] - 1)
-        first_i = 1 + mod(sum(Tuple(J); init = 0) - length(rest) + colour, 2)
+        first_i = _rb_first_row(1, J, colour)
         for i in first_i:2:n₁
             q = base + i
             xd[q] += dinv[q] * (bd[q] - r[q])
@@ -709,7 +709,7 @@ end
     lin = LinearIndices(rest)
     @inbounds for J in CartesianIndices(rest)
         base = n₁ * (lin[J] - 1)
-        first_i = 1 + mod(sum(Tuple(J); init = 0) - length(rest) + colour, 2)
+        first_i = _rb_first_row(1, J, colour)
         for i in first_i:2:n₁
             q = base + i
             xd[q] += dinv[q] * (bd[q] - r[q])

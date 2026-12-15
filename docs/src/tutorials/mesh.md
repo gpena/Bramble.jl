@@ -307,7 +307,19 @@ The cells tile the domain exactly: the twelve measures sum to the area.
 sum(cell_measure(Ωₕ_prod, I) for I in indices(Ωₕ_prod))
 ```
 
-Above 1D, `pts` is a tuple of per-axis coordinate vectors. In every dimension, `change_points!(Ωₕ, markers(Ω), pts)` re-evaluates the labels at the new positions, while the two-argument form leaves them as they are.
+Above 1D, `pts` is a tuple of per-axis coordinate vectors. In every dimension, `change_points!(Ωₕ, markers(Ω), pts)` re-evaluates the labels at the new positions, while the two-argument form leaves them as they are. The two-argument form grades a 2D mesh toward the origin in one line:
+
+```@example mesh
+Ωₕ_graded2 = mesh(Ω_prod, (5, 5), (true, true))
+xs = collect(range(0.0, 1.0, length = 5) .^ 2)
+ys = collect(range(0.0, 1.0, length = 5) .^ 2)
+change_points!(Ωₕ_graded2, (xs, ys))
+
+@assert points(Ωₕ_graded2(1)) ≈ xs
+@assert points(Ωₕ_graded2(2)) ≈ ys
+
+points(Ωₕ_graded2(1))
+```
 
 !!! tip "Try this"
     Rebuild the product mesh with `(3, 3)` points and `[0.0, 0.5, 1.0]` on both axes. The single interior cell has measure ``0.25``, and the corner cells have ``0.0625``.

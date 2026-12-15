@@ -372,7 +372,11 @@ using ..TestUtils: @test_allocs, WITH_SLOW_TESTS, WITH_3D_TESTS, TEST_DIMS, _Con
         # no single normal: several faces, or part of one
         @test_throws ArgumentError normal_vector(W, :boundary)
         @test_throws "covers 4 boundary faces" normal_vector(W, :boundary)
-        Wc = mk(:c => x -> x[1] == 0 && x[2] <= 0.5)
+        # Uniform in y: on a random non-uniform mesh every interior y can fall below 0.5
+        # (about 1 seed in 100), and `:c` then covers the whole face.
+        Wc = gridspace(mesh(
+            domain(S, :c => x -> x[1] == 0 && x[2] <= 0.5, :boundary => boundary_symbols(S)),
+            (11, 9), (false, true)))
         @test_throws ArgumentError normal_vector(Wc, :c)
         @test_throws "normal_vector: the markers :c do not consist of whole boundary faces" normal_vector(
             Wc, :c)

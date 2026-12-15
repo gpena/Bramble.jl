@@ -33,11 +33,10 @@
 # action target, a matrix-free plan and the Kronecker terms at their hooks.
 module BrambleEnzymePolyesterExt
 
-using Bramble: Bramble, _band_range, _difference_band_adjoint!,
-               _difference_spacing_adjoint!, _difference_band_spacing_tangent!,
-               _shadow, _lanes, _graph_copy, _accumulate!, _add, _copy_value, _fill_copy!,
-               _has_float, _Opaque, _Buffer, _slab, _slab_block, _zero_lane!,
-               _spacing_target, _copy_spacing, _entered!
+using Bramble: Bramble, _band_range, _shadow, _lanes, _graph_copy, _accumulate!, _add,
+               _copy_value, _fill_copy!, _has_float, _Opaque, _Buffer, _slab, _zero_lane!,
+               _spacing_target, _entered!, _difference_tangent!, _difference_adjoint!,
+               _average_tangent!, _difference_tape, _factor_weights, _mask_chunks
 using Enzyme: Enzyme, Annotation, Const, Active, Duplicated, DuplicatedNoNeed,
               BatchDuplicated, BatchDuplicatedNoNeed, MixedDuplicated,
               BatchMixedDuplicated

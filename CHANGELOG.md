@@ -63,6 +63,7 @@ refactors that keep behaviour do not.
 - The AppleAccelerate extension precompiles one `Float64` `accelerate_solve`, so the first
   `accelerate_solve(A, F)` in a session takes about 0.2 ms instead of about 300 ms, for about
   0.27 s more extension precompile (#1563).
+- The Enzyme compat floor is 0.13.221, the version the Enzyme extension was checked on.
 
 ### Fixed
 
@@ -111,6 +112,22 @@ refactors that keep behaviour do not.
   already did with Accelerate, instead of throwing "Unknown symmetry option: nothing", and a
   symmetric positive definite matrix keeps the Cholesky route. `pde_solve(A, F; sym = nothing)`
   sends a symmetric matrix to Accelerate as `:auto` does (#1559).
+- `divₕ!`, `curlₕ!`, `Δₕ!` and the strain tensor refuse a host-backed destination on a device
+  space with an `ArgumentError` naming the operator.
+- `deepcopy` of a matrix-free operator keeps aliasing, so `deepcopy((op, op))` returns one
+  operator twice, and the copy keeps the cached geometry instead of evaluating weights live.
+- `fact \ b` on a kept CHOLMOD factorization takes a complex load of the other precision
+  (`ComplexF32` on a `Float64` factor, or the reverse) where it threw an `InexactError`.
+- `ilu_preconditioner` refuses integer matrices with an `ArgumentError` (use `float` first)
+  where it threw an `InexactError`; `Rational` matrices still factor exactly.
+- Enzyme's forward mode through `pde_solve(::RankOneUpdate, F)` with a constant load no longer
+  adds `K⁻¹F` to the tangent, which gave a wrong derivative with no error.
+- A one-based `SparseMatrixCSR` whose `rowptr` starts past slot 1 factors with
+  `ilu_preconditioner` on every engine, where `CpuPolyester` and `CpuThreadTeams` threw.
+- `pde_solve`, the sparse factorizations and the ODE path read a one-based `SparseMatrixCSR`
+  whose rows start past slot 1 correctly, where they shifted its columns (#1564).
+- Enzyme 0.13.223: reverse mode through ghost spaces, ghost `kronecker_operator` and composite
+  ghost loads, under coverage and with solver keywords such as `solver = :default`, runs again.
 
 ## [4.3.3] - 2026-12-04
 

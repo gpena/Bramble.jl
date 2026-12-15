@@ -37,9 +37,9 @@ a grid that does not fit.
 a vertex is a boundary node, every other node is inside or outside by the parity of the
 polygon edges above it, linear in the nodes. The polygon is never stored on the mesh,
 whose type carries no function, and `φ` stays on the domain. The labels are not recomputed
-from `φ`: snapping the curve to the nearest nodes mislabels a few vertices. The same
-reason makes `set_markers!`, `change_points!` and `iterative_refinement!` throw an
-`ArgumentError` on a level-set marker, since there is no polygon to label by.
+from `φ`. `set_markers!`, `change_points!` and `iterative_refinement!` throw an
+`ArgumentError` on a level-set marker: `mesh` fits the polygon together with the grid
+lines and no mesh keeps it, so there is no polygon to label by.
 A domain takes one level-set marker, and none beside a polygon marker.
 
 ## Ghost meshes
@@ -48,8 +48,10 @@ A [`GhostMesh`](@ref) is a physical mesh together with one ghost point beyond ea
 the facets it names. It wraps two meshes: the physical one, and a padded one of the same
 kind (`Mesh1D` or `MeshnD`) with one extra point at each named facet end, at ``x_1 - h_2``
 below and ``x_n + h_n`` above, the values `spacing(Ωₕ, 2)` and `forward_spacing(Ωₕ, n)`
-already hold. The padded mesh is a real mesh with submeshes of its own, so every operator
-family and the assembly walk read the ghosts with no change.
+already hold. The padded mesh is a real mesh with submeshes of its own, so the assembled
+operators and the assembly walk read the ghosts through the mesh accessors. The runtime
+operators on a `GhostVector`, interpolation, the facet normals and the facet weights have
+ghost methods of their own.
 
 The wrapper forwards the accessors to the padded mesh: points, spacings and indices are the
 padded ones, `npoints(G, Tuple)` is the padded size and `G(i)` the padded axis submesh. It

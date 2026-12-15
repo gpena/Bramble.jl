@@ -2,12 +2,12 @@ module BrambleEnzymeExt
 
 using Base.ScopedValues: ScopedValue, @with
 using Bramble: Bramble, pde_solve, CpuThreaded, CpuThreadTeams, KroneckerLinearOperator,
-               _band_range, _difference_band_adjoint!, _difference_spacing_adjoint!,
-               _difference_band_spacing_tangent!
+               _band_range
 import Bramble: _forward_result, _shadow, _lanes
 using Bramble: _graph_copy, _accumulate!, _add, _has_float, _zero_bits, _slab,
-               _slab_block, _zero_lane!, _spacing_target, _copy_spacing, _entered!,
-               _rule_entries
+               _zero_lane!, _spacing_target, _entered!, _rule_entries,
+               _difference_tangent!, _difference_adjoint!, _average_tangent!,
+               _difference_tape
 using Enzyme: Enzyme, Const, Annotation, Active, Duplicated, DuplicatedNoNeed,
               BatchDuplicated, BatchDuplicatedNoNeed, MixedDuplicated, BatchMixedDuplicated
 using Enzyme.EnzymeRules: EnzymeRules, RevConfig, FwdConfig, AugmentedReturn

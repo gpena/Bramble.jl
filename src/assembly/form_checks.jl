@@ -1,7 +1,6 @@
 # form_checks.jl
 
-# Form expression and mesh checks, moved out of `linear.jl`. Retained code calls them at run
-# time only.
+# Form expression and mesh checks.
 
 # The kind (`Val(:linear)` or `Val(:bilinear)`) only picks the error message, so the
 # success path builds no string. The throwers take it untyped here, which keeps the

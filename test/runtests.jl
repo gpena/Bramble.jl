@@ -341,6 +341,16 @@ end
 function __bramble_run_enzyme_files()
     script = @__FILE__
     for file in __bramble_shard_enzyme_files()
+        # Enzyme does not support Julia 1.14 (gpena/Bramble.jl#1376): every child died, so
+        # the files skip and start no process. The pin file runs, its "Enzyme on Julia 1.14
+        # (#1376)" testset turns red once an Enzyme release works there, the cue to remove
+        # this gate.
+        if VERSION >= v"1.14-" && file != "ext/enzyme_upstream_pins.jl"
+            @testset "$file" begin
+                @test_skip "Enzyme on Julia 1.14: see the pin testset \"Enzyme on Julia 1.14 (#1376)\""
+            end
+            continue
+        end
         cmd = `$(Base.julia_cmd()) --project=$(Base.active_project()) -e "include(ARGS[1])" $script`
         cmd = addenv(cmd, "BRAMBLE_TEST_GROUP" => "ad", "BRAMBLE_TEST_CHILD" => "true",
             "BRAMBLE_TEST_SHARD" => (isempty(TestUtils.TEST_SHARD) ? nothing : TestUtils.TEST_SHARD),

@@ -229,13 +229,8 @@ function Bramble.metal_sparse_csr(A::SparseMatrixCSC{Tv, Ti}) where {Tv, Ti}
     # CSC(transpose(A)) is exactly A's row-major (CSR) storage: a sparse-to-sparse conversion,
     # not a densifying one.
     Aᵀ = SparseMatrixCSC(transpose(A))
-    # The mirror is built right here, from the very host arrays about
-    # to be uploaded: `Aᵀ.colptr`/`Aᵀ.rowval` are already `Vector{Ti}`s on the host at this
-    # point (`SparseMatrixCSC{Tv,Ti}`'s own index type), so this needs no conversion and no
-    # separate device-to-host transfer -- carrying them in `Ti` rather than widening to `Int`
-    # is what keeps the mirror no larger than the device arrays it stages for, on hardware
-    # where both live in the same physical memory. `nzval` starts at all zeros: nothing has
-    # been scattered into this matrix yet.
+    # The mirror reuses the host index arrays in Ti, so it is no larger than the device
+    # arrays; nzval starts at zero.
     mirror = _DeviceSparseMirror{Tv, Ti}(Aᵀ.colptr, Aᵀ.rowval, zeros(Tv, length(Aᵀ.rowval)))
     return MetalSparseMatrixCSR{Tv, Ti}(
         mtl(Aᵀ.colptr), mtl(Aᵀ.rowval), mtl(Aᵀ.nzval), (m, n), mirror

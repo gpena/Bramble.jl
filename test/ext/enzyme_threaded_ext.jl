@@ -373,13 +373,17 @@ _ghost_load_closure() = """
         out = IOBuffer()
         proc = run(pipeline(ignorestatus(cmd); stdout = out, stderr = out))
         text = String(take!(out))
+        # Enzyme past 0.13.221 segfaults in `_padded` on the forward ghost load
+        # (docs/notes/internals/ad_reductions/ghost_forward_offset.md): the child dies
+        # before its first row, so both tests are broken there and pass up to 0.13.221.
+        crashes = pkgversion(Enzyme) > v"0.13.221"
         # A crash leaves `exitcode` at 0 and sets `termsignal`: `success` reads both.
-        success(proc) ||
+        success(proc) || crashes ||
             @warn "ghost load child failed: exit $(proc.exitcode), signal $(proc.termsignal)" tail = last(
                 text, 2000)
-        @test success(proc)
+        @test success(proc) broken = crashes
         rows = [split(l) for l in split(text, '\n') if startswith(l, "GHOST_LOAD ")]
-        @test [r[2] for r in rows] == ["CpuSerial", "CpuThreaded"]
+        @test [r[2] for r in rows] == ["CpuSerial", "CpuThreaded"] broken = crashes
         for r in rows
             @test parse(Float64, r[3]) <= TOL
             @test parse(Float64, r[4]) > 0

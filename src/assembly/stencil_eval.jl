@@ -28,7 +28,7 @@ Two properties this has to preserve, both load-bearing:
     hand-written left-nested calls did.
 
 `stencil_offsets` (`ast/stencil_pattern.jl`) now reads the same `_stencil_taps`, so a
-node's reach and its stencil cannot disagree -- they used to be spelled out twice.
+node's reach and its stencil cannot disagree.
 =#
 
 # One tap. Tap 0 is the inner stencil itself; any other is the inner stencil relabelled to

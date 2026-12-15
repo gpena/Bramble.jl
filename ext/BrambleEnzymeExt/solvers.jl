@@ -42,10 +42,18 @@ function _rank_one_apply(K, K̇, u)
 end
 
 # `Ḟ − K̇ u` for one lane; a lane with neither a shadow of `K` nor of `F` has a zero tangent.
+# `_shadow` reads a load that is its own shadow (a constant under runtime activity) as
+# `nothing`.
 _rank_one_rhs(_, ::Nothing, ::Nothing, u) = zero(u)
 _rank_one_rhs(K, K̇, ::Nothing, u) = -_rank_one_apply(K, K̇, u)
 _rank_one_rhs(_, ::Nothing, Ḟ, u) = Ḟ
 _rank_one_rhs(K, K̇, Ḟ, u) = Ḟ - _rank_one_apply(K, K̇, u)
+
+# The keywords of `pde_solve` pick the backend and the border, none a value the solution is
+# differentiated in. A keyword held in a variable would otherwise reach the rules as active
+# (the rule on a `SparseMatrixCSC` is in `BrambleEnzymeExt.jl`, its declaration is here).
+EnzymeRules.inactive_kwarg(::typeof(pde_solve), K::Bramble.RankOneUpdate, F; kwargs...) = nothing
+EnzymeRules.inactive_kwarg(::typeof(pde_solve), A::SparseMatrixCSC, F; kwargs...) = nothing
 
 function EnzymeRules.forward(
         config::FwdConfig,
@@ -61,7 +69,7 @@ function EnzymeRules.forward(
     W = EnzymeRules.width(config)
     shadows = ntuple(Val(W)) do i
         K̇ = _shadow(K, i)
-        rhs = _rank_one_rhs(K.val, K̇, _lane(F, i), u)
+        rhs = _rank_one_rhs(K.val, K̇, _shadow(F, i), u)
         return pde_solve(K.val, rhs; kwargs...)
     end
     return _forward_result(config, RT, u, W == 1 ? only(shadows) : shadows)
@@ -335,6 +343,8 @@ function EnzymeRules.reverse(
     end
     return (nothing, nothing, nothing)
 end
+
+EnzymeRules.inactive_kwarg(::typeof(Bramble.sparse_factorize), A::SparseMatrixCSC; kwargs...) = nothing
 
 # `sparse_factorize` is kept out of Enzyme. A matrix without a shadow gives a factorization
 # with the matrix's activity, none, and its shadow, if one is asked for, is the factorization

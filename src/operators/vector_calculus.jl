@@ -359,6 +359,10 @@ end
     return _run_bands!(pol, _difference_band!, out, u, _derivative_spacings(dir, Ωₕ(d)), dims,
         dir, Val(d), _AddScaled(s))
 end
+# A host destination on a device space, as `_stencil_on!` refuses it (#1070): the host
+# bands have no `GpuPolicy` method.
+@inline _accumulate_one!(::GpuPolicy, out, u, Ωₕ, dims, ::GridDirection, ::Val, s) = _throw_host_on_device(
+    "a divergence or curl operator (divₕ!, div₊ₕ!, curlₕ!, curl₊ₕ!, ...)")
 
 # The point check of every direction of `Ωₕ`, run where the scalar-source operators enter,
 # beside their destination checks and before any `fill!` or engine call: checking a
@@ -589,11 +593,11 @@ function Δₕ!(vₕ::VectorElement, uₕ::VectorElement)
     Ωₕ = mesh(space(uₕ))
     dims = npoints(Ωₕ, Tuple)
     out = parent(vₕ)
-    _laplacian_into!(locality(typeof(out)), out, parent(uₕ), Ωₕ, dims)
+    _laplacian_into!(locality(typeof(out)), execution_policy(space(uₕ)), out, parent(uₕ), Ωₕ, dims)
     return vₕ
 end
 
-function _laplacian_into!(::DeviceLocality, out, u, Ωₕ, dims)
+function _laplacian_into!(::DeviceLocality, pol, out, u, Ωₕ, dims)
     D = dim(Ωₕ)
     hbs = ntuple(d -> _resolve_device_spacing(backward_spacings_for_derivative(Ωₕ(d))), Val(D))
     hss = ntuple(d -> _resolve_device_spacing(star_spacings(Ωₕ(d))), Val(D))
@@ -601,11 +605,14 @@ function _laplacian_into!(::DeviceLocality, out, u, Ωₕ, dims)
     return nothing
 end
 
-function _laplacian_into!(::HostLocality, out, u, Ωₕ, dims)
+function _laplacian_into!(::HostLocality, pol, out, u, Ωₕ, dims)
     fill!(out, zero(eltype(out)))
     _laplacian_direction!(out, u, Ωₕ, dims, Val(dim(Ωₕ)), Val(dim(Ωₕ)))
     return nothing
 end
+# The serial host loop would run over device memory: refuse the host destination by name.
+_laplacian_into!(::HostLocality, ::GpuPolicy, out, u, Ωₕ, dims) = _throw_host_on_device(
+    "the Laplacian (Δₕ!)")
 
 # Component-wise vector Laplacian: each leaf pair goes through the scalar method, so each leaf
 # keeps its own mesh, spacings and device branch.
@@ -704,18 +711,28 @@ end
 @inline function _strain_diag!(pol, dest, comps, Ωₕ, dims, ::Backward, ::Val{i}) where {i}
     out = parent(dest[i][i])
     h = backward_spacings_for_derivative(Ωₕ(i))
-    _stencil_on!(locality(typeof(out)), pol, out, parent(comps[i]), h, dims, Backward(), Val(i))
+    _strain_diag_on!(locality(typeof(out)), pol, out, parent(comps[i]), h, dims, Backward(), Val(i))
     return nothing
 end
 
 # `ε_ii = D_i(u_i)` for the host-only families. `_strain_entry!` has run every direction's
 # point check.
 @inline function _strain_diag!(pol, dest, comps, Ωₕ, dims, dir, ::Val{i}) where {i}
-    _difference_engine!(
-        pol, parent(dest[i][i]), parent(comps[i]), _derivative_spacings(dir, Ωₕ(i)), dims, dir, Val(i)
+    out = parent(dest[i][i])
+    _strain_diag_on!(
+        locality(typeof(out)), pol, out, parent(comps[i]), _derivative_spacings(dir, Ωₕ(i)), dims, dir, Val(i)
     )
     return nothing
 end
+
+# Every family's diagonal goes through `_stencil_on!`, whose host fork is the host engine,
+# but a host destination on a device space is refused under the strain tensor's name: the
+# diagonal runs before any off-diagonal pair, so this is the refusal every ε variant shows.
+const _STRAIN_LABEL = "the strain tensor (εₕ!, εcₕ!, ε₊ₕ!, ε̽ₕ!)"
+@inline _strain_diag_on!(loc, pol, out, u, h, dims, dir, dim_val) = _stencil_on!(
+    loc, pol, out, u, h, dims, dir, dim_val)
+@inline _strain_diag_on!(::HostLocality, ::GpuPolicy, out, u, h, dims, dir, dim_val) = _throw_host_on_device(
+    _STRAIN_LABEL)
 
 # `ε_ij = (M₋ᵢ(D₋ⱼ(uᵢ)) + M₋ⱼ(D₋ᵢ(uⱼ))) / 2`, `i != j`, computed once and copied into both
 # `dest[i][j]` and `dest[j][i]` -- symmetric by construction, rather than by two equal but
@@ -754,6 +771,10 @@ end
     dij .= (dij .+ dji) ./ 2
     dji .= dij
     return nothing
+end
+@inline function _strain_pair_into!(
+        ::HostLocality, ::GpuPolicy, dij, dji, comps, Ωₕ, dims, ::Val, ::Val)
+    return _throw_host_on_device(_STRAIN_LABEL)
 end
 
 # One row (fixed `i`) of the tensor: the diagonal entry, then every off-diagonal pair

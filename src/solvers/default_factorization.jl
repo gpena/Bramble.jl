@@ -54,36 +54,26 @@ function _umfpack_type(A::SparseMatrixCSC{T, Ti}) where {T, Ti}
     SparseArrays.UMFPACK.UmfpackLU{T <: Complex ? ComplexF64 : Float64, Ti === Int32 ? Int32 : Int64}
 end
 
-for T in (:DefaultFactorization,)
-    @eval begin
-        Base.size(fact::$T) = (fact.dim, fact.dim)
-        Base.size(fact::$T, d::Integer) = d <= 2 ? fact.dim : 1
+Base.size(fact::DefaultFactorization) = (fact.dim, fact.dim)
+Base.size(fact::DefaultFactorization, d::Integer) = d <= 2 ? fact.dim : 1
 
-        # Disambiguates the two equally specific candidates for a `VectorElement` destination:
-        # Bramble's generic `ldiv!(::VectorElement, ::Factorization, ::AbstractVector)` and
-        # the `ldiv!(::AbstractVector, ::$T, ::AbstractVector)` of this file.
-        # `VectorElement <: AbstractVector` and `$T <: Factorization`, so neither is more
-        # specific and `ldiv!(uₕ, fact, F)` would otherwise be an ambiguity error. Takes
-        # Bramble's method, so a `Dual` load (`BrambleForwardDiffExt`) is split into parts
-        # the same way on every backend.
-        function ldiv!(
-                uₕ::VectorElement, fact::$T, b::AbstractVector
-        )
-            return invoke(
-                ldiv!, Tuple{VectorElement, Factorization, AbstractVector},
-                uₕ, fact, b)
-        end
+# Disambiguates the two equally specific candidates for a `VectorElement` destination:
+# Bramble's generic `ldiv!(::VectorElement, ::Factorization, ::AbstractVector)` and
+# the `ldiv!(::AbstractVector, ::DefaultFactorization, ::AbstractVector)` of this file.
+# `VectorElement <: AbstractVector` and `DefaultFactorization <: Factorization`, so neither
+# is more specific and `ldiv!(uₕ, fact, F)` would otherwise be an ambiguity error. Takes
+# Bramble's method, so a `Dual` load (`BrambleForwardDiffExt`) is split into parts the same
+# way on every backend.
+function ldiv!(uₕ::VectorElement, fact::DefaultFactorization, b::AbstractVector)
+    return invoke(ldiv!, Tuple{VectorElement, Factorization, AbstractVector}, uₕ, fact, b)
+end
 
-        # `LinearAlgebra` defines `\(::Factorization{T}, ::Vector{Complex{T}})` for real
-        # factorizations against a complex right-hand side, and `$T <: Factorization`, so
-        # that method and the `\` of this file are equally specific for a complex
-        # vector, so the call would be ambiguous without this one.
-        function Base.:\(
-                fact::$T{S}, b::Vector{Complex{S}}
-        ) where {S <: Union{Float32, Float64}}
-            return complex.(fact \ real(b), fact \ imag(b))
-        end
-    end
+# `LinearAlgebra` defines `\(::Factorization{T}, ::Vector{Complex{T}})` for real
+# factorizations against a complex right-hand side, and
+# `DefaultFactorization <: Factorization`, so that method and the `\` of this file are
+# equally specific for a complex vector, so the call would be ambiguous without this one.
+function Base.:\(fact::DefaultFactorization{S}, b::Vector{Complex{S}}) where {S <: Union{Float32, Float64}}
+    return complex.(fact \ real(b), fact \ imag(b))
 end
 
 function _default_sym_flag(A::AbstractMatrix, sym)
@@ -237,10 +227,15 @@ end
 # UMFPACK factors only `Float64` and `ComplexF64`: `lu` of a `Float32` matrix widens it, and
 # so does its solve. The result is converted back to the promoted type of the factorization
 # and `b`, as the Accelerate extension does, so a `Float32` system returns `Float32`.
+# A CHOLMOD factor goes through `_cholmod_solve`: its `\` throws `InexactError` on a complex
+# load of the other precision (`ComplexF32` on a `Float64` factor).
 function _default_backslash(fact::DefaultFactorization{T}, b::AbstractVector) where {T}
     S = float(promote_type(T, eltype(b)))
-    return convert(Vector{S}, fact.fact \ _mf_data(b))
+    return convert(Vector{S}, _factor_backslash(fact.fact, _mf_data(b)))
 end
+
+_factor_backslash(f, b) = f \ b
+_factor_backslash(f::SparseArrays.CHOLMOD.Factor, b) = _cholmod_solve(f, b)
 
 # `fact \ F` is `pde_solve(fact, F)`: a `Dual` load is split into its parts there
 # (`_solve_by_parts`) and the Enzyme rules of `pde_solve` apply, which a direct call of

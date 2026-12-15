@@ -91,7 +91,7 @@ end
 # unit always gathers (`_rb_sink_unit` checks `_mf_gathers`).
 @inline function _mf_rb_walk!(s::_RBSink, term, sp, ro::Int, co::Int, ::Val{false})
     visit_bilinear_stencil(s.action, term, sp, ro, co)
-    _mf_rb_rows!(s, sp, ro)
+    _mf_rb_band_rows!(s, sp, ro, _full_range(last(axes(indices(mesh(_unwalk(sp)))))))
     return nothing
 end
 @inline function _mf_rb_walk!(s::_RBSink, term, sp, ro::Int, co::Int, ::Val{true})
@@ -102,29 +102,10 @@ end
     if ev === nothing || !_peelable(axes(grid_inds), _stencil_margin(term)) ||
        isempty(_mf_whole_box(ev, map(_full_range, axes(grid_inds))))
         _mf_walk!(a, term, sp, ro, co, Val(true))
-        _mf_rb_rows!(s, sp, ro)
+        _mf_rb_band_rows!(s, sp, ro, _full_range(last(axes(grid_inds))))
     else
         _mf_gather!(s.store, a.x, a.α, a.mask, a.geom, term, leaf, ro, co, Val(false),
             _full_range(last(axes(grid_inds))), _mf_live_lines(sp))
-    end
-    return nothing
-end
-
-# `x[q] += dinv[q] * (b[q] - r[q])` on the live rows of the colour, in the line order of
-# `_mf_gather_rows!`.
-@inline function _mf_rb_rows!(s::_RBSink, sp, ro::Int)
-    st, mask = s.store, s.action.mask
-    grid_inds = indices(mesh(_unwalk(sp)))
-    lin = LinearIndices(grid_inds)
-    ax = map(_full_range, axes(grid_inds))
-    r1 = first(ax)
-    @inbounds for J in CartesianIndices(Base.tail(ax))
-        i0 = first(r1) +
-             mod(first(r1) - 1 + sum(Tuple(J); init = 0) - length(J) - s.colour, 2)
-        for i in i0:2:last(r1)
-            q = lin[CartesianIndex(i, Tuple(J)...)] + ro
-            _mf_live(mask, q) && (st.x[q] += st.dinv[q] * (st.b[q] - st.r[q]))
-        end
     end
     return nothing
 end
@@ -290,6 +271,12 @@ end
     return nothing
 end
 
+# The first row of `colour` (`0` red, `1` black) at or after row `i1` on the line `J`: the
+# row whose zero-based index sum has the colour's parity.
+@inline function _rb_first_row(i1::Int, J::CartesianIndex, colour::Int)
+    return i1 + mod(i1 - 1 + sum(Tuple(J); init = 0) - length(J) - colour, 2)
+end
+
 # The rows of one colour (`live`, `_ColourRows`) among `rows`: on each line every other row,
 # from the line's first row of the colour, split as above into its rows nearer a face,
 # guarded, and its unguarded run. The run carries no stencil from one row to the next, as
@@ -298,8 +285,7 @@ end
     r1 = first(rows)
     c1 = intersect(r1, first(inner))
     @inbounds for J in CartesianIndices(Base.tail(rows))
-        i0 = first(r1) +
-             mod(first(r1) - 1 + sum(Tuple(J); init = 0) - length(J) - live.colour, 2)
+        i0 = _rb_first_row(first(r1), J, live.colour)
         if !isempty(c1) && all(map(in, Tuple(J), Base.tail(inner)))
             # The rows after the run start past its last one, or at its start when it is
             # empty: `last` of an empty stride is `last(c1)`, which skips a row.

@@ -198,7 +198,7 @@ The result has the real type of the element type, as for [`normₕ`](@ref).
 # entries are summed in the fixed order of `_fixed_order_sum`, as `_dot`'s bands are
 # (gpena/Bramble.jl#942). Each term and each line's share of the total is added with `fma`,
 # which is always fused and rounded once, so it rounds the same at every optimisation level
-# (`_seminorm_fma` below). Base has no complex `fma`, so a complex element type takes
+# (`_dot_fma`, `dot_kernels.jl`). Base has no complex `fma`, so a complex element type takes
 # `_band_madd`'s plain multiply and add, which also rounds the same at every level. A
 # `@simd` loop with `muladd` rounded differently in the `-O2` package image than when
 # compiled at run time at `-O1`, on about one mesh in seven (gpena/Bramble.jl#1486). On a
@@ -220,8 +220,6 @@ The result has the real type of the element type, as for [`normₕ`](@ref).
 # On non-uniform 1000² and 100³ grids, snorm₁ₕ takes 2.56x (2D) and 3.82x (3D) the time of a
 # dense `_dot` over the collected `innerₕ` weights (a method since removed), about 1.3x per
 # direction.
-@inline _seminorm_fma(a::Real, b::Real, s::Real) = fma(a, b, s)
-@inline _seminorm_fma(a, b, s) = _band_madd(s, a, b)
 
 @inline function _seminorm_sq_along(data, space, Ωₕ, li, ::Val{d}, ::Val{D}) where {d, D}
     h = backward_spacings_for_derivative(Ωₕ(d))
@@ -246,18 +244,18 @@ The result has the real type of the element type, as for [`normₕ`](@ref).
             line_sum = _fixed_order_sum(2:n₁, T) do t, i₁
                 k = offset + i₁
                 δ = @inbounds (T(data[k]) - T(data[k - 1])) / T(h[i₁])
-                return @inbounds _seminorm_fma(T(f₁[i₁]), abs2(δ), t)
+                return @inbounds _dot_fma(T(f₁[i₁]), abs2(δ), t)
             end
         else
             line_sum = _fixed_order_sum(1:n₁, T) do t, i₁
                 k = offset + i₁
                 δ = @inbounds T(data[k]) - T(data[k - stride])
-                return @inbounds _seminorm_fma(T(f₁[i₁]), abs2(δ), t)
+                return @inbounds _dot_fma(T(f₁[i₁]), abs2(δ), t)
             end
             ih = inv(T(h[J[d - 1]]))
             c *= ih * ih
         end
-        s = _seminorm_fma(c, line_sum, s)
+        s = _dot_fma(c, line_sum, s)
     end
 
     return s

@@ -284,7 +284,9 @@ end
         s = convert(T, nz[r])
         for k in colptr[r]:(colptr[r + 1] - 1)
             j = rowval[k]
-            s = convert(T, s + nz[m + k] * (j <= np ? x[j] : gb[j - np]))
+            # `ifelse` on the two values read, as Enzyme cannot cache a select between
+            # two addresses. `gb` is non-empty once `slot` is.
+            s = convert(T, s + nz[m + k] * ifelse(j <= np, x[min(j, np)], gb[max(j - np, 1)]))
         end
         gb[slot[r]] = s
     end
@@ -306,7 +308,7 @@ end
         end
         for k in colptr[r]:(colptr[r + 1] - 1)
             j = rowval[k]
-            s = convert(T, s + nz[m + k] * (j <= np ? x[j] : gb[j - np]))
+            s = convert(T, s + nz[m + k] * ifelse(j <= np, x[min(j, np)], gb[max(j - np, 1)]))
         end
         gb[slot[r]] = s
     end

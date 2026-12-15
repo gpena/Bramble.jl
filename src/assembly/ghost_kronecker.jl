@@ -33,7 +33,8 @@ end
 # comprehension makes `T` a `DataType` under Enzyme), the cache is typed, the terms
 # gather in a `Vector{Any}` and a term's pieces are folded by `_kron_fold`, each pushed by
 # `_ghost_kron_piece!`, as in `_kron_build`: Enzyme's reverse needs all four (#1524,
-# #1530).
+# #1530). The leaves are folded too, unlike `_kron_build`'s `for`: here the `for` over the
+# `(scales, term)` tuple gave Enzyme 0.13.223's reverse a `nothing` shadow (a BoundsError).
 @noinline function _kron_operator(a::GhostBilinearForm{D}) where {D}
     D == 1 && _throw_not_separable_dim(D)
     _ghost_kron_polygon(a) && _throw_ghost_kron_polygon("kronecker_operator")
@@ -52,15 +53,15 @@ end
         Diagonal(Tm[M[i, i] for i in axes(M, 1)])
     end
     seen = ntuple(_ -> (SparseMatrixCSC{Tm, Int}[], Vector{Tm}[]), Val(D))
-    T = Tm
-    reads_coef = false
+    leaves = _kron_unify_scales(Tm, _kron_leaves(resolve_form_ast(a.padded), ()))
+    reads_coef = any(map(l -> _kron_reads_coef(l[2]), leaves))
     acc = Any[]
-    for (scales, term) in _kron_unify_scales(Tm, _kron_leaves(resolve_form_ast(a.padded), ()))
+    T = _kron_fold(Tm, leaves) do S, leaf
+        scales, term = leaf
         P = _ghost_kron_project(term, Ωp, spaces)
         P === nothing && _throw_ghost_not_separable_term(term, Ωp)
-        reads_coef |= _kron_reads_coef(term)
-        T = _kron_fold(T, P) do S, piece
-            _ghost_kron_piece!(acc, S, seen, mass, Eu, Ev, G, Wu, scales, piece)
+        _kron_fold(S, P) do S2, piece
+            _ghost_kron_piece!(acc, S2, seen, mass, Eu, Ev, G, Wu, scales, piece)
         end
     end
     terms = Tuple(acc)

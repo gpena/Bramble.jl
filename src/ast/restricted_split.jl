@@ -1,8 +1,7 @@
 # restricted_split.jl
 
-# The restricted-product split, type-level scales, widening and grouping, moved out of
-# `linear.jl` and `bilinear.jl`. It sits before `linear.jl`: the generators there call its
-# helpers.
+# The restricted-product split, type-level scales, widening and grouping. It sits before
+# `linear.jl`: the generators there call its helpers.
 
 # The type of the weights the stencil of `T` holds. A constant, `Ref` or grid function
 # scale multiplies its operand's by its value type, a difference, average or jump by an `E`
@@ -192,9 +191,9 @@ function _split_restricted_products(op::BilinearProduct{D, W}, ::Type{E}) where 
 end
 
 # A plain summand's own group (`_joins_restriction`) is one more per side; where that takes
-# the product past the cap in `_split_product`, the plain summands join the first group as
-# they did before it, rather than the product being left whole (1205744 B against 82848 B
-# for a plain and four restricted differences against three).
+# the product past the cap in `_split_product`, the plain summands join the first group
+# rather than the product being left whole (1205744 B against 82848 B for a plain and four
+# restricted differences against three).
 function _capped_groups(summands::F, paired, l, r, capl, capr, sepl, sepr) where {F}
     ls = _operand_groups(summands(l, paired), capl, sepl)
     rs = _operand_groups(summands(r, paired), capr, sepr)
@@ -542,10 +541,10 @@ end
 @inline _scaled_summands(op::OperatorAdd, paired) = (
     _scaled_summands(op.left_op, paired)..., _scaled_summands(op.right_op, paired)...)
 @inline _scaled_summands(op, paired) = _summands_of(op, paired)
-# With restricted summands on both sides (`paired`) an average or jump is left whole, as
-# before its distribution: each piece meets the other side's in a product of its own, and
-# where those box anyway the split only adds walks. `innerₕ(Mₓ(D₊ᵧ(Rₕ(:l, u) +
-# Rₕ(:r, u))), Mₓ(D₊ᵧ(Rₕ(:b, v) + Rₕ(:t, v))) + v)` refilled 157600 B against 130512 B.
+# With restricted summands on both sides (`paired`) an average or jump is left whole: each
+# piece meets the other side's in a product of its own, and where those box anyway the
+# split only adds walks. `innerₕ(Mₓ(D₊ᵧ(Rₕ(:l, u) + Rₕ(:r, u))), Mₓ(D₊ᵧ(Rₕ(:b, v) +
+# Rₕ(:t, v))) + v)` refilled 157600 B against 130512 B.
 @inline _summands_of(op::_AverageJumpNode, ::Val{true}) = (op,)
 @inline _summands_of(op, paired) = (op,)
 

@@ -43,12 +43,9 @@ end
 # The Enzyme rules' task kernels cross whole and read back through this identity.
 @inline _take(k) = k
 
-# A mask crosses `@batch` as a tuple of its 64-bit word vectors, never as the `BitVector` or
-# `MarkedIndicesUnion` itself: a struct holding a GC reference puts Polyester's argument box
-# on the heap, while each word vector becomes a `PtrArray` (`_mask_chunks`). A `BitVector`
-# is the one-vector case.
-@inline _mask_chunks(mask::BitVector) = (mask.chunks,)
-@inline _mask_chunks(mask::MarkedIndicesUnion) = mask.chunks
+# A mask crosses `@batch` as a tuple of its 64-bit word vectors (`Bramble._mask_chunks`),
+# never as the `BitVector` or `MarkedIndicesUnion` itself, and the weight as its factor
+# vectors (`Bramble._factor_weights`); space/dot_kernels.jl has the reason.
 
 # The word accessors are `Bramble`'s own (`_mask_word`, `_mask_nwords`, `_mask_length`,
 # utils/marked_indices.jl): `_mask_word` also takes the tuple of word vectors a band here
@@ -85,9 +82,7 @@ end
 # `CpuThreaded` methods of `_threaded_dot`/`_threaded_dot_masked` in
 # space/dot_kernels.jl, whose band bodies they run. The weight crosses `@batch` as its
 # factor vectors and `dims`, not as the struct, for the reason the masks do above, and each
-# band rebuilds it from them (`_weights`).
-@inline _weights(factors::NTuple{D, VT}, dims) where {D, VT} = SeparableWeights{
-    D, eltype(VT), VT}(factors, dims)
+# band rebuilds it from them (`_factor_weights`).
 
 function Bramble._batch_dot(u::AbstractVector, w::SeparableWeights{D}, v::AbstractVector) where {D}
     n = length(w)
@@ -103,7 +98,7 @@ function Bramble._batch_dot(u::AbstractVector, w::SeparableWeights{D}, v::Abstra
         Base.disable_sigint() do
             @batch for b in 1:nb
                 @inbounds partials[b] = _separable_line_band(
-                    _take(hu), _weights(_take(hf), dims), _take(hv), ax, nb, b)
+                    _take(hu), _factor_weights(_take(hf), dims), _take(hv), ax, nb, b)
             end
         end
     else
@@ -116,7 +111,7 @@ function Bramble._batch_dot(u::AbstractVector, w::SeparableWeights{D}, v::Abstra
         Base.disable_sigint() do
             @batch for b in 1:length(blocks)
                 @inbounds partials[b] = _separable_block_band(
-                    _take(hu), _weights(_take(hf), dims), _take(hv), lin, blocks, b)
+                    _take(hu), _factor_weights(_take(hf), dims), _take(hv), lin, blocks, b)
             end
         end
     end
@@ -141,7 +136,7 @@ function Bramble._batch_dot_masked(
     Base.disable_sigint() do
         @batch for b in 1:nb
             @inbounds partials[b] = _separable_masked_band(
-                _take(hu), _weights(_take(hf), dims), _take(hv), cart, chunks, ax, nb, b)
+                _take(hu), _factor_weights(_take(hf), dims), _take(hv), cart, chunks, ax, nb, b)
         end
     end
     return sum(partials)

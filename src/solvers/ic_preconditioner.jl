@@ -40,10 +40,6 @@ struct IC0Preconditioner{Tv, Ti <: Integer}
     pos::Vector{Int}
 end
 
-Base.size(P::IC0Preconditioner) = (P.n, P.n)
-Base.size(P::IC0Preconditioner, d::Integer) = d <= 2 ? P.n : 1
-Base.eltype(::IC0Preconditioner{Tv}) where {Tv} = Tv
-
 @noinline function _throw_ic0(msg::String, j::Integer)
     throw(ArgumentError("ic_preconditioner: $msg in column $j"))
 end
@@ -227,10 +223,7 @@ function ic0!(P::IC0Preconditioner, A::_IC0Wrapped)
 end
 
 function ldiv!(y::AbstractVector, P::IC0Preconditioner, x::AbstractVector)
-    (length(x) == P.n && length(y) == P.n) ||
-        _throw_dimmismatch(P, x, y, "cannot divide a vector of length", "into one of length")
-    Base.require_one_based_indexing(y, x)
-    y === x || copyto!(y, x)
+    _ldiv_start!(y, P, x)
     colptr, rowval, nzval = P.colptr, P.rowval, P.nzval
     # L y = x, column by column
     @inbounds for j in 1:(P.n)
@@ -253,14 +246,36 @@ function ldiv!(y::AbstractVector, P::IC0Preconditioner, x::AbstractVector)
     return y
 end
 
-ldiv!(P::IC0Preconditioner, x::AbstractVector) = ldiv!(x, P, x)
+# What the three incomplete factorizations share: size, element type and `ldiv!`/`\` entry.
+const _IncompleteFactors = Union{ILU0Preconditioner, ILU0RowPreconditioner, IC0Preconditioner}
 
-function Base.:\(P::IC0Preconditioner{Tv}, x::AbstractVector) where {Tv}
-    return ldiv!(similar(x, promote_type(Tv, eltype(x))), P, x)
+Base.size(P::_IncompleteFactors) = (P.n, P.n)
+Base.size(P::_IncompleteFactors, d::Integer) = d <= 2 ? P.n : 1
+Base.eltype(::Union{ILU0Preconditioner{Tv}, ILU0RowPreconditioner{Tv}, IC0Preconditioner{Tv}}) where {Tv} = Tv
+
+# The checks and the copy that open every `ldiv!(y, P, x)`; the sweeps then work on `y`.
+@inline function _ldiv_start!(y::AbstractVector, P::_IncompleteFactors, x::AbstractVector)
+    (length(x) == P.n && length(y) == P.n) ||
+        _throw_dimmismatch(P, x, y, "cannot divide a vector of length", "into one of length")
+    Base.require_one_based_indexing(y, x)
+    y === x || copyto!(y, x)
+    return y
 end
 
-# `L` as a `SparseMatrixCSC`, for tests.
-_ic_matrix(P::IC0Preconditioner) = SparseMatrixCSC(P.n, P.n, copy(P.colptr), copy(P.rowval), copy(P.nzval))
+ldiv!(P::_IncompleteFactors, x::AbstractVector) = ldiv!(x, P, x)
+
+function Base.:\(P::_IncompleteFactors, x::AbstractVector)
+    return ldiv!(similar(x, promote_type(eltype(P), eltype(x))), P, x)
+end
+
+# The column-stored factors as a `SparseMatrixCSC`: for `IC0Preconditioner` `L`, for
+# `ILU0Preconditioner` the strict lower part of the unit-diagonal `L` plus `U`. Tests use
+# it.
+function _ic_matrix(P::Union{ILU0Preconditioner, IC0Preconditioner})
+    return SparseMatrixCSC(P.n, P.n, copy(P.colptr), copy(P.rowval), copy(P.nzval))
+end
+
+_ilu_matrix(P::ILU0Preconditioner) = _ic_matrix(P)
 
 """
     ic_preconditioner(A::AbstractMatrix) -> IC0Preconditioner

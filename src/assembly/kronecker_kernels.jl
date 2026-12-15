@@ -293,12 +293,11 @@ end
 # `f(terms)`. When `terms` holds one `_KronTridiag` line, its bands are checked here, once
 # per product, and `f` gets the line as a `_KronSweep` when it holds them or as its axis-1
 # rows, the CSC the gather reads, when they are empty. With the check on every grid line,
-# the 3D `Float32` `CpuPolyester` Poisson `mul!` in `benchmark/kronecker_lines_ab.jl` ran 7%
-# slower than on main, whose line type was picked at build from the values (Enzyme's
-# reverse fails on that, #1524). Each kind is a separate compile of the whole line kernel.
-# A 2D `CpuSerial` Poisson operator compiles both, and its first `mul!` took 0.078 s against
-# 0.039 s on main. With several lines the per-line check stays, since resolving every
-# combination made the first `mul!` on 70 terms compile 4-5 times longer than on main.
+# the 3D `Float32` `CpuPolyester` Poisson `mul!` in `benchmark/kronecker_lines_ab.jl` is 7%
+# slower than with the line type picked at build from the values, which Enzyme's reverse
+# rejects (#1524). Each kind is a separate compile of the whole line kernel, and a 2D
+# `CpuSerial` Poisson operator compiles both. With several lines the per-line check stays:
+# resolving every combination makes the first `mul!` on 70 terms compile 4-5 times longer.
 @inline function _kron_line_kinds(f::F, terms::Tuple) where {F}
     _kron_count_lines(terms) == 1 || return f(terms)
     _kron_count_gathers(terms) == 0 && return f(_kron_map_terms(_kron_swept, terms))

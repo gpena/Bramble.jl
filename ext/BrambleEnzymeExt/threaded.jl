@@ -132,39 +132,10 @@ EnzymeRules.inactive(::typeof(Bramble._launch_cut_band_colour!), args...) = noth
 
 # --- Fixed kernels: the difference and average bands --------------------------------- #
 
-@inline function _zero_slab!(d_out, dims, n, b)
-    for i in _slab_block(dims, n, b)
-        @inbounds d_out[i] = zero(eltype(d_out))
-    end
-    return nothing
-end
-
 function _zero_outs!(d_outs::Tuple, n::Int)
     _each_task(n) do b
         foreach(d -> _zero_lane!(d, n, b), d_outs)
     end
-    return nothing
-end
-
-# One lane's difference tangent on band `b`: `A(h)` applied to the tangent of `in_ref` (zero
-# where `in_ref` is inactive), plus the term through the spacing tangent.
-@inline function _difference_tangent!(d_out, d_in, d_h, in_ref, h, dims, dir, dim_val, n, b)
-    d_out === nothing && return nothing
-    if d_in === nothing
-        _zero_slab!(d_out, dims, n, b)
-    else
-        Bramble._difference_band!(d_out, d_in, h, dims, dir, dim_val, n, b)
-    end
-    d_h === nothing ||
-        _difference_band_spacing_tangent!(d_out, in_ref, h, d_h, dims, dir, dim_val, n, b)
-    return nothing
-end
-
-@inline function _difference_adjoint!(d_out, d_in, d_hv, in_ref, h, dims, dir, dim_val, n, b)
-    d_out === nothing && return nothing
-    d_in === nothing || _difference_band_adjoint!(d_in, d_out, h, dims, dir, dim_val, n, b)
-    d_hv === nothing ||
-        _difference_spacing_adjoint!(d_hv, in_ref, d_out, h, dims, dir, dim_val, n, b)
     return nothing
 end
 
@@ -184,15 +155,6 @@ function _difference_reverse!(d_outs, d_ins, d_hs, in_ref, h, dims, dir, dim_val
             d_outs, d_ins, d_hvs)
     end
     _zero_outs!(d_outs, n)
-    return nothing
-end
-
-# An average band's tangent: the band kernel on the tangent of `in_ref`, or zero over the
-# slab where `in_ref` is inactive. `extra` is `(dir, dim_val)` or `(dim_val,)`.
-@inline function _average_tangent!(band!::K, d_out, d_in, dims, extra, n, b) where {K}
-    d_out === nothing && return nothing
-    d_in === nothing && return _zero_slab!(d_out, dims, n, b)
-    band!(d_out, d_in, dims, extra..., n, b)
     return nothing
 end
 
@@ -250,20 +212,13 @@ function _fixed_forward(config, f::Union{_AverageBand, _CenteredBand}, n::Int, a
     return nothing
 end
 
-# The difference tape: `in_ref`'s values when the spacing cotangent will read them, and the
-# spacing's, when later code overwrites them. `overwritten` counts `func` first, then
-# `policy` and `f`, so `in_ref` is entry 5 and `h` entry 6. Enzyme flags a later write to
-# a plain `Array` (pinned in test/ext/enzyme_threaded_ext.jl), but not a write to the
-# parent of a `SubArray`, so any other array is copied regardless of the flag. A uniform
-# spacing is `nothing`, which `_copy_spacing` returns as it is. Data behind a `Ref` or
-# inside a `Broadcasted` slips past the flag too, so the closure entries copy always.
+# The difference tape, `Bramble._difference_tape`. `overwritten` counts `func` first, then
+# `policy` and `f`, so `in_ref` is entry 5 and `h` entry 6. The closure entries copy always:
+# data behind a `Ref` or inside a `Broadcasted` slips past the flag.
 function _fixed_tape(config, ::_DifferenceBand, args::NTuple{6, Any})
     _, in_ref, h = args
     ow = EnzymeRules.overwritten(config)
-    in_tape = (ow[5] || !(in_ref.val isa Array)) && !(h isa Const) ? copy(in_ref.val) :
-              nothing
-    h_tape = (ow[6] || !(h.val isa Array)) ? _copy_spacing(h.val) : nothing
-    return (in_tape, h_tape)
+    return _difference_tape(ow[5], ow[6], in_ref.val, h isa Const, h.val)
 end
 _fixed_tape(config, ::Union{_AverageBand, _CenteredBand}, args) = nothing
 
