@@ -131,7 +131,7 @@ end
     #   with libc's `malloc` and `free` in the options so no Julia callback runs on a
     #   libSparse thread (gpena/Bramble.jl#1201).
     #   `AASparseMatrix`, `ATT_ORDINARY`: build LU's and QR's untagged full storage (#653).
-    #   `LIBSPARSE`, `SparseMatrix`, `SparseOpaqueFactorization`, `_REFACTOR_SYM`,
+    #   `LIBSPARSE`, `SparseMatrix`, `SparseOpaqueFactorization`,
     #   `_refactor_family`: the extension's own `refactor!`, which gives a complex matrix
     #   the doubled workspace `Sparse/Solve.h` asks for (gpena/Bramble.jl#1230).
     # - `finalize!`, `get_sol!`, `set_cntl!`, `set_icntl!`
@@ -271,7 +271,6 @@ end
                 :LIBSPARSE,
                 :SparseMatrix,
                 :SparseOpaqueFactorization,
-                :_REFACTOR_SYM,
                 :_refactor_family,
                 # `SparseFactor` and the names after it: the extension's `factor!` with C
                 # `malloc`/`free` (#1201)
@@ -781,10 +780,12 @@ end
                 :_physical_values,
                 # `_ilu0_rows`, `_ilu0_refactor!`, `_ilu_same_pattern`, `_ILU_GRAIN`,
                 # `_throw_ilu0_row`, `_throw_ilu0_csc`, `_throw_ilu0_pattern`,
-                # `_throw_ilu0_storage` (BrambleSparseMatricesCSRExt): the row-engine
-                # constructor, refactor and pattern check, and the shared error helpers a
-                # one-based CSR matrix reaches so it skips the CSC copy.
+                # `_throw_ilu0_storage`, `_check_ilu0_eltype` (BrambleSparseMatricesCSRExt):
+                # the row-engine constructor, refactor and pattern check, the element-type
+                # check, and the shared error helpers a one-based CSR matrix reaches so it
+                # skips the CSC copy.
                 :_ilu0_rows,
+                :_check_ilu0_eltype,
                 :_ilu0_refactor!,
                 :_ilu_same_pattern,
                 :_ILU_GRAIN,
