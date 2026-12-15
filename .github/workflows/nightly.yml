@@ -362,6 +362,14 @@ jobs:
     timeout-minutes: 45  # a green run takes ~19 min; slower runners (2026-10-07) ran it past 30
     # The 1.14 leg reports rather than gates and uses no cache, as in `slow`.
     continue-on-error: ${{ matrix.version != '1.13' }}
+    # Ubuntu runners come with either AMD or Intel CPUs, and an image compiled for one
+    # host's native CPU is rejected on the other. A run on an Intel graniterapids runner
+    # threw away every image this job had saved on AMD znver3 and recompiled all 579
+    # dependencies (diagnosed in run 49671107216). This is Julia's own x86-64 release
+    # target, which loads on both. CI.yml's `quality` job, which restores this cache, must
+    # use the same string: the target is part of each cache file's name.
+    env:
+      JULIA_CPU_TARGET: "generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1);x86-64-v4,-rdrnd,base(1)"
     permissions:
       contents: read
       actions: write  # lets julia-actions/cache delete the superseded entry (delete-old-caches)
