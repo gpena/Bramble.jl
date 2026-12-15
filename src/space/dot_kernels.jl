@@ -15,10 +15,9 @@
 # `conj(u[k]) * v[k] * factors[1][i₁]` in the fixed order of `_fixed_order_sum`, as the
 # threaded bands do (gpena/Bramble.jl#942). Each term, and then `c` times the line sum, is
 # added with `_dot_fma`: `fma` for a real `T`, rounded once at every optimisation level, and
-# `_band_madd` for a complex one. The `@simd` loop with `muladd` it replaces rounded
-# differently at `-O2 --check-bounds=yes`, so plain and ghost `normₕ` differed in the last
-# bit on 19 of 600 meshes (gpena/Bramble.jl#1486). On a non-uniform 1000² grid at one
-# thread the fixed order took 1.18x (`normₕ`) and 1.19x (`innerₕ`) the old loop's time.
+# `_band_madd` for a complex one. A `muladd` loop rounds differently at `-O2
+# --check-bounds=yes`, so plain and ghost `normₕ` differed in the last bit
+# (gpena/Bramble.jl#1486).
 # For D = 1 there is one line and `c = one(T)`. Nothing is allocated and the weight tensor
 # is never formed.
 #
@@ -187,13 +186,12 @@ end
     return sum(partials)
 end
 
-# The masked `SeparableWeights` reduction is `_threaded_dot_masked` itself
-# (`dot_kernels.jl`), whose band reads `w` through `_masked_cart`. These two are
-# the only methods of both, as no other weight reaches a masked reduction. The term is
-# the one `_separable_masked_band` in `BramblePolyesterExt` keeps a copy of, so a change
-# here must be made there too (gpena/Bramble.jl#473).
-@inline _masked_cart(w::SeparableWeights) = CartesianIndices(w.dims)
-
+# One masked term, `conj(u[i]) v[i] w[i]` added to `s`, with `w` read through its
+# `CartesianIndices`. The threaded `_dot_masked_band` calls it, and `_separable_masked_band`
+# in `BramblePolyesterExt` keeps a copy of it, so a change here must be made there too
+# (gpena/Bramble.jl#473). The serial `_dot_masked` writes the term out inline on purpose:
+# through `_masked_term` the bounds checks stay in (it is not `@propagate_inbounds`), and
+# the complex `muladd` then differs in the last bit. Do not route the serial loop through it.
 @inline function _masked_term(s, u, w, v, i, ::Type{T}, cart::CartesianIndices) where {T}
     return muladd(conj(T(u[i])) * T(v[i]), T(w[cart[i]]), s)
 end
@@ -410,7 +408,7 @@ The `k`-th of `nchunks` partial sums of [`_threaded_dot_masked`](@ref), over the
 [`_band_range`](@ref)`(ax, nchunks, k)`. One compiled body serves the threaded loop and the
 serial one [`_static_or_serial`](@ref) falls back to. The weight is a `SeparableWeights`
 (`src/space/dot_kernels.jl`). The band reads it through its `CartesianIndices`
-(`_masked_cart`, `_masked_term`), never through the linear `getindex`. `BramblePolyesterExt`
+(`_masked_term`), never through the linear `getindex`. `BramblePolyesterExt`
 keeps a copy of `_dot_masked_band` over the mask's words (`_separable_masked_band`), so a
 change here must be made there too
 (gpena/Bramble.jl#473).
@@ -419,7 +417,7 @@ change here must be made there too
         u, w, v, mask::Union{BitVector, MarkedIndicesUnion}, ax, nchunks::Int, k::Int)
     T = promote_type(eltype(u), eltype(w), eltype(v))
     rng = _band_range(ax, nchunks, k)
-    cart = _masked_cart(w)
+    cart = CartesianIndices(w.dims)
     s = zero(T)
     @inbounds for widx in rng
         word = _mask_word(mask, widx)
