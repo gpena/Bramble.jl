@@ -5,12 +5,13 @@
 #
 # `_pc_default_session` warms the `:default` factorization
 # (src/solvers/default_factorization.jl): `_default_factorize`, `_default_solve`,
-# `_default_refactor!`, the two `ldiv!`
-# methods (one into a plain `Vector`, one into a `VectorElement`, which needs its own
-# disambiguating method) and the `sparse_factorize`/`refactor!`/`pde_solve` entry points
-# routed to it. It covers `:spd` (CHOLMOD) and `:unsymmetric` (UMFPACK) factorizations in 1D
-# and 2D, since the `VectorElement` type the second `ldiv!` dispatches on depends on the
-# mesh dimension.
+# `_default_refactor!`, the two `ldiv!` methods (one into a plain `Vector`, one into a
+# `VectorElement`, which needs its own disambiguating method) and the `sparse_factorize` and
+# `refactor!` entry points. `pde_solve(A, F; solver = :default)` does not reach them: it calls
+# `_sparse_backslash` (src/solvers/pde_solve.jl), which `_pc_solver_session` warms. The
+# session covers `:spd` (CHOLMOD) and `:unsymmetric` (UMFPACK) factorizations in 1D and 2D,
+# since the `VectorElement` type the second `ldiv!` dispatches on depends on the mesh
+# dimension.
 #
 # One tiny 1D mesh: `pde_solve` and `_sparse_qr_solve` only dispatch on
 # `A::SparseMatrixCSC{Float64,Int}`/`F::Vector{Float64}`, not on mesh dimension, so a 2D
@@ -26,8 +27,6 @@ function _pc_solver_session()
     A = assemble(a; dirichlet = :boundary)
     F = assemble(l; dirichlet = :boundary => x -> 0.0)
 
-    _sparse_qr_solve(A, F)
-    qr(A) \ F  # the `\` on a QRSparse directly, same call `_sparse_qr_solve` makes internally
     pde_solve(A, F)
     pde_solve([A; A[1:1, :]], [F; F[1]])  # rectangular `A`: the sparse QR route
 
@@ -70,7 +69,6 @@ function _pc_solver_session()
         Core.kwcall,
         (NamedTuple{(:solver,), Tuple{Symbol}}, typeof(pde_solve), typeof(A), typeof(F))
     )
-    precompile(_sparse_qr_solve, (typeof(A), typeof(F)))
 
     # The matrix-free path, which nothing above reaches: the
     # operator's apply and the Jacobi and Chebyshev preconditioners in 1D, 2D and 3D on
@@ -131,7 +129,6 @@ function _pc_default_session(Wₕ)
 
     fs = sparse_factorize(A)
     refactor!(fs, A)
-    pde_solve(A, F; solver = :default)
     return nothing
 end
 
