@@ -117,11 +117,11 @@ Three backends provide sparse direct solvers:
   and sparse QR, on macOS.
 - MUMPS is a parallel multifrontal direct solver for large 2D and 3D systems.
 
-All three factor in machine floating point. `BigFloat`, `Float16` and `Rational` matrices have
-no direct sparse factorization: solve them with `A \ F`. With `ForwardDiff` loaded,
-[`pde_solve`](@ref) solves a `Dual` matrix or load on every backend: it factors the `Float64`
-values once, by the route the `Float64` solve takes, and solves each partial against that
-factor. A `Dual` matrix passed to the Accelerate or MUMPS factorization directly still fails.
+All three factor in machine floating point. `Float16`, integer and `Rational` matrices convert
+to a machine float first. `BigFloat` matrices have no direct sparse factorization: solve them
+with `A \ F`. With `ForwardDiff` loaded, [`pde_solve`](@ref) solves a `Dual` matrix or load on
+every backend: it factors the `Float64` values once, by the route the `Float64` solve takes, and
+solves each partial against that factor.
 
 `sparse_factorize(A; solver = :default)` never picks Accelerate. `pde_solve(A, F)` keeps its
 macOS routing to Accelerate for a symmetric `A` and falls back to `A \ F` elsewhere.
@@ -142,8 +142,10 @@ sparse_refactor!
 ### Apple Accelerate solver
 
 Accelerate serves the symmetric factorizations (Cholesky and LDLᵀ); the
-[`pde_solve`](@ref) docstring states the dispatch. `:default` never routes an unsymmetric
-system to it (gpena/Bramble.jl#246). The extension is used only when `Sys.isapple()` and
+[`pde_solve`](@ref) docstring states the dispatch. Under `sym = :auto`, `:default` routes a
+system to it only when `issymmetric(A)`. An explicit `sym = :spd` or `:symmetric` hint sends it
+to Accelerate. The hint is not checked, so an unsymmetric `A` given one throws there
+(gpena/Bramble.jl#246). The extension is used only when `Sys.isapple()` and
 `Base.get_extension(Bramble, :BrambleAppleAccelerateExt) !== nothing`, so `using
 AppleAccelerate` on Linux or Windows still resolves `:default` to `A \ F`.
 

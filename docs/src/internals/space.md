@@ -97,8 +97,10 @@ facet and no assembly node is added. A relation of a scalar space takes its face
 component. Its rows on the facet nodes are assembled by forms,
 `inner_Γ(relation, v; markers = (F,))`, and solved for the ghosts: one entry per ghost, or a
 2×2 block per 2D corner where two conormal relations read each other's ghost. Each block is
-solved by its own LU, and `E` and `d` stay sparse; no dense factorisation of the whole
-closure is formed. Ghosted facets without a relation keep their ghosts as unknowns.
+solved on its own, a single ghost by a division and a block of two or more by a small
+dense LU. `E` stays sparse and `d` is a vector over the padded points; no dense factorisation
+of the whole closure is formed. Ghosted facets without a relation keep their ghosts as
+unknowns.
 
 On a composite `C₁ × C₂`, `constrained(V, u -> (...))` constrains the composite as a whole,
 and a relation may read several components, as the traction of elasticity does. Component
@@ -140,11 +142,10 @@ own contiguous `Vector`, and the ghosts sit in a facet buffer in the order of th
 [ghost mesh](mesh.md). It carries the mesh with ghosts. The runtime operators then know the
 padded spacings and the ghosted facets. A padded `VectorElement` is the layout of forms:
 `lift(Cₕ, u)` returns `E u + d` on the padded space, ghosts filled and absent points 0, and
-assembly already works on the padded mesh. The padded layout costs a copy in and out of
-about two stencil applications, which is why a time loop keeps the facet buffer. The
-padded layout is not the DOF order above. `lift` returns the padded grid in column-major
-order, with the physical nodes and the ghosts at their padded positions and the absent
-points 0.
+assembly already works on the padded mesh. The padded layout costs a copy in and out, which
+is why a time loop keeps the facet buffer. The padded layout is not the DOF order above.
+`lift` returns the padded grid in column-major order, with the physical nodes and the
+ghosts at their padded positions and the absent points 0.
 
 [`update_ghosts!`](@ref)`(v, Cₕ)` fills the ghost buffer from the closure. The ghost update
 is precomputed when the space is built: the closure's rows for the ghosts that `d` and `E`
@@ -184,7 +185,7 @@ forms.
 | `gmg_solve`, `gmg_preconditioner` | supported for Neumann, Robin, mixed and pure-Neumann ghost problems, with level-independent cycle counts on 1D graded and on jittered meshes; on 2D meshes graded as `t^(1 + d/4)`, where point smoothers slow down on every space, within 3 cycles of the plain path (3D on the nightly) | `test/ghost/multigrid.jl` |
 | `evaluate!`, `l(v)`, `a(u, v)` | supported; `l(v)` and `evaluate!` refuse when the affine part `d` is not zero, naming `assemble(a, l)` | `test/ghost/contract.jl` |
 | `normₕ`, `norm₁ₕ`, `snorm₁ₕ`, `norminf`, `interpolate_at` | supported on physical values only; refused on a DOF vector that is not a grid function, naming `lift` | `test/ghost/grid_functions.jl` |
-| `jacobi_preconditioner`, `chebyshev_preconditioner`, `ilu_preconditioner`, `amg_preconditioner` | supported | `test/ghost/preconditioners.jl` |
+| `ilu_preconditioner`, `amg_preconditioner`, `jacobi_preconditioner`, `chebyshev_preconditioner` | supported | `test/ghost/preconditioners.jl` |
 | `fdm_solve`, `fdm_factorize`, `fdm_solve!`, `fdm_preconditioner` | supported where the form is separable; refused with the `dirichlet` keyword, on a 1D form and on a non-separable form | `test/ghost/preconditioners.jl` |
 | `solve(a, l; preconditioner = :amg)` and `:ilu0` (BrambleSciMLExt) | not tested on ghost forms | none |
 | `assemble_parallel!` | refused, naming `assemble!` (it runs in parallel under the policy of the mesh) | `test/ghost/policies.jl` |
@@ -233,7 +234,8 @@ the table. Files are in `test/ghost/` unless a path says otherwise.
 | `CpuSerial`, `CpuThreaded`, `CpuPolyester` | supported; matrix, load, refilled matrix, solution and `lift` equal the serial ones bit for bit, the matrix-free product to 1e-13 | `policies.jl` ("polygon_spaces under CpuThreaded"), `ext/ghost_polyester.jl` ("polygon_spaces under CpuPolyester") |
 | `pde_solve`, `linear_problem`, `solve(a, l)` | supported, with the default solver and with `KrylovJL_GMRES` | `policies.jl` (`pde_solve`), `polygon_spaces.jl` ("linear_problem and solve (#880)") |
 | `ilu_preconditioner`, `amg_preconditioner` | supported; each takes under half the iterations of unpreconditioned GMRES | `polygon_support.jl` ("ILU and AMG preconditioned GMRES") |
-| `jacobi_preconditioner`, `chebyshev_preconditioner`, `solve(a, l; preconditioner = :amg)` | untested | none |
+| `jacobi_preconditioner` | supported; the diagonal equals `inv.(diag(assemble(a)))` and is bitwise the same under `CpuSerial`, `CpuThreaded` and `CpuPolyester`, on the V-notch and level-set spaces | `preconditioners.jl` ("works: jacobi bitwise under every policy"), `ext/ghost_polyester.jl` ("Jacobi diagonal bitwise serial") |
+| `chebyshev_preconditioner`, `solve(a, l; preconditioner = :amg)` | untested | none |
 | `kronecker_operator`, `fdm_solve`, `fdm_factorize`, `fdm_factorize!`, `fdm_preconditioner`, `gmg_preconditioner` | throw, naming polygon spaces; the multigrid message names #846 | `polygon_spaces.jl` ("Kronecker, fdm, GMG refusals (#880)") |
 | `matrix_free_operator`, contracting `a(u, v)` | supported; a form that reads a V-notch conflict node throws, decided when `form` is called, before and after a warm `assemble!`; 0 B per warm `mul!` under `CpuPolyester` | `polygon_spaces.jl` ("matrix-free, contract, semidiscretize"), `polygon_oracle.jl` ("V-notch: conflict read set by form"), `ext/ghost_polyester.jl` ("Warm calls allocate nothing") |
 | `Rₕ(U, f)`, `Rₕ!`, `normₕ`, `snorm₁ₕ`, `norm₁ₕ`, `norminf` on `U` | supported; the norms read the element at the interior nodes and 0 at the boundary nodes; `Rₕ(U, f; markers = ...)`, and all of them on `W`, throw | `polygon_oracle.jl` ("Rₕ and norms on the trial space"), `convergence/poisson_polygon.jl` ("Norm errors match the hand sums", and the convergence orders) |
