@@ -94,6 +94,27 @@ function _ilu_levels(lev::Vector{Int})
     return ptr, rows
 end
 
+# The slot of each row's diagonal entry in the layout `_ilu0_rows` takes, which row `i` reads
+# from `rowptr[i]`. Throws unless every row's columns ascend strictly within `1:n` and include
+# the diagonal, and row 1 starts within `colval`. The CSR extension's natural-order builder
+# shares it.
+function _ilu_row_diagonals(n::Integer, rowptr::AbstractVector{<:Integer}, colval::AbstractVector{<:Integer})
+    1 <= rowptr[1] <= rowptr[n + 1] || throw(DimensionMismatch(
+        "ilu_preconditioner: the row pointers do not match $n rows of $(length(colval)) entries"))
+    diag = zeros(Int, n)
+    for i in 1:n
+        prev = 0
+        for p in rowptr[i]:(rowptr[i + 1] - 1)
+            j = Int(colval[p])
+            (j > prev && j <= n) || _throw_ilu0_row("unsorted, repeated or out-of-range column indices", i)
+            prev = j
+            j == i && (diag[i] = p)
+        end
+        diag[i] == 0 && _throw_ilu0_row("no stored diagonal entry", i)
+    end
+    return diag
+end
+
 """
     _ilu0_rows(A::SparseMatrixCSC, policy::CpuPolicy; grain = _ILU_GRAIN) -> ILU0RowPreconditioner
     _ilu0_rows(n, rowptr, colval, src, a, policy::CpuPolicy; grain = _ILU_GRAIN) -> ILU0RowPreconditioner
@@ -104,7 +125,7 @@ thread; every other policy runs the whole engine on the caller.
 
 The second method takes the pattern by rows, one-based: row `i` has the columns
 `colval[rowptr[i]:(rowptr[i + 1] - 1)]`, ascending, and slot `p` of that layout takes the
-value `a[src[p]]`.
+value `a[src[p]]`. Row 1 may start past slot 1, as in a `SparseMatrixCSR`.
 """
 function _ilu0_rows(A::SparseMatrixCSC, policy::CpuPolicy; grain::Integer = _ILU_GRAIN)
     colptr, rowval, _ = _ilu0_setup(A)
@@ -139,7 +160,7 @@ function _ilu0_rows(n::Integer, rowptr::AbstractVector{<:Integer}, colval::Abstr
         src::AbstractVector{<:Integer}, a::AbstractVector{Tv}, policy::CpuPolicy;
         grain::Integer = _ILU_GRAIN) where {Tv}
     grain >= 1 || throw(ArgumentError("ilu_preconditioner needs grain >= 1, got $grain"))
-    length(rowptr) == n + 1 && rowptr[1] == 1 && length(colval) == length(src) == rowptr[n + 1] - 1 ||
+    length(rowptr) == n + 1 && length(colval) == length(src) == rowptr[n + 1] - 1 ||
         throw(DimensionMismatch("ilu_preconditioner: the row pointers do not match $n rows of $(length(colval)) entries"))
     Base.require_one_based_indexing(a)
     length(a) >= length(src) ||
@@ -148,17 +169,7 @@ function _ilu0_rows(n::Integer, rowptr::AbstractVector{<:Integer}, colval::Abstr
         1 <= src[p] <= length(a) ||
             throw(ArgumentError("ilu_preconditioner: entry $p takes value $(src[p]), outside the $(length(a)) values"))
     end
-    diag = zeros(Int, n)
-    for i in 1:n
-        prev = 0
-        for p in rowptr[i]:(rowptr[i + 1] - 1)
-            j = colval[p]
-            (j > prev && j <= n) || _throw_ilu0_row("unsorted, repeated or out-of-range column indices", i)
-            prev = j
-            j == i && (diag[i] = p)
-        end
-        diag[i] == 0 && _throw_ilu0_row("no stored diagonal entry", i)
-    end
+    diag = _ilu_row_diagonals(n, rowptr, colval)
     lev = ones(Int, n)
     for i in 1:n, p in rowptr[i]:(diag[i] - 1)
 
@@ -171,8 +182,8 @@ function _ilu0_rows(n::Integer, rowptr::AbstractVector{<:Integer}, colval::Abstr
         lev[i] = max(lev[i], lev[colval[p]] + 1)
     end
     uptr, urows = _ilu_levels(lev)
-    # Lay the rows out in forward-level order.
-    m = length(colval)
+    # Lay the rows out in forward-level order; slots before `rowptr[1]` belong to no row.
+    m = rowptr[n + 1] - rowptr[1]
     rlo, rhi, diagptr = zeros(Int, n), zeros(Int, n), zeros(Int, n)
     cv, perm = Vector{Int}(undef, m), Vector{Int}(undef, m)
     q = 0
@@ -322,12 +333,8 @@ end
 # column, `P` was built from a `SparseMatrixCSR`. `given` names what the caller passed, which
 # a zero-based CSR matrix reaches as its CSC conversion.
 @noinline function _throw_ilu0_csc(P::ILU0RowPreconditioner, A::SparseMatrixCSC, given::String = "SparseMatrixCSC")
-    (size(A) == (P.n, P.n) && SparseArrays.nnz(A) == length(P.perm)) || _throw_ilu0_pattern()
-    I = Vector{Int}(undef, length(P.colval))
-    for i in 1:(P.n)
-        I[P.rlo[i]:P.rhi[i]] .= i
-    end
-    B = sparse(I, P.colval, ones(Bool, length(I)), P.n, P.n)
+    size(A) == (P.n, P.n) || _throw_ilu0_pattern()
+    B = _ilu_matrix(P)
     (SparseArrays.getcolptr(A) == SparseArrays.getcolptr(B) && rowvals(A) == rowvals(B)) || _throw_ilu0_pattern()
     return _throw_ilu0_storage("SparseMatrixCSR", given)
 end
@@ -361,11 +368,10 @@ function _ilu_threaded_levels(P::ILU0RowPreconditioner)
     return wide(P.lptr) + wide(P.uptr)
 end
 
-# The factors as one matrix: the strict lower part of the unit-diagonal `L` plus `U`.
+# The factors as one matrix: the strict lower part of the unit-diagonal `L` plus `U`. Only
+# the rows' slots count: a `SparseMatrixCSR` whose `rowptr` starts past 1 leaves others.
 function _ilu_matrix(P::ILU0RowPreconditioner)
-    I = Vector{Int}(undef, length(P.colval))
-    for i in 1:(P.n)
-        I[P.rlo[i]:P.rhi[i]] .= i
-    end
-    return sparse(I, P.colval, copy(P.nzval), P.n, P.n)
+    q = reduce(vcat, (P.rlo[i]:P.rhi[i] for i in 1:(P.n)); init = Int[])
+    I = reduce(vcat, (fill(i, P.rhi[i] - P.rlo[i] + 1) for i in 1:(P.n)); init = Int[])
+    return sparse(I, P.colval[q], P.nzval[q], P.n, P.n)
 end

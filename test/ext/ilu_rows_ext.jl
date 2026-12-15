@@ -182,4 +182,43 @@ end
     end
 end
 
+# Row 1 starts at slot 2 of a one-based `SparseMatrixCSR`: slot 1 belongs to no row. Every
+# engine reads rows from `rowptr[i]`, so all of them factor, solve and refactor it alike.
+@testset "ILU(0) rows, rowptr past 1: $(nameof(typeof(policy)))" for policy in (
+    CpuSerial(), CpuThreaded(), CpuPolyester(), CpuThreadTeams())
+    S = sparse([4.0 -1 0; -1 4 -1; 0 -1 4])
+    offset(v) = SparseMatrixCSR{1}(3, 3, [2, 4, 7, 9], [1, 1, 2, 1, 2, 3, 2, 3], [99.0; v])
+    A = offset([4.0, -1, -1, 4, -1, -1, 4])
+    b = [1.0, 2.0, 3.0]
+    for P in (ilu_preconditioner(A; policy = policy), Bramble._ilu0_rows(A, policy; grain = 1))
+        @test P isa ILU0RowPreconditioner
+        @test Bramble._ilu_matrix(P) == Bramble._ilu_matrix(ilu_preconditioner(S))
+        @test P \ b == ilu_preconditioner(S) \ b
+        @test ilu0!(P, offset([2.0, -1, -1, 2, -1, -1, 2])) === P
+        @test Bramble._ilu_matrix(P) == Bramble._ilu_matrix(ilu_preconditioner(sparse([2.0 -1 0; -1 2 -1; 0 -1 2])))
+        # the same pattern stored from slot 1, or by columns: an error naming what changed
+        A1 = SparseMatrixCSR{1}(3, 3, [1, 3, 6, 8], [1, 2, 1, 2, 3, 2, 3], [4.0, -1, -1, 4, -1, -1, 4])
+        e = storage_error(() -> ilu0!(P, A1))
+        @test e isa ArgumentError
+        @test occursin("rows start at slot 2, and this one's start at slot 1", e.msg)
+        e = storage_error(() -> ilu0!(P, S))
+        @test e isa ArgumentError
+        @test occursin("built from a `SparseMatrixCSR`", e.msg) && occursin("from a `SparseMatrixCSC`", e.msg)
+    end
+    # CSC and CSR slots coincide on a diagonal: the error names both sources
+    Pd = Bramble._ilu0_rows(sparse([2.0 0; 0 3]), policy)
+    e = storage_error(() -> ilu0!(Pd, SparseMatrixCSR{1}(2, 2, [2, 3, 4], [1, 1, 2], [9.0, 2, 3])))
+    @test e isa ArgumentError
+    @test occursin("built from a `SparseMatrixCSC`, or from a `SparseMatrixCSR` whose rows start at slot 1", e.msg)
+    # 0×0: a P from rows starting at slot 2 refactors from the plain 0×0 matrix
+    P0 = ilu_preconditioner(SparseMatrixCSR{1}(0, 0, [2], [1], [9.0]); policy = policy)
+    @test ilu0!(P0, SparseMatrixCSR{1}(0, 0, [1], Int[], Float64[])) === P0
+    # a row pointer starting before slot 1 or past the last row: the same error everywhere
+    for r1 in (0, 7)
+        B = SparseMatrixCSR{1}(2, 2, [2, 4, 6], [1, 1, 2, 1, 2], [9.0, 4, -1, -1, 4])
+        B.rowptr[1] = r1
+        @test_throws DimensionMismatch ilu_preconditioner(B; policy = policy)
+    end
+end
+
 end # module

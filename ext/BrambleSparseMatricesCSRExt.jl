@@ -214,44 +214,42 @@ function Bramble._ilu0_rows(
 end
 
 # The natural-order layout: row `i` keeps its slots `rowptr[i]:(rowptr[i + 1] - 1)`, forward
-# level `l` is row `l` and backward level `l` is row `n + 1 - l`. The checks are those of
-# `_ilu0_rows`, without the level computation.
+# level `l` is row `l` and backward level `l` is row `n + 1 - l`. The row checks are
+# `_ilu0_rows`'s own `_ilu_row_diagonals`, without the level computation.
 function _ilu0_rows_natural(A::SparseMatrixCSR{1, Tv}) where {Tv}
     n = _ilu_csr_square(A)
     rowptr, colval = A.rowptr, A.colval
     m = Int(rowptr[n + 1]) - 1
     length(colval) == m || throw(DimensionMismatch(
         "ilu_preconditioner: the row pointers do not match $n rows of $(length(colval)) entries"))
-    rlo, rhi, diagptr = Vector{Int}(undef, n), Vector{Int}(undef, n), zeros(Int, n)
+    diagptr = Bramble._ilu_row_diagonals(n, rowptr, colval)
+    rlo, rhi = Vector{Int}(undef, n), Vector{Int}(undef, n)
     for i in 1:n
         rlo[i], rhi[i] = rowptr[i], rowptr[i + 1] - 1
-        prev = 0
-        for p in rlo[i]:rhi[i]
-            j = Int(colval[p])
-            (j > prev && j <= n) ||
-                Bramble._throw_ilu0_row("unsorted, repeated or out-of-range column indices", i)
-            prev = j
-            j == i && (diagptr[i] = p)
-        end
-        diagptr[i] == 0 && Bramble._throw_ilu0_row("no stored diagonal entry", i)
     end
-    P = ILU0RowPreconditioner(n, rlo, rhi, Vector{Int}(colval), Vector{Tv}(undef, m), diagptr,
+    # with no row, no slot is read: `nsrc` is 0, as under the row engine
+    n == 0 && (m = 0)
+    P = ILU0RowPreconditioner(n, rlo, rhi, Vector{Int}(view(colval, 1:m)), Vector{Tv}(undef, m), diagptr,
         collect(1:m), m, collect(1:(n + 1)), collect(1:n), collect(1:(n + 1)), collect(n:-1:1),
         CpuSerial(), Bramble._ILU_GRAIN)
     return Bramble._ilu0_refactor!(P, A.nzval)
 end
 
 # Whether value `perm[q]` of `A` sits in slot `q`'s row and column, for every slot, and `A`
-# has no other entry: the check `ilu0!` makes against a CSC matrix, by rows.
+# has no other entry: the check `ilu0!` makes against a CSC matrix, by rows. Slots before
+# `rowptr[1]` belong to no row, so `A`'s entries are counted from there.
 function _ilu_csr_same_slots(P::ILU0RowPreconditioner, A::SparseMatrixCSR{1})
-    (size(A) == (P.n, P.n) && Int(A.rowptr[P.n + 1]) - 1 == length(P.perm)) || return false
+    size(A) == (P.n, P.n) || return false
     rowptr, colval = A.rowptr, A.colval
-    @inbounds for i in 1:(P.n), q in P.rlo[i]:P.rhi[i]
-
-        p = P.perm[q]
-        (rowptr[i] <= p < rowptr[i + 1] && colval[p] == P.colval[q]) || return false
+    m = 0
+    @inbounds for i in 1:(P.n)
+        m += P.rhi[i] - P.rlo[i] + 1
+        for q in P.rlo[i]:P.rhi[i]
+            p = P.perm[q]
+            (rowptr[i] <= p < rowptr[i + 1] && colval[p] == P.colval[q]) || return false
+        end
     end
-    return true
+    return m == Int(rowptr[P.n + 1]) - Int(rowptr[1])
 end
 
 # Whether `A` has `P`'s pattern, whatever the slots point at.
@@ -268,10 +266,35 @@ function _ilu_csr_same_pattern(P::ILU0RowPreconditioner, A::SparseMatrixCSR{1})
     return true
 end
 
-# Same pattern, slots pointing elsewhere: `P` came from a CSC matrix.
+# Whether every slot of `P` points one fixed distance `d != 0` past its slot in `A`: `P` came
+# from a `SparseMatrixCSR` with `A`'s pattern whose `rowptr` started `d` slots later.
+function _ilu_csr_shift(P::ILU0RowPreconditioner, A::SparseMatrixCSR{1})
+    rowptr = A.rowptr
+    d = P.perm[P.rlo[1]] - Int(rowptr[1])
+    for i in 1:(P.n), (k, q) in enumerate(P.rlo[i]:P.rhi[i])
+        P.perm[q] == rowptr[i] + k - 1 + d || return 0
+    end
+    return d
+end
+
+# A P built from a CSC matrix whose slots run in row order looks like one built from a CSR
+# matrix whose rows start at slot 1, so that start names both.
+@noinline function _throw_ilu_csr_shift(P::ILU0RowPreconditioner, A::SparseMatrixCSR{1}, d::Int)
+    start = Int(A.rowptr[1]) + d
+    built = start == 1 ? "`SparseMatrixCSC`, or from a `SparseMatrixCSR` whose rows start at slot 1," :
+            "`SparseMatrixCSR` whose rows start at slot $start,"
+    throw(ArgumentError(
+        "ilu0!: P was built from a $built and this one's start at slot $(Int(A.rowptr[1])); " *
+        "build a new preconditioner from it"))
+end
+
+# Same pattern, slots pointing elsewhere: `P` came from a CSC matrix, or from a CSR matrix
+# whose rows start at another slot.
 @noinline function _throw_ilu_csr_pattern(P::ILU0RowPreconditioner, A::SparseMatrixCSR{1})
-    _ilu_csr_same_pattern(P, A) && Bramble._throw_ilu0_storage("SparseMatrixCSC", "SparseMatrixCSR")
-    return Bramble._throw_ilu0_pattern()
+    _ilu_csr_same_pattern(P, A) || Bramble._throw_ilu0_pattern()
+    d = _ilu_csr_shift(P, A)
+    d == 0 || _throw_ilu_csr_shift(P, A, d)
+    return Bramble._throw_ilu0_storage("SparseMatrixCSC", "SparseMatrixCSR")
 end
 
 function Bramble.ilu0!(P::ILU0RowPreconditioner{Tv}, A::SparseMatrixCSR{1, Tv}) where {Tv}
@@ -376,7 +399,7 @@ end
 @noinline function _throw_missing_csr_diagonal(i::Int)
     throw(
         ArgumentError(
-        "Dirichlet row/column $i has no stored diagonal entry in this `SparseMatrixCSR`. " *
+        "Dirichlet row/column $i stores no diagonal entry in this `SparseMatrixCSR`. " *
         "Unlike `SparseMatrixCSC`, whose `A[i, i] = one(T)` grows the pattern on demand, " *
         "`SparseMatrixCSR`'s sparsity pattern cannot grow after `allocate_system_matrix`, " *
         "so the form's own stencil must already carry the diagonal at every constrained " *
