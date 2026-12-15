@@ -56,10 +56,6 @@ struct ILU0RowPreconditioner{Tv, P <: CpuPolicy}
     grain::Int
 end
 
-Base.size(P::ILU0RowPreconditioner) = (P.n, P.n)
-Base.size(P::ILU0RowPreconditioner, d::Integer) = d <= 2 ? P.n : 1
-Base.eltype(::ILU0RowPreconditioner{Tv}) where {Tv} = Tv
-
 @noinline function _throw_ilu0_row(msg::String, i::Integer)
     throw(ArgumentError("ilu_preconditioner: $msg in row $i"))
 end
@@ -305,17 +301,23 @@ function _ilu0_refactor!(P::ILU0RowPreconditioner, a::AbstractVector)
     return P
 end
 
+# Whether `f(i, q)` holds for every slot `q` of every row `i`, in row order.
+@inline function _ilu_all_slots(f::F, P::ILU0RowPreconditioner) where {F}
+    @inbounds for i in 1:(P.n), q in P.rlo[i]:P.rhi[i]
+        f(i, q) || return false
+    end
+    return true
+end
+
 # Whether `A` has the pattern `P` was built from: every slot's source entry sits in the
 # slot's row and column, and `A` has no other entry.
 function _ilu_same_pattern(P::ILU0RowPreconditioner, A::SparseMatrixCSC)
     (size(A) == (P.n, P.n) && SparseArrays.nnz(A) == length(P.perm)) || return false
     colptr, rowval = SparseArrays.getcolptr(A), rowvals(A)
-    @inbounds for i in 1:(P.n), q in P.rlo[i]:P.rhi[i]
-
+    return _ilu_all_slots(P) do i, q
         p, j = P.perm[q], P.colval[q]
-        (colptr[j] <= p < colptr[j + 1] && rowval[p] == i) || return false
+        return colptr[j] <= p < colptr[j + 1] && rowval[p] == i
     end
-    return true
 end
 
 # `ilu0!` from a storage other than the one `P` was built from: the pattern may match while
@@ -345,21 +347,12 @@ function ilu0!(P::ILU0RowPreconditioner{Tv}, A::SparseMatrixCSC{Tv}) where {Tv}
 end
 
 function ldiv!(y::AbstractVector, P::ILU0RowPreconditioner, x::AbstractVector)
-    (length(x) == P.n && length(y) == P.n) ||
-        _throw_dimmismatch(P, x, y, "cannot divide a vector of length", "into one of length")
-    Base.require_one_based_indexing(y, x)
-    y === x || copyto!(y, x)
+    _ldiv_start!(y, P, x)
     _ilu_sweep!(P.policy, _ilu_forward_band!, P.lptr, P.lrows, P.grain, y, P.nzval, P.rlo,
         P.colval, P.diagptr)
     _ilu_sweep!(P.policy, _ilu_backward_band!, P.uptr, P.urows, P.grain, y, P.nzval, P.rhi,
         P.colval, P.diagptr)
     return y
-end
-
-ldiv!(P::ILU0RowPreconditioner, x::AbstractVector) = ldiv!(x, P, x)
-
-function Base.:\(P::ILU0RowPreconditioner{Tv}, x::AbstractVector) where {Tv}
-    return ldiv!(similar(x, promote_type(Tv, eltype(x))), P, x)
 end
 
 # How many levels, forward and backward, enter a threaded region at the running thread count.
@@ -371,7 +364,11 @@ end
 # The factors as one matrix: the strict lower part of the unit-diagonal `L` plus `U`. Only
 # the rows' slots count: a `SparseMatrixCSR` whose `rowptr` starts past 1 leaves others.
 function _ilu_matrix(P::ILU0RowPreconditioner)
-    q = reduce(vcat, (P.rlo[i]:P.rhi[i] for i in 1:(P.n)); init = Int[])
-    I = reduce(vcat, (fill(i, P.rhi[i] - P.rlo[i] + 1) for i in 1:(P.n)); init = Int[])
+    q, I = Int[], Int[]
+    _ilu_all_slots(P) do i, s
+        push!(q, s)
+        push!(I, i)
+        return true
+    end
     return sparse(I, P.colval[q], P.nzval[q], P.n, P.n)
 end

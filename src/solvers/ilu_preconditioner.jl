@@ -31,10 +31,6 @@ struct ILU0Preconditioner{Tv, Ti <: Integer}
     pos::Vector{Int}
 end
 
-Base.size(P::ILU0Preconditioner) = (P.n, P.n)
-Base.size(P::ILU0Preconditioner, d::Integer) = d <= 2 ? P.n : 1
-Base.eltype(::ILU0Preconditioner{Tv}) where {Tv} = Tv
-
 @noinline function _throw_ilu0(msg::String, j::Integer)
     throw(ArgumentError("ilu_preconditioner: $msg in column $j"))
 end
@@ -113,10 +109,7 @@ function ilu0!(P::ILU0Preconditioner{Tv}, A::SparseMatrixCSC{Tv}) where {Tv}
 end
 
 function ldiv!(y::AbstractVector, P::ILU0Preconditioner, x::AbstractVector)
-    (length(x) == P.n && length(y) == P.n) ||
-        _throw_dimmismatch(P, x, y, "cannot divide a vector of length", "into one of length")
-    Base.require_one_based_indexing(y, x)
-    y === x || copyto!(y, x)
+    _ldiv_start!(y, P, x)
     colptr, rowval, nzval, diagptr = P.colptr, P.rowval, P.nzval, P.diagptr
     @inbounds for j in 1:(P.n)
         yj = y[j]
@@ -132,12 +125,6 @@ function ldiv!(y::AbstractVector, P::ILU0Preconditioner, x::AbstractVector)
         end
     end
     return y
-end
-
-ldiv!(P::ILU0Preconditioner, x::AbstractVector) = ldiv!(x, P, x)
-
-function Base.:\(P::ILU0Preconditioner{Tv}, x::AbstractVector) where {Tv}
-    return ldiv!(similar(x, promote_type(Tv, eltype(x))), P, x)
 end
 
 """
@@ -207,7 +194,8 @@ function ilu_preconditioner(
         a::_AnyBilinearForm; dirichlet = nothing, dirichlet_components = nothing,
         policy::ExecutionPolicy = _default_policy(a)
 )
-    # through the matrix method, so a one-based CSR matrix reaches its row-engine method
+    # Assembled, then passed to the matrix method, so a one-based CSR matrix reaches its
+    # row-engine method.
     return ilu_preconditioner(assemble(a; dirichlet = dirichlet, dirichlet_components = dirichlet_components);
         policy = policy)
 end
@@ -238,9 +226,4 @@ function _ilu0(A::SparseMatrixCSC)
         size(A, 1), colptr, rowval, similar(nonzeros(A)), diagptr, zeros(Int, size(A, 1))
     )
     return _ilu0_factor!(P, nonzeros(A))
-end
-
-# The factors as one matrix: the strict lower part of the unit-diagonal `L` plus `U`.
-function _ilu_matrix(P::ILU0Preconditioner)
-    return SparseMatrixCSC(P.n, P.n, copy(P.colptr), copy(P.rowval), copy(P.nzval))
 end
