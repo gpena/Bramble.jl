@@ -1008,13 +1008,14 @@ const CELLS = (
     # `M₂` on a grid function: the reverse memset was gpena/Bramble.jl#1155.
     cell(:average_z_3d, "operator", :threed, build_average_z_3d),
     cell(:assemble_averaged_3d, "assemble", :threed, build_assemble_averaged_3d),
-    # Reverse was an abort (gpena/Bramble.jl#1126), fixed in v4.2.2; the threaded cells
-    # are the same form under the other policies. A child of its own: with the `assemble`
-    # cells, `CpuThreaded` peaks at 11 GB (3.2 GB alone, measured 2026-11-07).
+    # Reverse was an abort (gpena/Bramble.jl#1126), gone since Enzyme 0.13.221; the
+    # threaded cells are the same form under the other policies. A child of its own: with
+    # the `assemble` cells, `CpuThreaded` peaks at 11 GB (3.2 GB alone, measured
+    # 2026-11-07).
     cell(:assemble_dirichlet_2d, "assemble", :boundary, build_assemble_dirichlet_2d,
         rev = (CpuSerial = :ok, CpuThreaded = :ok, CpuPolyester = :ok),
         fwd = (CpuSerial = :ok, CpuThreaded = :ok, CpuPolyester = :ok), kinds = (:nonuniform,)),
-    # Forward was `EnzymeNoDerivativeError` (gpena/Bramble.jl#1129), fixed in v4.2.2.
+    # Forward was `EnzymeNoDerivativeError` (gpena/Bramble.jl#1129), since fixed.
     cell(:pde_solve, "pde_solve", :solve, build_pde_solve),
     cell(:semidiscretize, "semidiscretize", :solve, build_semidiscretize),
     # The ghost residual (gpena/Bramble.jl#1434), both modes under the three policies.
@@ -1110,9 +1111,9 @@ const CELLS = (
         fwd = (CpuSerial = :ok, CpuThreaded = :skip, CpuPolyester = :skip),
         kinds = (:nonuniform,)),
     # The load of `assemble(a, l)` alone (gpena/Bramble.jl#1127, the load half). The threaded
-    # reverse is #1157 and the forward under Enzyme #1159, both fixed in v4.2.2.
+    # reverse is #1157 and the forward under Enzyme #1159, both fixed.
     cell(:ghost_load, "ghost", :ghost_fast, build_ghost_load, kinds = (:nonuniform,)),
-    # `Δₕ!` on a `GhostVector`, reverse under `CpuPolyester` fixed in v4.2.2 (#1127).
+    # `Δₕ!` on a `GhostVector`, reverse under `CpuPolyester` fixed (#1127).
     cell(:ghost_runtime, "ghost", :ghost_fast, build_ghost_runtime,
         rev = (CpuSerial = :ok, CpuThreaded = :ok, CpuPolyester = :ok),
         fwd = (CpuSerial = :ok, CpuThreaded = :ok, CpuPolyester = :ok),

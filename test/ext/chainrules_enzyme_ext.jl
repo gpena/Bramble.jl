@@ -370,9 +370,9 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
             # same-shaped terms in one sum (once an `IllegalTypeAnalysisException`, fixed by
             # removing the like-term rule, gpena/Bramble.jl#771). They then aborted Enzyme's
             # compiler with no Julia exception (the LLVM assertion `needsCacheWholeAllocation`,
-            # reached through `_dirichlet_probed_eltype` in `assemble`), until
-            # gpena/Bramble.jl#1126's fix: `src/mesh/interface.jl` no longer indexes the tuple
-            # of faces at run time. They abort no more and the gradient matches a central
+            # reached through `_dirichlet_probed_eltype` in `assemble`; gpena/Bramble.jl#1126).
+            # Enzyme 0.13.221 fixed the abort (the revert probes), though `src/mesh/interface.jl`
+            # indexes the tuple of faces at run time again. The gradient matches a central
             # difference. Each loss still runs in a child, so a regression that brings the
             # abort back fails the test and does not end the whole process.
             for name in ("loss_stiff_2d", "loss_field_2d", "loss_two_fields_2d")
