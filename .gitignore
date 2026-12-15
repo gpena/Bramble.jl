@@ -158,3 +158,5 @@ check_*_check_*
 !benchmark/kronecker_lines_ab.jl
 # v4.9.0 threaded ILU(0) crossover (gpena/Bramble.jl#1462)
 !benchmark/ilu_threading.jl
+# v4.4.6 IC(0) and ILU(0) suite rows (gpena/Bramble.jl#1561)
+!benchmark/preconditioners.jl
