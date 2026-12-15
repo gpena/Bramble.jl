@@ -143,13 +143,17 @@ end
                 # BramblePolyesterExt reimplements the `CpuThreaded`
                 # sweeps with `Polyester.@batch`, so it needs the same internals those sweeps
                 # are built from: the colour/band geometry, the scatter primitives and the
-                # masked-index iterator. None is public, and none should be.
+                # masked-index iterator, and the weight rebuild and mask word tuple that
+                # cross `@batch` (`_factor_weights`, `_mask_chunks`, shared with
+                # BrambleEnzymePolyesterExt). None is public, and none should be.
                 :MarkedIndicesUnion,
                 :_band_range,
                 :_mask_bit,
                 :_mask_word,
                 :_mask_nwords,
                 :_mask_length,
+                :_factor_weights,
+                :_mask_chunks,
                 # `_ReplayTarget`, `_replay_point!`: the warmed-refill
                 # replay's target union and per-point step, called from
                 # `_batch_bilinear_band_replay!`/`_batch_bilinear_colour_replay!` above the

@@ -39,10 +39,12 @@ end
 const ENZYME_EXT_IGNORE = (
     # `_graph_copy`, `_accumulate!`, `_add`, `_has_float`, `_zero_bits`, `_slab`, `_slab_block`,
     # `_zero_lane!`, `_spacing_target`, `_copy_spacing`, `_entered!`, `_difference_tangent!`,
-    # `_difference_adjoint!`, `_average_tangent!`, `_difference_tape`
+    # `_difference_adjoint!`, `_average_tangent!`, `_difference_tape`, `_factor_weights`,
+    # `_mask_chunks`
     # (src/utils/graph_copy.jl): the copy walkers both extensions' rules run, copying a
-    # value's graph to give a task its own shadow, the counter of rule entries, and the
-    # lane bodies and difference tape both threaded rules share. Not public.
+    # value's graph to give a task its own shadow, the counter of rule entries, the
+    # lane bodies and difference tape both threaded rules share, and the weight rebuild
+    # and mask word tuple that cross `@batch` (src/space/dot_kernels.jl). Not public.
     :_graph_copy,
     :_accumulate!,
     :_add,
@@ -58,6 +60,8 @@ const ENZYME_EXT_IGNORE = (
     :_difference_adjoint!,
     :_average_tangent!,
     :_difference_tape,
+    :_factor_weights,
+    :_mask_chunks,
     # `_Buffer`, `_Opaque`, `_copy_value`, `_fill_copy!` (BrambleEnzymePolyesterExt): the
     # walkers' wrapper types and leaf copies, which its `@batch` rules extend. Not public.
     :_Buffer,
@@ -180,8 +184,8 @@ const ENZYME_EXT_IGNORE = (
     # `_scatter_linear_point!`, `_write_components!`, `_mask_bit`, `SeparableWeights`,
     # `_BandArg`, `MarkedIndicesUnion`: the assembly and replay
     # targets, sinks and per-point steps, the mask word reader and the separable weights
-    # the `@batch` bodies take in their signatures. `_mask_hand` passes a union mask's word
-    # vectors across `@batch`, as BramblePolyesterExt does; the main list already declares
+    # the `@batch` bodies take in their signatures. `_mask_chunks` passes a union mask's word
+    # vectors across `@batch` for both Polyester extensions; the main list already declares
     # `MarkedIndicesUnion` for that extension. Not public.
     :_ActionTarget,
     :_ReplayTarget,

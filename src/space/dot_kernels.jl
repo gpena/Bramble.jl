@@ -71,6 +71,19 @@ end
     return s
 end
 
+# What crosses `@batch` in place of the weight and the mask, for the `CpuPolyester` hooks
+# (`BramblePolyesterExt`) and their Enzyme rules (`BrambleEnzymePolyesterExt`). A struct that
+# holds a GC reference puts Polyester's argument box on the heap (JuliaSIMD/Polyester.jl#173),
+# so the weight goes as its factor vectors and `dims`, and each band rebuilds it with
+# `_factor_weights`. A mask goes as the tuple of its 64-bit word vectors (`_mask_chunks`),
+# each of which becomes a `PtrArray`; a `BitVector` is the one-vector case, and `nothing`
+# is no mask.
+@inline _factor_weights(factors::NTuple{D, VT}, dims) where {D, VT} = SeparableWeights{
+    D, eltype(VT), VT}(factors, dims)
+@inline _mask_chunks(::Nothing) = nothing
+@inline _mask_chunks(mask::BitVector) = (mask.chunks,)
+@inline _mask_chunks(mask::MarkedIndicesUnion) = mask.chunks
+
 # `CpuThreaded` counterparts of the methods above, reached by dispatch on the weight
 # type, so a `SeparableWeights` is never read through its linear `getindex`.
 #
