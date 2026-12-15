@@ -236,10 +236,15 @@ end
 # UMFPACK factors only `Float64` and `ComplexF64`: `lu` of a `Float32` matrix widens it, and
 # so does its solve. The result is converted back to the promoted type of the factorization
 # and `b`, as the Accelerate extension does, so a `Float32` system returns `Float32`.
+# A CHOLMOD factor goes through `_cholmod_solve`: its `\` throws `InexactError` on a complex
+# load of the other precision (`ComplexF32` on a `Float64` factor).
 function _default_backslash(fact::DefaultFactorization{T}, b::AbstractVector) where {T}
     S = float(promote_type(T, eltype(b)))
-    return convert(Vector{S}, fact.fact \ _mf_data(b))
+    return convert(Vector{S}, _factor_backslash(fact.fact, _mf_data(b)))
 end
+
+_factor_backslash(f, b) = f \ b
+_factor_backslash(f::SparseArrays.CHOLMOD.Factor, b) = _cholmod_solve(f, b)
 
 # `fact \ F` is `pde_solve(fact, F)`: a `Dual` load is split into its parts there
 # (`_solve_by_parts`) and the Enzyme rules of `pde_solve` apply, which a direct call of

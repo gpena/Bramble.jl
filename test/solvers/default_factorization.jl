@@ -556,6 +556,29 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         end
     end
 
+    # CHOLMOD's `\` throws `InexactError` on a complex load of the other precision, so `fact \ b`
+    # on a kept CHOLMOD factor failed where `ldiv!` and `pde_solve(A, F)` did not.
+    # Oracle: the complex dense `\` of the assembled matrix.
+    @testset "\\: complex load of the other precision" begin
+        n = 12
+        A = spdiagm(-1 => -ones(n - 1), 0 => 3.0 .+ (1:n) ./ n, 1 => -ones(n - 1))
+        z = complex.(sin.(1:n), cos.(1:n))
+        b = ComplexF32.(z)
+        for sym in (:spd, :auto)
+            fact = sparse_factorize(A; sym)
+            @test fact.fact isa SparseArrays.CHOLMOD.Factor
+            x = fact \ b
+            @test x isa Vector{ComplexF64}
+            @test x ≈ ComplexF64.(Matrix(A)) \ ComplexF64.(b) rtol = 1.0e-10
+        end
+        A32 = SparseMatrixCSC{Float32, Int}(A)
+        fact32 = sparse_factorize(A32; sym = :spd)
+        @test fact32.fact isa SparseArrays.CHOLMOD.Factor
+        x32 = fact32 \ z
+        @test x32 isa Vector{ComplexF64}
+        @test x32 ≈ ComplexF64.(Matrix(A32)) \ z rtol = 1.0e-5
+    end
+
     # CHOLMOD's in-place `ldiv!` ignores a stride: a `Float64` view with stride 2 was solved
     # from the wrong entries and written between its own (gpena/Bramble.jl#1475). The entries
     # between the view's own hold 7.0 and must keep it. Oracle: the dense `\`.
