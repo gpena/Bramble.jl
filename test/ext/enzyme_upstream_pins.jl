@@ -591,13 +591,20 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
         @testset "revert: $name" for (name, script, threads) in (
             ("unspecialised ghost form, forward (#1159, Enzyme.jl#4142)",
             _GHOST_FORM_UNSPECIALISED, 1),
-            ("_composite_relations kept a call, forward (#1226, Enzyme.jl#4142)",
-            _COMPOSITE_RELATIONS_CALL, 1),
             ("relation rows unreserved, λ reverse (#1180, Enzyme.jl#4143)",
             _RELATION_ROWS_UNRESERVED, 1))
             replaced, ok = _pin(script; threads)
             @test replaced
             @test_broken ok
+        end
+
+        # gpena/Bramble.jl#1226, EnzymeAD/Enzyme.jl#4142: see `_COMPOSITE_RELATIONS_CALL`. The
+        # upstream fix landed in Enzyme 0.13.223; the `@inline` workaround stays while the floor
+        # is 0.13.221.
+        @testset "revert: _composite_relations kept a call, forward (#1226, Enzyme.jl#4142)" begin
+            replaced, ok = _pin(_COMPOSITE_RELATIONS_CALL; threads = 1)
+            @test replaced
+            @test ok broken = pkgversion(Enzyme) < v"0.13.223"
         end
 
         # gpena/Bramble.jl#1168: see `_MF_INLINE`. Fixed in Bramble, so a plain `@test`.
@@ -618,11 +625,12 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
         end
 
         # gpena/Bramble.jl#1537: see `_BLOCK_GENERATOR_PRODUCT`. The control sums over one
-        # index, the workaround.
+        # index, the workaround. The upstream fix landed in Enzyme 0.13.223; the workaround
+        # stays while the floor is 0.13.221.
         @testset "two-index generator form (#1537)" begin
             replaced, ok = _pin(_BLOCK_GENERATOR_PRODUCT; check_bounds = "auto")
             @test replaced
-            @test_broken ok
+            @test ok broken = pkgversion(Enzyme) < v"0.13.223"
             replaced, ok = _pin(_BLOCK_GENERATOR_ONE_INDEX; check_bounds = "auto")
             @test replaced
             @test ok
@@ -684,10 +692,11 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
         # EnzymeAD/Enzyme.jl#4142. Slots 3 and 4 put their datum past byte 512 of the returned
         # tuple and get a tangent equal to it (4.5 and 4.3). Slots 1 and 2 are right today.
         # Bramble's `_composite_relations` is `@inline`, so the tuple is not passed through
-        # a call (gpena/Bramble.jl#1226).
+        # a call (gpena/Bramble.jl#1226). The upstream fix landed in Enzyme 0.13.223; the
+        # `@inline` workaround stays while the floor is 0.13.221.
         @testset "bare: tuple offset (Enzyme.jl#4142)" begin
             @test _rel_slot(1) ≈ 4.0 && _rel_slot(2) ≈ 4.0
-            @test_broken _rel_slot(3) ≈ 4.0 && _rel_slot(4) ≈ 4.0
+            @test _rel_slot(3) ≈ 4.0 && _rel_slot(4) ≈ 4.0 broken = pkgversion(Enzyme) < v"0.13.223"
         end
 
         # EnzymeAD/Enzyme.jl#4143 (#3908 is a reallocation bug of the same kind). Bramble's
@@ -701,9 +710,11 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
         # generator of `Iterators.product` drops the derivative when the accumulator's type
         # changes each step. The one-index sum beside it is exact. Bramble's block forms with
         # two-index generators lose their gradient through it (see `_BLOCK_GENERATOR_PRODUCT`).
+        # The upstream fix landed in Enzyme 0.13.223; the workaround stays while the floor is
+        # 0.13.221.
         @testset "bare: two-index sum (#1537)" begin
             @test _gen1_1537_ok()
-            @test_broken _gen1537_ok()
+            @test _gen1537_ok() broken = pkgversion(Enzyme) < v"0.13.223"
         end
 
         # The Bramble-free reproducer of #1544 (EnzymeAD/Enzyme.jl#3953): seven terms are the
