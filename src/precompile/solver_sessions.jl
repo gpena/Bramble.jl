@@ -7,10 +7,10 @@
 # (src/solvers/default_factorization.jl): `_default_factorize`, `_default_solve`,
 # `_default_refactor!`, the two `ldiv!` methods (one into a plain `Vector`, one into a
 # `VectorElement`, which needs its own disambiguating method) and the `sparse_factorize` and
-# `refactor!` entry points. `pde_solve(A, F; solver = :default)` does not reach them: it calls
-# `_sparse_backslash` (src/solvers/pde_solve.jl), which `_pc_solver_session` warms. The
-# session covers `:spd` (CHOLMOD) and `:unsymmetric` (UMFPACK) factorizations in 1D and 2D,
-# since the `VectorElement` type the second `ldiv!` dispatches on depends on the mesh
+# `refactor!` entry points. `pde_solve(A, F; solver = :default)` does not reach them: it
+# calls `_sparse_backslash` (src/solvers/pde_solve.jl), which `_pc_solver_session` warms.
+# The session covers `:spd` (CHOLMOD) and `:unsymmetric` (UMFPACK) factorizations in 1D and
+# 2D, since the `VectorElement` type the second `ldiv!` dispatches on depends on the mesh
 # dimension.
 #
 # One tiny 1D mesh: `pde_solve` and `_sparse_qr_solve` only dispatch on

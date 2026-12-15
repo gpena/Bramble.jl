@@ -44,8 +44,8 @@ const MESHES = (:uniform, :nonuniform)
 const ENZYME_TOML = "[deps]\nEnzyme = \"7da242da-08ed-463a-9acd-ee780be4f1d9\"\n"
 const CHILD = get(ENV, "BRAMBLE_AD_COVERAGE_CHILD", "")
 
-# The version of the Enzyme this environment resolves, read from its Project.toml so that the
-# parent need not load Enzyme. `v"0"` without Enzyme.
+# The version of the Enzyme this environment resolves, read from its Project.toml so that
+# the parent need not load Enzyme. `v"0"` without Enzyme.
 function _enzyme_version()
     id = Base.identify_package("Enzyme")
     path = id === nothing ? nothing : Base.locate_package(id)
@@ -1121,8 +1121,8 @@ const CELLS = (
     # 2.92 GB, forward (1.2e-16) in 190 s and 2.06 GB (ad_reductions/1229_composite_ghost.md).
     # A child of its own: after the other cells of `ghost_fast` in one process the compile
     # passed the 10 GB cap (11 GB), and the threaded policies were not run.
-    # Forward under `CpuSerial` segfaults in `_check_ghost_host` while the form is built on Enzyme
-    # past 0.13.221 (`GHOST_FORWARD`); reverse passes on both.
+    # Forward under `CpuSerial` segfaults in `_check_ghost_host` while the form is built on
+    # Enzyme past 0.13.221 (`GHOST_FORWARD`); reverse passes on both.
     cell(:ghost_composite, "ghost", :ghost_composite, build_ghost_composite,
         rev = (CpuSerial = :ok, CpuThreaded = :skip, CpuPolyester = :skip),
         fwd = (CpuSerial = GHOST_FORWARD, CpuThreaded = :skip, CpuPolyester = :skip),

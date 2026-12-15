@@ -26,10 +26,11 @@ module ExtEnzymeUpstreamPinsTests
 # wrong reason), and `PIN_OK true` when the derivative matches ForwardDiff. A crash prints
 # neither.
 #
-# On Julia 1.14 Enzyme does not work (gpena/Bramble.jl#1376), so test/runtests.jl skips every
-# other Enzyme file and this one runs only its "Enzyme on Julia 1.14 (#1376)" testset, at the
-# bottom: the other pins are Julia 1.13 pins. An Enzyme release that works on 1.14 turns that
-# testset red, the cue to lift the gate in `__bramble_run_enzyme_files`.
+# On Julia 1.14 Enzyme does not work (gpena/Bramble.jl#1376), so test/runtests.jl skips
+# every other Enzyme file and this one runs only its "Enzyme on Julia 1.14 (#1376)"
+# testset, at the bottom: the other pins are Julia 1.13 pins. An Enzyme release that works
+# on 1.14 turns that testset red, the cue to lift the gate in
+# `__bramble_run_enzyme_files`.
 #
 # Enzyme is not in test/Project.toml: load it first, through a temporary environment
 # (test/ext/enzyme_policy_cases.jl says how). Without it the file runs nothing, and with it
@@ -598,9 +599,9 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
             @test_broken ok
         end
 
-        # gpena/Bramble.jl#1226, EnzymeAD/Enzyme.jl#4142: see `_COMPOSITE_RELATIONS_CALL`. The
-        # upstream fix landed in Enzyme 0.13.223; the `@inline` workaround stays while the floor
-        # is 0.13.221.
+        # gpena/Bramble.jl#1226, EnzymeAD/Enzyme.jl#4142: see `_COMPOSITE_RELATIONS_CALL`.
+        # The upstream fix landed in Enzyme 0.13.223; the `@inline` workaround stays while
+        # the floor is 0.13.221.
         @testset "revert: composite relations call (#1226)" begin
             replaced, ok = _pin(_COMPOSITE_RELATIONS_CALL; threads = 1)
             @test replaced
@@ -710,8 +711,8 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
         # generator of `Iterators.product` drops the derivative when the accumulator's type
         # changes each step. The one-index sum beside it is exact. Bramble's block forms with
         # two-index generators lose their gradient through it (see `_BLOCK_GENERATOR_PRODUCT`).
-        # The upstream fix landed in Enzyme 0.13.223; the workaround stays while the floor is
-        # 0.13.221.
+        # The upstream fix landed in Enzyme 0.13.223; the workaround stays while the floor
+        # is 0.13.221.
         @testset "bare: two-index sum (#1537)" begin
             @test _gen1_1537_ok()
             @test _gen1537_ok() broken = pkgversion(Enzyme) < v"0.13.223"
@@ -729,13 +730,14 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
         end
     end
 
-    # The only testset that runs on Julia 1.14, where test/runtests.jl skips the other Enzyme
-    # files. It reuses `_MF_INLINE`, the threaded matrix-free reverse gradient, at 2 threads.
-    # On 1.14.0-beta2 with Enzyme 0.13.221 every gradient died with SIGILL, a Bramble-free
-    # closure over a global struct included. 0.13.223 runs that closure and a single-threaded
-    # `assemble` gradient, so this is the first case still failing there (an LLVM error, with
-    # no signal). The child must fail on 1.14, by signal or by error. A release that runs it
-    # passes `ok` (Unexpected Pass) and fails the `!success` check, so the pin goes red.
+    # The only testset that runs on Julia 1.14, where test/runtests.jl skips the other
+    # Enzyme files. It reuses `_MF_INLINE`, the threaded matrix-free reverse gradient, at 2
+    # threads. On 1.14.0-beta2 with Enzyme 0.13.221 every gradient died with SIGILL, a
+    # Bramble-free closure over a global struct included. 0.13.223 runs that closure and a
+    # single-threaded `assemble` gradient, so this is the first case still failing there (an
+    # LLVM error, with no signal). The child must fail on 1.14, by signal or by error. A
+    # release that runs it passes `ok` (Unexpected Pass) and fails the `!success` check, so
+    # the pin goes red.
     if RUN_ENZYME
         @testset "Enzyme on Julia 1.14 (#1376)" begin
             proc, text = _pin_run(_MF_INLINE; threads = 2)

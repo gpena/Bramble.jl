@@ -42,7 +42,8 @@ function _rank_one_apply(K, K̇, u)
 end
 
 # `Ḟ − K̇ u` for one lane; a lane with neither a shadow of `K` nor of `F` has a zero tangent.
-# `_shadow` reads a load that is its own shadow (a constant under runtime activity) as `nothing`.
+# `_shadow` reads a load that is its own shadow (a constant under runtime activity) as
+# `nothing`.
 _rank_one_rhs(_, ::Nothing, ::Nothing, u) = zero(u)
 _rank_one_rhs(K, K̇, ::Nothing, u) = -_rank_one_apply(K, K̇, u)
 _rank_one_rhs(_, ::Nothing, Ḟ, u) = Ḟ

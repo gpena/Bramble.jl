@@ -269,8 +269,8 @@ function _ilu_csr_same_pattern(P::ILU0RowPreconditioner, A::SparseMatrixCSR{1})
     return true
 end
 
-# Whether every slot of `P` points one fixed distance `d != 0` past its slot in `A`: `P` came
-# from a `SparseMatrixCSR` with `A`'s pattern whose `rowptr` started `d` slots later.
+# Whether every slot of `P` points one fixed distance `d != 0` past its slot in `A`: `P`
+# came from a `SparseMatrixCSR` with `A`'s pattern whose `rowptr` started `d` slots later.
 function _ilu_csr_shift(P::ILU0RowPreconditioner, A::SparseMatrixCSR{1})
     rowptr = A.rowptr
     d = P.perm[P.rlo[1]] - Int(rowptr[1])

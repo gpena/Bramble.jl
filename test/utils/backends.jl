@@ -912,7 +912,8 @@ end
         @test_throws "host-backed destination on a device-backed space" Bramble._strain_pair_into!(
             Bramble.HostLocality(), GpuKernel(), element(W1), element(W1),
             (element(W1, 1.0), element(W1, 2.0)), Ω1, (6,), Val(1), Val(2))
-        # Every ε variant's diagonal, which runs before any pair, refuses under the strain name.
+        # Every ε variant's diagonal, which runs before any pair, refuses under the strain
+        # name.
         strain_msg = "the strain tensor (εₕ!, εcₕ!, ε₊ₕ!, ε̽ₕ!)" *
                      " was given a host-backed destination on a device-backed space"
         @test_throws strain_msg Bramble._strain_diag_on!(

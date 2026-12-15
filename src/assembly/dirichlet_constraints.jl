@@ -525,9 +525,9 @@ Only the marked entries are modified, with complexity proportional to the bounda
     return v
 end
 
-# A label in `labels` with no condition in `bcs` is refused, naming both sides: skipped here,
-# it would leave identity rows from the matrix call for the same labels, and the solve would
-# impose whatever load value sat in them (#688).
+# A label in `labels` with no condition in `bcs` is refused, naming both sides: skipped
+# here, it would leave identity rows from the matrix call for the same labels, and the solve
+# would impose whatever load value sat in them (#688).
 @inline _has_condition(::Tuple{}, lbl::Symbol) = false
 @inline _has_condition(markers::Tuple, lbl::Symbol) = label(first(markers)) === lbl ||
                                                       _has_condition(Base.tail(markers), lbl)

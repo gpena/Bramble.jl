@@ -69,10 +69,10 @@ grid-function coefficient, a polygon space and a composite of ghost spaces. A co
 space whose leaves share one mesh gives a block operator, one Kronecker operator per block.
 What does not: a coefficient varying along several axes, other region restrictions (Dirichlet
 rows included), an interpolation, a 1D mesh, trial and test spaces on different meshes, and
-the star and cross-weighted differences. A grid-function coefficient is read once, when the operator is
-built, and warns so; use a `Ref` for a coefficient that changes, or `matrix_free_operator`,
-which reads it live. Under `CpuThreaded` the product runs threaded, and an operator whose
-mesh was mutated in place afterwards throws instead of applying.
+the star and cross-weighted differences. A grid-function coefficient is read once, when the
+operator is built, and warns so; use a `Ref` for a coefficient that changes, or
+`matrix_free_operator`, which reads it live. Under `CpuThreaded` the product runs threaded,
+and an operator whose mesh was mutated in place afterwards throws instead of applying.
 
 `fdm_solve` requires `using Kronecker` (the `BrambleKroneckerExt` extension). It solves a
 Laplacian-like system, one whose terms each differ from one mass per axis on at most one
@@ -102,9 +102,10 @@ fdm_solve!
 matrix, separable or not. It refuses a `GpuPolicy`, since a device matrix-free `mul!` is not
 available, and a polygon form that reads a conflict node of its trial space in a tested row,
 both of which `assemble` takes. A composite of ghost spaces is refused. `mul!(y, op, x)`
-walks the form's stencil and agrees with `assemble(a) * x`, Dirichlet rows included, on vectors and `VectorElement`s. Its execution policy comes from
-the trial space, as for assembly. Preconditioners and multigrid built on it
-are in [Solvers and preconditioners](solvers.md).
+walks the form's stencil and agrees with `assemble(a) * x`, Dirichlet rows included, on
+vectors and `VectorElement`s. Its execution policy comes from the trial space, as for
+assembly. Preconditioners and multigrid built on it are in
+[Solvers and preconditioners](solvers.md).
 
 ```@docs
 matrix_free_operator

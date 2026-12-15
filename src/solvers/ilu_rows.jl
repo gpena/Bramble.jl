@@ -90,10 +90,10 @@ function _ilu_levels(lev::Vector{Int})
     return ptr, rows
 end
 
-# The slot of each row's diagonal entry in the layout `_ilu0_rows` takes, which row `i` reads
-# from `rowptr[i]`. Throws unless every row's columns ascend strictly within `1:n` and include
-# the diagonal, and row 1 starts within `colval`. The CSR extension's natural-order builder
-# shares it.
+# The slot of each row's diagonal entry in the layout `_ilu0_rows` takes, which row `i`
+# reads from `rowptr[i]`. Throws unless every row's columns ascend strictly within `1:n` and
+# include the diagonal, and row 1 starts within `colval`. The CSR extension's natural-order
+# builder shares it.
 function _ilu_row_diagonals(n::Integer, rowptr::AbstractVector{<:Integer}, colval::AbstractVector{<:Integer})
     1 <= rowptr[1] <= rowptr[n + 1] || throw(DimensionMismatch(
         "ilu_preconditioner: the row pointers do not match $n rows of $(length(colval)) entries"))

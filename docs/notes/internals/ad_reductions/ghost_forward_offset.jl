@@ -1,14 +1,15 @@
-# Reduction of the Weekly C2 crash: Enzyme past 0.13.221, forward mode with runtime activity,
-# through the load of a ghost space. The child dies with signal 11 on 0.13.223 and gives the
-# exact gradient on 0.13.221 and, with `MAXTO=4096`, on 0.13.223. The `.md` beside this file
-# gives the versions and what was tried.
+# Reduction of the Weekly C2 crash: Enzyme past 0.13.221, forward mode with runtime
+# activity, through the load of a ghost space. The child dies with signal 11 on 0.13.223 and
+# gives the exact gradient on 0.13.221 and, with `MAXTO=4096`, on 0.13.223. The `.md` beside
+# this file gives the versions and what was tried.
 #
 # Run from the repository root, with Enzyme in an environment on the load path:
 #
 #     julia --threads=1 --optimize=1 --check-bounds=auto \
 #         docs/notes/internals/ad_reductions/ghost_forward_offset.jl serial forward
 #
-# The first argument is `serial` or `threaded` (the policy), the second `forward` or `reverse`.
+# The first argument is `serial` or `threaded` (the policy), the second `forward` or
+# `reverse`.
 # It prints `RELERR` and the relative error against ForwardDiff when the derivative runs,
 # `THROWS` when Enzyme raises, and ends with signal 11 when the crash reproduces. `MAXTO` in
 # the environment sets `Enzyme.API.maxtypeoffset!`.

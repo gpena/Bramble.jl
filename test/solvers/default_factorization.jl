@@ -556,9 +556,9 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
         end
     end
 
-    # CHOLMOD's `\` throws `InexactError` on a complex load of the other precision, so `fact \ b`
-    # on a kept CHOLMOD factor failed where `ldiv!` and `pde_solve(A, F)` did not.
-    # Oracle: the complex dense `\` of the assembled matrix.
+    # CHOLMOD's `\` throws `InexactError` on a complex load of the other precision, so
+    # `fact \ b` on a kept CHOLMOD factor failed where `ldiv!` and `pde_solve(A, F)` did
+    # not. Oracle: the complex dense `\` of the assembled matrix.
     @testset "\\: complex load of the other precision" begin
         n = 12
         A = spdiagm(-1 => -ones(n - 1), 0 => 3.0 .+ (1:n) ./ n, 1 => -ones(n - 1))

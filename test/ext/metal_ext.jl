@@ -876,7 +876,8 @@ else
         host_dest2 = Bramble.VectorElement(zeros(Float32, 20), W2)
         @test_throws "host-backed destination on a device-backed space" Bramble.divₕ!(host_dest2, v2)
         @test_throws "host-backed destination on a device-backed space" Bramble.curlₕ!(host_dest2, v2)
-        # εₕ! and its variants refuse under the strain tensor's name, not a difference operator's.
+        # εₕ! and its variants refuse under the strain tensor's name, not a difference
+        # operator's.
         host_eps = ntuple(_ -> ntuple(_ -> Bramble.VectorElement(zeros(Float32, 20), W2), 2), 2)
         strain_msg = "the strain tensor (εₕ!, εcₕ!, ε₊ₕ!, ε̽ₕ!)" *
                      " was given a host-backed destination on a device-backed space"

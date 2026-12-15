@@ -341,8 +341,8 @@ end
 function __bramble_run_enzyme_files()
     script = @__FILE__
     for file in __bramble_shard_enzyme_files()
-        # Enzyme does not support Julia 1.14 (gpena/Bramble.jl#1376): every child died, so the
-        # files skip and start no process. The pin file runs, its "Enzyme on Julia 1.14
+        # Enzyme does not support Julia 1.14 (gpena/Bramble.jl#1376): every child died, so
+        # the files skip and start no process. The pin file runs, its "Enzyme on Julia 1.14
         # (#1376)" testset turns red once an Enzyme release works there, the cue to remove
         # this gate.
         if VERSION >= v"1.14-" && file != "ext/enzyme_upstream_pins.jl"

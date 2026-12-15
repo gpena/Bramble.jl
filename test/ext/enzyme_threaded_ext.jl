@@ -374,8 +374,8 @@ _ghost_load_closure() = """
         proc = run(pipeline(ignorestatus(cmd); stdout = out, stderr = out))
         text = String(take!(out))
         # Enzyme past 0.13.221 segfaults in `_padded` on the forward ghost load
-        # (docs/notes/internals/ad_reductions/ghost_forward_offset.md): the child dies before
-        # its first row, so both tests are broken there and pass up to 0.13.221.
+        # (docs/notes/internals/ad_reductions/ghost_forward_offset.md): the child dies
+        # before its first row, so both tests are broken there and pass up to 0.13.221.
         crashes = pkgversion(Enzyme) > v"0.13.221"
         # A crash leaves `exitcode` at 0 and sets `termsignal`: `success` reads both.
         success(proc) || crashes ||

@@ -72,12 +72,12 @@ end
 end
 
 # What crosses `@batch` in place of the weight and the mask, for the `CpuPolyester` hooks
-# (`BramblePolyesterExt`) and their Enzyme rules (`BrambleEnzymePolyesterExt`). A struct that
-# holds a GC reference puts Polyester's argument box on the heap (JuliaSIMD/Polyester.jl#173),
-# so the weight goes as its factor vectors and `dims`, and each band rebuilds it with
-# `_factor_weights`. A mask goes as the tuple of its 64-bit word vectors (`_mask_chunks`),
-# each of which becomes a `PtrArray`; a `BitVector` is the one-vector case, and `nothing`
-# is no mask.
+# (`BramblePolyesterExt`) and their Enzyme rules (`BrambleEnzymePolyesterExt`). A struct
+# that holds a GC reference puts Polyester's argument box on the heap
+# (JuliaSIMD/Polyester.jl#173), so the weight goes as its factor vectors and `dims`, and
+# each band rebuilds it with `_factor_weights`. A mask goes as the tuple of its 64-bit word
+# vectors (`_mask_chunks`), each of which becomes a `PtrArray`; a `BitVector` is the
+# one-vector case, and `nothing` is no mask.
 @inline _factor_weights(factors::NTuple{D, VT}, dims) where {D, VT} = SeparableWeights{
     D, eltype(VT), VT}(factors, dims)
 @inline _mask_chunks(::Nothing) = nothing
@@ -204,7 +204,8 @@ end
 # in `BramblePolyesterExt` keeps a copy of it, so a change here must be made there too
 # (gpena/Bramble.jl#473). The serial `_dot_masked` writes the term out inline on purpose:
 # through `_masked_term` the bounds checks stay in (it is not `@propagate_inbounds`), and
-# the complex `muladd` then differs in the last bit. Do not route the serial loop through it.
+# the complex `muladd` then differs in the last bit. Do not route the serial loop through
+# it.
 @inline function _masked_term(s, u, w, v, i, ::Type{T}, cart::CartesianIndices) where {T}
     return muladd(conj(T(u[i])) * T(v[i]), T(w[cart[i]]), s)
 end

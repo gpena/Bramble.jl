@@ -4,8 +4,9 @@ Reduction of Weekly C2 (2026-12-15). The reproducer is `ghost_forward_offset.jl`
 this note. It needs Bramble and Enzyme and nothing else from the repository.
 
 Reproduces: signal 11 on Julia 1.13.4, Enzyme 0.13.223, macOS arm64, 1 thread,
-`--optimize=1`, `--check-bounds=auto`, `CpuSerial`, forward mode with runtime activity. The same file gives a relative error of 3.5e-16 against ForwardDiff on
-Enzyme 0.13.221 and, on 0.13.223, with `MAXTO=4096`. Reverse mode passes on both.
+`--optimize=1`, `--check-bounds=auto`, `CpuSerial`, forward mode with runtime activity. The
+same file gives a relative error of 3.5e-16 against ForwardDiff on Enzyme 0.13.221 and, on
+0.13.223, with `MAXTO=4096`. Reverse mode passes on both.
 
 ## What crashes
 

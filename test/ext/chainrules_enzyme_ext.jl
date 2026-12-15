@@ -370,11 +370,12 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
             # same-shaped terms in one sum (once an `IllegalTypeAnalysisException`, fixed by
             # removing the like-term rule, gpena/Bramble.jl#771). They then aborted Enzyme's
             # compiler with no Julia exception (the LLVM assertion `needsCacheWholeAllocation`,
-            # reached through `_dirichlet_probed_eltype` in `assemble`; gpena/Bramble.jl#1126).
-            # Enzyme 0.13.221 fixed the abort (the revert probes), though `src/mesh/interface.jl`
-            # indexes the tuple of faces at run time again. The gradient matches a central
-            # difference. Each loss still runs in a child, so a regression that brings the
-            # abort back fails the test and does not end the whole process.
+            # reached through `_dirichlet_probed_eltype` in `assemble`;
+            # gpena/Bramble.jl#1126). Enzyme 0.13.221 fixed the abort (the revert probes),
+            # though `src/mesh/interface.jl` indexes the tuple of faces at run time again.
+            # The gradient matches a central difference. Each loss still runs in a child, so
+            # a regression that brings the abort back fails the test and does not end the
+            # whole process.
             for name in ("loss_stiff_2d", "loss_field_2d", "loss_two_fields_2d")
                 code, d_ad, d_cd, _ = _child_gradient(name)
                 @test code == 0 && isapprox(d_ad, d_cd; rtol = 1e-3)
@@ -1316,8 +1317,8 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
                     Enzyme.BatchDuplicated(F, (ṗ1[iF], ṗ2[iF]))))
                 @test collect(values(bat)) ≈ [J * ṗ1, J[:, iF] * ṗ2[iF]] rtol=1e-8
 
-                # So is `F` as its own shadow: no tangent alone, and in a batch the lane equal
-                # to `F` is zero while the other lane is `K⁻¹Ḟ`.
+                # So is `F` as its own shadow: no tangent alone, and in a batch the lane
+                # equal to `F` is zero while the other lane is `K⁻¹Ḟ`.
                 u̇ = only(Enzyme.autodiff(fwd, Enzyme.Const(solve), Enzyme.Duplicated,
                     Enzyme.Const(K), Enzyme.Duplicated(F, F)))
                 @test maximum(abs, u̇) <= 1e-12

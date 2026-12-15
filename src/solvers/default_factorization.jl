@@ -69,9 +69,9 @@ function ldiv!(uₕ::VectorElement, fact::DefaultFactorization, b::AbstractVecto
 end
 
 # `LinearAlgebra` defines `\(::Factorization{T}, ::Vector{Complex{T}})` for real
-# factorizations against a complex right-hand side, and `DefaultFactorization <: Factorization`,
-# so that method and the `\` of this file are equally specific for a complex vector, so the
-# call would be ambiguous without this one.
+# factorizations against a complex right-hand side, and
+# `DefaultFactorization <: Factorization`, so that method and the `\` of this file are
+# equally specific for a complex vector, so the call would be ambiguous without this one.
 function Base.:\(fact::DefaultFactorization{S}, b::Vector{Complex{S}}) where {S <: Union{Float32, Float64}}
     return complex.(fact \ real(b), fact \ imag(b))
 end

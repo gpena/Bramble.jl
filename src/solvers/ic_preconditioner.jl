@@ -269,7 +269,8 @@ function Base.:\(P::_IncompleteFactors, x::AbstractVector)
 end
 
 # The column-stored factors as a `SparseMatrixCSC`: for `IC0Preconditioner` `L`, for
-# `ILU0Preconditioner` the strict lower part of the unit-diagonal `L` plus `U`. Tests use it.
+# `ILU0Preconditioner` the strict lower part of the unit-diagonal `L` plus `U`. Tests use
+# it.
 function _ic_matrix(P::Union{ILU0Preconditioner, IC0Preconditioner})
     return SparseMatrixCSC(P.n, P.n, copy(P.colptr), copy(P.rowval), copy(P.nzval))
 end

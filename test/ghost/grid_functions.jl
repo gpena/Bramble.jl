@@ -394,9 +394,9 @@ end
             end
         end
 
-        # A ComplexF64 `snorm₁ₕ` is `norm₊(∇ₕ(u))` bit for bit, and the ghost one is the plain
-        # one. Both add their terms with `_dot_fma`. Only 2D and 3D: on the 1D mesh the two
-        # sums are grouped differently, so they differ in the last bit.
+        # A ComplexF64 `snorm₁ₕ` is `norm₊(∇ₕ(u))` bit for bit, and the ghost one is the
+        # plain one. Both add their terms with `_dot_fma`. Only 2D and 3D: on the 1D mesh
+        # the two sums are grouped differently, so they differ in the last bit.
         for (dims, rngseed) in (((12, 11), 3), ((7, 6, 5), 4)), pol in (Bramble.CpuSerial(), CpuThreaded())
 
             length(dims) == 3 && !WITH_3D_TESTS && continue

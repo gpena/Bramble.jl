@@ -37,8 +37,9 @@ end
 # `explicit_imports.jl` as well: that file runs without Enzyme, and this one runs on
 # the Enzyme extensions alone.
 const ENZYME_EXT_IGNORE = (
-    # `_graph_copy`, `_accumulate!`, `_add`, `_has_float`, `_zero_bits`, `_slab`, `_slab_block`,
-    # `_zero_lane!`, `_spacing_target`, `_copy_spacing`, `_entered!`, `_difference_tangent!`,
+    # `_graph_copy`, `_accumulate!`, `_add`, `_has_float`, `_zero_bits`, `_slab`,
+    # `_slab_block`, `_zero_lane!`, `_spacing_target`, `_copy_spacing`, `_entered!`,
+    # `_difference_tangent!`,
     # `_difference_adjoint!`, `_average_tangent!`, `_difference_tape`, `_factor_weights`,
     # `_mask_chunks`
     # (src/utils/graph_copy.jl): the copy walkers both extensions' rules run, copying a
@@ -184,9 +185,9 @@ const ENZYME_EXT_IGNORE = (
     # `_scatter_linear_point!`, `_write_components!`, `_mask_bit`, `SeparableWeights`,
     # `_BandArg`, `MarkedIndicesUnion`: the assembly and replay
     # targets, sinks and per-point steps, the mask word reader and the separable weights
-    # the `@batch` bodies take in their signatures. `_mask_chunks` passes a union mask's word
-    # vectors across `@batch` for both Polyester extensions; the main list already declares
-    # `MarkedIndicesUnion` for that extension. Not public.
+    # the `@batch` bodies take in their signatures. `_mask_chunks` passes a union mask's
+    # word vectors across `@batch` for both Polyester extensions; the main list already
+    # declares `MarkedIndicesUnion` for that extension. Not public.
     :_ActionTarget,
     :_ReplayTarget,
     :ActionSink,

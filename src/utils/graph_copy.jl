@@ -210,10 +210,11 @@ end
 @inline _copy_spacing(h) = h
 @inline _copy_spacing(h::AbstractVector) = copy(h)
 
-# --- Lane bodies of the difference and average bands -------------------------------------- #
+# --- Lane bodies of the difference and average bands ---------------------------------- #
 #
-# One lane on band `b` of `n`. The drivers differ (`_each_task` under `CpuThreaded`, `@batch`
-# under `CpuPolyester`) and stay in their extensions; only unboxed values reach these.
+# One lane on band `b` of `n`. The drivers differ (`_each_task` under `CpuThreaded`,
+# `@batch` under `CpuPolyester`) and stay in their extensions; only unboxed values reach
+# these.
 
 # Zeroes band `b`'s slab of `d_out`, for an inactive input.
 @inline function _zero_slab!(d_out, dims, n, b)
