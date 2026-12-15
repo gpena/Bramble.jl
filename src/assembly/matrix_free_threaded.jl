@@ -85,13 +85,28 @@ end
 # original's: the copy would walk per unit. A plan built for the original's form is keyed to
 # the copy's instead, the rest of it fitting the copy as it fits the original. A plan built
 # for another form stays as it was. A ghost operator's padded operator comes through here.
+# The copied mesh has a fresh `uid`, so a cached geometry naming the original's mesh is
+# renamed to the copy's, or the copy would evaluate its weights live. Both go on the copy
+# held in `dict`, so `deepcopy((op, op))` keeps one operator.
 function Base.deepcopy_internal(op::MatrixFreeOperator, dict::IdDict)
     c = invoke(Base.deepcopy_internal, Tuple{Any, IdDict}, op, dict)::typeof(op)
+    c.geom = _mf_rekey(c.geom, op.form, c.form)
     p = c.plan
     (p isa _MFFusedPlan && _mf_plan_for(op.plan, op.form)) || return c
-    plan = _MFFusedPlan(p.dims, p.omin, p.omax, p.policy, p.interp, _mf_form_id(c.form), p.geom)
-    return typeof(c)(c.form, c.labels, c.mask, c.policy, plan, c.nrows, c.ncols, c.geom)
+    c.plan = _MFFusedPlan(p.dims, p.omin, p.omax, p.policy, p.interp, _mf_form_id(c.form),
+        _mf_rekey(p.geom, op.form, c.form))
+    return c
 end
+
+# `g` named after the mesh of `b` when it names the mesh of `a`; otherwise `g` as it is.
+_mf_rekey(g, _, _) = g
+function _mf_rekey(g::_MFGeometry, a::BilinearForm, b::BilinearForm)
+    uid = _mf_mesh_uid(trial_space(b))
+    (uid isa UInt64 && _mf_mesh_uid(trial_space(a)) == g.uid) || return g
+    return _MFGeometry(uid, g.version, g.scaled)
+end
+_mf_mesh_uid(W::ScalarGridSpace) = _walk_mesh(mesh(host_weights(W))).uid
+_mf_mesh_uid(_) = nothing
 
 # What the build-time walk collects: every fused unit's row offsets, the grid size and
 # effective policy of the first fused unit's leaf, whether every other one agrees, and
