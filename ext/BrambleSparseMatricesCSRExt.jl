@@ -144,20 +144,23 @@ end
 
 # --- the ODE handoff (semidiscrete.jl) ---------------------------------------------- #
 
-# `_csr_to_csc` is the O(nnz) triplet re-layout every solver entry point below uses; it
-# reads the index base off `rowptr`, so a zero-based matrix converts too.
-function _csr_to_csc(A::SparseMatrixCSR)
+# `_csr_to_csc` is the O(nnz) triplet re-layout every solver entry point below uses. The
+# index base `Bi` comes from the type, so a zero-based matrix converts too, and only the
+# slots `rowptr[1]:(rowptr[m + 1] - 1)` are read: a one-based matrix whose rows start past
+# slot 1 keeps its unused leading slots out of the copy (gpena/Bramble.jl#1564).
+function _csr_to_csc(A::SparseMatrixCSR{Bi}) where {Bi}
     m, n = size(A)
     rowptr, colval, nzval = A.rowptr, A.colval, A.nzval
-    # a zero-based `sparsecsr(Val(0), ...)` stores `rowptr` and `colval` from 0: read the
-    # base off the data and shift both to one-based (`o == 0` for the usual one-based case)
-    o = 1 - Int(rowptr[1])
-    I = Vector{Int}(undef, length(nzval))
+    o = 1 - Bi
+    slots = (Int(rowptr[1]) + o):(Int(rowptr[m + 1]) + o - 1)
+    s = first(slots) - 1
+    I = Vector{Int}(undef, length(slots))
     @inbounds for i in 1:m, k in (rowptr[i] + o):(rowptr[i + 1] + o - 1)
 
-        I[k] = i
+        I[k - s] = i
     end
-    return SparseArrays.sparse(I, o == 0 ? colval : colval .+ o, nzval, m, n)
+    J = o == 0 ? view(colval, slots) : view(colval, slots) .+ o
+    return SparseArrays.sparse(I, J, view(nzval, slots), m, n)
 end
 
 @inline Bramble._ode_storage(A::SparseMatrixCSR) = _csr_to_csc(A)

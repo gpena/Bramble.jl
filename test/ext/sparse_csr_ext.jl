@@ -363,6 +363,36 @@ end
         @test pde_solve(sparsecsr(rows, cols, vals, 3, 3), F) ≈ ref
     end
 
+    # A one-based matrix whose row 1 starts at slot 2: slot 1 belongs to no row and holds a
+    # stray 99, which must not reach the CSC copy (gpena/Bramble.jl#1564). The matrix is
+    # unsymmetric, so a transposed or shifted conversion fails these checks.
+    @testset "one-based CSR, rowptr past 1" begin
+        ext = Base.get_extension(Bramble, :BrambleSparseMatricesCSRExt)
+        M = sparse([4.0 -1 0; -2 5 -1; 0 -3 6])
+        offset(v, Ti) = SparseMatrixCSR{1}(3, 3, Ti[2, 4, 7, 9], Ti[1, 1, 2, 1, 2, 3, 2, 3], [99.0; v])
+        F = [1.0, 2.0, 3.0]
+        for Ti in (Int, Int32)
+            A = offset(M.nzval[[1, 3, 2, 4, 6, 5, 7]], Ti)
+            C = ext._csr_to_csc(A)
+            @test C == M && nnz(C) == 7 && C.nzval == M.nzval
+            @test pde_solve(A, F) ≈ M \ F
+            fact = sparse_factorize(A)
+            @test fact \ F ≈ M \ F
+            M2 = sparse([2.0 -1 0; -1 3 -1; 0 -1 2])
+            @test refactor!(fact, offset([2.0, -1, -1, 3, -1, -1, 2], Ti)) \ F ≈ M2 \ F
+            # IC(0) converts through `_as_csc`; tridiagonal, so it is the exact Cholesky
+            @test ic_preconditioner(offset(M2.nzval[[1, 3, 2, 4, 6, 5, 7]], Ti)) \ F ≈ M2 \ F
+            # a CSC-built ILU(0) P reads the offset matrix as its own pattern: storage error
+            e = try
+                Bramble.ilu0!(ilu_preconditioner(M), A)
+                nothing
+            catch err
+                err
+            end
+            @test e isa ArgumentError && occursin("SparseMatrixCSR", e.msg)
+        end
+    end
+
     # The Dirichlet and symmetrize methods shift a zero-based matrix's `rowptr`/`colval` by
     # one (gpena/Bramble.jl#666): read unshifted, they miss every diagonal and throw, or
     # write the neighbouring entry. The oracle is the CSC result on a non-uniform mesh.
