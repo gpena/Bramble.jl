@@ -252,7 +252,9 @@ function _build_centered(policy)
     return f, _start()
 end
 
-# `_batch_run_bands!`, through the forward shift in direction 1 (`_shift_engine!`).
+# `_batch_run_bands!`, through the forward shift in direction 1 (`_shift_engine!`): the
+# average band under the shift weights, which the fixed `CpuPolyester` average rule does
+# not take, but the `CpuThreadTeams` fixed route does.
 function _build_run_bands(policy)
     W = gridspace(_mesh(policy))
     B = _basis(W)
@@ -651,7 +653,7 @@ const THREADED_CASES = (
     (hook = "_threaded_mf_scalar_param", kind = "closure", build = _build_mf_scalar_param,
         rule = "_mf_run_bands!"),
     (hook = "_threaded_nested_shift", kind = "fixed", build = _build_run_bands,
-        rule = nothing, team = "_run_bands!"),
+        rule = nothing, team = "_run_bands_fixed"),
     (hook = "_threaded_nested_kron", kind = "fixed", build = _build_kron_scaled,
         rule = "_kron_fused!"),
     (hook = "_threaded_ghost_mf", kind = "fixed", build = _build_ghost_mf,
