@@ -519,8 +519,8 @@ _kron_invokes(ci) = [string(s.args[1]) for s in ci.code if s isa Expr && s.head 
             y = mul!(fill(NaN, ndofs(Wₕ)), K, x)
             @test isapprox(y, assemble(a) * x; rtol = 1e-12, atol = 1e-12)
         end
-        # A periodic axis 1 of 5 points, whose `D₋ₓ` rows wrap around within the band: an
-        # `Inf` in `x` reaches only the rows that store its column.
+        # A uniform 5 × 4 mesh whose axis-1 `D₋ₓ` line runs banded: an `Inf` in `x`
+        # reaches only the rows that store its column.
         Wp = gridspace(mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (5, 4), (true, true)))
         a = form(Wp, Wp, (u, v) -> innerₕ(D₋ₓ(u), v))
         K = kronecker_operator(a)
