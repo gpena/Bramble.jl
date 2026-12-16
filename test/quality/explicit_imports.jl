@@ -417,6 +417,10 @@ end
                 # system-matrix allocation hook a storage backend specialises on its own sparse
                 # type, same shape as `_csr_backend` above.
                 :_allocate_from_pattern,
+                # `_diagonal_or_throw` (BrambleSparseMatricesCSRExt): the diagonal-mass check
+                # `semidiscretize_rhs` runs, specialised to walk CSR rows in O(nnz)
+                # (gpena/Bramble.jl#1008). Not a user call.
+                :_diagonal_or_throw,
                 # `ka_device`, `_launch_spmv_csr!`, `_launch_spmm_csr!` (BrambleMetalExt): the
                 # device-kernel substrate seam and the device SpMV/SpMM launch hooks it
                 # specialises, each also reached as `Bramble.name(...)` alongside the
