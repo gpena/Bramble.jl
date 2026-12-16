@@ -108,8 +108,8 @@ end
 #
 # Only plain arrays and isbits values cross `@batch`. Those are `y`, `x`, the coefficients,
 # `β`, the strides, the line indices, `m`, and each term's factors as `_kron_host_raw`
-# gives them (nested tuples of diagonals, CSC `colptr`/`rowval`/`nzval`, and `_KronSweep`,
-# `_KronBand` or `_KronTridiag` bands). `@batch` turns every one of those arrays into a
+# gives them (nested tuples of diagonals, CSC `colptr`/`rowval`/`nzval`, `_KronSweep` bands,
+# and `_KronBand` or `_KronTridiag` bands with their masks). `@batch` turns each array into a
 # `PtrArray` under its own `GC.@preserve`, so its argument box holds no GC reference and
 # stays on the stack, and a warm product allocates 0 B. Each task rebuilds the light structs
 # (`Diagonal`, `_KronCSC`, `_KronSweep`, `_KronBand`, `_KronTridiag`) around the
