@@ -361,16 +361,23 @@ end
             expected = Bramble._dot(u, w, v)
             @test Bramble._dot(Bramble.CpuSerial(), u, w, v) == expected
             @test Bramble._dot(Bramble.CpuThreaded(), u, w, v) == expected
-            err = thrown(() -> Bramble._dot(Bramble.CpuPolyester(), u, w, v))
-            @test err isa ArgumentError
-            @test occursin("Polyester", err.msg)
-
             expected_m = Bramble._dot_masked(u, w, v, mask)
             @test Bramble._dot_masked(Bramble.CpuSerial(), u, w, v, mask) == expected_m
             @test Bramble._dot_masked(Bramble.CpuThreaded(), u, w, v, mask) == expected_m
-            err_m = thrown(() -> Bramble._dot_masked(Bramble.CpuPolyester(), u, w, v, mask))
-            @test err_m isa ArgumentError
-            @test occursin("Polyester", err_m.msg)
+
+            # A process that loaded Polyester earlier (a probe, `polyester_parity.jl`) has
+            # the extension's hooks, which then must return the plain sums instead.
+            if Base.get_extension(Bramble, :BramblePolyesterExt) === nothing
+                err = thrown(() -> Bramble._dot(Bramble.CpuPolyester(), u, w, v))
+                @test err isa ArgumentError
+                @test occursin("Polyester", err.msg)
+                err_m = thrown(() -> Bramble._dot_masked(Bramble.CpuPolyester(), u, w, v, mask))
+                @test err_m isa ArgumentError
+                @test occursin("Polyester", err_m.msg)
+            else
+                @test Bramble._dot(Bramble.CpuPolyester(), u, w, v) == expected
+                @test Bramble._dot_masked(Bramble.CpuPolyester(), u, w, v, mask) == expected_m
+            end
         end
     end
 end
@@ -463,6 +470,57 @@ end
             end
             @test innerₕ(u, v) === innerₕ(u, v)
             @test inner₊ₓ(u, v) === inner₊ₓ(u, v)
+        end
+    end
+end
+
+# The masked separable dots walk axis-1 lines (`_masked_line_dot`): each marked index reads
+# `factors[1]` by its offset in the line, with the line's transverse factors looked up once.
+# The sum must match, bit for bit, a walk that rebuilds every weight through
+# `CartesianIndices`, over the whole mask (serial) and over each band of words (threaded),
+# with random factors, so every axis is non-uniform. Masks: random, sparse with zero words,
+# a whole axis-1 line, a union of two, and an empty one. Axes of length 1 are included.
+@testset "SeparableWeights masked line walk" begin
+    rng = Random.Xoshiro(872)
+    function cart_walk(u, w, v, mask, words, ::Type{T}) where {T}
+        cart = CartesianIndices(w.dims)
+        s = zero(T)
+        for widx in words
+            word = Bramble._mask_word(mask, widx)
+            while word != zero(UInt64)
+                i = (widx - 1) * 64 + trailing_zeros(word) + 1
+                s = muladd(conj(T(u[i])) * T(v[i]), T(w[cart[i]]), s)
+                word &= word - 1
+            end
+        end
+        return s
+    end
+    shapes = ((150,), (37, 29), (1, 70), (70, 1), (9, 8, 7), (5, 1, 33))
+    for (Tw, Tu) in ((Float64, Float64), (Float32, Float32), (Float64, ComplexF64)), dims in shapes
+        D = length(dims)
+        n = prod(dims)
+        w = Bramble.SeparableWeights{D, Tw, Vector{Tw}}(
+            ntuple(d -> rand(rng, Tw, dims[d]) .+ Tw(1 // 2), D), dims)
+        u = rand(rng, Tu, n)
+        v = rand(rng, Tu, n)
+        T = promote_type(Tu, Tw)
+        sparse = falses(n)
+        sparse[1:min(n, 3)] .= true
+        sparse[n] = true
+        line = falses(n)
+        line[(n - dims[1] + 1):n] .= true
+        a = Random.bitrand(rng, n)
+        masks = (a, sparse, line, Bramble.MarkedIndicesUnion((a, sparse)), falses(n))
+        for mask in masks
+            words = 1:Bramble._mask_nwords(mask)
+            @test Bramble._dot_masked(u, w, v, mask) === cart_walk(u, w, v, mask, words, T)
+            for nchunks in (2, 3)
+                for k in 1:nchunks
+                    band = Bramble._band_range(words, nchunks, k)
+                    @test Bramble._dot_masked_band(u, w, v, mask, words, nchunks, k) ===
+                          cart_walk(u, w, v, mask, band, T)
+                end
+            end
         end
     end
 end
