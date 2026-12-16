@@ -510,6 +510,30 @@ using ..TestUtils: alloc_test, WITH_3D_TESTS, WITH_SLOW_TESTS, TEST_DIMS, _Const
             end
         end
     end
+
+    @testset "Mixed-shape restricted summands, 0 B" begin
+        # Concatenated at a point, `Rₕ(:b, D₋ₓ(v))` and `Rₕ(:b, v)` beside a plain summand
+        # gave four stencil types, more than inference keeps apart: every point boxed,
+        # 87744 B for `assemble!` and 87760 B for `l(w)` on 9x11 (gpena/Bramble.jl#1289).
+        # Each summand is now scattered and contracted at its own call, at one walk. The
+        # vector must be the terms' assembled apart, and `l(w)` that vector against `w`.
+        R = restrict_to
+        W = gridspace(mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (9, 11),
+            (false, false)))
+        u = Rₕ(W, x -> sin(x[1]) + x[2]^2)
+        w = Rₕ(W, x -> x[1] * x[2])
+        parts = (v -> innerₕ(u, v), v -> innerₕ(u, R(:boundary, D₋ₓ(v))),
+            v -> innerₕ(u, R(:boundary, v)))
+        l = form(W, v -> sum(p(v) for p in parts))
+        want = sum(assemble(form(W, p)) for p in parts)
+        y = fill!(assemble(l), NaN)
+        assemble!(y, l)
+        @test count(!iszero, want) > 0
+        @test isapprox(y, want; rtol = 1.0e-12)
+        @test isapprox(l(w), sum(want .* parent(w)); rtol = 1.0e-12)
+        @test (assemble!(y, l); assemble!(y, l); @allocated assemble!(y, l)) == 0
+        @test (l(w); l(w); @allocated l(w)) == 0
+    end
 end
 
 end # module FormLinearRestrictionTests

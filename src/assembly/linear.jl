@@ -535,18 +535,29 @@ function _contract_term(
     lin_indices = LinearIndices(indices(Ωsp))
     bound, mesh_markers = _bind_walk(term, sp)
     for I in indices(Ωsp)
-        lin_idx = lin_indices[I]
-        stencil = local_stencil(bound, sp, I, mesh_markers, lin_idx)
+        acc = _contract_point(bound, sp, I, lin_indices, mesh_markers, offset, v, acc)
+    end
+    return acc
+end
 
-        for (off_v, weight) in stencil
-            Iv = I + CartesianIndex(off_v)
+# `acc` plus one point's stencil against `v`. A sum is contracted summand by summand, as
+# `_scatter_linear_point!` scatters one, the same products added in the same order
+# (gpena/Bramble.jl#1289).
+@inline function _contract_point(term, sp, I, lin_indices, mesh_markers, offset::Int,
+        v::AbstractVector, acc)
+    stencil = local_stencil(term, sp, I, mesh_markers, lin_indices[I])
+    for (off_v, weight) in stencil
+        Iv = I + CartesianIndex(off_v)
 
-            if checkbounds(Bool, lin_indices, Iv)
-                @inbounds acc += weight * v[lin_indices[Iv] + offset]
-            end
+        if checkbounds(Bool, lin_indices, Iv)
+            @inbounds acc += weight * v[lin_indices[Iv] + offset]
         end
     end
     return acc
+end
+@inline _contract_point(term::OperatorAdd, sp, I, lin_indices, mesh_markers, offset::Int,
+    v::AbstractVector, acc) = _fold_point_summands(_summands(term), acc) do t, a
+    return _contract_point(t, sp, I, lin_indices, mesh_markers, offset, v, a)
 end
 
 function _route_terms_contract(op::OperatorAdd, acc, leaves, v)
@@ -578,6 +589,32 @@ function _route_terms_parallel!(b::AbstractVector, term::TERM, leaves, α = true
         return _sweep_parallel!(b, sp, term, indices(mesh(sp)), strides, offset, α)
     end
     return b
+end
+
+# A sum's point, summand by summand in `_summands` order: the same writes to `b`, in the
+# same order, as the sum's concatenated stencil (`local_stencil(::OperatorAdd)`), but each
+# summand's stencil scattered at its own call. A restricted summand's stencil is `()` or a
+# full tuple by the point's marker, and that `Union` is split at its own call, never
+# multiplied by another's: concatenated, `Rₕ(:b, D₋ₓ(v))` and `Rₕ(:b, v)` in one sum gave
+# four stencil types, more than inference keeps apart, and every point boxed (87744 B on
+# 9x11, gpena/Bramble.jl#1289). The serial, threaded and Polyester sweeps all reach here.
+@inline function _scatter_linear_point!(
+        b::AbstractVector, sp, term::OperatorAdd, I::CartesianIndex, lin_indices,
+        mesh_markers, offset::Int, α = true)
+    return _fold_point_summands(_summands(term), nothing) do t, _
+        return _scatter_linear_point!(b, sp, t, I, lin_indices, mesh_markers, offset, α)
+    end
+end
+
+# `acc = f(t, acc)` for each summand `t` of `ts` at one point, left to right. Inlined, as
+# `_concat_summand_stencils` (stencil_eval.jl) is, so the per-point body is the summands'
+# own, and split past `_INLINED_ENTRIES` the same way, where `Base.tail` stops unrolling.
+@inline _fold_point_summands(f::F, ::Tuple{}, acc) where {F} = acc
+@inline _fold_point_summands(f::F, ts::Tuple, acc) where {F} = _fold_point_summands(
+    f, Base.tail(ts), f(first(ts), acc))
+@inline function _fold_point_summands(f::F, ts::_LongStencil, acc) where {F}
+    head, rest = _split_long_summands(ts)
+    return _fold_point_summands(f, rest, _fold_point_summands(f, head, acc))
 end
 
 # Function barrier for term scattering.
