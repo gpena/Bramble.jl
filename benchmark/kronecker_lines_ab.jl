@@ -5,14 +5,16 @@
 #     .claude/scripts/julia_slot.sh 4 julia --startup-file=no --threads=4 \
 #         benchmark/kronecker_lines_ab.jl --arm tip=<tree> --arm merged=<tree> \
 #         [--launches 6] [--samples 30] [--policies CpuSerial,CpuThreaded,...] \
-#         [--dims 2,3] [--out FILE]
+#         [--dims 2,3] [--forms adv_x,adv_dpx,...] [--out FILE]
 #
 # The host product (`_kron_fused!`, src/assembly/kronecker_kernels.jl) runs one grid line at a time
 # and applies each term's axis-1 factor with a line kernel. Which kernel a term reaches is
-# read off its factor types: the axis-1 factor (diagonal, tridiagonal sweep or CSC row
-# gather) and how many axes `e >= 2` have a sparse factor (none, one, several). The forms
-# below reach every shape on a seeded non-uniform `Float32` mesh, 2D 3000² and 3D 200³ (the
-# sizes the figures in kronecker.jl came from); each row prints the shapes of its terms.
+# read off its factor types: the axis-1 factor (diagonal, tridiagonal sweep, five-band pass
+# or CSC row gather) and how many axes `e >= 2` have a sparse factor (none, one, several).
+# The forms below reach every shape on a seeded non-uniform `Float32` mesh, 2D 3000² and 3D
+# 200³ (the sizes the figures in kronecker.jl came from); each row prints the shapes of its
+# terms. Until #871, `adv_x`, `adv_dpx`, `penta_x` and `adv_diff` gathered their axis-1 rows,
+# and the band pass now runs them. Pick a subset with `--forms`.
 #
 # The parent is plain Julia (Base, TOML and Printf only). Each launch runs one child per
 # arm, arms alternating launch by launch; a child is `julia --project=<tree>/test` at the
@@ -25,8 +27,9 @@
 # Report, per row: the median over launches of each launch's median (`med`), the minimum
 # over launches of each launch's minimum (`min`), and the spread, the lowest and highest of
 # an arm's per-launch medians. `ratio` is an arm's `med` over the first arm's. A row is
-# inside when its `med` lies within the first arm's spread (#949); the verdict NEUTRAL needs
-# every row inside. One launch gives no spread: the verdict is then NONE.
+# inside when its `med` lies within the first arm's spread (#949), faster below it and
+# slower above it; the verdict NEUTRAL needs every row inside and FASTER every row faster.
+# One launch gives no spread: the verdict is then NONE.
 #
 # Checks, which fail the run (exit 1) whatever the timings: the CRC of every row equal
 # across arms and across policies of one arm (each line writes only its own slice of `y`,
@@ -49,7 +52,7 @@ const SIZES = Dict(2 => (3000, 3000), 3 => (200, 200, 200))
 
 const CHILD_SOURCE = raw"""
 using Bramble
-using Bramble: CpuSerial, CpuThreaded, CpuPolyester, CpuThreadTeams, D₋ₓ, D₋ᵧ, D₋₂
+using Bramble: CpuSerial, CpuThreaded, CpuPolyester, CpuThreadTeams, D₋ₓ, D₋ᵧ, D₋₂, D₊ₓ, Mₓ
 using LinearAlgebra: Diagonal, mul!
 using SparseArrays: SparseMatrixCSC
 using Random: Xoshiro, randn
@@ -60,13 +63,17 @@ using CRC32c: crc32c
 const DIMS = parse.(Int, split(ARGS[1], ","))
 const POLICY_NAMES = split(ARGS[2], ",")
 const SAMPLES = parse(Int, ARGS[3])
+const ONLY = ARGS[4] == "all" ? nothing : split(ARGS[4], ",")
 const SIZES = Dict(2 => (3000, 3000), 3 => (200, 200, 200))
 
 # name => (form, dimensions it runs in). The comment is the shape each term reaches.
 const FORMS = (
     "mass" => ((u, v) -> innerₕ(u, v), (2, 3)),                   # diag, no neighbour
     "stiff_x" => ((u, v) -> inner₊(D₋ₓ(u), D₋ₓ(v)), (2, 3)),      # tridiagonal, none
-    "adv_x" => ((u, v) -> innerₕ(D₋ₓ(u), v), (2, 3)),             # CSC gather, none
+    "adv_x" => ((u, v) -> innerₕ(D₋ₓ(u), v), (2, 3)),             # band (gather before #871)
+    "adv_dpx" => ((u, v) -> innerₕ(D₋ₓ(u), D₊ₓ(v)), (2, 3)),      # band (gather before #871)
+    "penta_x" => ((u, v) -> innerₕ(D₋ₓ(Mₓ(u)), D₋ₓ(Mₓ(v))), (2, 3)), # band (gather before)
+    "adv_diff" => ((u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)) + innerₕ(D₋ₓ(u), v), (2, 3)), # two lines
     "stiff_y" => ((u, v) -> inner₊(D₋ᵧ(u), D₋ᵧ(v)), (2, 3)),      # diag, one
     "mixed_xy" => ((u, v) -> innerₕ(D₋ₓ(u), D₋ᵧ(v)), (2, 3)),     # CSC, one
     "mixed_yz" => ((u, v) -> innerₕ(D₋ᵧ(u), D₋₂(v)), (3,)),       # diag, two
@@ -76,7 +83,12 @@ const FORMS = (
 policy(name) = getfield(Bramble, Symbol(name))()
 
 _line_name(::Nothing, F1) = F1 isa Diagonal ? "diag" : "?"
-_line_name(::Bramble._KronTridiag, _) = "tridiag"
+# A tree before #871 has no `band` field: its empty bands meant the gather.
+function _line_name(L::Bramble._KronTridiag, _)
+    isempty(L.dg) || return "tridiag"
+    hasproperty(L, :band) && !isempty(L.band[3]) && return "band"
+    return "gather"
+end
 _line_name(::SparseMatrixCSC, _) = "csc"
 function shape(K)
     parts = map(K.terms) do t
@@ -134,7 +146,7 @@ for D in DIMS, pname in POLICY_NAMES
         policy = policy(pname))
     W = gridspace(nonuniform_mesh(D, be))
     for (fname, (f, dims)) in FORMS
-        D in dims && run_row(D, fname, f, pname, W)
+        D in dims && (ONLY === nothing || fname in ONLY) && run_row(D, fname, f, pname, W)
     end
     GC.gc()
 end
@@ -149,7 +161,7 @@ end
 
 function parse_args(args)
     o = Dict{String, Any}("arms" => Pair{String, String}[], "launches" => 6, "samples" => 30,
-        "policies" => collect(POLICIES), "dims" => [2, 3], "out" => "")
+        "policies" => collect(POLICIES), "dims" => [2, 3], "forms" => "all", "out" => "")
     i = 1
     while i <= length(args)
         a = args[i]
@@ -164,6 +176,8 @@ function parse_args(args)
             o["policies"] = String.(split(v, ","))
         elseif a == "--dims"
             o["dims"] = parse.(Int, split(v, ","))
+        elseif a == "--forms"
+            o["forms"] = v
         elseif a == "--out"
             o["out"] = abspath(expanduser(v))
         else
@@ -185,7 +199,7 @@ git(tree, args...) = readchomp(Cmd(`git -C $tree $args`; ignorestatus = true))
 function run_child(tree, script, o)
     cmd = `$(Base.julia_cmd()[1]) --startup-file=no --project=$(joinpath(tree, "test"))
            --threads=$(Threads.nthreads()) -O$(Base.JLOptions().opt_level) $script
-           $(join(o["dims"], ",")) $(join(o["policies"], ",")) $(o["samples"])`
+           $(join(o["dims"], ",")) $(join(o["policies"], ",")) $(o["samples"]) $(o["forms"])`
     out = IOBuffer()
     p = run(pipeline(Cmd(cmd; ignorestatus = true); stdout = out, stderr = stderr))
     text = String(take!(out))
@@ -228,6 +242,7 @@ function main(args)
     problems = String[]
     table = Dict{String, Any}[]
     all_inside = o["launches"] > 1
+    all_faster = o["launches"] > 1
     for key in keys_
         D, fname, pname = key
         base = pick(arms[1], key)
@@ -240,13 +255,13 @@ function main(args)
             med = median_of(meds)
             ratio = med / bmed
             inside = lo <= med <= hi
-            a == arms[1] || (all_inside &= inside)
+            a == arms[1] || (all_inside &= inside; all_faster &= med < lo)
             push!(table,
                 Dict("dim" => D, "form" => fname, "policy" => pname, "arm" => a,
                     "shape" => rs[1]["shape"], "bytes" => maximum(r["bytes"] for r in rs),
                     "min_ms" => minimum(r["min_ms"] for r in rs), "med_ms" => med,
                     "lo_ms" => minimum(meds), "hi_ms" => maximum(meds), "ratio" => ratio,
-                    "inside" => inside))
+                    "inside" => inside, "where" => inside ? "" : med < lo ? " faster" : " slower"))
             for r in rs
                 pname in ZERO_BYTES && r["bytes"] != 0 &&
                     push!(problems, "$a launch $(r["launch"]) $D D $fname $pname: $(r["bytes"]) B")
@@ -281,9 +296,11 @@ function main(args)
     for r in table
         @printf("| %dD | %s | %s | %s | %s | %.3f | %.3f | %.3f..%.3f | %.3f%s | %d |\n",
             r["dim"], r["form"], r["shape"], r["policy"], r["arm"], r["min_ms"], r["med_ms"],
-            r["lo_ms"], r["hi_ms"], r["ratio"], r["inside"] ? "" : " out", r["bytes"])
+            r["lo_ms"], r["hi_ms"], r["ratio"], r["where"], r["bytes"])
     end
-    verdict = length(arms) < 2 || o["launches"] < 2 ? "NONE" : all_inside ? "NEUTRAL" : "NOT NEUTRAL"
+    verdict = length(arms) < 2 || o["launches"] < 2 ? "NONE" :
+              all_inside ? "NEUTRAL" :
+              all_faster ? "FASTER" : "NOT NEUTRAL"
     println("\nverdict: $verdict ($label)")
     if isempty(problems)
         println("checks: bitwise across arms and policies, 0 B under $(join(ZERO_BYTES, ", ")): ok")
@@ -297,7 +314,7 @@ function main(args)
         TOML.print(io,
             Dict(
                 "meta" => Dict("label" => label, "verdict" => verdict, "launches" => o["launches"],
-                    "samples" => o["samples"], "threads" => Threads.nthreads(),
+                    "samples" => o["samples"], "forms" => o["forms"], "threads" => Threads.nthreads(),
                     "opt_level" => Base.JLOptions().opt_level, "julia" => string(VERSION),
                     "BRAMBLE_TIMING_NOISY" => noisy, "loadavg" => collect(Sys.loadavg()),
                     "script_sha" => git(@__DIR__, "hash-object", @__FILE__)),

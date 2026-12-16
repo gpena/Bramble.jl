@@ -345,8 +345,9 @@ _kron_invokes(ci) = [string(s.args[1]) for s in ci.code if s isa Expr && s.head 
     # `_kron_term` stores a non-symmetric factor's rows as the CSC of its transpose, so the
     # line kernels gather rows without assuming symmetry, and a term may carry any number of
     # non-diagonal factors. Oracle: an explicit `kron` of the same factors, last axis
-    # leftmost. Every axis-1 kernel (diagonal, tridiagonal sweep, row gather) meets one and
-    # two neighbour axes; serial and threaded agree bit for bit, and serial allocates 0 B.
+    # leftmost. Every axis-1 kernel (diagonal, tridiagonal sweep, band pass, row gather)
+    # meets one and two neighbour axes; serial and threaded agree bit for bit, and serial
+    # allocates 0 B.
     @testset "Kronecker: general factors" begin
         rng = Random.MersenneTwister(KRON_SEED + 9)
         band(m, lo, hi) = spdiagm((k => randn(rng, m - abs(k)) for k in (-lo):hi)...)
@@ -362,7 +363,9 @@ _kron_invokes(ci) = [string(s.args[1]) for s in ci.code if s isa Expr && s.head 
             (5, 4, 6) => ((((), (symtri(5), band(4, 1, 0), band(6, 0, 1))),)),
             (5, 4, 6) => ((((Ref(0.5),), (band(5, 2, 0), band(4, 1, 1), Matrix(band(6, 1, 1)))),
                 ((), (dg(5), dg(4), dg(6))))),
-            (5, 4, 6) => ((((), (symtri(5), symtri(4), dg(6))),))
+            (5, 4, 6) => ((((), (symtri(5), symtri(4), dg(6))),)),
+            (6, 5) => ((((), (band(6, 3, 1), band(5, 1, 1))),)),
+            (5, 4, 6) => ((((), (band(5, 3, 0), band(4, 1, 1), band(6, 0, 1))),))
         ]
         for (dims, specs) in cases
             terms = map(sp -> Bramble._kron_term(sp[1], sp[2]), specs)
@@ -449,35 +452,80 @@ _kron_invokes(ci) = [string(s.args[1]) for s in ci.code if s isa Expr && s.head 
         @test all(F -> F isa Diagonal{Float64, Vector{Float64}}, only(Ki.terms).factors)
     end
 
-    # A non-symmetric axis-1 factor gets a `_KronTridiag` line with empty bands, and the
-    # kernel gathers the factor's rows, so the line's type never depends on its values.
-    @testset "Kronecker: non-symmetric axis-1 line" begin
+    # An axis-1 factor whose stored entries lie within two places of the diagonal, symmetric
+    # or not, gets a `_KronTridiag` line holding five bands, and the kernel runs it as a band
+    # pass (#871); a wider one keeps empty bands, and the kernel gathers the factor's rows.
+    # The line's type never depends on its values. Oracle: the same terms with the axis-1
+    # rows in place of the line, which the gather applies: the band pass sums each row the
+    # gather's way, so the two agree bit for bit.
+    @testset "Kronecker: banded axis-1 line (#871)" begin
+        gathered(K) = map(K.terms) do t
+            t.line isa Bramble._KronTridiag ? Bramble._kron_with_line(t, t.rows[1]) : t
+        end
+        forms = ((u, v) -> innerₕ(D₋ₓ(u), v),
+            (u, v) -> innerₕ(D₋ₓ(u), D₊ₓ(v)),
+            (u, v) -> innerₕ(D₋ₓ(Mₓ(u)), D₋ₓ(Mₓ(v))),
+            (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)) + innerₕ(D₋ₓ(u), v))
         for P in (Bramble.CpuSerial(), Bramble.CpuThreaded(), Bramble.CpuPolyester())
             Wₕ = gridspace(_graded_mesh((9, 7); backend = backend(; policy = P)))
-            a = form(Wₕ, Wₕ, (u, v) -> innerₕ(D₋ₓ(u), v))
+            x = rand(MersenneTwister(KRON_SEED + 11), ndofs(Wₕ))
+            for f in forms
+                a = form(Wₕ, Wₕ, f)
+                K = kronecker_operator(a)
+                @test Bramble._kron_count_gathers(K.terms) == 0
+                @test Bramble._kron_count_bands(K.terms) == 1
+                t = only(filter(t -> t.line isa Bramble._KronTridiag && !isempty(t.line.band[3]),
+                    K.terms))
+                @test isempty(t.line.dg) && isempty(t.line.sub)
+                F = t.factors[1]
+                @test all(
+                    k -> t.line.band[k] == [checkbounds(Bool, F, i, i + k - 3) ?
+                          F[i, i + k - 3] : 0.0 for i in 1:size(F, 1)], 1:5)
+                y = mul!(fill(NaN, ndofs(Wₕ)), K, x)
+                @test isapprox(y, assemble(a) * x; rtol = 1e-12, atol = 1e-12)
+                terms = gathered(K)
+                Kg = KroneckerLinearOperator{eltype(K), 2, typeof(terms)}(terms, K.dims, K.n)
+                @test y == Kg * x
+                # Polyester's tasks rebuild the band line around plain arrays: 0 B warm.
+                _kron_alloc_no_scratch(y, K, x)
+                P isa Bramble.CpuThreaded || @test _kron_alloc_no_scratch(y, K, x) == 0
+            end
+            # D₋ₓ three times reads three points back: no bands, the row gather.
+            a = form(Wₕ, Wₕ, (u, v) -> innerₕ(D₋ₓ(D₋ₓ(D₋ₓ(u))), v))
             K = kronecker_operator(a)
             t = only(K.terms)
-            @test !issymmetric(t.factors[1])
             @test t.line isa Bramble._KronTridiag
-            @test isempty(t.line.dg) && isempty(t.line.sub)
-            x = rand(MersenneTwister(KRON_SEED + 11), ndofs(Wₕ))
+            @test isempty(t.line.dg) && isempty(t.line.band[3])
+            @test Bramble._kron_count_gathers(K.terms) == 1
             y = mul!(fill(NaN, ndofs(Wₕ)), K, x)
             @test isapprox(y, assemble(a) * x; rtol = 1e-12, atol = 1e-12)
         end
+        # A swept, a banded and a gathered factor give lines of one type.
+        S = sparse([2.0 -1 0 0; -1 2 -1 0; 0 -1 2 -1; 0 0 -1 2])
+        B = sparse([1.0 0 0 0; 2 1 0 0; 3 2 1 0; 0 3 2 1])
+        G = sparse([1.0 0 0 0; 0 1 0 0; 0 0 1 0; 4 0 0 1])
+        ls = map(F -> Bramble._kron_term((), (F, Diagonal([1.0, 2.0]))).line, (S, B, G))
+        @test allequal(map(typeof, ls))
+        @test map(Bramble._kron_has_sweep, ls) == (true, false, false)
+        @test map(Bramble._kron_has_band, ls) == (false, true, false)
     end
 
     # The host `mul!` reads an operator's only `_KronTridiag` line once per product
-    # (`_kron_line_kinds`): with bands it runs as `_KronSweep`, empty as the axis-1 rows. With
-    # two or more such lines each stays a `_KronTridiag`, which checks its bands per grid line.
+    # (`_kron_line_kinds`): with tridiagonal bands it runs as `_KronSweep`, with five as
+    # `_KronBand`, empty as the axis-1 rows. With two or more such lines each stays a
+    # `_KronTridiag`, which checks its bands per grid line.
     @testset "Kronecker: line kind per product" begin
         kinds(K) = map(t -> typeof(t.line), Bramble._kron_line_kinds(identity, K.terms))
         for P in (Bramble.CpuSerial(), Bramble.CpuThreaded(), Bramble.CpuPolyester())
             Wₕ = gridspace(_graded_mesh((9, 7); backend = backend(; policy = P)))
             forms = ((u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)),
                 (u, v) -> innerₕ(D₋ₓ(u), v),
+                (u, v) -> innerₕ(D₋ₓ(D₋ₓ(D₋ₓ(u))), v),
                 (u, v) -> innerₕ(D₋ₓ(u), v) + innerₕ(D₋ₓ(u), D₋ᵧ(v)),
-                (u, v) -> inner₊(D₋ₓ(u), D₋ₓ(v)) + innerₕ(D₋ₓ(u), v))
-            lines = (Bramble._KronSweep, SparseMatrixCSC, Bramble._KronTridiag, Bramble._KronTridiag)
+                (u, v) -> inner₊(D₋ₓ(u), D₋ₓ(v)) + innerₕ(D₋ₓ(u), v),
+                (u, v) -> inner₊(D₋ₓ(u), D₋ₓ(v)) + innerₕ(D₋ₓ(D₋ₓ(D₋ₓ(u))), v))
+            lines = (Bramble._KronSweep, Bramble._KronBand, SparseMatrixCSC,
+                Bramble._KronTridiag, Bramble._KronTridiag, Bramble._KronTridiag)
             for (f, L) in zip(forms, lines)
                 a = form(Wₕ, Wₕ, f)
                 K = kronecker_operator(a)

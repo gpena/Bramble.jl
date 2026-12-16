@@ -108,15 +108,14 @@ end
 #
 # Only plain arrays and isbits values cross `@batch`. Those are `y`, `x`, the coefficients,
 # `β`, the strides, the line indices, `m`, and each term's factors as `_kron_host_raw`
-# gives them (nested tuples of diagonals, CSC `colptr`/`rowval`/`nzval`, and `_KronSweep`
-# or `_KronTridiag` bands). `@batch` turns every one of those arrays into a `PtrArray`
-# under its own `GC.@preserve`, so its argument box holds no GC reference and stays on the
-# stack, and a warm product allocates 0 B. Each task rebuilds the light structs
-# (`Diagonal`, `_KronCSC`, `_KronSweep`, `_KronTridiag`) around the `PtrArray`s with
-# `_kron_host_rebuild`. Rejected: a `Ref` box
-# around the terms (it put Polyester's box on the heap, 272 B per call), and capturing the
-# terms whole (the kernels ran at half speed on a struct-wrapped `PtrArray`,
-# benchmark/batch_survey.jl candidate 1). `y::AbstractVector` and
+# gives them (nested tuples of diagonals, CSC `colptr`/`rowval`/`nzval`, and `_KronSweep`,
+# `_KronBand` or `_KronTridiag` bands). `@batch` turns every one of those arrays into a
+# `PtrArray` under its own `GC.@preserve`, so its argument box holds no GC reference and
+# stays on the stack, and a warm product allocates 0 B. Each task rebuilds the light structs
+# (`Diagonal`, `_KronCSC`, `_KronSweep`, `_KronBand`, `_KronTridiag`) around the
+# `PtrArray`s with `_kron_host_rebuild`. Rejected: a `Ref` box around the terms (it put
+# Polyester's box on the heap, 272 B per call), and capturing the terms whole (the kernels
+# ran at half speed on a struct-wrapped `PtrArray`, benchmark/batch_survey.jl candidate 1). `y::AbstractVector` and
 # `lines::CartesianIndices` make this a genuine specialisation of the `src/` stub, the same
 # reasoning as the hooks above.
 function Bramble._batch_kron_lines!(
