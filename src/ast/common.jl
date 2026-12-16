@@ -635,14 +635,15 @@ end
 
 # `GridFunctionScale` overrides the trait dispatch (see `shifted_inner_stencil`'s docstring):
 # its operand shifts by its own rule and the coefficient is read at `Ishift`. `inner` was
-# evaluated at `I` and is not used.
+# evaluated at `I` and is not used; the operand's own stencil at `I` is read only for a leaf
+# (`_shift_operand_stencil`, operators/shift.jl).
 @inline function shifted_inner_stencil(
         inner_op::GridFunctionScale, inner, space, I::CartesianIndex{D}, markers, ::Val{Dim}, delta
 ) where {D, Dim}
     m = mesh(space)
     lins = LinearIndices(indices(m))
     Ishift = _clamped_shift(m, I, Val(Dim), _shift_delta(delta))
-    sub = local_stencil(inner_op.inner_op, space, I, markers, lins[I])
+    sub = _shift_operand_stencil(inner_op.inner_op, space, I, markers, lins[I])
     shifted = shifted_inner_stencil(inner_op.inner_op, sub, space, I, markers, Val(Dim), delta)
     return scale_stencil(shifted, _grid_function_value(inner_op.grid_function, lins[Ishift]))
 end
@@ -655,12 +656,12 @@ end
     lin_idx = LinearIndices(indices(mesh(space)))[I]
     left = shifted_inner_stencil(
         inner_op.left_op,
-        local_stencil(inner_op.left_op, space, I, markers, lin_idx),
+        _shift_operand_stencil(inner_op.left_op, space, I, markers, lin_idx),
         space, I, markers, Val(Dim), delta
     )
     right = shifted_inner_stencil(
         inner_op.right_op,
-        local_stencil(inner_op.right_op, space, I, markers, lin_idx),
+        _shift_operand_stencil(inner_op.right_op, space, I, markers, lin_idx),
         space, I, markers, Val(Dim), delta
     )
     return concatenate_stencils(left, right)
