@@ -23,9 +23,11 @@ m_flat(e::Tuple) = map(m_flat, e)
 m_flat(e) = parent(e)
 
 # The probes' time-dependent ghost relations (`merges.jl`'s `_time_rel`) with conormal `K`.
-m_time_rel(u, K) = (:xmin => ∂ₙ(u; K = K) => (x, t) -> sin(t) + x[2] * cos(t),
-    :xmax => u + ∂ₙ(u; K = K) => (x, t) -> t * x[2],
-    :ymin => ∂ₙ(u; K = K) => (x, t) -> exp(-t) * x[1], :ymax => 2.0 * u + ∂ₙ(u; K = K) => 1.0)
+function m_time_rel(u, K)
+    (:xmin => ∂ₙ(u; K = K) => (x, t) -> sin(t) + x[2] * cos(t),
+        :xmax => u + ∂ₙ(u; K = K) => (x, t) -> t * x[2],
+        :ymin => ∂ₙ(u; K = K) => (x, t) -> exp(-t) * x[1], :ymax => 2.0 * u + ∂ₙ(u; K = K) => 1.0)
+end
 
 # The sum of both spacing components over every point.
 function m_spacing_sum(Ω, inds)
