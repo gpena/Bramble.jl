@@ -720,6 +720,7 @@ _mf_mat(a, dl) = dl === nothing ? assemble(a) : assemble(a; dirichlet = dl)
             same(p, q) = pol isa Bramble.CpuSerial ? isequal(p, q) : _mf_agree(p, q)
             x = randn(size(op, 2))
             @test same(op * x, live(op, x))
+            @test _mf_agree(op * x, assemble(a) * x)
             cp = deepcopy(op)
             @test same(cp * x, live(cp, x))
             @test cp.geom.trial.uid == Bramble._walk_mesh(mesh(trial_space(cp.form))).uid
