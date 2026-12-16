@@ -53,6 +53,136 @@ function _mf_geometry(a::BilinearForm, Wu::ScalarGridSpace, Wv::ScalarGridSpace)
     return _MFGeometry(_walk_mesh(m).uid, _mesh_version(m), scaled)
 end
 
+# --- The interpolation cell tables (#999) ----------------------------------------------- #
+#
+# A `πₕ` stencil searches the source mesh for the cell holding the walked point
+# (`_interp_cell_frac`), and a matrix-free product repeats that search at every point on
+# every `mul!`. A scalar form's operator caches the result per side instead (`_MFInterpCache`
+# in place of its geometry), and stamps the tables into the AST each product walks
+# (`_mf_stamped_ast`); the stencil reads them (`_interp_lookup`, interpolation_node.jl).
+
+"""
+    _MFInterpTable{E}
+
+The cell table of one interpolation side of a [`MatrixFreeOperator`](@ref): `cells[k]` is
+`_interp_cell_frac(Ωsrc, x, outside)` at the point `x` of linear index `k` of the walked
+mesh `Ωₕ`, or cell `0` where `x` lies outside the source's domain (searched live, under the
+node's `outside`). It names both meshes by their walk state's `uid` and holds their versions
+when built, so a moved or copied mesh rebuilds it before the next product
+(`_mf_stamped_ast`).
+"""
+struct _MFInterpTable{E <: AbstractVector}
+    cells::E
+    src_uid::UInt64
+    src_version::Int
+    uid::UInt64
+    version::Int
+end
+
+"""
+    _MFInterpCache{G, TR, TE}
+
+What a [`MatrixFreeOperator`](@ref) of a scalar form with an interpolation caches: its
+geometry `geom` (`_MFGeometry` or `nothing`, what the operator holds without an
+interpolation) and the cell tables `trial` and `test` of its trial-side and test-side
+interpolations (`_MFInterpTable`, or `nothing` for a side with none, or whose source is the
+walked mesh). Only the operator holds it: a sink or a plan takes `geom` alone.
+"""
+struct _MFInterpCache{G, TR, TE}
+    geom::G
+    trial::TR
+    test::TE
+end
+
+# `geom`, or the cache of `a`'s cell tables around it when it has some.
+_mf_interp_cache(a::BilinearForm, geom) = _mf_interp_cache(
+    geom, trial_space(a), test_space(a), a.ast)
+_mf_interp_cache(geom, _, _, _) = geom
+function _mf_interp_cache(geom, Wu::ScalarGridSpace, Wv::ScalarGridSpace, ast)
+    Ωu, Ωv = mesh(host_weights(Wu)), mesh(host_weights(Wv))
+    tr = _has_trial_interp(ast) ? _mf_interp_table(Ωu, Ωv) : nothing
+    te = _has_test_interp(ast) ? _mf_interp_table(Ωv, Ωu) : nothing
+    (tr === nothing && te === nothing) && return geom
+    return _MFInterpCache(geom, tr, te)
+end
+
+# The table of `πₕ` from `Ωsrc` read on `Ωₕ`; `nothing` where the stencil takes the
+# `same_mesh` rule instead.
+function _mf_interp_table(Ωsrc, Ωₕ)
+    _same_mesh_rule(Ωsrc, Ωₕ) && return nothing
+    inds = indices(Ωₕ)
+    pts = _mf_domain_points(Ωsrc)
+    out = _mf_cell_outside(_interp_cell_frac(Ωsrc, point(Ωₕ, first(inds)), :clamp))
+    cells = Vector{typeof(out)}(undef, length(inds))
+    for (k, I) in enumerate(inds)
+        x = point(Ωₕ, I)
+        # Inside the domain every `outside` resolves `x` alike (`_interp_resolve_coord`).
+        cells[k] = _interp_in_domain(pts, x) ? _interp_cell_frac(Ωsrc, x, :clamp) : out
+    end
+    return _MFInterpTable(cells, _mf_uid(Ωsrc), _mesh_version(Ωsrc), _mf_uid(Ωₕ),
+        _mesh_version(Ωₕ))
+end
+
+# The per-axis points the domain test reads: the physical mesh's, for a ghost mesh, as
+# `_interp_cell_frac` resolves against it.
+_mf_domain_points(Ω) = _mf_axis_points(_mf_physical(Ω))
+_mf_physical(Ω) = Ω
+_mf_physical(G::_GhostMeshLike) = physical_mesh(G)
+_mf_axis_points(Ω::AbstractMeshType{1}) = (points(Ω),)
+_mf_axis_points(Ω::AbstractMeshType{D}) where {D} = ntuple(d -> points(Ω(d)), Val(D))
+
+# The entry of a point outside the domain: cell `0`, which no search returns.
+_mf_cell_outside(frac::Tuple{Int, Any}) = (0, zero(frac[2]))
+function _mf_cell_outside(frac::Tuple{CartesianIndex{D}, Any}) where {D}
+    return (CartesianIndex(ntuple(_ -> 0, Val(D))), map(zero, frac[2]))
+end
+
+@inline _mf_uid(Ω) = _walk_mesh(Ω).uid
+
+# Whether `t` was built for `Ωsrc` read on `Ωₕ` at their current versions.
+@inline _mf_table_fresh(::Nothing, _, _) = true
+@inline function _mf_table_fresh(t::_MFInterpTable, Ωsrc, Ωₕ)
+    return t.src_uid == _mf_uid(Ωsrc) && t.src_version == _mesh_version(Ωsrc) &&
+           t.uid == _mf_uid(Ωₕ) && t.version == _mesh_version(Ωₕ)
+end
+
+# Whether every table of `c` is fresh, `Ωu`, `Ωv` the trial and test meshes; otherwise `c`
+# with its tables rebuilt, of the same type.
+@inline _mf_cache_fresh(c::_MFInterpCache, Ωu, Ωv) = _mf_table_fresh(c.trial, Ωu, Ωv) &&
+                                                     _mf_table_fresh(c.test, Ωv, Ωu)
+@noinline function _mf_rebuild_cache(c::C, Ωu, Ωv) where {C <: _MFInterpCache}
+    tr = c.trial === nothing ? nothing : _mf_interp_table(Ωu, Ωv)
+    te = c.test === nothing ? nothing : _mf_interp_table(Ωv, Ωu)
+    return _MFInterpCache(c.geom, tr, te)::C
+end
+
+@inline _mf_cells(::Nothing) = nothing
+@inline _mf_cells(t::_MFInterpTable) = t.cells
+
+# The cached geometry inside an interpolation cache answers as it does alone, and is all a
+# product's sink carries of it (`_mf_sink_geom`).
+@inline _mf_evaluator(c::_MFInterpCache, term, sp) = _mf_evaluator(c.geom, term, sp)
+@inline _mf_sink_geom(p, c::_MFInterpCache) = _mf_sink_geom(p, c.geom)
+@inline _mf_sink_geom(::CpuSerial, c::_MFInterpCache) = c.geom
+
+# `op`'s AST with its cell tables stamped into its interpolations (`_MFStamp`,
+# interpolation_node.jl). The leaves' weights are read first, for their staleness check
+# alone: once a mesh has moved, the product throws there, as `assemble!` does, before any
+# table is rebuilt. A table naming a mesh that moved without failing that check, or the
+# original's meshes after a `deepcopy`, is rebuilt into `op` first.
+function _mf_stamped_ast(op::MatrixFreeOperator, c::_MFInterpCache)
+    Wu, Wv = trial_space(op.form), test_space(op.form)
+    weights(Wu)
+    weights(Wv)
+    Ωu, Ωv = mesh(host_weights(Wu)), mesh(host_weights(Wv))
+    if !_mf_cache_fresh(c, Ωu, Ωv)
+        c = _mf_rebuild_cache(c, Ωu, Ωv)
+        op.geom = c
+    end
+    return _bind_interp_spaces(
+        op.form.ast, _MFStamp(_mf_cells(c.trial)), _MFStamp(_mf_cells(c.test)))
+end
+
 # `aligned[d][i] / h_d(i)²` per axis `d`, zero at `i = 1`; `h_d(i)` is read at the point
 # whose other indices are 1, since the spacing along `d` depends on `i` alone.
 function _mf_scaled(m::AbstractMeshType{D}, aligned::NTuple{D}) where {D}
