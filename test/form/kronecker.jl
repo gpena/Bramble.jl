@@ -456,11 +456,23 @@ _kron_invokes(ci) = [string(s.args[1]) for s in ci.code if s isa Expr && s.head 
     # or not, gets a `_KronTridiag` line holding five bands, and the kernel runs it as a band
     # pass (#871); a wider one keeps empty bands, and the kernel gathers the factor's rows.
     # The line's type never depends on its values. Oracle: the same terms with the axis-1
-    # rows in place of the line, which the gather applies: the band pass sums each row the
-    # gather's way, so the two agree bit for bit.
+    # rows in place of the line, which the gather applies: the band pass sums each row's
+    # stored entries the gather's way and skips the others, so the two agree bit for bit,
+    # an `Inf` or `NaN` in `x` included.
     @testset "Kronecker: banded axis-1 line (#871)" begin
         gathered(K) = map(K.terms) do t
             t.line isa Bramble._KronTridiag ? Bramble._kron_with_line(t, t.rows[1]) : t
+        end
+        function gather_op(K)
+            terms = gathered(K)
+            return KroneckerLinearOperator{eltype(K), 2, typeof(terms)}(terms, K.dims, K.n)
+        end
+        # `x` with an `Inf`, a `-Inf` and a `NaN`: the band pass must leave every row that
+        # does not store their columns finite, as the gather and the assembled matrix do.
+        function nonfinite(x)
+            xi = copy(x)
+            xi[3], xi[end ÷ 2], xi[end - 4] = Inf, -Inf, NaN
+            return xi
         end
         forms = ((u, v) -> innerₕ(D₋ₓ(u), v),
             (u, v) -> innerₕ(D₋ₓ(u), D₊ₓ(v)),
@@ -481,11 +493,18 @@ _kron_invokes(ci) = [string(s.args[1]) for s in ci.code if s isa Expr && s.head 
                 @test all(
                     k -> t.line.band[k] == [checkbounds(Bool, F, i, i + k - 3) ?
                           F[i, i + k - 3] : 0.0 for i in 1:size(F, 1)], 1:5)
+                stored = Set(zip(findnz(sparse(F))[1:2]...))
+                @test all(Bramble._kron_stores(t.line.mask[i], k) == ((i, i + k - 3) in stored)
+                for i in 1:size(F, 1), k in 1:5)
                 y = mul!(fill(NaN, ndofs(Wₕ)), K, x)
-                @test isapprox(y, assemble(a) * x; rtol = 1e-12, atol = 1e-12)
-                terms = gathered(K)
-                Kg = KroneckerLinearOperator{eltype(K), 2, typeof(terms)}(terms, K.dims, K.n)
+                A = assemble(a)
+                @test isapprox(y, A * x; rtol = 1e-12, atol = 1e-12)
+                Kg = gather_op(K)
                 @test y == Kg * x
+                xi = nonfinite(x)
+                yi = mul!(fill(NaN, ndofs(Wₕ)), K, xi)
+                @test isequal(yi, Kg * xi)
+                @test isfinite.(yi) == isfinite.(A * xi)
                 # Polyester's tasks rebuild the band line around plain arrays: 0 B warm.
                 _kron_alloc_no_scratch(y, K, x)
                 P isa Bramble.CpuThreaded || @test _kron_alloc_no_scratch(y, K, x) == 0
@@ -500,6 +519,18 @@ _kron_invokes(ci) = [string(s.args[1]) for s in ci.code if s isa Expr && s.head 
             y = mul!(fill(NaN, ndofs(Wₕ)), K, x)
             @test isapprox(y, assemble(a) * x; rtol = 1e-12, atol = 1e-12)
         end
+        # A periodic axis 1 of 5 points, whose `D₋ₓ` rows wrap around within the band: an
+        # `Inf` in `x` reaches only the rows that store its column.
+        Wp = gridspace(mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (5, 4), (true, true)))
+        a = form(Wp, Wp, (u, v) -> innerₕ(D₋ₓ(u), v))
+        K = kronecker_operator(a)
+        @test Bramble._kron_count_bands(K.terms) == 1
+        xi = rand(MersenneTwister(KRON_SEED + 12), ndofs(Wp))
+        xi[3] = Inf
+        yi = K * xi
+        @test isequal(yi, gather_op(K) * xi)
+        @test isnan.(yi) == isnan.(assemble(a) * xi)
+        @test isfinite.(yi) == isfinite.(assemble(a) * xi)
         # A swept, a banded and a gathered factor give lines of one type.
         S = sparse([2.0 -1 0 0; -1 2 -1 0; 0 -1 2 -1; 0 0 -1 2])
         B = sparse([1.0 0 0 0; 2 1 0 0; 3 2 1 0; 0 3 2 1])

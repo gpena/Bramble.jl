@@ -167,16 +167,18 @@ end
 # `mul!` (2026-09-24). `sub[i] = F[i + 1, i]`, which equals `F[i, i + 1]` since the factor
 # is symmetric. Any other factor whose stored entries all lie within two places of the
 # diagonal, symmetric or not, leaves `dg` and `sub` empty and fills `band` instead (#871):
-# `band[k][i] = F[i, i + k - 3]`, zero where the factor stores nothing. Such are the axis-1
-# factors of `innerₕ(D₋ₓ(u), v)`, `innerₕ(D₋ₓ(u), D₊ₓ(v))` and
+# `band[k][i] = F[i, i + k - 3]`, and bit `k - 1` of `mask[i]` is set when the factor
+# stores that entry, so the band pass never reads `x` where the gather would not. Such are
+# the axis-1 factors of `innerₕ(D₋ₓ(u), v)`, `innerₕ(D₋ₓ(u), D₊ₓ(v))` and
 # `innerₕ(D₋ₓ(Mₓ(u)), D₋ₓ(Mₓ(v)))`, which gathered rows before. Any wider factor leaves all
-# three empty, and the kernel gathers from its rows (`_kron_rows`). One line type whatever
-# the values, so the term's type does not depend on them: Enzyme's reverse fails on a
-# `Union` field (#1524).
-struct _KronTridiag{V <: AbstractVector}
+# of them empty, and the kernel gathers from its rows (`_kron_rows`). One line type
+# whatever the values, so the term's type does not depend on them: Enzyme's reverse fails
+# on a `Union` field (#1524).
+struct _KronTridiag{V <: AbstractVector, M <: AbstractVector{UInt8}}
     dg::V
     sub::V
     band::NTuple{5, V}
+    mask::M
 end
 
 _kron_line_operator(::Diagonal, ::Bool) = nothing
@@ -191,16 +193,19 @@ function _kron_line_operator(R::SparseMatrixCSC, sym::Bool)
         w = max(w, abs(rows[k] - j))
     end
     sym && w <= 1 &&
-        return _KronTridiag([R[i, i] for i in 1:m], [R[i + 1, i] for i in 1:(m - 1)], none)
-    w <= 2 || return _KronTridiag(e, copy(e), none)
+        return _KronTridiag([R[i, i] for i in 1:m], [R[i + 1, i] for i in 1:(m - 1)], none,
+            UInt8[])
+    w <= 2 || return _KronTridiag(e, copy(e), none, UInt8[])
     # Column `j` of `R` is row `j` of the factor (`_kron_rows`).
     band = ntuple(_ -> zeros(eltype(e), m), Val(5))
+    mask = zeros(UInt8, m)
     vals = nonzeros(R)
     for j in 1:m, k in nzrange(R, j)
 
         band[rows[k] - j + 3][j] = vals[k]
+        mask[j] |= 0x01 << (rows[k] - j + 2)
     end
-    return _KronTridiag(e, copy(e), band)
+    return _KronTridiag(e, copy(e), band, mask)
 end
 
 # Whether a `_KronTridiag` line holds its tridiagonal bands, or its five bands.
@@ -215,8 +220,9 @@ struct _KronSweep{V <: AbstractVector}
 end
 
 # A `_KronTridiag` line known to hold its five bands, made the same way.
-struct _KronBand{V <: AbstractVector}
+struct _KronBand{V <: AbstractVector, M <: AbstractVector{UInt8}}
     band::NTuple{5, V}
+    mask::M
 end
 
 # The neighbour axes of a line as the tuple `_kron_line_product!` peels: none, one or several.
@@ -260,7 +266,7 @@ end
 end
 @noinline function _kron_line_apply!(y, F1::_KronCSCLike, L::_KronTridiag, x, c, off::Int, xoff::Int, m::Int)
     _kron_has_sweep(L) && return _kron_line_apply!(y, F1, _KronSweep(L.dg, L.sub), x, c, off, xoff, m)
-    _kron_has_band(L) && return _kron_line_apply!(y, F1, _KronBand(L.band), x, c, off, xoff, m)
+    _kron_has_band(L) && return _kron_line_apply!(y, F1, _KronBand(L.band, L.mask), x, c, off, xoff, m)
     return _kron_line_apply!(y, nothing, F1, x, c, off, xoff, m)
 end
 @inline function _kron_line_apply!(y, ::Any, L::_KronSweep, x, c, off::Int, xoff::Int, m::Int)
@@ -277,35 +283,40 @@ end
     end
     return y
 end
-# Each row sums its five products from zero, lowest column first, as the gather below sums
-# the stored ones: a zero band entry adds a zero, so the product is the gather's bit for
-# bit unless a partial sum is a signed zero. The first two and last two rows skip the
+# Each row sums its stored products from zero, lowest column first, as the gather below
+# does: a band entry the factor does not store is skipped by a select on its `mask` bit,
+# never multiplied, so an `Inf` or `NaN` in `x` reaches only the rows that store its column
+# and the product is the gather's bit for bit. The first two and last two rows skip the
 # columns outside the line.
 @inline function _kron_line_apply!(y, ::Any, L::_KronBand, x, c, off::Int, xoff::Int, m::Int)
     b1, b2, b3, b4, b5 = L.band
+    mask = L.mask
     z = zero(eltype(y))
     lo = min(2, m)
     hi = max(lo, m - 2)
-    _kron_band_ends!(y, L.band, x, c, off, xoff, m, 1:lo)
-    _kron_band_ends!(y, L.band, x, c, off, xoff, m, (hi + 1):m)
+    _kron_band_ends!(y, L, x, c, off, xoff, m, 1:lo)
+    _kron_band_ends!(y, L, x, c, off, xoff, m, (hi + 1):m)
     @inbounds @simd for i in (lo + 1):hi
+        s = mask[i]
         acc = z
-        acc += b1[i] * x[xoff + i - 2]
-        acc += b2[i] * x[xoff + i - 1]
-        acc += b3[i] * x[xoff + i]
-        acc += b4[i] * x[xoff + i + 1]
-        acc += b5[i] * x[xoff + i + 2]
+        acc = ifelse(_kron_stores(s, 1), acc + b1[i] * x[xoff + i - 2], acc)
+        acc = ifelse(_kron_stores(s, 2), acc + b2[i] * x[xoff + i - 1], acc)
+        acc = ifelse(_kron_stores(s, 3), acc + b3[i] * x[xoff + i], acc)
+        acc = ifelse(_kron_stores(s, 4), acc + b4[i] * x[xoff + i + 1], acc)
+        acc = ifelse(_kron_stores(s, 5), acc + b5[i] * x[xoff + i + 2], acc)
         y[off + i] += c * acc
     end
     return y
 end
+# Whether a row with mask `s` stores band `k`.
+@inline _kron_stores(s::UInt8, k::Int) = !iszero(s & (0x01 << (k - 1)))
 # Rows `is` of a band line, near an end: band `k` of row `i` reads column `i + k - 3`,
-# so only the bands whose column lies in `1:m`.
-@inline function _kron_band_ends!(y, band, x, c, off::Int, xoff::Int, m::Int, is::UnitRange{Int})
+# so only the stored bands whose column lies in `1:m`.
+@inline function _kron_band_ends!(y, L::_KronBand, x, c, off::Int, xoff::Int, m::Int, is::UnitRange{Int})
     @inbounds for i in is
         acc = zero(eltype(y))
         for k in max(1, 4 - i):min(5, m + 3 - i)
-            acc += band[k][i] * x[xoff + i + k - 3]
+            _kron_stores(L.mask[i], k) && (acc += L.band[k][i] * x[xoff + i + k - 3])
         end
         y[off + i] += c * acc
     end
@@ -396,7 +407,7 @@ end
 @inline _kron_swept(L::_KronTridiag) = _KronSweep(L.dg, L.sub)
 @inline _kron_banded(t::KroneckerTerm) = _kron_with_line(t, _kron_banded(t.line))
 @inline _kron_banded(L) = L
-@inline _kron_banded(L::_KronTridiag) = _KronBand(L.band)
+@inline _kron_banded(L::_KronTridiag) = _KronBand(L.band, L.mask)
 @inline _kron_gathered(t::KroneckerTerm) = _kron_with_line(t, _kron_gathered(t.line, t.rows))
 @inline _kron_gathered(L, ::Tuple) = L
 @inline _kron_gathered(::_KronTridiag, rows::Tuple) = rows[1]
@@ -476,8 +487,8 @@ end
 
 # What a term's line kernels read (its `rows` and `line`), as plain arrays only: a diagonal
 # as its vector, a CSC as `(colptr, rowval, nzval)`, a `_KronSweep` as `(dg, sub)`, a
-# `_KronBand` as its five bands and a `_KronTridiag` as `((dg, sub, band),)`, so each
-# rebuilds as the type it was.
+# `_KronBand` as its five bands and its mask and a `_KronTridiag` as
+# `((dg, sub, band, mask),)`, so each rebuilds as the type it was.
 # `@batch` turns every array in these nested tuples into a `PtrArray` under its own
 # `GC.@preserve`, and each task puts the light structs back around them with
 # `_kron_host_rebuild` (its `factors` are the rebuilt rows, which the kernels never read);
@@ -486,16 +497,17 @@ _kron_host_raw(::Nothing) = nothing
 _kron_host_raw(F::Diagonal) = _kron_diag(F)
 _kron_host_raw(F::SparseMatrixCSC) = (F.colptr, F.rowval, F.nzval)
 _kron_host_raw(L::_KronSweep) = (L.dg, L.sub)
-_kron_host_raw(L::_KronBand) = L.band
-_kron_host_raw(L::_KronTridiag) = ((L.dg, L.sub, L.band),)
+_kron_host_raw(L::_KronBand) = (L.band..., L.mask)
+_kron_host_raw(L::_KronTridiag) = ((L.dg, L.sub, L.band, L.mask),)
 _kron_host_raw(t::KroneckerTerm) = (map(_kron_host_raw, t.rows), _kron_host_raw(t.line))
 
 @inline _kron_host_rebuild(::Nothing) = nothing
 @inline _kron_host_rebuild(v::AbstractVector) = Diagonal(v)
 @inline _kron_host_rebuild(r::NTuple{3, AbstractVector}) = _KronCSC(r...)
 @inline _kron_host_rebuild(r::NTuple{2, AbstractVector}) = _KronSweep(r...)
-@inline _kron_host_rebuild(r::NTuple{5, AbstractVector}) = _KronBand(r)
-@inline function _kron_host_rebuild(r::Tuple{Tuple{AbstractVector, AbstractVector, NTuple{5, AbstractVector}}})
+@inline _kron_host_rebuild(r::NTuple{6, AbstractVector}) = _KronBand(Base.front(r), r[6])
+@inline function _kron_host_rebuild(
+        r::Tuple{Tuple{AbstractVector, AbstractVector, NTuple{5, AbstractVector}, AbstractVector}})
     return _KronTridiag(r[1]...)
 end
 @inline function _kron_host_rebuild(r::Tuple{Tuple, Any})
