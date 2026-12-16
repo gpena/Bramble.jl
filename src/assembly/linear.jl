@@ -448,9 +448,11 @@ goes to every leaf; a term naming one goes to that leaf alone.** It is written o
 the three consumers (scatter into `b`, contract into an accumulator, sweep threaded) differ
 only in what they do per leaf.
 
-Recursing the tree rather than flattening it into a vector of terms first avoids allocation
-(see `_summands` and `_visit_operator_add2` in ast/traits.jl, and
-`_foldl_summands` there).
+Folding over the summands rather than collecting them into a vector first avoids allocation
+(see `_summands` and `_foldl_summands` in ast/traits.jl). The three consumers all fold with
+`_foldl_summands`: through `_map_entries`, a sum of 32 terms or more went to an outlined
+`ntuple` closure, and the 40-term scatter then allocated or not depending on what had
+compiled first (gpena/Bramble.jl#1329).
 =#
 
 # Which leaves a term goes to. Resolved once per term, not once per (term, leaf).
@@ -492,7 +494,11 @@ end
 # --- the three consumers ---------------------------------------------------------- #
 
 function _route_terms!(b::AbstractVector, op::OperatorAdd, leaves, α = true)
-    return _visit_operator_add2(_route_terms!, b, op, leaves, α)
+    _foldl_summands(_summands(op), nothing) do term, _
+        _route_terms!(b, term, leaves, α)
+        return nothing
+    end
+    return b
 end
 
 function _route_terms!(b::AbstractVector, term::TERM, leaves, α = true) where {TERM}
@@ -557,7 +563,11 @@ end
 
 # Threaded routing by term: hoists component resolution outside the inner loop.
 function _route_terms_parallel!(b::AbstractVector, op::OperatorAdd, leaves, α = true)
-    return _visit_operator_add2(_route_terms_parallel!, b, op, leaves, α)
+    _foldl_summands(_summands(op), nothing) do term, _
+        _route_terms_parallel!(b, term, leaves, α)
+        return nothing
+    end
+    return b
 end
 
 function _route_terms_parallel!(b::AbstractVector, term::TERM, leaves, α = true) where {TERM}
