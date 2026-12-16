@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Geometry — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=f4c7a246">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=879ec877">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Geometry — Bramble.jl">
   <meta property="og:title" content="Geometry — Bramble.jl">
@@ -287,70 +287,30 @@ is_collapsed(X::CartesianProduct, i::Integer) -&gt; Bool</code></pre>
 <div class="md-docstring" id="Bramble.DomainMarkers-Tuple{Number, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.DomainMarkers</code> — <span class="md-docstring-sig">Tuple{Number, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/geometry/marker.jl#L609-L615" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/geometry/marker.jl#L561-L581" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">(dm::DomainMarkers)(t::Number, p) -&gt; EvaluatedParametricDomainMarkers</code></pre>
+<pre><code class="language-julia">(dm::DomainMarkers)(t::Number, p) -&gt; DomainMarkers</code></pre>
 </div>
-<p>Evaluate the condition markers of <code class="md-code-inline">dm</code> at timestamp <code class="md-code-inline">t</code> and parameter <code class="md-code-inline">p</code>. Each <code class="md-code-inline">(x, t, p)</code> predicate is fixed at <code class="md-code-inline">(t, p)</code> and each spatial <code class="md-code-inline">x</code> predicate is kept as it is; see <a href="../../internals/geometry/#Bramble.conditions-Tuple{Bramble.EvaluatedParametricDomainMarkers}"><code class="md-code-inline">conditions</code></a>.</p>
+<p>Evaluate the condition markers of <code class="md-code-inline">dm</code> at timestamp <code class="md-code-inline">t</code> and parameter <code class="md-code-inline">p</code>, as the method above does for <code class="md-code-inline">t</code> alone. Each <code class="md-code-inline">(x, t, p)</code> predicate is fixed at <code class="md-code-inline">(t, p)</code> as <code class="md-code-inline">x -&gt; f(x, t, p)</code>, so <code class="md-code-inline">(x, t = 0, p = 1) -&gt; ...</code> is fixed at both, and each spatial <code class="md-code-inline">x</code> predicate is kept as it is. <code class="md-code-inline">p</code> is passed through unmodified (a <code class="md-code-inline">Vector</code> or a scalar). An <code class="md-code-inline">(x, t)</code> predicate is not fixed at <code class="md-code-inline">t</code> alone, and its wrapper throws a <code class="md-code-inline">MethodError</code> when called; <code class="md-code-inline">dirichlet_constraints</code> and <code class="md-code-inline">semidiscretize</code> never send one here: a set holding an <code class="md-code-inline">(x, t)</code> condition beside an <code class="md-code-inline">(x, t, p)</code> one is refused, so only <code class="md-code-inline">(x, t, p)</code> conditions, with any spatial <code class="md-code-inline">x</code> ones beside them, route to this path.</p>
+<p><code class="md-code-inline">Base.Fix{N}</code> inserts its fixed value at position <code class="md-code-inline">N</code> of <em>whatever args a given call supplies</em>, not at position <code class="md-code-inline">N</code> of <code class="md-code-inline">f</code>&#39;s own argument list (<code class="md-code-inline">Base.Fix</code>&#39;s own docstring example: <code class="md-code-inline">Fix{1}(Fix{2}(f, 4), 4)</code> fixes the first and second arg, not the first and fourth). So <code class="md-code-inline">Base.Fix{3}(f, p)</code> goes first, fixing <code class="md-code-inline">f</code>&#39;s own third argument to <code class="md-code-inline">p</code> and leaving a 2-argument <code class="md-code-inline">(x, t) -&gt; f(x, t, p)</code>; <code class="md-code-inline">Base.Fix2</code> on that then fixes its second argument to <code class="md-code-inline">t</code>, landing on <code class="md-code-inline">x -&gt; f(x, t, p)</code>. Reversing the order, as in <code class="md-code-inline">Base.Fix2(Base.Fix2(f, p), t)</code>, inserts <code class="md-code-inline">p</code> at position 2 and shoves <code class="md-code-inline">t</code> to position 3, calling <code class="md-code-inline">f(x, p, t)</code>.</p>
 </div>
 </div>
 <div class="md-docstring" id="Bramble.DomainMarkers-Tuple{Number}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.DomainMarkers</code> — <span class="md-docstring-sig">Tuple{Number}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/geometry/marker.jl#L574-L580" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/geometry/marker.jl#L527-L554" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">(dm::DomainMarkers)(t::Number) -&gt; EvaluatedDomainMarkers</code></pre>
+<pre><code class="language-julia">(dm::DomainMarkers)(t::Number) -&gt; DomainMarkers</code></pre>
 </div>
-<p>Evaluate the condition markers of <code class="md-code-inline">dm</code> at timestamp <code class="md-code-inline">t</code>. Each <code class="md-code-inline">(x, t)</code> predicate is fixed at <code class="md-code-inline">t</code> and each spatial <code class="md-code-inline">x</code> predicate is kept as it is; see <a href="../../internals/geometry/#Bramble.conditions-Tuple{Bramble.EvaluatedDomainMarkers}"><code class="md-code-inline">conditions</code></a>.</p>
-</div>
-</div>
-<div class="md-docstring" id="Bramble.EvaluatedDomainMarkers">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.EvaluatedDomainMarkers</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/geometry/marker.jl#L398-L408" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">EvaluatedDomainMarkers(original_markers::DomainMarkers, evaluation_time::Number)</code></pre>
-</div>
-<p><a href="../../internals/geometry/#Bramble.DomainMarkers"><code class="md-code-inline">DomainMarkers</code></a> collection evaluated at timestamp <code class="md-code-inline">t</code>. The collection may hold <code class="md-code-inline">(x, t)</code> predicates, spatial <code class="md-code-inline">x</code> predicates, or both; <a href="../../internals/geometry/#Bramble.conditions-Tuple{Bramble.EvaluatedDomainMarkers}"><code class="md-code-inline">conditions</code></a> fixes only the former at <code class="md-code-inline">t</code>.</p>
-<p><strong>Fields</strong></p>
-<ul class="md-list-tight">
-<li><p><code class="md-code-inline">original_markers</code>: Underlying <a href="../../internals/geometry/#Bramble.DomainMarkers"><code class="md-code-inline">DomainMarkers</code></a> object.</p>
-</li>
-<li><p><code class="md-code-inline">evaluation_time</code>: Evaluation timestamp <code class="md-code-inline">t</code>.</p>
-</li>
-</ul>
-</div>
-</div>
-<div class="md-docstring" id="Bramble.EvaluatedParametricDomainMarkers">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.EvaluatedParametricDomainMarkers</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/geometry/marker.jl#L583-L602" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">EvaluatedParametricDomainMarkers(original_markers::DomainMarkers, evaluation_time::Number, p)</code></pre>
-</div>
-<p>Time- and parameter-evaluated wrapper for a <a href="../../internals/geometry/#Bramble.DomainMarkers"><code class="md-code-inline">DomainMarkers</code></a> collection whose conditions accept <code class="md-code-inline">(x, t, p)</code> rather than <code class="md-code-inline">(x, t)</code>, evaluated at timestamp <code class="md-code-inline">t</code> and parameter <code class="md-code-inline">p</code>.</p>
-<p>Kept separate from <a href="../../internals/geometry/#Bramble.EvaluatedDomainMarkers"><code class="md-code-inline">EvaluatedDomainMarkers</code></a> rather than adding a <code class="md-code-inline">p</code> field to it: the two-argument <code class="md-code-inline">Base.Fix2(identifier(m), t)</code> this file already builds for the <code class="md-code-inline">(x, t)</code> case would otherwise need a runtime branch on whether <code class="md-code-inline">p</code> is present, and this exact kind of branch-carrying <code class="md-code-inline">Union</code>/optional field is what made Enzyme&#39;s strict-aliasing type analysis reject <code class="md-code-inline">AnySegment{D}</code> (gpena/Bramble.jl#240) – a fresh concrete type costs only the two <code class="md-code-inline">conditions</code> bodies, which differ, and keeps every existing <code class="md-code-inline">EvaluatedDomainMarkers</code> call site untouched.</p>
-<p><strong>Fields</strong></p>
-<ul class="md-list-tight">
-<li><p><code class="md-code-inline">original_markers</code>: Underlying <a href="../../internals/geometry/#Bramble.DomainMarkers"><code class="md-code-inline">DomainMarkers</code></a> object.</p>
-</li>
-<li><p><code class="md-code-inline">evaluation_time</code>: Evaluation timestamp <code class="md-code-inline">t</code>.</p>
-</li>
-<li><p><code class="md-code-inline">p</code>: Evaluation parameter, passed through unmodified (e.g. a <code class="md-code-inline">Vector</code> or a scalar).</p>
-</li>
-</ul>
+<p>Evaluate the condition markers of <code class="md-code-inline">dm</code> at timestamp <code class="md-code-inline">t</code>. The result is a <code class="md-code-inline">DomainMarkers</code> with the same symbols, tuples and regions, and each condition a spatial predicate of <code class="md-code-inline">x</code>. No user function runs at <code class="md-code-inline">t</code>; the predicates are only wrapped. The collection may hold <code class="md-code-inline">(x, t)</code> predicates, spatial <code class="md-code-inline">x</code> predicates, or both, and only the former are fixed at <code class="md-code-inline">t</code>.</p>
+<p>A predicate <code class="md-code-inline">f</code> with a one-argument method and no two-argument method is spatial and passes through unchanged. Any other predicate is fixed at <code class="md-code-inline">t</code> as <code class="md-code-inline">Base.Fix2(f, t)</code>. So <code class="md-code-inline">(x, t = 0.0) -&gt; ...</code> is fixed at <code class="md-code-inline">t</code>, not left at its default. A predicate typed on its argument (<code class="md-code-inline">(x::NTuple{2, Float64}) -&gt; ...</code>) has no <code class="md-code-inline">Tuple{Any}</code> method either, but it is still classified by the number of arguments it takes, so <code class="md-code-inline">x::Real -&gt; ...</code> is spatial and <code class="md-code-inline">(x::Real, t::Real) -&gt; ...</code> is fixed at <code class="md-code-inline">t</code>. A function mixing the two is read by its untyped methods alone. So <code class="md-code-inline">semidiscretize</code>, and <code class="md-code-inline">dirichlet_constraints</code> with a time domain, refuse an untyped <code class="md-code-inline">g(x)</code> beside a <code class="md-code-inline">g(x::Real, t::Real)</code> typed on <code class="md-code-inline">x</code>: type all of its methods or none. A method typed only after <code class="md-code-inline">x</code> reads as an optional argument, so <code class="md-code-inline">norm</code> (with <code class="md-code-inline">norm(itr, p::Real)</code>) is spatial, and so is <code class="md-code-inline">g(x); g(x, t::Real)</code>, whose <code class="md-code-inline">t</code> is dropped. The rule also refuses some Base functions passed directly on a 1D mesh, such as <code class="md-code-inline">round</code> (with <code class="md-code-inline">round(x::Real, r::RoundingMode)</code>); wrap one as <code class="md-code-inline">x -&gt; round(x)</code>.</p>
+<p>A <code class="md-code-inline">ComposedFunction</code> or a <code class="md-code-inline">Base.Fix1</code>/<code class="md-code-inline">Base.Fix2</code> is classified by what it wraps, not by its own varargs call method: a composition by its innermost function, which receives every argument, and a <code class="md-code-inline">Fix</code> by the function it fixes, with one more argument since the <code class="md-code-inline">Fix</code> supplies one itself. So <code class="md-code-inline">(&gt;(0.5)) ∘ first</code> and <code class="md-code-inline">Base.Fix1(&lt;, 0.5)</code> are spatial and pass through. So does <code class="md-code-inline">Base.Fix2(isless, 0.5)</code>: <code class="md-code-inline">isless</code> has only typed two-argument methods, and those count.</p>
 </div>
 </div>
 <div class="md-docstring" id="Bramble.Marker">
@@ -386,36 +346,6 @@ is_collapsed(X::CartesianProduct, i::Integer) -&gt; Bool</code></pre>
 <p>Return the tuple of predicate condition markers configured in <code class="md-code-inline">domain_markers</code>.</p>
 </div>
 </div>
-<div class="md-docstring" id="Bramble.conditions-Tuple{Bramble.EvaluatedDomainMarkers}">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.conditions</code> — <span class="md-docstring-sig">Tuple{Bramble.EvaluatedDomainMarkers}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/geometry/marker.jl#L414-L439" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">conditions(edm::EvaluatedDomainMarkers) -&gt; Tuple</code></pre>
-</div>
-<p>Return condition markers evaluated at timestamp <code class="md-code-inline">edm.evaluation_time</code>, each a spatial predicate of <code class="md-code-inline">x</code>.</p>
-<p>A predicate <code class="md-code-inline">f</code> with a one-argument method and no two-argument method is spatial and passes through unchanged. Any other predicate is fixed at <code class="md-code-inline">t</code> as <code class="md-code-inline">Base.Fix2(f, t)</code>. So <code class="md-code-inline">(x, t = 0.0) -&gt; ...</code> is fixed at <code class="md-code-inline">t</code>, not left at its default. A predicate typed on its argument (<code class="md-code-inline">(x::NTuple{2, Float64}) -&gt; ...</code>) has no <code class="md-code-inline">Tuple{Any}</code> method either, but it is still classified by the number of arguments it takes, so <code class="md-code-inline">x::Real -&gt; ...</code> is spatial and <code class="md-code-inline">(x::Real, t::Real) -&gt; ...</code> is fixed at <code class="md-code-inline">t</code>. A function mixing the two is read by its untyped methods alone. So <code class="md-code-inline">semidiscretize</code>, and <code class="md-code-inline">dirichlet_constraints</code> with a time domain, refuse an untyped <code class="md-code-inline">g(x)</code> beside a <code class="md-code-inline">g(x::Real, t::Real)</code> typed on <code class="md-code-inline">x</code>: type all of its methods or none. A method typed only after <code class="md-code-inline">x</code> reads as an optional argument, so <code class="md-code-inline">norm</code> (with <code class="md-code-inline">norm(itr, p::Real)</code>) is spatial, and so is <code class="md-code-inline">g(x); g(x, t::Real)</code>, whose <code class="md-code-inline">t</code> is dropped. The rule also refuses some Base functions passed directly on a 1D mesh, such as <code class="md-code-inline">round</code> (with <code class="md-code-inline">round(x::Real, r::RoundingMode)</code>); wrap one as <code class="md-code-inline">x -&gt; round(x)</code>.</p>
-<p>A <code class="md-code-inline">ComposedFunction</code> or a <code class="md-code-inline">Base.Fix1</code>/<code class="md-code-inline">Base.Fix2</code> is classified by what it wraps, not by its own varargs call method: a composition by its innermost function, which receives every argument, and a <code class="md-code-inline">Fix</code> by the function it fixes, with one more argument since the <code class="md-code-inline">Fix</code> supplies one itself. So <code class="md-code-inline">(&gt;(0.5)) ∘ first</code> and <code class="md-code-inline">Base.Fix1(&lt;, 0.5)</code> are spatial and pass through. So does <code class="md-code-inline">Base.Fix2(isless, 0.5)</code>: <code class="md-code-inline">isless</code> has only typed two-argument methods, and those count.</p>
-</div>
-</div>
-<div class="md-docstring" id="Bramble.conditions-Tuple{Bramble.EvaluatedParametricDomainMarkers}">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.conditions</code> — <span class="md-docstring-sig">Tuple{Bramble.EvaluatedParametricDomainMarkers}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/geometry/marker.jl#L618-L642" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">conditions(edm::EvaluatedParametricDomainMarkers) -&gt; Tuple</code></pre>
-</div>
-<p>Return condition markers evaluated at <code class="md-code-inline">edm.evaluation_time</code> and <code class="md-code-inline">edm.p</code>, each a spatial predicate of <code class="md-code-inline">x</code>.</p>
-<p>A predicate <code class="md-code-inline">f</code> with a one-argument method and no two- or three-argument method is spatial and passes through unchanged, a <code class="md-code-inline">ComposedFunction</code> or <code class="md-code-inline">Base.Fix1</code>/<code class="md-code-inline">Base.Fix2</code> being judged by what it wraps, as in the method above. Any other predicate is fixed at <code class="md-code-inline">(t, p)</code> as <code class="md-code-inline">x -&gt; f(x, t, p)</code>, so <code class="md-code-inline">(x, t = 0, p = 1) -&gt; ...</code> is fixed at both. An <code class="md-code-inline">(x, t)</code> predicate is not fixed at <code class="md-code-inline">t</code> alone, and its wrapper throws a <code class="md-code-inline">MethodError</code> when called; <code class="md-code-inline">dirichlet_constraints</code> and <code class="md-code-inline">semidiscretize</code> never send one here: a set holding an <code class="md-code-inline">(x, t)</code> condition beside an <code class="md-code-inline">(x, t, p)</code> one is refused, so only <code class="md-code-inline">(x, t, p)</code> conditions, with any spatial <code class="md-code-inline">x</code> ones beside them, route to this path.</p>
-<p><code class="md-code-inline">Base.Fix{N}</code> generalizes <code class="md-code-inline">Base.Fix1</code>/<code class="md-code-inline">Base.Fix2</code> to insert its fixed value at position <code class="md-code-inline">N</code> of <em>whatever args a given call supplies</em>, not at position <code class="md-code-inline">N</code> of <code class="md-code-inline">f</code>&#39;s own argument list (<code class="md-code-inline">Base.Fix</code>&#39;s own docstring example: <code class="md-code-inline">Fix{1}(Fix{2}(f, 4), 4)</code> fixes the first and second arg, not the first and fourth). So <code class="md-code-inline">Base.Fix{3}(f, p)</code> first, fixing <code class="md-code-inline">f</code>&#39;s own third argument to <code class="md-code-inline">p</code> and leaving a 2-argument <code class="md-code-inline">(x, t) -&gt; f(x, t, p)</code>; <code class="md-code-inline">Base.Fix2</code> on <em>that</em> then fixes its second argument to <code class="md-code-inline">t</code>, landing on <code class="md-code-inline">x -&gt; f(x, t, p)</code>. Reversing the order – <code class="md-code-inline">Base.Fix2(Base.Fix2(f, p), t)</code>, the tempting reading of &quot;fix p, then fix t&quot; – instead inserts <code class="md-code-inline">p</code> at position 2 and shoves <code class="md-code-inline">t</code> to position 3, calling <code class="md-code-inline">f(x, p, t)</code> (caught by the test that checks a <code class="md-code-inline">(1.0, 3.0)</code> vs a swapped-order failure, not by inspection).</p>
-</div>
-</div>
 <div class="md-docstring" id="Bramble.identifier-Tuple{Bramble.Marker}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.identifier</code> — <span class="md-docstring-sig">Tuple{Bramble.Marker}</span></h4>
@@ -442,10 +372,10 @@ is_collapsed(X::CartesianProduct, i::Integer) -&gt; Bool</code></pre>
 <p>Return the <code class="md-code-inline">Symbol</code> label of marker <code class="md-code-inline">m</code>.</p>
 </div>
 </div>
-<div class="md-docstring" id="Bramble.label_conditions-Tuple{Union{Bramble.DomainMarkers, Bramble.EvaluatedDomainMarkers, Bramble.EvaluatedParametricDomainMarkers}}">
+<div class="md-docstring" id="Bramble.label_conditions-Tuple{Bramble.DomainMarkers}">
 <div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.label_conditions</code> — <span class="md-docstring-sig">Tuple{Union{Bramble.DomainMarkers, Bramble.EvaluatedDomainMarkers, Bramble.EvaluatedParametricDomainMarkers}}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/geometry/marker.jl#L710-L714" title="View source">source</a>
+<h4 class="md-docstring-binding"><code>Bramble.label_conditions</code> — <span class="md-docstring-sig">Tuple{Bramble.DomainMarkers}</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/geometry/marker.jl#L628-L632" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -455,10 +385,10 @@ is_collapsed(X::CartesianProduct, i::Integer) -&gt; Bool</code></pre>
 <p>Return an iterator yielding labels of all condition predicate markers.</p>
 </div>
 </div>
-<div class="md-docstring" id="Bramble.label_symbols-Tuple{Union{Bramble.DomainMarkers, Bramble.EvaluatedDomainMarkers, Bramble.EvaluatedParametricDomainMarkers}}">
+<div class="md-docstring" id="Bramble.label_symbols-Tuple{Bramble.DomainMarkers}">
 <div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.label_symbols</code> — <span class="md-docstring-sig">Tuple{Union{Bramble.DomainMarkers, Bramble.EvaluatedDomainMarkers, Bramble.EvaluatedParametricDomainMarkers}}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/geometry/marker.jl#L696-L700" title="View source">source</a>
+<h4 class="md-docstring-binding"><code>Bramble.label_symbols</code> — <span class="md-docstring-sig">Tuple{Bramble.DomainMarkers}</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/geometry/marker.jl#L614-L618" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -468,10 +398,10 @@ is_collapsed(X::CartesianProduct, i::Integer) -&gt; Bool</code></pre>
 <p>Return an iterator yielding labels of all single-symbol markers.</p>
 </div>
 </div>
-<div class="md-docstring" id="Bramble.label_tuples-Tuple{Union{Bramble.DomainMarkers, Bramble.EvaluatedDomainMarkers, Bramble.EvaluatedParametricDomainMarkers}}">
+<div class="md-docstring" id="Bramble.label_tuples-Tuple{Bramble.DomainMarkers}">
 <div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.label_tuples</code> — <span class="md-docstring-sig">Tuple{Union{Bramble.DomainMarkers, Bramble.EvaluatedDomainMarkers, Bramble.EvaluatedParametricDomainMarkers}}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/geometry/marker.jl#L703-L707" title="View source">source</a>
+<h4 class="md-docstring-binding"><code>Bramble.label_tuples</code> — <span class="md-docstring-sig">Tuple{Bramble.DomainMarkers}</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/geometry/marker.jl#L621-L625" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -494,19 +424,6 @@ is_collapsed(X::CartesianProduct, i::Integer) -&gt; Bool</code></pre>
 <p>Return the tuple of single-symbol markers configured in <code class="md-code-inline">domain_markers</code>.</p>
 </div>
 </div>
-<div class="md-docstring" id="Bramble.symbols-Tuple{Union{Bramble.EvaluatedDomainMarkers, Bramble.EvaluatedParametricDomainMarkers}}">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.symbols</code> — <span class="md-docstring-sig">Tuple{Union{Bramble.EvaluatedDomainMarkers, Bramble.EvaluatedParametricDomainMarkers}}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/geometry/marker.jl#L654-L658" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">symbols(edm::Union{EvaluatedDomainMarkers, EvaluatedParametricDomainMarkers}) -&gt; Tuple</code></pre>
-</div>
-<p>Return single-symbol markers from the underlying domain markers.</p>
-</div>
-</div>
 <div class="md-docstring" id="Bramble.tuples-Tuple{Bramble.DomainMarkers}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.tuples</code> — <span class="md-docstring-sig">Tuple{Bramble.DomainMarkers}</span></h4>
@@ -518,19 +435,6 @@ is_collapsed(X::CartesianProduct, i::Integer) -&gt; Bool</code></pre>
 <pre><code class="language-julia">tuples(domain_markers::DomainMarkers) -&gt; Tuple</code></pre>
 </div>
 <p>Return the tuple of multi-symbol markers configured in <code class="md-code-inline">domain_markers</code>.</p>
-</div>
-</div>
-<div class="md-docstring" id="Bramble.tuples-Tuple{Union{Bramble.EvaluatedDomainMarkers, Bramble.EvaluatedParametricDomainMarkers}}">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.tuples</code> — <span class="md-docstring-sig">Tuple{Union{Bramble.EvaluatedDomainMarkers, Bramble.EvaluatedParametricDomainMarkers}}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/geometry/marker.jl#L661-L665" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">tuples(edm::Union{EvaluatedDomainMarkers, EvaluatedParametricDomainMarkers}) -&gt; Tuple</code></pre>
-</div>
-<p>Return multi-symbol markers from the underlying domain markers.</p>
 </div>
 </div>
 <h2 id="Domains" class="md-heading">Domains<a href="#Domains" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
@@ -748,6 +652,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=f4c7a246"></script>
+  <script src="../../assets/materialdocs.js?v=879ec877"></script>
 </body>
 </html>

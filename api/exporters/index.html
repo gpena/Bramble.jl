@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Exporters — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=b0057e08">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=840c89d2">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Exporters — Bramble.jl">
   <meta property="og:title" content="Exporters — Bramble.jl">
@@ -110,16 +110,17 @@
 <div class="md-docstring" id="Bramble.export_vtk">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.export_vtk</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/exporters/vtk_export.jl#L1-L36" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/exporters/vtk_export.jl#L1-L39" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
 <pre><code class="language-julia">export_vtk(filename::AbstractString, Ωₕ::AbstractMeshType, fields::Pair...) -&gt; Vector{String}
+export_vtk(filename::AbstractString, Wₕ::AbstractSpaceType, field::Pair, fields::Pair...) -&gt; Vector{String}
 export_vtk(filename::AbstractString, uₕ::VectorElement, name::AbstractString = &quot;u&quot;) -&gt; Vector{String}</code></pre>
 </div>
 <p>Write <code class="md-code-inline">Ωₕ</code>, and any number of named fields over it, to a VTK rectilinear grid file (<code class="md-code-inline">.vtr</code>).</p>
-<p>Each entry in <code class="md-code-inline">fields</code> is <code class="md-code-inline">name =&gt; data</code>, where <code class="md-code-inline">data</code> is a <a href="../../api/spaces/#Bramble.VectorElement"><code class="md-code-inline">VectorElement</code></a> over a grid space on <code class="md-code-inline">Ωₕ</code> (scalar or composite), a plain array already shaped like the grid, or a flat vector of one value per mesh point in the mesh&#39;s own order. A field, or a composite&#39;s component, whose size is not the mesh&#39;s throws an <code class="md-code-inline">ArgumentError</code>, as does a composite whose components live on different meshes. Export each component against its own mesh. The second method is a shorthand for a single field, named <code class="md-code-inline">&quot;u&quot;</code> unless told otherwise.</p>
+<p>Each entry in <code class="md-code-inline">fields</code> is <code class="md-code-inline">name =&gt; data</code>, where <code class="md-code-inline">data</code> is a <a href="../../api/spaces/#Bramble.VectorElement"><code class="md-code-inline">VectorElement</code></a> over a grid space on <code class="md-code-inline">Ωₕ</code> (scalar or composite), a plain array already shaped like the grid, or a flat vector of one value per mesh point in the mesh&#39;s own order. A field, or a composite&#39;s component, whose size is not the mesh&#39;s throws an <code class="md-code-inline">ArgumentError</code>, as does a composite whose components live on different meshes. Export each component against its own mesh. The second method takes the grid space <code class="md-code-inline">Wₕ</code> in place of the mesh and writes the same file as <code class="md-code-inline">mesh(Wₕ)</code> would. The third is a shorthand for a single field, named <code class="md-code-inline">&quot;u&quot;</code> unless told otherwise.</p>
 <p>A 1D mesh gets a degenerate second axis rather than being refused: VTK has no dedicated 1D grid type, but a rectilinear grid one point deep in <code class="md-code-inline">y</code> opens and renders correctly.</p>
 <p>Requires <a href="https://github.com/JuliaVTK/WriteVTK.jl">WriteVTK.jl</a>; call <code class="md-code-inline">using WriteVTK</code> before calling this.</p>
 <p><strong>Examples</strong></p>
@@ -164,24 +165,25 @@ export_vtk(joinpath(mktempdir(), &quot;wave&quot;)) do pvd
     end
 end</code></pre>
 </div>
-<p>See also <code class="md-code-inline">export_vtk(filename, Ωₕ, fields...)</code> above, for a single snapshot, and <code class="md-code-inline">export_vtk(filename, Wₕ, sol)</code> below, for a one-call <code class="md-code-inline">SciMLBase</code> solution export.</p>
+<p>See also <code class="md-code-inline">export_vtk(filename, Ωₕ, fields...)</code> above, for a single snapshot, and <code class="md-code-inline">export_vtk(filename, Wₕ, sol, fields...)</code> below, for a one-call solution export.</p>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">export_vtk(filename::AbstractString, Wₕ::AbstractSpaceType, sol;
-           name::AbstractString = &quot;u&quot;, times = nothing) -&gt; Vector{String}</code></pre>
+<pre><code class="language-julia">export_vtk(filename::AbstractString, Wₕ::AbstractSpaceType, sol, fields::Pair...;
+           name = &quot;u&quot;, times = nothing) -&gt; Vector{String}</code></pre>
 </div>
-<p>Write a <code class="md-code-inline">SciMLBase</code> ODE solution <code class="md-code-inline">sol</code> – the result of solving an <a href="../../api_sciml/#Bramble.ode_problem"><code class="md-code-inline">ode_problem</code></a> – as a ParaView time-series collection (<code class="md-code-inline">.pvd</code>), one <code class="md-code-inline">.vtr</code> step per saved (or interpolated) time.</p>
-<p><code class="md-code-inline">sol.u[i]</code> is a plain coefficient vector with no shape of its own; <code class="md-code-inline">Wₕ</code>, the space the problem was built over, is what turns it back into a properly reshaped field, the same way <a href="../../api/spaces/#Bramble.element"><code class="md-code-inline">element</code></a><code class="md-code-inline">(Wₕ, ::AbstractVector)</code> does anywhere else.</p>
+<p>Write an ODE solution <code class="md-code-inline">sol</code> – the result of solving an <a href="../../api_sciml/#Bramble.ode_problem"><code class="md-code-inline">ode_problem</code></a> – as a ParaView time-series collection (<code class="md-code-inline">.pvd</code>), one <code class="md-code-inline">.vtr</code> step per saved (or interpolated) time, with the solution and any further fields in each step.</p>
+<p><code class="md-code-inline">sol</code> is anything with <code class="md-code-inline">sol.t</code>, <code class="md-code-inline">sol.u</code> and <code class="md-code-inline">sol(t)</code>, which a solver&#39;s <code class="md-code-inline">SciMLBase</code> solution is, so no solver package needs to be loaded. <code class="md-code-inline">sol.u[i]</code> is a plain coefficient vector with no shape of its own; <code class="md-code-inline">Wₕ</code>, the space the problem was built over, is what turns it back into a properly reshaped field, the same way <a href="../../api/spaces/#Bramble.element"><code class="md-code-inline">element</code></a><code class="md-code-inline">(Wₕ, ::AbstractVector)</code> does anywhere else.</p>
+<p>Each entry in <code class="md-code-inline">fields</code> is <code class="md-code-inline">name =&gt; data</code>, written beside the solution at every step. A <code class="md-code-inline">Function</code> is called as <code class="md-code-inline">f(t, uₕ)</code>, with <code class="md-code-inline">t</code> the step&#39;s time and <code class="md-code-inline">uₕ</code> the step&#39;s solution as a <a href="../../api/spaces/#Bramble.VectorElement"><code class="md-code-inline">VectorElement</code></a>, and its result is written like any field of <a href="../../api/exporters/#Bramble.export_vtk"><code class="md-code-inline">export_vtk</code></a><code class="md-code-inline">(filename, Ωₕ, fields...)</code>: a derived quantity such as an error is recomputed each step. Any other <code class="md-code-inline">data</code> is written unchanged at every step, for a coefficient or a fixed reference field.</p>
 <p><strong>Keywords</strong></p>
 <ul class="md-list-tight">
-<li><p><code class="md-code-inline">name</code>: the field name written at every step (default <code class="md-code-inline">&quot;u&quot;</code>). One call writes one field. For several named fields per step (solution, coefficient, error, ...), use <code class="md-code-inline">export_vtk(f::Function, filename)</code> directly.</p>
+<li><p><code class="md-code-inline">name</code>: how the solution is named. A string (default <code class="md-code-inline">&quot;u&quot;</code>) writes one field, which on a composite space is one vector. A tuple of strings, one per component, writes one scalar field per component; any other length throws an <code class="md-code-inline">ArgumentError</code>.</p>
 </li>
 <li><p><code class="md-code-inline">times</code>: <code class="md-code-inline">nothing</code> (default) writes exactly <code class="md-code-inline">sol</code>&#39;s own saved steps, at their true, possibly non-uniform values – the common case for an adaptive integrator. With an iterable of times, each is sampled from <code class="md-code-inline">sol</code>&#39;s continuous interpolation (<code class="md-code-inline">sol(t)</code>).</p>
 </li>
 </ul>
-<p>Requires <a href="https://github.com/JuliaVTK/WriteVTK.jl">WriteVTK.jl</a> and <a href="https://github.com/SciML/SciMLBase.jl">SciMLBase.jl</a> (pulled in by any solver package, e.g. <code class="md-code-inline">OrdinaryDiffEq</code>); call <code class="md-code-inline">using WriteVTK</code> before calling this.</p>
+<p>Requires <a href="https://github.com/JuliaVTK/WriteVTK.jl">WriteVTK.jl</a>; call <code class="md-code-inline">using WriteVTK</code> before calling this.</p>
 <p><strong>Examples</strong></p>
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
@@ -191,7 +193,11 @@ prob = ode_problem(sd, u₀, I)
 sol = solve(prob, FBDF())
 
 export_vtk(joinpath(mktempdir(), &quot;solution&quot;), Wₕ, sol)                       # every saved step
-export_vtk(joinpath(mktempdir(), &quot;solution&quot;), Wₕ, sol; times = 0:0.1:1.0)     # interpolated</code></pre>
+export_vtk(joinpath(mktempdir(), &quot;solution&quot;), Wₕ, sol; times = 0:0.1:1.0)     # interpolated
+
+# A fixed field and one computed from each step, beside the solution
+export_vtk(joinpath(mktempdir(), &quot;solution&quot;), Wₕ, sol,
+    &quot;k&quot; =&gt; kₕ, &quot;twice&quot; =&gt; (t, uₕ) -&gt; 2 .* parent(uₕ))</code></pre>
 </div>
 <p>See also <a href="../../api_sciml/#Bramble.ode_problem"><code class="md-code-inline">ode_problem</code></a>, <a href="../../api/spaces/#Bramble.element"><code class="md-code-inline">element</code></a>.</p>
 </div>
@@ -247,6 +253,6 @@ export_pgfplots(&quot;surface&quot;, Ω2, &quot;u&quot; =&gt; v2)   # writes sur
   <script>hljs.highlightAll();</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=b0057e08"></script>
+  <script src="../../assets/materialdocs.js?v=840c89d2"></script>
 </body>
 </html>

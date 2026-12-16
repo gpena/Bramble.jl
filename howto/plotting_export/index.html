@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Plot or export a grid function — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=5070225a">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=717855a0">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Plot or export a grid function — Bramble.jl">
   <meta property="og:title" content="Plot or export a grid function — Bramble.jl">
@@ -127,7 +127,7 @@ u2 = Rₕ(gridspace(Ω2), x -&gt; sin(x[1]) * x[2])
 heatmap(u2)
 contour(u2)</code></pre>
 </div>
-<p>A composite element has no single curve or grid: plot <code class="md-code-inline">components(vₕ)[1]</code> and <code class="md-code-inline">components(vₕ)[2]</code> separately. A 3D element is not wired up. Both are refused with an <code class="md-code-inline">ArgumentError</code>, which <code class="md-code-inline">lines</code> shows wrapped in a Makie <code class="md-code-inline">ResolveException</code>. The 3D message names <a href="../../api/exporters/#Bramble.export_vtk"><code class="md-code-inline">export_vtk</code></a>.</p>
+<p>A composite element has no single curve or grid: plot <code class="md-code-inline">components(vₕ)[1]</code> and <code class="md-code-inline">components(vₕ)[2]</code> separately. A 3D element is not wired up. Both are refused with an <code class="md-code-inline">ArgumentError</code>. The 3D message names <a href="../../api/exporters/#Bramble.export_vtk"><code class="md-code-inline">export_vtk</code></a>.</p>
 <h2 id="Write-a-VTK-file-for-ParaView" class="md-heading">Write a VTK file for ParaView<a href="#Write-a-VTK-file-for-ParaView" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
 <p><a href="../../api/exporters/#Bramble.export_vtk"><code class="md-code-inline">export_vtk</code></a> writes a mesh and named fields to a <code class="md-code-inline">.vtr</code> file and returns the file names. It needs <a href="https://github.com/JuliaVTK/WriteVTK.jl">WriteVTK.jl</a>: run <code class="md-code-inline">using WriteVTK</code> first, or the call fails with a message that says so.</p>
 <div class="md-multi-output">
@@ -148,7 +148,7 @@ xml = read(only(files), String)
 files</code></pre>
 </div>
 <pre class="md-output md-output-text"><code class="nohighlight ansi">1-element Vector{String}:
- &quot;/tmp/jl_EN5hG1/two_fields.vtr&quot;</code></pre>
+ &quot;/tmp/jl_V92vGH/two_fields.vtr&quot;</code></pre>
 </div>
 <p>A lone element carries its mesh, so <code class="md-code-inline">export_vtk(filename, uₕ)</code> writes it as the field <code class="md-code-inline">&quot;u&quot;</code>. Pass the name as a third argument to change it. An element over a composite space such as <code class="md-code-inline">Wₕ^Val(2)</code> is written as one field with one component per block, so a velocity and a pressure share a file:</p>
 <div class="md-multi-output">
@@ -206,6 +206,18 @@ export_vtk(joinpath(out, &quot;saved&quot;), Wt, sol)
 export_vtk(joinpath(out, &quot;sampled&quot;), Wt, sol; times = 0:0.1:1.0)
 @assert count(&quot;&lt;DataSet &quot;, read(joinpath(out, &quot;saved.pvd&quot;), String)) == length(sol.t)
 @assert count(&quot;&lt;DataSet &quot;, read(joinpath(out, &quot;sampled.pvd&quot;), String)) == 11</code></pre>
+</div>
+</div>
+<p>Extra <code class="md-code-inline">name =&gt; data</code> pairs go after <code class="md-code-inline">sol</code>. Plain data, such as a fixed reference field, is written unchanged at every step. A function is called as <code class="md-code-inline">f(t, uₕ)</code> at each step, for a derived quantity such as an error:</p>
+<div class="md-multi-output">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">k = Rₕ(Wt, x -&gt; x[1])
+export_vtk(joinpath(out, &quot;multi&quot;), Wt, sol, &quot;k&quot; =&gt; k, &quot;twice&quot; =&gt; (t, uₕ) -&gt; 2 .* parent(uₕ))
+
+step = joinpath(out, first(filter(f -&gt; startswith(f, &quot;multi_&quot;) &amp;&amp; endswith(f, &quot;.vtr&quot;), readdir(out))))
+step_xml = read(step, String)
+@assert all(occursin(&quot;Name=\&quot;$n\&quot;&quot;, step_xml) for n in (&quot;u&quot;, &quot;k&quot;, &quot;twice&quot;))</code></pre>
 </div>
 </div>
 <h2 id="Write-a-PGFPlots-table-for-LaTeX" class="md-heading">Write a PGFPlots table for LaTeX<a href="#Write-a-PGFPlots-table-for-LaTeX" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
@@ -284,6 +296,6 @@ end</code></pre>
   <script>hljs.highlightAll();</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=5070225a"></script>
+  <script src="../../assets/materialdocs.js?v=717855a0"></script>
 </body>
 </html>

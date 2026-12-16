@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Getting started — Bramble.jl</title>
-  <link rel="stylesheet" href="../assets/materialdocs.css?v=c842f27c">
+  <link rel="stylesheet" href="../assets/materialdocs.css?v=77f4f28e">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Getting started — Bramble.jl">
   <meta property="og:title" content="Getting started — Bramble.jl">
@@ -188,9 +188,9 @@ uₕ .= A \ F
 
 normₕ(uₕ .- Rₕ(Wₕ, uexact))</code></pre>
 </div>
-<pre class="md-output md-output-text"><code class="nohighlight ansi">0.0004017888396867575</code></pre>
+<pre class="md-output md-output-text"><code class="nohighlight ansi">0.0004017888396870854</code></pre>
 </div>
-<p>Four parts in ten thousand.</p>
+<p>Four parts in ten thousand. For the max-norm error, use <a href="../api/inner_products/#Bramble.norminf"><code class="md-code-inline">norminf</code></a> in place of <code class="md-code-inline">normₕ</code>.</p>
 <p><figure class="md-figure">
 <img src="../assets/gallery_poisson.svg" alt="Poisson solution on a random 17 by 17 grid, with its grid lines" loading="lazy">
 <figcaption>Poisson solution on a random 17 by 17 grid, with its grid lines</figcaption>
@@ -218,7 +218,7 @@ e₁, e₂ = poisson_error(33), poisson_error(65)
 
 e₁, e₂, log2(e₁ / e₂)</code></pre>
 </div>
-<pre class="md-output md-output-text"><code class="nohighlight ansi">(0.0004017888396867575, 0.00010041090485595501, 2.0005215337097284)</code></pre>
+<pre class="md-output md-output-text"><code class="nohighlight ansi">(0.0004017888396870854, 0.00010041090485689161, 2.000521533697449)</code></pre>
 </div>
 <p>On a uniform mesh <code class="md-code-inline">hₘₐₓ</code> halves exactly, so the fitted order against it is easy to read. On a random mesh the largest spacing does not halve with the point count, and the order fitted against <code class="md-code-inline">hₘₐₓ</code> scatters from level to level while the error still falls.</p>
 <h2 id="Time-dependent-problems" class="md-heading">Time-dependent problems<a href="#Time-dependent-problems" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
@@ -278,6 +278,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../siteinfo.js"></script>
   <script src="../../versions.js"></script>
-  <script src="../assets/materialdocs.js?v=c842f27c"></script>
+  <script src="../assets/materialdocs.js?v=77f4f28e"></script>
 </body>
 </html>

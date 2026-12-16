@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Solvers and preconditioners — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=4446db94">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=49769e0f">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Solvers and preconditioners — Bramble.jl">
   <meta property="og:title" content="Solvers and preconditioners — Bramble.jl">
@@ -107,12 +107,12 @@
       <div class="md-article-actions"><a class="md-icon-btn md-edit-link" href="https://github.com/gpena/Bramble.jl/blob/main/docs/src/api/solvers.md#" title="Edit source on GitHub" aria-label="Edit source on GitHub"><svg class="md-icon" viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true" focusable="false"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 000-1.41l-2.34-2.34a.996.996 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></a></div>
 <h1 id="Solvers-and-preconditioners" class="md-heading">Solvers and preconditioners<a href="#Solvers-and-preconditioners" class="md-heading-anchor" aria-label="Link to this section">#</a></h1>
 <p>The linear solve <code class="md-code-inline">pde_solve</code>, the sparse direct solvers, and the preconditioners and geometric multigrid that serve iterative solves. Time integration and the SciML interface are in <a href="../../api_sciml/">Scientific computing</a>.</p>
-<p>Each backend loads with its package: <code class="md-code-inline">AlgebraicMultigrid</code> for <code class="md-code-inline">amg_preconditioner</code>, <code class="md-code-inline">ILUZero</code> for <code class="md-code-inline">ilu_preconditioner</code>, and <code class="md-code-inline">SuiteSparse</code>, <code class="md-code-inline">AppleAccelerate</code>, <code class="md-code-inline">MUMPS</code> or <code class="md-code-inline">Sparspak</code> for the matching direct solver.</p>
+<p>The default direct solver needs no package. The others load with theirs: <code class="md-code-inline">AlgebraicMultigrid</code> for <code class="md-code-inline">amg_preconditioner</code>, and <code class="md-code-inline">AppleAccelerate</code> or <code class="md-code-inline">MUMPS</code> for the matching direct solver.</p>
 <h2 id="Linear-solve" class="md-heading">Linear solve<a href="#Linear-solve" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
 <div class="md-docstring" id="Bramble.pde_solve">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.pde_solve</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/pde_solve.jl#L40-L201" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/pde_solve.jl#L40-L194" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -124,15 +124,15 @@ pde_solve(fact::Factorization, F::AbstractVector) -&gt; Vector</code></pre>
 <p>With no keyword arguments this is <code class="md-code-inline">A \ F</code>, unless <code class="md-code-inline">AppleAccelerate.jl</code> is loaded on macOS <em>and</em> the system is symmetric (see <code class="md-code-inline">:default</code> below), in which case it is <code class="md-code-inline">accelerate_solve(A, F; sym)</code>. The name exists so that reverse-mode AD tools have one function to attach an adjoint rule to, which is what makes a whole <code class="md-code-inline">θ -&gt; assemble -&gt; pde_solve -&gt; J(u)</code> chain differentiable.</p>
 <p><strong>Keywords</strong></p>
 <ul class="md-list-tight">
-<li><p><code class="md-code-inline">solver</code>: <code class="md-code-inline">:default</code> – <code class="md-code-inline">A \ F</code> on Linux, Windows, macOS without <code class="md-code-inline">AppleAccelerate.jl</code> loaded, and macOS on an unsymmetric <code class="md-code-inline">A</code>; on macOS with <code class="md-code-inline">using AppleAccelerate</code> in effect and <code class="md-code-inline">A</code> symmetric, dispatches to <code class="md-code-inline">accelerate_solve</code> instead (same as passing <code class="md-code-inline">solver = :accelerate</code> explicitly). Symmetry is <code class="md-code-inline">issymmetric(A)</code> under <code class="md-code-inline">sym = :auto</code> (the default), or trusted outright from an explicit <code class="md-code-inline">sym = :spd</code>/<code class="md-code-inline">:definite</code>/<code class="md-code-inline">:symmetric</code> (and conversely <code class="md-code-inline">:unsymmetric</code> skips straight to <code class="md-code-inline">A \ F</code>) – the caller has already asserted the property, so it is not checked again. The narrowing exists because Accelerate is only a win on the symmetric factorisations it reaches (SPD/Cholesky, LDLᵀ). On forms assembled on 2D grid spaces it won on a symmetric Poisson-plus-mass system and lost on an unsymmetric convection-diffusion one. This only ever narrows which solver runs on macOS; Linux and Windows are never affected, and a matrix Accelerate cannot factor (e.g. non-square) throws from <code class="md-code-inline">accelerate_solve</code> exactly as <code class="md-code-inline">solver = :accelerate</code> would – <code class="md-code-inline">:default</code> never silently falls back to <code class="md-code-inline">\</code> after picking Accelerate. It picks Accelerate only for <code class="md-code-inline">Float32</code>, <code class="md-code-inline">Float64</code> and their complex types (the element type of <code class="md-code-inline">A</code> and of the solution), so an integer <code class="md-code-inline">A</code> goes to <code class="md-code-inline">A \ F</code>, or in the <code class="md-code-inline">mean_zero</code>/<code class="md-code-inline">gauge</code> solve to <code class="md-code-inline">lu</code>, which converts it to <code class="md-code-inline">Float64</code>, and a type that backend cannot factor (<code class="md-code-inline">BigFloat</code>) throws an <code class="md-code-inline">ArgumentError</code> naming it. <code class="md-code-inline">:suitesparse</code> (CHOLMOD/UMFPACK), <code class="md-code-inline">:spqr</code> (sparse QR, for a least-squares or rectangular <code class="md-code-inline">A</code>), <code class="md-code-inline">:accelerate</code> (Apple <code class="md-code-inline">libSparse</code>, needs <code class="md-code-inline">AppleAccelerate.jl</code>, honoured unconditionally regardless of symmetry), <code class="md-code-inline">:mumps</code> (needs <code class="md-code-inline">MUMPS.jl</code>), <code class="md-code-inline">:sparspak</code> (pure Julia, needs <code class="md-code-inline">Sparspak.jl</code>).</p>
+<li><p><code class="md-code-inline">solver</code>: <code class="md-code-inline">:default</code> – <code class="md-code-inline">A \ F</code> on Linux, Windows, macOS without <code class="md-code-inline">AppleAccelerate.jl</code> loaded, and macOS on an unsymmetric <code class="md-code-inline">A</code>; on macOS with <code class="md-code-inline">using AppleAccelerate</code> in effect and <code class="md-code-inline">A</code> symmetric, dispatches to <code class="md-code-inline">accelerate_solve</code> instead (same as passing <code class="md-code-inline">solver = :accelerate</code> explicitly). Symmetry is <code class="md-code-inline">issymmetric(A)</code> under <code class="md-code-inline">sym = :auto</code> (the default), or trusted outright from an explicit <code class="md-code-inline">sym = :spd</code>/<code class="md-code-inline">:definite</code>/<code class="md-code-inline">:symmetric</code> (and conversely <code class="md-code-inline">:unsymmetric</code> skips straight to <code class="md-code-inline">A \ F</code>) – the caller has already asserted the property, so it is not checked again. The narrowing exists because Accelerate is only a win on the symmetric factorisations it reaches (SPD/Cholesky, LDLᵀ). On forms assembled on 2D grid spaces it won on a symmetric Poisson-plus-mass system and lost on an unsymmetric convection-diffusion one. This only ever narrows which solver runs on macOS; Linux and Windows are never affected, and a matrix Accelerate cannot factor (e.g. non-square) throws from <code class="md-code-inline">accelerate_solve</code> exactly as <code class="md-code-inline">solver = :accelerate</code> would – <code class="md-code-inline">:default</code> never silently falls back to <code class="md-code-inline">\</code> after picking Accelerate. It picks Accelerate only for <code class="md-code-inline">Float32</code>, <code class="md-code-inline">Float64</code> and their complex types (the element type of <code class="md-code-inline">A</code> and of the solution), so an integer <code class="md-code-inline">A</code> goes to <code class="md-code-inline">A \ F</code>, or in the <code class="md-code-inline">mean_zero</code>/<code class="md-code-inline">gauge</code> solve to <code class="md-code-inline">lu</code>, which converts it to <code class="md-code-inline">Float64</code>, and a type that backend cannot factor (<code class="md-code-inline">BigFloat</code>) throws an <code class="md-code-inline">ArgumentError</code> naming it. A non-square <code class="md-code-inline">A</code> goes to sparse QR (a least-squares solve). <code class="md-code-inline">:accelerate</code> (Apple <code class="md-code-inline">libSparse</code>, needs <code class="md-code-inline">AppleAccelerate.jl</code>, honoured unconditionally regardless of symmetry), <code class="md-code-inline">:mumps</code> (needs <code class="md-code-inline">MUMPS.jl</code>).</p>
 </li>
-<li><p><code class="md-code-inline">kwargs</code>: passed to the chosen backend (for <code class="md-code-inline">:accelerate</code> and <code class="md-code-inline">:mumps</code> the keywords of <a href="../../api/solvers/#Bramble.accelerate_solve"><code class="md-code-inline">accelerate_solve</code></a> and <a href="../../api/solvers/#Bramble.mumps_solve"><code class="md-code-inline">mumps_solve</code></a>), which throws on one it does not take. <code class="md-code-inline">:default</code> takes only <code class="md-code-inline">kind</code> and <code class="md-code-inline">:sparspak</code> takes none. Both throw an <code class="md-code-inline">ArgumentError</code> on any other keyword. <code class="md-code-inline">kind</code> and <code class="md-code-inline">sym</code> are read only when the Accelerate route runs. On <code class="md-code-inline">A \ F</code> they are accepted and ignored, so <code class="md-code-inline">kind = :bogus</code> throws only where Accelerate is taken.</p>
+<li><p><code class="md-code-inline">kwargs</code>: passed to the chosen backend (for <code class="md-code-inline">:accelerate</code> and <code class="md-code-inline">:mumps</code> the keywords of <a href="../../api/solvers/#Bramble.accelerate_solve"><code class="md-code-inline">accelerate_solve</code></a> and <a href="../../api/solvers/#Bramble.mumps_solve"><code class="md-code-inline">mumps_solve</code></a>), which throws on one it does not take. <code class="md-code-inline">:default</code> takes only <code class="md-code-inline">kind</code> and throws an <code class="md-code-inline">ArgumentError</code> on any other keyword. <code class="md-code-inline">kind</code> and <code class="md-code-inline">sym</code> are read only when the Accelerate route runs. On <code class="md-code-inline">A \ F</code> they are accepted and ignored, so <code class="md-code-inline">kind = :bogus</code> throws only where Accelerate is taken.</p>
 </li>
-<li><p><code class="md-code-inline">sym</code>: symmetry hint for <code class="md-code-inline">:suitesparse</code>, <code class="md-code-inline">:accelerate</code> and <code class="md-code-inline">:mumps</code> (and, on macOS, for <code class="md-code-inline">:default</code>&#39;s own choice of solver – see above). <code class="md-code-inline">:auto</code> (default) detects it; <code class="md-code-inline">:spd</code>/<code class="md-code-inline">:definite</code>/<code class="md-code-inline">1</code>, <code class="md-code-inline">:symmetric</code>/<code class="md-code-inline">2</code> and <code class="md-code-inline">:unsymmetric</code>/<code class="md-code-inline">0</code> state it.</p>
+<li><p><code class="md-code-inline">sym</code>: symmetry hint for <code class="md-code-inline">:accelerate</code> and <code class="md-code-inline">:mumps</code> (and, on macOS, for <code class="md-code-inline">:default</code>&#39;s own choice of solver – see above). <code class="md-code-inline">:auto</code> (default) detects it; <code class="md-code-inline">:spd</code>/<code class="md-code-inline">:definite</code>/<code class="md-code-inline">1</code>, <code class="md-code-inline">:symmetric</code>/<code class="md-code-inline">2</code> and <code class="md-code-inline">:unsymmetric</code>/<code class="md-code-inline">0</code> state it.</p>
 </li>
-<li><p><code class="md-code-inline">mean_zero</code>: a weight vector <code class="md-code-inline">w</code> (for instance the assembled <code class="md-code-inline">innerₕ(1, v)</code>), or <code class="md-code-inline">nothing</code> (default). With <code class="md-code-inline">w</code>, <code class="md-code-inline">pde_solve</code> solves the bordered system <code class="md-code-inline">[A w; wᵀ 0] [u; λ] = [F; 0]</code> and returns <code class="md-code-inline">u</code>, the solution with discrete zero average <span class="md-math md-math-inline">\(w^T u = 0\)</span> of a pure-Neumann system whose <code class="md-code-inline">A</code> annihilates constants, of the promoted float type of <code class="md-code-inline">A</code>, <code class="md-code-inline">F</code> and <code class="md-code-inline">w</code>; <code class="md-code-inline">A</code> is not modified. The bordered matrix is indefinite, so <code class="md-code-inline">sym</code> is not used. For a real symmetric <code class="md-code-inline">A</code> and real <code class="md-code-inline">w</code>, <code class="md-code-inline">:default</code> factors it by LU (or by Accelerate&#39;s pivoting <span class="md-math md-math-inline">\(LDL^T\)</span>) and <code class="md-code-inline">:accelerate</code> and <code class="md-code-inline">:mumps</code> by <span class="md-math md-math-inline">\(LDL^T\)</span>; for any other <code class="md-code-inline">A</code> they use LU, as do <code class="md-code-inline">:suitesparse</code> (UMFPACK) and <code class="md-code-inline">:sparspak</code>. <code class="md-code-inline">:spqr</code> throws an <code class="md-code-inline">ArgumentError</code>, and a <code class="md-code-inline">w</code>, <code class="md-code-inline">F</code> or <code class="md-code-inline">A</code> of mismatched size a <code class="md-code-inline">DimensionMismatch</code>. Without <code class="md-code-inline">mean_zero</code> or <code class="md-code-inline">gauge</code>, a square <code class="md-code-inline">A</code> with <code class="md-code-inline">‖A 1‖∞ ≤ max(1e-10, 8 ε) ‖A‖∞</code> (constants in its kernel), where <code class="md-code-inline">ε = eps(T)</code> for the real float type <code class="md-code-inline">T</code> of <code class="md-code-inline">A</code>&#39;s elements, logs a warning naming <code class="md-code-inline">mean_zero</code>, and the solve proceeds. The bound is <code class="md-code-inline">1e-10</code> for <code class="md-code-inline">Float64</code>. In <code class="md-code-inline">Float32</code>, on a fine or strongly graded mesh, a reaction term or a Dirichlet row whose sum falls below the rounding of the stiffness entries is not told from pure Neumann, and warns.</p>
+<li><p><code class="md-code-inline">mean_zero</code>: a weight vector <code class="md-code-inline">w</code> (for instance the assembled <code class="md-code-inline">innerₕ(1, v)</code>), or <code class="md-code-inline">nothing</code> (default). With <code class="md-code-inline">w</code>, <code class="md-code-inline">pde_solve</code> solves the bordered system <code class="md-code-inline">[A w; wᵀ 0] [u; λ] = [F; 0]</code> and returns <code class="md-code-inline">u</code>, the solution with discrete zero average <span class="md-math md-math-inline">\(w^T u = 0\)</span> of a pure-Neumann system whose <code class="md-code-inline">A</code> annihilates constants, of the promoted float type of <code class="md-code-inline">A</code>, <code class="md-code-inline">F</code> and <code class="md-code-inline">w</code>; <code class="md-code-inline">A</code> is not modified. The bordered matrix is indefinite, so <code class="md-code-inline">sym</code> is not used. For a real symmetric <code class="md-code-inline">A</code> and real <code class="md-code-inline">w</code>, <code class="md-code-inline">:default</code> factors it by LU (or by Accelerate&#39;s pivoting <span class="md-math md-math-inline">\(LDL^T\)</span>) and <code class="md-code-inline">:accelerate</code> and <code class="md-code-inline">:mumps</code> by <span class="md-math md-math-inline">\(LDL^T\)</span>; for any other <code class="md-code-inline">A</code> they use LU. A <code class="md-code-inline">w</code>, <code class="md-code-inline">F</code> or <code class="md-code-inline">A</code> of mismatched size is a <code class="md-code-inline">DimensionMismatch</code>. Without <code class="md-code-inline">mean_zero</code> or <code class="md-code-inline">gauge</code>, a square <code class="md-code-inline">A</code> with <code class="md-code-inline">‖A 1‖∞ ≤ max(1e-10, 8 ε) ‖A‖∞</code> (constants in its kernel), where <code class="md-code-inline">ε = eps(T)</code> for the real float type <code class="md-code-inline">T</code> of <code class="md-code-inline">A</code>&#39;s elements, logs a warning naming <code class="md-code-inline">mean_zero</code>, and the solve proceeds. The bound is <code class="md-code-inline">1e-10</code> for <code class="md-code-inline">Float64</code>. In <code class="md-code-inline">Float32</code>, on a fine or strongly graded mesh, a reaction term or a Dirichlet row whose sum falls below the rounding of the stiffness entries is not told from pure Neumann, and warns.</p>
 </li>
-<li><p><code class="md-code-inline">gauge</code>: a matrix <code class="md-code-inline">Z</code> with one column per kernel vector to fix (for instance <code class="md-code-inline">Bramble.ghost_kernel(A, Wₕ)</code>, the ghost-only kernel of a form such as <code class="md-code-inline">innerₕ(Δₕ(u), Δₕ(v))</code> on a ghost space), or <code class="md-code-inline">nothing</code> (default). With <code class="md-code-inline">Z</code>, <code class="md-code-inline">pde_solve</code> solves <code class="md-code-inline">[A Z; Zᵀ 0] [u; μ] = [F; 0]</code> and returns <code class="md-code-inline">u</code>, the solution with <span class="md-math md-math-inline">\(Z^T u = 0\)</span>, which makes its component in the kernel deterministic. With <code class="md-code-inline">mean_zero = w</code> too, the border is <code class="md-code-inline">[w Z]</code>. The routing, the element type and the refusals are those of <code class="md-code-inline">mean_zero</code>, a <code class="md-code-inline">Z</code> whose row count is not that of <code class="md-code-inline">A</code> being a <code class="md-code-inline">DimensionMismatch</code>, except that <code class="md-code-inline">:sparspak</code>, which factors without pivoting, throws an <code class="md-code-inline">ArgumentError</code>. A complex <code class="md-code-inline">A</code> or <code class="md-code-inline">Z</code> is accepted; the border is transposed, not conjugated. <code class="md-code-inline">Z</code> is used as given, and the values in the kernel are deterministic only when its columns span the whole kernel. A <code class="md-code-inline">Z</code> that spans only part of it is not detected: the factorisation usually proceeds (a <code class="md-code-inline">SingularException</code> is a matter of rounding), the physical part is still the solution of the quotient system, and the kernel components <code class="md-code-inline">Z</code> leaves out come back arbitrary and different from one backend to another. The solution is only as accurate as the conditioning of <code class="md-code-inline">A</code> away from its kernel allows: on the forms that produce a ghost-only kernel, near <code class="md-code-inline">1e-8</code> relative.</p>
+<li><p><code class="md-code-inline">gauge</code>: a matrix <code class="md-code-inline">Z</code> with one column per kernel vector to fix (for instance <code class="md-code-inline">Bramble.ghost_kernel(A, Wₕ)</code>, the ghost-only kernel of a form such as <code class="md-code-inline">innerₕ(Δₕ(u), Δₕ(v))</code> on a ghost space), or <code class="md-code-inline">nothing</code> (default). With <code class="md-code-inline">Z</code>, <code class="md-code-inline">pde_solve</code> solves <code class="md-code-inline">[A Z; Zᵀ 0] [u; μ] = [F; 0]</code> and returns <code class="md-code-inline">u</code>, the solution with <span class="md-math md-math-inline">\(Z^T u = 0\)</span>, which makes its component in the kernel deterministic. With <code class="md-code-inline">mean_zero = w</code> too, the border is <code class="md-code-inline">[w Z]</code>. The routing, the element type and the refusals are those of <code class="md-code-inline">mean_zero</code>, a <code class="md-code-inline">Z</code> whose row count is not that of <code class="md-code-inline">A</code> being a <code class="md-code-inline">DimensionMismatch</code>. A complex <code class="md-code-inline">A</code> or <code class="md-code-inline">Z</code> is accepted; the border is transposed, not conjugated. <code class="md-code-inline">Z</code> is used as given, and the values in the kernel are deterministic only when its columns span the whole kernel. A <code class="md-code-inline">Z</code> that spans only part of it is not detected: the factorisation usually proceeds (a <code class="md-code-inline">SingularException</code> is a matter of rounding), the physical part is still the solution of the quotient system, and the kernel components <code class="md-code-inline">Z</code> leaves out come back arbitrary and different from one backend to another. The solution is only as accurate as the conditioning of <code class="md-code-inline">A</code> away from its kernel allows: on the forms that produce a ghost-only kernel, near <code class="md-code-inline">1e-8</code> relative.</p>
 </li>
 </ul>
 <p><strong>Returns</strong></p>
@@ -142,21 +142,18 @@ pde_solve(fact::Factorization, F::AbstractVector) -&gt; Vector</code></pre>
 </ul>
 <p>A <code class="md-code-inline">SparseMatrixCSR</code> (<code class="md-code-inline">SparseMatricesCSR.jl</code>) <code class="md-code-inline">A</code> is also accepted: converted to <code class="md-code-inline">SparseMatrixCSC</code> first (see <code class="md-code-inline">docs/src/internals/csr_solvers.md</code>), then solved exactly as above.</p>
 <p><strong>Reverse-mode differentiation</strong></p>
-<p>With <code class="md-code-inline">ChainRulesCore.jl</code> loaded, <code class="md-code-inline">BrambleChainRulesExt</code>&#39;s <code class="md-code-inline">rrule</code> solves the adjoint system <code class="md-code-inline">Aᴴ λ = ∂J/∂u</code> once and returns <code class="md-code-inline">∂J/∂A = -λ u&#39;</code> (conjugate transpose, the ChainRules convention for a complex <code class="md-code-inline">A</code>; <code class="md-code-inline">-λ uᵀ</code> for real data) restricted to <code class="md-code-inline">A</code>&#39;s sparsity (never densified) and <code class="md-code-inline">∂J/∂F = λ</code>. Without keywords the adjoint solve reuses the forward solve&#39;s own factorisation. The rule accepts the keywords of <code class="md-code-inline">pde_solve</code>: it forwards them to the primal solve and to the adjoint solve of <code class="md-code-inline">sparse(A&#39;)</code>, so <code class="md-code-inline">solver</code> and <code class="md-code-inline">sym</code> apply to <code class="md-code-inline">Aᴴ</code> as well, and a <code class="md-code-inline">sym</code> hint must hold for <code class="md-code-inline">Aᴴ</code> too. A <code class="md-code-inline">SparseMatrixCSR</code> <code class="md-code-inline">A</code> has no rule (ChainRules sees a method with no <code class="md-code-inline">rrule</code>, and differentiates the conversion and the solver&#39;s internals). <code class="md-code-inline">using Enzyme</code> is enough for the same adjoint through <code class="md-code-inline">BrambleEnzymeExt</code>&#39;s native <code class="md-code-inline">EnzymeRules</code> rule. It takes a <code class="md-code-inline">SparseMatrixCSC</code> <code class="md-code-inline">A</code>, a vector <code class="md-code-inline">F</code> and the keywords of <code class="md-code-inline">pde_solve</code>, forwarded as the rrule forwards them, and differentiates in reverse mode at width 1: a batched reverse throws an <code class="md-code-inline">ArgumentError</code>. It conjugates <code class="md-code-inline">u</code> as the rrule does. Do not call <code class="md-code-inline">Enzyme.@import_rrule</code>, whose bridge drops the cotangent&#39;s explicit zeros from <code class="md-code-inline">nzval</code> and returns a wrong gradient without any error.</p>
+<p>With <code class="md-code-inline">ChainRulesCore.jl</code> loaded, <code class="md-code-inline">BrambleChainRulesExt</code>&#39;s <code class="md-code-inline">rrule</code> solves the adjoint system <code class="md-code-inline">Aᴴ λ = ∂J/∂u</code> once and returns <code class="md-code-inline">∂J/∂A = -λ u&#39;</code> (conjugate transpose, the ChainRules convention for a complex <code class="md-code-inline">A</code>; <code class="md-code-inline">-λ uᵀ</code> for real data) restricted to <code class="md-code-inline">A</code>&#39;s sparsity (never densified) and <code class="md-code-inline">∂J/∂F = λ</code>. Without keywords the adjoint solve reuses the forward solve&#39;s own factorisation. The rule accepts the keywords of <code class="md-code-inline">pde_solve</code>: it forwards them to the primal solve and to the adjoint solve of <code class="md-code-inline">sparse(A&#39;)</code>, so <code class="md-code-inline">solver</code> and <code class="md-code-inline">sym</code> apply to <code class="md-code-inline">Aᴴ</code> as well, and a <code class="md-code-inline">sym</code> hint must hold for <code class="md-code-inline">Aᴴ</code> too. A <code class="md-code-inline">SparseMatrixCSR</code> <code class="md-code-inline">A</code> has no rule (ChainRules sees a method with no <code class="md-code-inline">rrule</code>, and differentiates the conversion and the solver&#39;s internals). <code class="md-code-inline">using Enzyme</code> is enough for the same adjoint through <code class="md-code-inline">BrambleEnzymeExt</code>&#39;s native <code class="md-code-inline">EnzymeRules</code> rule. It takes a <code class="md-code-inline">SparseMatrixCSC</code> <code class="md-code-inline">A</code>, a vector <code class="md-code-inline">F</code> and the keywords of <code class="md-code-inline">pde_solve</code>, forwarded as the rrule forwards them, and differentiates in reverse mode at width 1: a batched reverse throws an <code class="md-code-inline">ArgumentError</code>. It conjugates <code class="md-code-inline">u</code> as the rrule does. Do not also call <code class="md-code-inline">Enzyme.@import_rrule</code> for it. That defines a second rule for the same signature. The native rule, without keywords, reuses the forward solve&#39;s factorisation in the reverse pass.</p>
 <p>Mooncake and ReverseDiff are not supported.</p>
 <p>A closure capturing a grid space or a form needs <code class="md-code-inline">Enzyme.Const(f)</code> and <code class="md-code-inline">Enzyme.set_runtime_activity(Enzyme.Reverse)</code>, as the automatic differentiation tutorial describes for every other path. A gradient with respect to a <em>runtime</em> scalar coefficient of the form should be a <code class="md-code-inline">Float64</code> or a <code class="md-code-inline">Ref</code>: an <code class="md-code-inline">Integer</code> coefficient known only at run time costs <code class="md-code-inline">form</code> its inferred return type, which Enzyme&#39;s type analysis rejects.</p>
 <p><strong>Forward-mode differentiation</strong></p>
 <p>With <code class="md-code-inline">ForwardDiff.jl</code> loaded, a <code class="md-code-inline">Dual</code> matrix or load of the plain solve is solved by <code class="md-code-inline">BrambleForwardDiffExt</code>, which factors the <code class="md-code-inline">Float64</code> values of <code class="md-code-inline">A</code> once, by the route the <code class="md-code-inline">Float64</code> solve of the same keywords takes, and solves every partial against that factor: with <span class="md-math md-math-inline">\(A₀ = value.(A)\)</span> and <span class="md-math md-math-inline">\(b₀ = value.(F)\)</span>, the value is <span class="md-math md-math-inline">\(x₀ = A₀⁻¹b₀\)</span> and the partial <span class="md-math md-math-inline">\(k\)</span> is <span class="md-math md-math-inline">\(xₖ = A₀⁻¹(bₖ − Aₖx₀)\)</span>. A nested <code class="md-code-inline">Dual</code> recurses through the same factor. A matrix or load built by hand against ForwardDiff&#39;s tag order is refused with an <code class="md-code-inline">ArgumentError</code> by the plain, bordered and kept-factor solves; ForwardDiff never builds such a matrix or load itself. A non-square <code class="md-code-inline">Dual</code> matrix throws an <code class="md-code-inline">ArgumentError</code>: a least-squares solve has a residual term that this derivative omits.</p>
 <p>The bordered solve (<code class="md-code-inline">mean_zero</code>, <code class="md-code-inline">gauge</code>, and the rank-one term of a <code class="md-code-inline">Bramble.RankOneUpdate</code>) differentiates the same way on the bordered matrix: the primal bordered system of the values is factored once, by the route the <code class="md-code-inline">Float64</code> solve takes, and each partial solves its bordered right-hand side <span class="md-math md-math-inline">\([Fₖ − Aₖu₀; 0]\)</span> against that factor. <code class="md-code-inline">w</code> and <code class="md-code-inline">gauge</code>&#39;s <code class="md-code-inline">Z</code> are constants: a <code class="md-code-inline">Dual</code> one throws an <code class="md-code-inline">ArgumentError</code> naming it, as does a <code class="md-code-inline">RankOneUpdate</code> over a <code class="md-code-inline">Dual</code> matrix, whose <code class="md-code-inline">σ</code> takes the matrix&#39;s element type.</p>
-<p>A kept factorization differentiates too. <code class="md-code-inline">pde_solve(fact, F)</code> and <code class="md-code-inline">ldiv!(uₕ, fact, F)</code> with a real <code class="md-code-inline">fact</code> and a <code class="md-code-inline">Dual</code> load solve the value and each partial of <code class="md-code-inline">F</code> against <code class="md-code-inline">fact</code>, the solve being linear in <code class="md-code-inline">F</code>. <code class="md-code-inline">sparse_factorize</code> of a <code class="md-code-inline">Dual</code> matrix (or of a form whose coefficients are <code class="md-code-inline">Dual</code>) factors its <code class="md-code-inline">Float64</code> values by the backend and keywords given and keeps the matrix, so <code class="md-code-inline">pde_solve(fact, F)</code> gives the derivative of <code class="md-code-inline">pde_solve(A, F)</code>. For a real <code class="md-code-inline">fact</code> and a <code class="md-code-inline">Dual</code> load, call <code class="md-code-inline">pde_solve(fact, F)</code> rather than <code class="md-code-inline">fact \ F</code>: a backend&#39;s own <code class="md-code-inline">\</code> is not routed.</p>
+<p>A kept factorization differentiates too. <code class="md-code-inline">pde_solve(fact, F)</code> and <code class="md-code-inline">ldiv!(uₕ, fact, F)</code> with a real <code class="md-code-inline">fact</code> and a <code class="md-code-inline">Dual</code> load solve the value and each partial of <code class="md-code-inline">F</code> against <code class="md-code-inline">fact</code>, the solve being linear in <code class="md-code-inline">F</code>. <code class="md-code-inline">sparse_factorize</code> of a <code class="md-code-inline">Dual</code> matrix (or of a form whose coefficients are <code class="md-code-inline">Dual</code>) factors its <code class="md-code-inline">Float64</code> values by the backend and keywords given and keeps the matrix, so <code class="md-code-inline">pde_solve(fact, F)</code> gives the derivative of <code class="md-code-inline">pde_solve(A, F)</code>. For a real <code class="md-code-inline">fact</code> and a <code class="md-code-inline">Dual</code> load, the <code class="md-code-inline">\</code> of every kept factorization (the default, <code class="md-code-inline">:accelerate</code> and <code class="md-code-inline">:mumps</code>) is routed the same way, so <code class="md-code-inline">fact \ F</code> equals <code class="md-code-inline">pde_solve(fact, F)</code>.</p>
 <p><strong>Examples</strong></p>
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
 <pre><code class="language-julia">A, F = assemble(a, l; dirichlet = :boundary =&gt; x -&gt; 0.0)
 u = pde_solve(A, F)
-
-using SuiteSparse
-u_spd = pde_solve(A, F; solver = :suitesparse, sym = :spd)
 
 # pure Neumann: fix the constant by a discrete zero average
 w = assemble(form(W, v -&gt; innerₕ(x -&gt; 1.0, v)))
@@ -168,7 +165,7 @@ Ag = assemble(form(Wg, Wg, (u, v) -&gt; innerₕ(Δₕ(u), Δₕ(v)) + innerₕ(
 ug = pde_solve(Ag, Fg; gauge = Bramble.ghost_kernel(Ag, Wg))</code></pre>
 </div>
 <p>For the <code class="md-code-inline">Bramble.RankOneUpdate</code> that a form with a rank-one term assembles to, see <code class="md-code-inline">pde_solve(K::Bramble.RankOneUpdate, F)</code> below.</p>
-<p>See also <a href="../../api/forms/#Bramble.assemble"><code class="md-code-inline">assemble</code></a>, <a href="../../api/solvers/#Bramble.sparse_factorize"><code class="md-code-inline">sparse_factorize</code></a>, <a href="../../api/solvers/#Bramble.suitesparse_solve"><code class="md-code-inline">suitesparse_solve</code></a>, <a href="../../api/solvers/#Bramble.suitesparse_qr_solve"><code class="md-code-inline">suitesparse_qr_solve</code></a>, <a href="../../api/solvers/#Bramble.accelerate_solve"><code class="md-code-inline">accelerate_solve</code></a>, <a href="../../api/solvers/#Bramble.mumps_solve"><code class="md-code-inline">mumps_solve</code></a>, <a href="../../api/solvers/#Bramble.sparspak_solve"><code class="md-code-inline">sparspak_solve</code></a>, <a href="../../api_sciml/#Bramble.linear_problem"><code class="md-code-inline">linear_problem</code></a>.</p>
+<p>See also <a href="../../api/forms/#Bramble.assemble"><code class="md-code-inline">assemble</code></a>, <a href="../../api/solvers/#Bramble.sparse_factorize"><code class="md-code-inline">sparse_factorize</code></a>, <a href="../../api/solvers/#Bramble.accelerate_solve"><code class="md-code-inline">accelerate_solve</code></a>, <a href="../../api/solvers/#Bramble.mumps_solve"><code class="md-code-inline">mumps_solve</code></a>, <a href="../../api_sciml/#Bramble.linear_problem"><code class="md-code-inline">linear_problem</code></a>.</p>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -183,7 +180,7 @@ ug = pde_solve(Ag, Fg; gauge = Bramble.ghost_kernel(Ag, Wg))</code></pre>
 <p>whose second row gives <code class="md-code-inline">μ = σ wₜᵀu</code>, so its first row is <code class="md-code-inline">A u + σ wₛ (wₜᵀu) = F</code>. This holds for any <code class="md-code-inline">A</code>, so a pure-Neumann <code class="md-code-inline">A</code>, singular alone, is solved when the penalty fixes its constant. For data with <code class="md-code-inline">1ᵀF = 0</code> the solution of <code class="md-code-inline">A + σ w wᵀ</code> (<code class="md-code-inline">wₛ = wₜ = w</code>, with <code class="md-code-inline">1ᵀA = 0</code>) has <code class="md-code-inline">wᵀu = 0</code>, so in exact arithmetic it is <code class="md-code-inline">pde_solve(A, F; mean_zero = w)</code> for every <code class="md-code-inline">σ ≠ 0</code>. In floating point a small <code class="md-code-inline">σ</code> costs accuracy, since <code class="md-code-inline">−1/σ</code> then dwarfs <code class="md-code-inline">A</code>&#39;s entries: with <code class="md-code-inline">σ = γ / hₘₐₓ</code> the relative difference from the <code class="md-code-inline">mean_zero</code> solve is about <code class="md-code-inline">1e-14 / γ</code> on the meshes tested (<code class="md-code-inline">1e-15</code> for <code class="md-code-inline">γ ≥ 1</code>, <code class="md-code-inline">1e-8</code> at <code class="md-code-inline">γ = 1e-6</code>, <code class="md-code-inline">1e-2</code> at <code class="md-code-inline">γ = 1e-12</code>). Choose <code class="md-code-inline">γ ≥ 1e-2</code> for ten digits; a large <code class="md-code-inline">σ</code> costs nothing. <code class="md-code-inline">K</code>, <code class="md-code-inline">K&#39;</code>, <code class="md-code-inline">transpose(K)</code> and <code class="md-code-inline">transpose(K&#39;)</code> are all accepted.</p>
 <p><code class="md-code-inline">σ</code> is <code class="md-code-inline">K.σ</code>, the value read when <code class="md-code-inline">K</code> was last assembled: after changing a <code class="md-code-inline">Ref</code> factor of <code class="md-code-inline">σ</code>, call <a href="../../api/forms/#Bramble.assemble!"><code class="md-code-inline">assemble!</code></a><code class="md-code-inline">(K, a)</code> before solving.</p>
 <p><strong>Keywords</strong></p>
-<p>The keywords and backends of <code class="md-code-inline">pde_solve(A, F; mean_zero)</code>, which this solve shares, its routing and element type included: <code class="md-code-inline">solver = :default</code> factors by LU, or by Accelerate&#39;s <span class="md-math md-math-inline">\(LDL^T\)</span> when the bordered matrix is symmetric (<code class="md-code-inline">A</code> real symmetric and <code class="md-code-inline">wₛ == wₜ</code>); <code class="md-code-inline">:suitesparse</code> and <code class="md-code-inline">:sparspak</code> by LU, <code class="md-code-inline">:accelerate</code> and <code class="md-code-inline">:mumps</code> by <span class="md-math md-math-inline">\(LDL^T\)</span> or LU. <code class="md-code-inline">sym</code> describes <code class="md-code-inline">A</code> and is not used. <code class="md-code-inline">:spqr</code> throws an <code class="md-code-inline">ArgumentError</code>. <code class="md-code-inline">mean_zero = w</code> and <code class="md-code-inline">gauge = Z</code> add their columns to the border after <code class="md-code-inline">wₛ</code>, as they do for a matrix.</p>
+<p>The keywords and backends of <code class="md-code-inline">pde_solve(A, F; mean_zero)</code>, which this solve shares, its routing and element type included: <code class="md-code-inline">solver = :default</code> factors by LU, or by Accelerate&#39;s <span class="md-math md-math-inline">\(LDL^T\)</span> when the bordered matrix is symmetric (<code class="md-code-inline">A</code> real symmetric and <code class="md-code-inline">wₛ == wₜ</code>); <code class="md-code-inline">:accelerate</code> and <code class="md-code-inline">:mumps</code> by <span class="md-math md-math-inline">\(LDL^T\)</span> or LU. <code class="md-code-inline">sym</code> describes <code class="md-code-inline">A</code> and is not used. <code class="md-code-inline">mean_zero = w</code> and <code class="md-code-inline">gauge = Z</code> add their columns to the border after <code class="md-code-inline">wₛ</code>, as they do for a matrix.</p>
 <p><strong>Edge cases</strong></p>
 <ul class="md-list-tight">
 <li><p>With <code class="md-code-inline">σ = 0</code> the term vanishes, and <code class="md-code-inline">pde_solve(K.A, F; ...)</code> runs with every keyword, so the result is that of the plain matrix (including its warning for a pure-Neumann <code class="md-code-inline">A</code>).</p>
@@ -331,39 +328,169 @@ uₕ = solve(a, l; dirichlet = bcs, preconditioner = :amg, solver = KrylovJL_CG(
 </div>
 </div>
 <h2 id="Zero-fill-ILU-preconditioning" class="md-heading">Zero-fill ILU preconditioning<a href="#Zero-fill-ILU-preconditioning" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
+<p><code class="md-code-inline">ilu_preconditioner(A; policy)</code> returns the factors of ILU(0) and reuses the sparsity pattern of <code class="md-code-inline">A</code>. The type it returns follows the matrix and the execution policy:</p>
+<div class="md-table-wrap">
+<table class="md-table">
+<thead>
+<tr>
+<th style="text-align:right">Matrix</th>
+<th style="text-align:right"><code class="md-code-inline">CpuSerial</code>, <code class="md-code-inline">CpuThreaded</code> and other policies</th>
+<th style="text-align:right"><code class="md-code-inline">CpuPolyester</code>, <code class="md-code-inline">CpuThreadTeams</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:right"><code class="md-code-inline">SparseMatrixCSC</code></td>
+<td style="text-align:right"><a href="../../api/solvers/#Bramble.ILU0Preconditioner"><code class="md-code-inline">ILU0Preconditioner</code></a>, serial</td>
+<td style="text-align:right"><a href="../../api/solvers/#Bramble.ILU0RowPreconditioner"><code class="md-code-inline">ILU0RowPreconditioner</code></a>, level-scheduled, threaded</td>
+</tr>
+<tr>
+<td style="text-align:right"><code class="md-code-inline">SparseMatrixCSR</code> (one-based)</td>
+<td style="text-align:right"><a href="../../api/solvers/#Bramble.ILU0RowPreconditioner"><code class="md-code-inline">ILU0RowPreconditioner</code></a>, serial</td>
+<td style="text-align:right"><a href="../../api/solvers/#Bramble.ILU0RowPreconditioner"><code class="md-code-inline">ILU0RowPreconditioner</code></a>, level-scheduled, threaded</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The rows of the threaded engine are grouped into levels that depend only on earlier levels, and a level with enough rows runs on every thread. Its factors and <code class="md-code-inline">ldiv!</code> equal those of the serial <code class="md-code-inline">ILU0Preconditioner</code> bit for bit, and a warm <code class="md-code-inline">ldiv!</code> or <code class="md-code-inline">ilu0!</code> allocates nothing.</p>
 <div class="md-docstring" id="Bramble.ilu_preconditioner">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.ilu_preconditioner</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/ilu_preconditioner.jl#L16-L62" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/ilu_preconditioner.jl#L130-L186" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">ilu_preconditioner(A::AbstractMatrix; kwargs...) -&gt; ILUZero.ILU0Precon
+<pre><code class="language-julia">ilu_preconditioner(A::AbstractMatrix; policy = CpuSerial()) -&gt; ILU0Preconditioner or ILU0RowPreconditioner
 ilu_preconditioner(a::Union{BilinearForm, Bramble.GhostBilinearForm}; dirichlet = nothing,
-                    dirichlet_components = nothing, kwargs...) -&gt; ILUZero.ILU0Precon</code></pre>
+                    dirichlet_components = nothing, policy = execution_policy(trial_space(a)))
+                    -&gt; ILU0Preconditioner or ILU0RowPreconditioner</code></pre>
 </div>
 <p>Build a zero-fill incomplete LU (ILU(0)) preconditioner for the matrix <code class="md-code-inline">A</code> – or for <code class="md-code-inline">a</code> assembled with the given Dirichlet conditions – ready to use directly as <code class="md-code-inline">LinearSolve</code>&#39;s <code class="md-code-inline">Pl</code>.</p>
 <p>Convection-dominated forms (advection large relative to diffusion) assemble unsymmetric matrices far from an M-matrix, where algebraic multigrid (<a href="../../api/solvers/#Bramble.amg_preconditioner"><code class="md-code-inline">amg_preconditioner</code></a>) does not degrade gracefully: measured on a 2D convection-diffusion system with diffusion <code class="md-code-inline">1e-2</code> against unit advection, <code class="md-code-inline">ruge_stuben</code> AMG failed to converge in 2000 GMRES iterations while ILU(0) converged in 18 (gpena/Bramble.jl#244). ILU(0) reuses <code class="md-code-inline">A</code>&#39;s own sparsity pattern for its factors, so it has no fill-in parameter to tune and is cheap to build, at the cost of a weaker preconditioner than a tuned incomplete factorization on harder systems.</p>
-<p><strong>Keywords</strong></p>
-<p>Forwarded to <code class="md-code-inline">ILUZero.ilu0</code>, which currently takes none beyond <code class="md-code-inline">A</code> itself.</p>
 <p>The <code class="md-code-inline">BilinearForm</code> method matches <code class="md-code-inline">assemble(a::BilinearForm; ...)</code>&#39;s own default and does not symmetrize; ILU(0) does not assume symmetry, so this is the natural entry point for the unsymmetric, convection-dominated forms this preconditioner targets.</p>
-<p>A <code class="md-code-inline">BilinearForm</code> on a dense or CSR backend is converted to <code class="md-code-inline">SparseMatrixCSC</code> first.</p>
+<p><code class="md-code-inline">policy</code> picks the engine. For a <code class="md-code-inline">SparseMatrixCSC</code>, or a dense matrix converted to one, the result under <code class="md-code-inline">CpuSerial</code>, <code class="md-code-inline">CpuThreaded</code> and any other policy is an <a href="../../api/solvers/#Bramble.ILU0Preconditioner"><code class="md-code-inline">ILU0Preconditioner</code></a>, factored and applied serially in natural order. Under <code class="md-code-inline">CpuPolyester</code> and <code class="md-code-inline">CpuThreadTeams</code> it is an <a href="../../api/solvers/#Bramble.ILU0RowPreconditioner"><code class="md-code-inline">ILU0RowPreconditioner</code></a>: the rows are grouped into levels that depend only on earlier ones, and a level with enough rows runs on every thread. Both give the same factors and the same <code class="md-code-inline">ldiv!</code>, bit for bit. The matrix method defaults to <code class="md-code-inline">CpuSerial()</code>; the form method takes the policy of the form&#39;s trial space (of the padded space for a ghost form).</p>
+<p>A one-based <code class="md-code-inline">SparseMatrixCSR</code> (what a form on a <a href="../../api/utilities/#Bramble.csr_backend"><code class="md-code-inline">csr_backend</code></a> assembles; needs SparseMatricesCSR.jl loaded) is factored as it is stored, with no copy to CSC, and always gives an <code class="md-code-inline">ILU0RowPreconditioner</code>: its rows stay in natural order and run serially under every policy except <code class="md-code-inline">CpuPolyester</code> and <code class="md-code-inline">CpuThreadTeams</code>, which thread its levels as above. A zero-based <code class="md-code-inline">SparseMatrixCSR</code> is converted to <code class="md-code-inline">SparseMatrixCSC</code> first.</p>
+<p>The factors keep the matrix&#39;s element type, so a matrix of integer entries (<code class="md-code-inline">Integer</code>, <code class="md-code-inline">Bool</code> included, or <code class="md-code-inline">Complex</code> of either) is refused with an <code class="md-code-inline">ArgumentError</code> under every policy and storage; convert it with <code class="md-code-inline">float</code> first. A <code class="md-code-inline">Rational</code> matrix factors exactly.</p>
 <p>A form on ghost spaces (<a href="../../api/spaces/#Bramble.GhostGridSpace"><code class="md-code-inline">GhostGridSpace</code></a>) is assembled to its reduced matrix, <code class="md-code-inline">assemble(a; dirichlet, dirichlet_components)</code>, and factorised as any other.</p>
-<p>Requires <a href="https://github.com/mcovalt/ILUZero.jl">ILUZero.jl</a>; call <code class="md-code-inline">using ILUZero</code> before calling this function.</p>
 <p><strong>Examples</strong></p>
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">using ILUZero
-
-A = assemble(a; dirichlet = :boundary)
+<pre><code class="language-julia">A = assemble(a; dirichlet = :boundary)
 P = ilu_preconditioner(A)
 sol = solve(LinearProblem(A, F), KrylovJL_GMRES(); Pl = P)
 
 # Or, directly from the form:
 uₕ = solve(a, l; dirichlet = bcs, preconditioner = :ilu0, solver = KrylovJL_GMRES())</code></pre>
 </div>
-<p>See also <a href="../../api/solvers/#Bramble.amg_preconditioner"><code class="md-code-inline">amg_preconditioner</code></a>, <a href="../../api_sciml/#Bramble.linear_problem"><code class="md-code-inline">linear_problem</code></a>, <a href="../../api/forms/#Bramble.assemble"><code class="md-code-inline">assemble</code></a>.</p>
+<p>See also <a href="../../api/solvers/#Bramble.ILU0Preconditioner"><code class="md-code-inline">ILU0Preconditioner</code></a>, <a href="../../api/solvers/#Bramble.ILU0RowPreconditioner"><code class="md-code-inline">ILU0RowPreconditioner</code></a>, <a href="../../api/solvers/#Bramble.ilu0!"><code class="md-code-inline">ilu0!</code></a>, <a href="../../api/solvers/#Bramble.amg_preconditioner"><code class="md-code-inline">amg_preconditioner</code></a>, <a href="../../api_sciml/#Bramble.linear_problem"><code class="md-code-inline">linear_problem</code></a>, <a href="../../api/forms/#Bramble.assemble"><code class="md-code-inline">assemble</code></a>.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.ILU0Preconditioner">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.ILU0Preconditioner</code></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/ilu_preconditioner.jl#L16-L24" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">ILU0Preconditioner{Tv, Ti}</code></pre>
+</div>
+<p>Zero-fill incomplete LU factors of a square <code class="md-code-inline">SparseMatrixCSC</code>, built by <a href="../../api/solvers/#Bramble.ilu_preconditioner"><code class="md-code-inline">ilu_preconditioner</code></a>. <code class="md-code-inline">ldiv!(y, P, x)</code> and <code class="md-code-inline">ldiv!(P, x)</code> apply <code class="md-code-inline">(LU)⁻¹</code>; <code class="md-code-inline">ilu0!(P, A)</code> refactors a matrix with the same sparsity pattern in place.</p>
+<p>See also <a href="../../api/solvers/#Bramble.ilu_preconditioner"><code class="md-code-inline">ilu_preconditioner</code></a>.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.ILU0RowPreconditioner">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.ILU0RowPreconditioner</code></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/ilu_rows.jl#L26-L41" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">ILU0RowPreconditioner{Tv, P &lt;: CpuPolicy}</code></pre>
+</div>
+<p>Zero-fill incomplete LU factors stored by rows, built by <a href="../../api/solvers/#Bramble.ilu_preconditioner"><code class="md-code-inline">ilu_preconditioner</code></a> under <code class="md-code-inline">CpuPolyester</code> or <code class="md-code-inline">CpuThreadTeams</code>, and from a one-based <code class="md-code-inline">SparseMatrixCSR</code> under any policy. Under those two policies the rows are grouped into levels from the sparsity pattern: no row reads another row of its own level, so the rows of a large level are factored and solved on several threads, and the result does not depend on how a level is split. Under any other policy a CSR matrix keeps its rows in natural order and runs serially. The factors and <code class="md-code-inline">ldiv!</code> agree bit for bit with those of <a href="../../api/solvers/#Bramble.ILU0Preconditioner"><code class="md-code-inline">ILU0Preconditioner</code></a>.</p>
+<p><code class="md-code-inline">ldiv!(y, P, x)</code> and <code class="md-code-inline">ldiv!(P, x)</code> apply <code class="md-code-inline">(LU)⁻¹</code>; <code class="md-code-inline">ilu0!(P, A)</code> refactors a matrix with the same sparsity pattern in place. Both allocate nothing on a warm call.</p>
+<p>See also <a href="../../api/solvers/#Bramble.ilu_preconditioner"><code class="md-code-inline">ilu_preconditioner</code></a>, <a href="../../api/solvers/#Bramble.ilu0!"><code class="md-code-inline">ilu0!</code></a>.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.ilu0!">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.ilu0!</code></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/ilu_preconditioner.jl#L89-L104" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">ilu0!(P::ILU0Preconditioner, A::SparseMatrixCSC) -&gt; ILU0Preconditioner
+ilu0!(P::ILU0RowPreconditioner, A::SparseMatrixCSC) -&gt; ILU0RowPreconditioner
+ilu0!(P::ILU0RowPreconditioner, A::SparseMatrixCSR) -&gt; ILU0RowPreconditioner</code></pre>
+</div>
+<p>Refactor <code class="md-code-inline">P</code> in place from <code class="md-code-inline">A</code>, which must have the sparsity pattern <code class="md-code-inline">P</code> was built from, in the same storage: a preconditioner built from a <code class="md-code-inline">SparseMatrixCSC</code> refactors only from one, and one built from a one-based <code class="md-code-inline">SparseMatrixCSR</code> (the third method, which needs SparseMatricesCSR.jl loaded) only from a one-based <code class="md-code-inline">SparseMatrixCSR</code>. A zero-based <code class="md-code-inline">SparseMatrixCSR</code> is converted to <code class="md-code-inline">SparseMatrixCSC</code> first, as when building, so it counts as CSC storage. Allocation-free, except for that conversion. Throws <code class="md-code-inline">DimensionMismatch</code> for a different pattern or size, <code class="md-code-inline">ArgumentError</code> for the same pattern in the other storage, and <code class="md-code-inline">ArgumentError</code> for a zero pivot.</p>
+<p>See also <a href="../../api/solvers/#Bramble.ilu_preconditioner"><code class="md-code-inline">ilu_preconditioner</code></a>.</p>
+</div>
+</div>
+<h2 id="Zero-fill-incomplete-Cholesky" class="md-heading">Zero-fill incomplete Cholesky<a href="#Zero-fill-incomplete-Cholesky" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
+<p><code class="md-code-inline">ic_preconditioner</code> factors a symmetric positive definite <code class="md-code-inline">SparseMatrixCSC</code> as <span class="md-math md-math-inline">\(L L^T\)</span> with the sparsity pattern of its lower triangle, for conjugate gradients. It runs serially. A pivot that is not positive and finite throws an <code class="md-code-inline">ArgumentError</code> naming the column: no diagonal shift is applied, and the caller passes <code class="md-code-inline">A + αI</code> for a shift. A full matrix must be symmetric to <code class="md-code-inline">sqrt(eps)</code> relative to its largest entry, or the call throws; a <code class="md-code-inline">Symmetric</code> or <code class="md-code-inline">Hermitian</code> wrapper of a <code class="md-code-inline">SparseMatrixCSC</code> skips that check and reads only its stored triangle, and a wrapper of any other matrix type throws an <code class="md-code-inline">ArgumentError</code>. Assemble with <code class="md-code-inline">symmetrize = true</code> to get a symmetric matrix with Dirichlet conditions.</p>
+<div class="md-docstring" id="Bramble.ic_preconditioner">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.ic_preconditioner</code></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/ic_preconditioner.jl#L280-L328" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">ic_preconditioner(A::AbstractMatrix) -&gt; IC0Preconditioner
+ic_preconditioner(a::Union{BilinearForm, Bramble.GhostBilinearForm}; dirichlet = nothing,
+                  dirichlet_components = nothing) -&gt; IC0Preconditioner</code></pre>
+</div>
+<p>Build a zero-fill incomplete Cholesky (IC(0)) preconditioner for the symmetric positive definite matrix <code class="md-code-inline">A</code>, or for <code class="md-code-inline">a</code> assembled with the given Dirichlet conditions and symmetrized. The result is ready to use as <code class="md-code-inline">LinearSolve</code>&#39;s <code class="md-code-inline">Pl</code> with conjugate gradients.</p>
+<p>IC(0) computes a lower triangular <code class="md-code-inline">L</code> with the sparsity pattern of <code class="md-code-inline">A</code>&#39;s lower triangle, so that <code class="md-code-inline">L Lᵀ</code> matches <code class="md-code-inline">A</code> on that pattern. It applies the same operator as <a href="../../api/solvers/#Bramble.ilu_preconditioner"><code class="md-code-inline">ilu_preconditioner</code></a> on a symmetric matrix, with half the storage, and the preconditioned system stays symmetric, as conjugate gradients needs. It runs serially.</p>
+<p><code class="md-code-inline">A</code> must be symmetric. A full matrix is checked when the preconditioner is built: entries of <code class="md-code-inline">A</code> and <code class="md-code-inline">transpose(A)</code> may differ by up to <code class="md-code-inline">sqrt(eps)</code> relative to the largest entry, so a matrix symmetric only to rounding passes. A matrix assembled with Dirichlet rows is not symmetric until its columns are cleared as well; assemble it with <code class="md-code-inline">symmetrize = true</code>. A <code class="md-code-inline">Symmetric</code> or <code class="md-code-inline">Hermitian</code> wrapper of a <code class="md-code-inline">SparseMatrixCSC</code> skips the check, and only its stored triangle is read; a wrapper of any other matrix type is refused. A plain dense <code class="md-code-inline">Matrix</code> and a CSR matrix are converted to <code class="md-code-inline">SparseMatrixCSC</code> first.</p>
+<p>The entries must be real and floating-point (a <code class="md-code-inline">Float64</code>, a <code class="md-code-inline">Float32</code>, or a dual number of either): an integer matrix throws an <code class="md-code-inline">ArgumentError</code> rather than being converted, so the preconditioner keeps the caller&#39;s element type. A NaN or Inf among the entries read throws an <code class="md-code-inline">ArgumentError</code> naming its position.</p>
+<p>Every diagonal entry must be stored. A pivot that is not positive and finite throws an <code class="md-code-inline">ArgumentError</code> naming the column; no shift is applied for you. To shift the diagonal, pass <code class="md-code-inline">A + α * I</code> for some <code class="md-code-inline">α &gt; 0</code>. The symmetrized diffusion and reaction matrices Bramble assembles are M-matrices, on which IC(0) does not break down.</p>
+<p>The form method assembles <code class="md-code-inline">a</code>, imposes the Dirichlet rows and symmetrizes the matrix, so it factors the matrix of <code class="md-code-inline">assemble(a, l; dirichlet, dirichlet_components, symmetrize = true)</code>.</p>
+<p><strong>Examples</strong></p>
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">A, F = assemble(a, l; dirichlet = :boundary =&gt; g, symmetrize = true)
+P = ic_preconditioner(A)
+sol = solve(LinearProblem(A, F), KrylovJL_CG(); Pl = P)
+
+# Or, directly from the form:
+P = ic_preconditioner(a; dirichlet = :boundary)</code></pre>
+</div>
+<p>See also <a href="../../api/solvers/#Bramble.IC0Preconditioner"><code class="md-code-inline">IC0Preconditioner</code></a>, <a href="../../api/solvers/#Bramble.ic0!"><code class="md-code-inline">ic0!</code></a>, <a href="../../api/solvers/#Bramble.ilu_preconditioner"><code class="md-code-inline">ilu_preconditioner</code></a>, <a href="../../api/forms/#Bramble.symmetrize!"><code class="md-code-inline">symmetrize!</code></a>, <a href="../../api/forms/#Bramble.assemble"><code class="md-code-inline">assemble</code></a>.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.IC0Preconditioner">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.IC0Preconditioner</code></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/ic_preconditioner.jl#L22-L31" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">IC0Preconditioner{Tv, Ti}</code></pre>
+</div>
+<p>Zero-fill incomplete Cholesky factor <code class="md-code-inline">L</code> of a symmetric positive definite <code class="md-code-inline">SparseMatrixCSC</code>, built by <a href="../../api/solvers/#Bramble.ic_preconditioner"><code class="md-code-inline">ic_preconditioner</code></a>. <code class="md-code-inline">L</code> is lower triangular and has the sparsity pattern of the matrix&#39;s lower triangle. <code class="md-code-inline">ldiv!(y, P, x)</code> and <code class="md-code-inline">ldiv!(P, x)</code> apply <code class="md-code-inline">(L Lᵀ)⁻¹</code>; <code class="md-code-inline">ic0!(P, A)</code> refactors a matrix with the same sparsity pattern in place.</p>
+<p>See also <a href="../../api/solvers/#Bramble.ic_preconditioner"><code class="md-code-inline">ic_preconditioner</code></a>.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.ic0!">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.ic0!</code></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/ic_preconditioner.jl#L190-L203" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">ic0!(P::IC0Preconditioner, A::SparseMatrixCSC) -&gt; IC0Preconditioner
+ic0!(P::IC0Preconditioner, A::Union{Symmetric, Hermitian}) -&gt; IC0Preconditioner</code></pre>
+</div>
+<p>Refactor <code class="md-code-inline">P</code> in place from <code class="md-code-inline">A</code>, which must have the sparsity pattern <code class="md-code-inline">P</code> was built from. Reads the triangle <code class="md-code-inline">P</code> was built from and does not check <code class="md-code-inline">A</code> for symmetry. Allocation-free. Throws <code class="md-code-inline">DimensionMismatch</code> for a different pattern and <code class="md-code-inline">ArgumentError</code> for a pivot that is not positive and finite. A plain matrix is read in that triangle whatever <code class="md-code-inline">P</code> was built from, but a <code class="md-code-inline">Symmetric</code> or <code class="md-code-inline">Hermitian</code> wrapper must store the same triangle: a <code class="md-code-inline">P</code> built from the lower triangle (a plain matrix or <code class="md-code-inline">uplo = :L</code>) refuses a <code class="md-code-inline">uplo = :U</code> wrapper with an <code class="md-code-inline">ArgumentError</code>, and the reverse.</p>
+<p>See also <a href="../../api/solvers/#Bramble.ic_preconditioner"><code class="md-code-inline">ic_preconditioner</code></a>.</p>
 </div>
 </div>
 <h2 id="Matrix-free-preconditioners" class="md-heading">Matrix-free preconditioners<a href="#Matrix-free-preconditioners" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
@@ -564,7 +691,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.fdm_preconditioner">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.fdm_preconditioner</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/fdm.jl#L35-L86" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/fdm.jl#L40-L91" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -813,7 +940,7 @@ xc = coarsen!(zeros(npoints(H[1])), H, 2, xf)
 <div class="md-docstring" id="Bramble.AbstractSmoother">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.AbstractSmoother</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L16-L42" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L21-L47" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -833,7 +960,7 @@ xc = coarsen!(zeros(npoints(H[1])), H, 2, xf)
 <div class="md-docstring" id="Bramble.JacobiSmoother">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.JacobiSmoother</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L49-L66" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L54-L71" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -858,7 +985,7 @@ xc = coarsen!(zeros(npoints(H[1])), H, 2, xf)
 <div class="md-docstring" id="Bramble.ChebyshevSmoother">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.ChebyshevSmoother</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L75-L96" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L80-L101" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -883,21 +1010,21 @@ xc = coarsen!(zeros(npoints(H[1])), H, 2, xf)
 <div class="md-docstring" id="Bramble.RedBlackGaussSeidel">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.RedBlackGaussSeidel</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L107-L131" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L112-L144" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
 <pre><code class="language-julia">RedBlackGaussSeidel{T, Op, V &lt;: AbstractVector{T}, D} &lt;: AbstractSmoother{T}</code></pre>
 </div>
-<p>Red-black Gauss-Seidel on a scalar grid space: the grid points are coloured by the parity of the sum of their (zero-based) indices, red when it is even, so the first point is red. One sweep of <a href="../../api/solvers/#Bramble.smooth!"><code class="md-code-inline">smooth!</code></a> updates the red points, then the black ones, each by <code class="md-code-inline">x[i] ← x[i] + (b - A x)[i] / A[i, i]</code> with the residual of the current iterate. As no entry of <code class="md-code-inline">A</code> couples two distinct points of one colour (checked by <a href="../../api/solvers/#Bramble.red_black_gauss_seidel"><code class="md-code-inline">red_black_gauss_seidel</code></a>), each half-sweep is exact Gauss-Seidel on its colour, and a sweep equals forward Gauss-Seidel in the red-then-black ordering. A sweep costs two products with <code class="md-code-inline">A</code> and allocates nothing (a real <code class="md-code-inline">A</code> on complex or <code class="md-code-inline">Dual</code> vectors aside, see <a href="../../api/solvers/#Bramble.smooth!"><code class="md-code-inline">smooth!</code></a>): the residual vector is stored in the smoother, so one smoother must not be used from two tasks at once. <code class="md-code-inline">smooth!(s, x, b; reverse = true)</code> updates the black points first, and that sweep is backward Gauss-Seidel in the red-then-black ordering, the adjoint of the forward one, and is what a symmetric multigrid cycle post-smooths with. The two-grid factors quoted below are for red then black on both sides.</p>
+<p>Red-black Gauss-Seidel on a scalar grid space: the grid points are coloured by the parity of the sum of their (zero-based) indices, red when it is even, so the first point is red. One sweep of <a href="../../api/solvers/#Bramble.smooth!"><code class="md-code-inline">smooth!</code></a> updates the red points, then the black ones, each by <code class="md-code-inline">x[i] ← x[i] + (b - A x)[i] / A[i, i]</code> with the residual of the current iterate. As no entry of <code class="md-code-inline">A</code> couples two distinct points of one colour (checked by <a href="../../api/solvers/#Bramble.red_black_gauss_seidel"><code class="md-code-inline">red_black_gauss_seidel</code></a>), each half-sweep is exact Gauss-Seidel on its colour, and a sweep equals forward Gauss-Seidel in the red-then-black ordering. Each half-sweep forms <code class="md-code-inline">A x</code> on its colour&#39;s rows only. Against a sweep that forms that product and then updates in a separate serial pass, on graded 449² and 57³ meshes, a sweep on a form with cached geometry takes 0.89 (2D) and 0.95 (3D) of the time serially and 0.70 and 0.84 on two threads, since the update runs inside the product. A form with live weights, such as one with a coefficient function, cannot take it. Serially its sweep is the old one (1.00), and on two threads the banded update gives 0.94 (2D) and 0.98 (3D). So a V-cycle (2D 449², four levels, two sweeps before and after, live weights) is no faster, at 1.01 of the old time serially and 1.00 on two threads, smoothing being about 3.1 of its 8.7 ms threaded. A sweep allocates nothing (a real <code class="md-code-inline">A</code> on complex or <code class="md-code-inline">Dual</code> vectors aside, see <a href="../../api/solvers/#Bramble.smooth!"><code class="md-code-inline">smooth!</code></a>). The product vector is stored in the smoother, so one smoother must not be used from two tasks at once. <code class="md-code-inline">smooth!(s, x, b; reverse = true)</code> updates the black points first, and that sweep is backward Gauss-Seidel in the red-then-black ordering, the adjoint of the forward one, and is what a symmetric multigrid cycle post-smooths with. The two-grid factors quoted below are for red then black on both sides.</p>
 <p><strong>Type parameters</strong></p>
 <ul class="md-list-tight">
 <li><p><code class="md-code-inline">T</code>: The element type of <code class="md-code-inline">A</code>.</p>
 </li>
 <li><p><code class="md-code-inline">Op</code>: The operator type, a <a href="../../api/forms/#Bramble.MatrixFreeOperator"><code class="md-code-inline">MatrixFreeOperator</code></a>.</p>
 </li>
-<li><p><code class="md-code-inline">V</code>: The vector type of the reciprocal diagonal and the residual.</p>
+<li><p><code class="md-code-inline">V</code>: The vector type of the reciprocal diagonal and the product <code class="md-code-inline">A x</code>.</p>
 </li>
 <li><p><code class="md-code-inline">D</code>: The dimension of the grid.</p>
 </li>
@@ -908,7 +1035,7 @@ xc = coarsen!(zeros(npoints(H[1])), H, 2, xf)
 <div class="md-docstring" id="Bramble.jacobi_smoother">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.jacobi_smoother</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L142-L207" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L156-L221" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -973,7 +1100,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.chebyshev_smoother">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.chebyshev_smoother</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L233-L304" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L247-L318" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1038,7 +1165,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.red_black_gauss_seidel">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.red_black_gauss_seidel</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L327-L394" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L341-L408" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1103,7 +1230,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.smooth!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.smooth!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L475-L533" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L528-L587" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1111,7 +1238,7 @@ true</code></pre>
 <pre><code class="language-julia">smooth!(s::AbstractSmoother, x, b) -&gt; x
 smooth!(s::RedBlackGaussSeidel, x, b; reverse::Bool = false) -&gt; x</code></pre>
 </div>
-<p>Apply the smoother <code class="md-code-inline">s</code> to the iterate <code class="md-code-inline">x</code> for <code class="md-code-inline">A x = b</code>, in place: the sweeps of a <a href="../../api/solvers/#Bramble.JacobiSmoother"><code class="md-code-inline">JacobiSmoother</code></a> or <a href="../../api/solvers/#Bramble.RedBlackGaussSeidel"><code class="md-code-inline">RedBlackGaussSeidel</code></a>, the Chebyshev steps of a <a href="../../api/solvers/#Bramble.ChebyshevSmoother"><code class="md-code-inline">ChebyshevSmoother</code></a>. Allocates nothing on a <a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a> policy; on a threaded one, only the task launches of each product with <code class="md-code-inline">A</code>. The work vectors live in <code class="md-code-inline">s</code>, so one smoother must not be used from two tasks at once.</p>
+<p>Apply the smoother <code class="md-code-inline">s</code> to the iterate <code class="md-code-inline">x</code> for <code class="md-code-inline">A x = b</code>, in place: the sweeps of a <a href="../../api/solvers/#Bramble.JacobiSmoother"><code class="md-code-inline">JacobiSmoother</code></a> or <a href="../../api/solvers/#Bramble.RedBlackGaussSeidel"><code class="md-code-inline">RedBlackGaussSeidel</code></a>, the Chebyshev steps of a <a href="../../api/solvers/#Bramble.ChebyshevSmoother"><code class="md-code-inline">ChebyshevSmoother</code></a>. Allocates nothing on a <a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a> policy; on a threaded one, only its task launches: each product with <code class="md-code-inline">A</code>, and a red-black sweep&#39;s banded update on a form with live weights. The work vectors live in <code class="md-code-inline">s</code>, so one smoother must not be used from two tasks at once.</p>
 <p>The Jacobi and Chebyshev error propagators are polynomials in <code class="md-code-inline">D⁻¹A</code>, self-adjoint in the <code class="md-code-inline">A</code> inner product. A red-black sweep is forward Gauss-Seidel in the red-then-black ordering, and <code class="md-code-inline">reverse = true</code> runs each sweep black then red, its adjoint (backward Gauss-Seidel in the same ordering).</p>
 <p>A real smoother applied to a complex <code class="md-code-inline">x</code> or <code class="md-code-inline">b</code> smooths the real and imaginary parts of both separately and writes the two results back into <code class="md-code-inline">x</code>, which must be complex. That call allocates real copies of both parts of <code class="md-code-inline">x</code> and <code class="md-code-inline">b</code>. A <code class="md-code-inline">ForwardDiff.Dual</code> <code class="md-code-inline">x</code>, <code class="md-code-inline">b</code> or both on a real smoother are swept by parts: a sweep is affine in the pair <code class="md-code-inline">(x, b)</code>, so the value and each partial of the pair are swept apart and combined. A complex <code class="md-code-inline">Dual</code> is split into real and imaginary parts first. These paths allocate, and the work vectors of <code class="md-code-inline">s</code> stay real.</p>
 <p><strong>Arguments</strong></p>
@@ -1269,7 +1396,7 @@ x, y = rand(33^2), rand(33^2)
 <div class="md-docstring" id="Bramble.gmg_solve">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.gmg_solve</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L673-L739" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L675-L741" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1391,14 +1518,14 @@ v_cycle!(x, P, b)
 <div class="md-docstring" id="Bramble.w_cycle!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.w_cycle!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L454-L496" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L454-L497" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
 <pre><code class="language-julia">w_cycle!(x, P::GMGPreconditioner, b) -&gt; x</code></pre>
 </div>
-<p>One W-cycle for <code class="md-code-inline">A x = b</code> from the iterate <code class="md-code-inline">x</code>, in place: as <a href="../../api/solvers/#Bramble.v_cycle!"><code class="md-code-inline">v_cycle!</code></a>, but the coarse correction on every level below the finest runs two cycles in succession (the second from the first&#39;s result) instead of one. Allocates nothing on a <a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a> policy.</p>
+<p>One W-cycle for <code class="md-code-inline">A x = b</code> from the iterate <code class="md-code-inline">x</code>, in place: as <a href="../../api/solvers/#Bramble.v_cycle!"><code class="md-code-inline">v_cycle!</code></a>, but the coarse correction on every level below the finest, except the coarsest, runs two cycles in succession (the second from the first&#39;s result) instead of one. The coarsest level is solved once per visit. Allocates nothing on a <a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a> policy.</p>
 <p>A real <code class="md-code-inline">P</code> applied to a complex <code class="md-code-inline">x</code> or <code class="md-code-inline">b</code> runs the cycle on the real and imaginary parts of both separately and writes the two results back into <code class="md-code-inline">x</code>, which must be complex. That call allocates real copies of both parts of <code class="md-code-inline">x</code> and <code class="md-code-inline">b</code>. A <code class="md-code-inline">ForwardDiff.Dual</code> <code class="md-code-inline">x</code> or <code class="md-code-inline">b</code>, complex or not, is cycled by parts and allocates, as for <a href="../../api/solvers/#Bramble.v_cycle!"><code class="md-code-inline">v_cycle!</code></a>.</p>
 <p><strong>Arguments</strong></p>
 <ul class="md-list-tight">
@@ -1443,7 +1570,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.fmg!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.fmg!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L503-L552" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L504-L553" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1497,24 +1624,23 @@ true</code></pre>
 </div>
 </div>
 <h2 id="Sparse-direct-solvers-and-factorization-reuse" class="md-heading">Sparse direct solvers and factorization reuse<a href="#Sparse-direct-solvers-and-factorization-reuse" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
-<p>Four extensions provide sparse direct solvers:</p>
+<p>Three backends provide sparse direct solvers:</p>
 <ul class="md-list-tight">
-<li><p>SuiteSparse gives CHOLMOD Cholesky for symmetric positive-definite systems and UMFPACK LU for unsymmetric systems, plus SPQR sparse QR (below), which needs only <code class="md-code-inline">SparseArrays</code>.</p>
+<li><p><code class="md-code-inline">:default</code> is the CHOLMOD Cholesky and UMFPACK LU factorization that <code class="md-code-inline">SparseArrays</code> ships (SPQR sparse QR for a rectangular <code class="md-code-inline">A</code>). It needs no package and takes the keywords <code class="md-code-inline">sym</code>, <code class="md-code-inline">perm</code>, <code class="md-code-inline">q</code> and <code class="md-code-inline">control</code>: a fill-reducing <code class="md-code-inline">perm</code> for CHOLMOD, or a column ordering <code class="md-code-inline">q</code> and a <code class="md-code-inline">control</code> vector (as <code class="md-code-inline">SparseArrays.UMFPACK.get_umfpack_control</code> returns) for UMFPACK. <code class="md-code-inline">sparse_factorize(A)</code> returns its factorization, and <a href="../../api/solvers/#Bramble.refactor!"><code class="md-code-inline">refactor!</code></a> updates it.</p>
 </li>
 <li><p>Apple Accelerate gives the native <code class="md-code-inline">libSparse</code> Cholesky, <span class="md-math md-math-inline">\(\mathrm{LDL}^T\)</span>, LUTPP and sparse QR, on macOS.</p>
 </li>
 <li><p>MUMPS is a parallel multifrontal direct solver for large 2D and 3D systems.</p>
 </li>
-<li><p>Sparspak is a pure-Julia sparse direct LU (George and Liu&#39;s Waterloo package). It factors matrices whose entries are <code class="md-code-inline">BigFloat</code> or a <code class="md-code-inline">ForwardDiff.Dual</code> directly. The other three factor in machine floating point: none keeps <code class="md-code-inline">BigFloat</code> precision and none factors a <code class="md-code-inline">Dual</code> matrix. SuiteSparse also takes <code class="md-code-inline">Float16</code> and <code class="md-code-inline">Rational</code> entries. All four accept <code class="md-code-inline">Float32</code> as well as <code class="md-code-inline">Float64</code>.</p>
-</li>
 </ul>
-<p>With <code class="md-code-inline">ForwardDiff</code> loaded, <a href="../../api/solvers/#Bramble.pde_solve"><code class="md-code-inline">pde_solve</code></a> solves a <code class="md-code-inline">Dual</code> matrix or load on every backend: it factors the <code class="md-code-inline">Float64</code> values once, by the route the <code class="md-code-inline">Float64</code> solve takes, and solves each partial against that factor. A <code class="md-code-inline">Dual</code> matrix passed to the SuiteSparse, Accelerate or MUMPS factorization directly still fails; Sparspak&#39;s takes it.</p>
-<p>All four support symbolic reuse through the <a href="../../api/solvers/#Bramble.refactor!"><code class="md-code-inline">refactor!</code></a> driver, for transient time loops and Newton iterations.</p>
-<p>Of the names documented below, the four factorization types, <code class="md-code-inline">suitesparse_factorize</code>, <code class="md-code-inline">sparse_factorize</code>, <code class="md-code-inline">refactor!</code> and <code class="md-code-inline">sparse_refactor!</code> are <code class="md-code-inline">public</code>. The other <code class="md-code-inline">suitesparse_*</code>, <code class="md-code-inline">accelerate_*</code>, <code class="md-code-inline">mumps_*</code> and <code class="md-code-inline">sparspak_*</code> functions are neither exported nor <code class="md-code-inline">public</code>: call them as <code class="md-code-inline">Bramble.suitesparse_solve</code> and so on.</p>
+<p>All three factor in machine floating point. <code class="md-code-inline">Float16</code>, integer and <code class="md-code-inline">Rational</code> matrices convert to a machine float first. <code class="md-code-inline">BigFloat</code> matrices have no direct sparse factorization: solve them with <code class="md-code-inline">A \ F</code>. With <code class="md-code-inline">ForwardDiff</code> loaded, <a href="../../api/solvers/#Bramble.pde_solve"><code class="md-code-inline">pde_solve</code></a> solves a <code class="md-code-inline">Dual</code> matrix or load on every backend: it factors the <code class="md-code-inline">Float64</code> values once, by the route the <code class="md-code-inline">Float64</code> solve takes, and solves each partial against that factor.</p>
+<p><code class="md-code-inline">sparse_factorize(A; solver = :default)</code> never picks Accelerate. <code class="md-code-inline">pde_solve(A, F)</code> keeps its macOS routing to Accelerate for a symmetric <code class="md-code-inline">A</code> and falls back to <code class="md-code-inline">A \ F</code> elsewhere.</p>
+<p>All three support symbolic reuse through the <a href="../../api/solvers/#Bramble.refactor!"><code class="md-code-inline">refactor!</code></a> driver, for transient time loops and Newton iterations.</p>
+<p>Of the names documented below, <code class="md-code-inline">AccelerateFactorization</code>, <code class="md-code-inline">MUMPSFactorization</code>, <code class="md-code-inline">sparse_factorize</code>, <code class="md-code-inline">refactor!</code> and <code class="md-code-inline">sparse_refactor!</code> are <code class="md-code-inline">public</code>. The <code class="md-code-inline">accelerate_*</code> and <code class="md-code-inline">mumps_*</code> functions are neither exported nor <code class="md-code-inline">public</code>: call them as <code class="md-code-inline">Bramble.accelerate_solve</code> and so on.</p>
 <div class="md-docstring" id="Bramble.sparse_factorize">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.sparse_factorize</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/sparse_solvers.jl#L7-L64" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/sparse_solvers.jl#L12-L64" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1526,18 +1652,16 @@ sparse_factorize(a::BilinearForm; solver::Symbol = :default, sym = :auto,
 <p>Compute the sparse direct factorization of <code class="md-code-inline">A</code> (or the assembled matrix of <code class="md-code-inline">a</code>) using the requested solver backend.</p>
 <p><strong>Solvers (<code class="md-code-inline">solver</code>)</strong></p>
 <ul class="md-list-tight">
-<li><p><code class="md-code-inline">:default</code> or <code class="md-code-inline">:suitesparse</code>: SuiteSparse (CHOLMOD for SPD/symmetric, UMFPACK for unsymmetric).</p>
+<li><p><code class="md-code-inline">:default</code>: CHOLMOD for SPD/symmetric, UMFPACK for unsymmetric.</p>
 </li>
 <li><p><code class="md-code-inline">:accelerate</code>: Apple Accelerate native <code class="md-code-inline">libSparse</code> on macOS (Cholesky, LDLᵀ, LUTPP, QR).</p>
 </li>
 <li><p><code class="md-code-inline">:mumps</code>: MUMPS multifrontal parallel direct solver.</p>
 </li>
-<li><p><code class="md-code-inline">:sparspak</code>: pure-Julia sparse direct LU, zero binary dependencies.</p>
-</li>
 </ul>
 <p><strong>Symmetry options</strong></p>
 <ul class="md-list-tight">
-<li><p><code class="md-code-inline">:auto</code> detects matrix symmetry. A symmetric matrix is tried as positive definite (SuiteSparse and Apple Accelerate only when its diagonal is positive) and refactored as symmetric indefinite when that fails. On SuiteSparse and Apple Accelerate, a singular matrix with a zero pivot throws a <code class="md-code-inline">SingularException</code>; a nearly singular one may return a large solution without an error. So may a singular one on Apple Accelerate, whose ordering can round the zero pivot of a pure-Neumann Laplacian to about <code class="md-code-inline">eps</code>. See the docstring of each backend&#39;s <code class="md-code-inline">*_factorize</code>.</p>
+<li><p><code class="md-code-inline">:auto</code> detects matrix symmetry. A symmetric matrix is tried as positive definite (<code class="md-code-inline">:default</code> and Apple Accelerate only when its diagonal is positive) and refactored as symmetric indefinite when that fails. On <code class="md-code-inline">:default</code> and Apple Accelerate, a singular matrix with a zero pivot throws a <code class="md-code-inline">SingularException</code>; a nearly singular one may return a large solution without an error. So may a singular one on Apple Accelerate, whose ordering can round the zero pivot of a pure-Neumann Laplacian to about <code class="md-code-inline">eps</code>. See the docstring of each backend&#39;s <code class="md-code-inline">*_factorize</code>.</p>
 </li>
 <li><p><code class="md-code-inline">:spd</code>, <code class="md-code-inline">:definite</code>, or <code class="md-code-inline">1</code> selects symmetric positive definite.</p>
 </li>
@@ -1546,8 +1670,7 @@ sparse_factorize(a::BilinearForm; solver::Symbol = :default, sym = :auto,
 <li><p><code class="md-code-inline">:unsymmetric</code> or <code class="md-code-inline">0</code> selects general unsymmetric.</p>
 </li>
 </ul>
-<p>Ignored by <code class="md-code-inline">:sparspak</code>, which always factors as general unsymmetric LU. It too throws a <code class="md-code-inline">SingularException</code> for a singular matrix, with index <code class="md-code-inline">0</code> rather than a pivot position.</p>
-<p><code class="md-code-inline">kwargs</code> go to the chosen backend&#39;s <code class="md-code-inline">*_factorize</code>, which throws on a keyword it does not take. <code class="md-code-inline">:sparspak</code> takes none and throws an <code class="md-code-inline">ArgumentError</code>.</p>
+<p><code class="md-code-inline">kwargs</code> go to the chosen backend&#39;s factorization, which throws on a keyword it does not take.</p>
 <p>A <code class="md-code-inline">SparseMatrixCSR</code> (<code class="md-code-inline">SparseMatricesCSR.jl</code>) is also accepted: converted to <code class="md-code-inline">SparseMatrixCSC</code> first (no backend has a native CSR solve path – see <code class="md-code-inline">docs/src/internals/csr_solvers.md</code>), then factored exactly as above.</p>
 <p>The form method refuses <code class="md-code-inline">symmetrize</code> with an <code class="md-code-inline">ArgumentError</code>: it also changes the load vector. Call <code class="md-code-inline">A, F = assemble(a, l; symmetrize = true)</code> and factor the matrix <code class="md-code-inline">A</code>.</p>
 <p>With <code class="md-code-inline">ForwardDiff.jl</code> loaded, a square <code class="md-code-inline">ForwardDiff.Dual</code> matrix (or a form whose coefficients are <code class="md-code-inline">Dual</code>) is factored through its <code class="md-code-inline">Float64</code> values, by the backend and keywords above, and the result keeps the matrix: <code class="md-code-inline">pde_solve(fact, F)</code>, <code class="md-code-inline">fact \ F</code> and <code class="md-code-inline">ldiv!(uₕ, fact, F)</code> give the derivative of <code class="md-code-inline">pde_solve(A, F)</code>, every partial solved against that one factor. A non-square <code class="md-code-inline">Dual</code> matrix throws an <code class="md-code-inline">ArgumentError</code>, as does <code class="md-code-inline">refactor!</code> of such a factorization.</p>
@@ -1555,16 +1678,16 @@ sparse_factorize(a::BilinearForm; solver::Symbol = :default, sym = :auto,
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
 <pre><code class="language-julia">using Bramble: sparse_factorize
-fact = sparse_factorize(A; solver = :suitesparse, sym = :spd)
+fact = sparse_factorize(A; solver = :default, sym = :spd)
 u = fact \ F</code></pre>
 </div>
-<p>See also <a href="../../api/solvers/#Bramble.refactor!"><code class="md-code-inline">refactor!</code></a>, <a href="../../api/solvers/#Bramble.pde_solve"><code class="md-code-inline">pde_solve</code></a>, <a href="../../api/solvers/#Bramble.suitesparse_factorize"><code class="md-code-inline">suitesparse_factorize</code></a>, <a href="../../api/solvers/#Bramble.suitesparse_qr_factorize"><code class="md-code-inline">suitesparse_qr_factorize</code></a>, <a href="../../api/solvers/#Bramble.accelerate_factorize"><code class="md-code-inline">accelerate_factorize</code></a>, <a href="../../api/solvers/#Bramble.mumps_factorize"><code class="md-code-inline">mumps_factorize</code></a>, <a href="../../api/solvers/#Bramble.sparspak_factorize"><code class="md-code-inline">sparspak_factorize</code></a>.</p>
+<p>See also <a href="../../api/solvers/#Bramble.refactor!"><code class="md-code-inline">refactor!</code></a>, <a href="../../api/solvers/#Bramble.pde_solve"><code class="md-code-inline">pde_solve</code></a>, <a href="../../api/solvers/#Bramble.accelerate_factorize"><code class="md-code-inline">accelerate_factorize</code></a>, <a href="../../api/solvers/#Bramble.mumps_factorize"><code class="md-code-inline">mumps_factorize</code></a>.</p>
 </div>
 </div>
 <div class="md-docstring" id="Bramble.refactor!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.refactor!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/sparse_solvers.jl#L214-L250" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/sparse_solvers.jl#L207-L241" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1575,33 +1698,31 @@ refactor!(fact::Factorization, a::BilinearForm; dirichlet = nothing, dirichlet_c
 <p>Recompute the numerical values of <code class="md-code-inline">fact</code> for updated matrix <code class="md-code-inline">A</code> (or assembled bilinear form <code class="md-code-inline">a</code>) <strong>reusing the existing symbolic factorization</strong> (fill-reducing ordering and elimination tree). <code class="md-code-inline">A</code> must have the exact same sparsity pattern as the matrix originally factored.</p>
 <p>Dispatches automatically via multiple dispatch to the appropriate backend.</p>
 <ul class="md-list-tight">
-<li><p><a href="../../api/solvers/#Bramble.SuiteSparseFactorization"><code class="md-code-inline">SuiteSparseFactorization</code></a> updates CHOLMOD or UMFPACK numeric values.</p>
+<li><p><code class="md-code-inline">DefaultFactorization</code> (what <code class="md-code-inline">:default</code> returns) updates CHOLMOD or UMFPACK numeric values.</p>
 </li>
 <li><p><a href="../../api/solvers/#Bramble.AccelerateFactorization"><code class="md-code-inline">AccelerateFactorization</code></a> updates Apple Accelerate <code class="md-code-inline">libSparse</code> numeric values.</p>
 </li>
 <li><p><a href="../../api/solvers/#Bramble.MUMPSFactorization"><code class="md-code-inline">MUMPSFactorization</code></a> updates MUMPS multifrontal numerical factorization (<code class="md-code-inline">job = 2</code>).</p>
 </li>
-<li><p><a href="../../api/solvers/#Bramble.SparspakFactorization"><code class="md-code-inline">SparspakFactorization</code></a> updates Sparspak&#39;s numeric LU values.</p>
-</li>
 </ul>
 <p><strong>Throws</strong></p>
 <p>Besides the same-pattern rule, a backend refuses a refactor in these cases. The backend docstrings give the detail and the exception types.</p>
 <ul class="md-list-tight">
-<li><p>A Cholesky or symmetric factorization refuses a matrix that is not symmetric (not Hermitian for CHOLMOD and Accelerate) with an <code class="md-code-inline">ArgumentError</code>, because it reads one triangle. It checks first, so <code class="md-code-inline">fact</code> keeps its factors and still solves the previous matrix. MUMPS (<code class="md-code-inline">:spd</code>, <code class="md-code-inline">:symmetric</code> and <code class="md-code-inline">:auto</code>, also after its fallback) and Accelerate&#39;s Cholesky and <span class="md-math md-math-inline">\(LDL^T\)</span> refuse this way. SuiteSparse does when it holds CHOLMOD. A SuiteSparse factorization that fell back to UMFPACK is an LU one and takes any matrix of its pattern, as Sparspak&#39;s does. To refactor an unsymmetric matrix, factorize with <code class="md-code-inline">sym = :unsymmetric</code>.</p>
+<li><p>A Cholesky or symmetric factorization refuses a matrix that is not symmetric (not Hermitian for CHOLMOD and Accelerate) with an <code class="md-code-inline">ArgumentError</code>, because it reads one triangle. It checks first, so <code class="md-code-inline">fact</code> keeps its factors and still solves the previous matrix. MUMPS (<code class="md-code-inline">:spd</code>, <code class="md-code-inline">:symmetric</code> and <code class="md-code-inline">:auto</code>, also after its fallback) and Accelerate&#39;s Cholesky and <span class="md-math md-math-inline">\(LDL^T\)</span> refuse this way. <code class="md-code-inline">:default</code> does when it holds CHOLMOD. A <code class="md-code-inline">:default</code> factorization that fell back to UMFPACK is an LU one and takes any matrix of its pattern. To refactor an unsymmetric matrix, factorize with <code class="md-code-inline">sym = :unsymmetric</code>.</p>
 </li>
-<li><p>An <code class="md-code-inline">:auto</code> factorization follows an indefinite matrix where a chosen <code class="md-code-inline">:spd</code> one throws: MUMPS and Accelerate move to <span class="md-math md-math-inline">\(LDL^T\)</span> and SuiteSparse to LU.</p>
+<li><p>An <code class="md-code-inline">:auto</code> factorization follows an indefinite matrix where a chosen <code class="md-code-inline">:spd</code> one throws: MUMPS and Accelerate move to <span class="md-math md-math-inline">\(LDL^T\)</span> and <code class="md-code-inline">:default</code> to LU.</p>
 </li>
 <li><p>A refactor refused in the numeric step (a singular matrix, or one that is not positive definite under <code class="md-code-inline">:spd</code>) leaves <code class="md-code-inline">fact</code> refusing every solve until a refactor succeeds.</p>
 </li>
 </ul>
 <p><code class="md-code-inline">refactor!(fact, a; dirichlet)</code> assembles <code class="md-code-inline">a</code> without symmetrising it, so a symmetric factorization refuses a matrix with Dirichlet rows cleared. Assemble with <code class="md-code-inline">symmetrize = true</code> and call the matrix method instead.</p>
-<p>See also <a href="../../api/solvers/#Bramble.sparse_factorize"><code class="md-code-inline">sparse_factorize</code></a>, <a href="../../api/solvers/#Bramble.pde_solve"><code class="md-code-inline">pde_solve</code></a>, <a href="../../api/solvers/#Bramble.suitesparse_refactor!"><code class="md-code-inline">suitesparse_refactor!</code></a>, <a href="../../api/solvers/#Bramble.accelerate_refactor!"><code class="md-code-inline">accelerate_refactor!</code></a>, <a href="../../api/solvers/#Bramble.mumps_refactor!"><code class="md-code-inline">mumps_refactor!</code></a>, <a href="../../api/solvers/#Bramble.sparspak_refactor!"><code class="md-code-inline">sparspak_refactor!</code></a>.</p>
+<p>See also <a href="../../api/solvers/#Bramble.sparse_factorize"><code class="md-code-inline">sparse_factorize</code></a>, <a href="../../api/solvers/#Bramble.pde_solve"><code class="md-code-inline">pde_solve</code></a>, <a href="../../api/solvers/#Bramble.accelerate_refactor!"><code class="md-code-inline">accelerate_refactor!</code></a>, <a href="../../api/solvers/#Bramble.mumps_refactor!"><code class="md-code-inline">mumps_refactor!</code></a>.</p>
 </div>
 </div>
 <div class="md-docstring" id="Bramble.sparse_refactor!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.sparse_refactor!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/sparse_solvers.jl#L282-L287" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/sparse_solvers.jl#L269-L274" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1612,140 +1733,8 @@ sparse_refactor!(fact::Factorization, a::BilinearForm; kwargs...) -&gt; Factoriz
 <p>Alias for <a href="../../api/solvers/#Bramble.refactor!"><code class="md-code-inline">refactor!</code></a>. Recomputes numerical values of <code class="md-code-inline">fact</code> reusing the existing symbolic factorization.</p>
 </div>
 </div>
-<h3 id="SuiteSparse-solver" class="md-heading">SuiteSparse solver<a href="#SuiteSparse-solver" class="md-heading-anchor" aria-label="Link to this section">#</a></h3>
-<p><code class="md-code-inline">suitesparse_factorize</code> and <code class="md-code-inline">suitesparse_solve</code> accept the same ordering and pivoting parameters as Julia&#39;s own <code class="md-code-inline">cholesky</code> and <code class="md-code-inline">lu</code> on a <code class="md-code-inline">SparseMatrixCSC</code>: a fill-reducing <code class="md-code-inline">perm</code> for CHOLMOD, or a column ordering <code class="md-code-inline">q</code> and a <code class="md-code-inline">control</code> vector (as <code class="md-code-inline">SparseArrays.UMFPACK.get_umfpack_control</code> returns) for UMFPACK. They are forwarded unchanged, so <code class="md-code-inline">suitesparse_factorize(A; sym = :spd, perm = my_ordering)</code> replaces CHOLMOD&#39;s default ordering.</p>
-<div class="md-docstring" id="Bramble.SuiteSparseFactorization">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.SuiteSparseFactorization</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/suitesparse_solver.jl#L7-L13" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">SuiteSparseFactorization{T} &lt;: Factorization{T}</code></pre>
-</div>
-<p>Wrapper type representing a factorized SuiteSparse linear system (CHOLMOD Cholesky or UMFPACK LU), supporting in-place solves via <code class="md-code-inline">LinearAlgebra.ldiv!</code>, back-substitution via <code class="md-code-inline">\</code>, and non-allocating numeric refactoring via <code class="md-code-inline">suitesparse_refactor!</code>.</p>
-</div>
-</div>
-<div class="md-docstring" id="Bramble.suitesparse_factorize">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.suitesparse_factorize</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/suitesparse_solver.jl#L16-L52" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">suitesparse_factorize(A::SparseMatrixCSC; sym = :auto, kwargs...) -&gt; SuiteSparseFactorization
-suitesparse_factorize(a::BilinearForm; dirichlet = nothing, dirichlet_components = nothing,
-                      sym = :auto, kwargs...) -&gt; SuiteSparseFactorization</code></pre>
-</div>
-<p>Compute the sparse direct factorization of <code class="md-code-inline">A</code> (or the assembled matrix of <code class="md-code-inline">a</code>) using SuiteSparse (CHOLMOD for symmetric positive-definite systems, UMFPACK for unsymmetric).</p>
-<p><strong>Symmetry options</strong></p>
-<ul class="md-list-tight">
-<li><p><code class="md-code-inline">:auto</code> (default) detects symmetry. A symmetric <code class="md-code-inline">A</code> with a positive diagonal is tried with CHOLMOD sparse Cholesky, and when that fails (<code class="md-code-inline">A</code> is not positive definite) UMFPACK sparse LU factors it instead, so a symmetric indefinite matrix is solved and a singular one throws a <code class="md-code-inline">SingularException</code>. Any other <code class="md-code-inline">A</code> uses UMFPACK sparse LU. Under <code class="md-code-inline">:auto</code> the <code class="md-code-inline">kwargs</code> reach whichever factorisation runs, so a keyword only Cholesky takes (such as <code class="md-code-inline">shift</code>) errors after the fallback. <a href="../../api/solvers/#Bramble.suitesparse_refactor!"><code class="md-code-inline">suitesparse_refactor!</code></a> applies the same rule to a factorization that chose CHOLMOD.</p>
-</li>
-<li><p><code class="md-code-inline">:spd</code>, <code class="md-code-inline">:definite</code>, or <code class="md-code-inline">1</code> selects symmetric positive definite (CHOLMOD Cholesky).</p>
-</li>
-<li><p><code class="md-code-inline">:symmetric</code> or <code class="md-code-inline">2</code> selects symmetric factorization.</p>
-</li>
-<li><p><code class="md-code-inline">:unsymmetric</code> or <code class="md-code-inline">0</code> selects general unsymmetric (UMFPACK LU).</p>
-</li>
-</ul>
-<p>A <code class="md-code-inline">BilinearForm</code> on a dense or CSR backend is converted to <code class="md-code-inline">SparseMatrixCSC</code> first.</p>
-<p>Requires <code class="md-code-inline">SuiteSparse.jl</code>; call <code class="md-code-inline">using SuiteSparse</code> before calling this function.</p>
-<p><strong>Examples</strong></p>
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">using Bramble: suitesparse_factorize
-using SuiteSparse
-
-A, F = assemble(a, l; dirichlet = :boundary =&gt; x -&gt; 0.0, symmetrize = true)
-fact = suitesparse_factorize(A; sym = :spd)
-u = fact \ F</code></pre>
-</div>
-<p>See also <a href="../../api/solvers/#Bramble.suitesparse_solve"><code class="md-code-inline">suitesparse_solve</code></a>, <a href="../../api/solvers/#Bramble.suitesparse_refactor!"><code class="md-code-inline">suitesparse_refactor!</code></a>, <a href="../../api/solvers/#Bramble.pde_solve"><code class="md-code-inline">pde_solve</code></a>, <a href="../../api/forms/#Bramble.assemble"><code class="md-code-inline">assemble</code></a>.</p>
-</div>
-</div>
-<div class="md-docstring" id="Bramble.suitesparse_solve">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.suitesparse_solve</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/suitesparse_solver.jl#L68-L82" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">suitesparse_solve(A::SparseMatrixCSC, F::AbstractVector; sym = :auto, kwargs...) -&gt; Vector
-suitesparse_solve(a::BilinearForm, l::LinearForm; dirichlet = nothing, dirichlet_components = nothing,
-                  symmetrize = false, sym = :auto, kwargs...) -&gt; VectorElement</code></pre>
-</div>
-<p>Directly solve <code class="md-code-inline">A u = F</code> (or <code class="md-code-inline">assemble(a, l)</code> system) using SuiteSparse factorization. <code class="md-code-inline">sym</code> is as in <a href="../../api/solvers/#Bramble.suitesparse_factorize"><code class="md-code-inline">suitesparse_factorize</code></a>: <code class="md-code-inline">symmetrize = true</code> does not choose Cholesky, <code class="md-code-inline">:auto</code> still lets CHOLMOD decide.</p>
-<p>A <code class="md-code-inline">BilinearForm</code> on a dense or CSR backend is converted to <code class="md-code-inline">SparseMatrixCSC</code> first.</p>
-<p>Requires <code class="md-code-inline">SuiteSparse.jl</code>; call <code class="md-code-inline">using SuiteSparse</code> before calling this function.</p>
-<p>See also <a href="../../api/solvers/#Bramble.suitesparse_factorize"><code class="md-code-inline">suitesparse_factorize</code></a>, <a href="../../api/solvers/#Bramble.refactor!"><code class="md-code-inline">refactor!</code></a>, <a href="../../api/solvers/#Bramble.pde_solve"><code class="md-code-inline">pde_solve</code></a>.</p>
-</div>
-</div>
-<div class="md-docstring" id="Bramble.suitesparse_refactor!">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.suitesparse_refactor!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/suitesparse_solver.jl#L98-L121" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">suitesparse_refactor!(fact::SuiteSparseFactorization, A::SparseMatrixCSC) -&gt; SuiteSparseFactorization</code></pre>
-</div>
-<p>Recompute the numeric factorization of <code class="md-code-inline">A</code> inside <code class="md-code-inline">fact</code> <strong>reusing the existing symbolic factorization</strong> (fill-reducing ordering and elimination tree). <code class="md-code-inline">A</code> must have the exact same sparsity pattern as the matrix originally factored.</p>
-<p>A Cholesky (CHOLMOD) factorization, chosen by <code class="md-code-inline">sym = :auto</code> or <code class="md-code-inline">sym = :spd</code>, reads one triangle of <code class="md-code-inline">A</code>, so it refuses a matrix that is not Hermitian with an <code class="md-code-inline">ArgumentError</code>. It checks before it touches the factors, so <code class="md-code-inline">fact</code> still solves the previous matrix. Refactor onto a Hermitian matrix, or build a new factorization with <code class="md-code-inline">sym = :unsymmetric</code>. The check allocates one <code class="md-code-inline">Vector{Int}</code> of length <code class="md-code-inline">n + 1</code>. An LU (UMFPACK) factorization takes any matrix of the same pattern.</p>
-<p>A factorization built with <code class="md-code-inline">sym = :auto</code> that chose CHOLMOD falls back to UMFPACK when <code class="md-code-inline">A</code> is Hermitian but not positive definite, as <code class="md-code-inline">suitesparse_factorize</code> does. It then holds an LU factor, <code class="md-code-inline">fact.sym</code> becomes <code class="md-code-inline">:symmetric</code>, and <code class="md-code-inline">fact</code> solves <code class="md-code-inline">A</code>. From then on it is an LU factorization like one built with <code class="md-code-inline">sym = :symmetric</code>, and takes any matrix of the same pattern, a fresh <code class="md-code-inline">:auto</code> fallback included. A singular <code class="md-code-inline">A</code> throws a <code class="md-code-inline">SingularException</code>, and <code class="md-code-inline">fact</code> then refuses to solve. An explicit <code class="md-code-inline">sym = :spd</code> factorization throws a <code class="md-code-inline">PosDefException</code> instead, and refuses to solve.</p>
-<p>See also <a href="../../api/solvers/#Bramble.refactor!"><code class="md-code-inline">refactor!</code></a>, <a href="../../api/solvers/#Bramble.suitesparse_factorize"><code class="md-code-inline">suitesparse_factorize</code></a>.</p>
-</div>
-</div>
-<h3 id="SPQR-sparse-QR" class="md-heading">SPQR sparse QR<a href="#SPQR-sparse-QR" class="md-heading-anchor" aria-label="Link to this section">#</a></h3>
-<p><code class="md-code-inline">suitesparse_qr_factorize</code> and <code class="md-code-inline">suitesparse_qr_solve</code> wrap <code class="md-code-inline">SparseArrays.SPQR.qr</code> for overdetermined least-squares systems and the rectangular blocks of a constrained saddle-point form, so <code class="md-code-inline">A</code> need not be square. They need only <code class="md-code-inline">SparseArrays</code>, already a dependency of Bramble, so no <code class="md-code-inline">using SuiteSparse</code> is required.</p>
-<div class="md-docstring" id="Bramble.suitesparse_qr_factorize">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.suitesparse_qr_factorize</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/suitesparse_solver.jl#L140-L166" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">suitesparse_qr_factorize(A::SparseMatrixCSC; tol = ..., ordering = ..., kwargs...) -&gt; QRSparse
-suitesparse_qr_factorize(a::BilinearForm; dirichlet = nothing, dirichlet_components = nothing,
-                         kwargs...) -&gt; QRSparse</code></pre>
-</div>
-<p>Compute the sparse direct QR factorization of <code class="md-code-inline">A</code> (or the assembled matrix of <code class="md-code-inline">a</code>) using SuiteSparse&#39;s SPQR, suited to overdetermined least-squares systems and the rectangular blocks of a constrained saddle-point form. Unlike <a href="../../api/solvers/#Bramble.suitesparse_factorize"><code class="md-code-inline">suitesparse_factorize</code></a>, <code class="md-code-inline">A</code> need not be square, and this needs only <code class="md-code-inline">SparseArrays</code> – already a dependency of Bramble, no <code class="md-code-inline">using SuiteSparse</code> required.</p>
-<p>A <code class="md-code-inline">BilinearForm</code> on a dense or CSR backend is converted to <code class="md-code-inline">SparseMatrixCSC</code> first.</p>
-<p><code class="md-code-inline">kwargs</code> (<code class="md-code-inline">tol</code>, <code class="md-code-inline">ordering</code>, ...) are forwarded to <code class="md-code-inline">SparseArrays.SPQR.qr</code>. The form method refuses <code class="md-code-inline">symmetrize</code> with an <code class="md-code-inline">ArgumentError</code>, as <a href="../../api/solvers/#Bramble.suitesparse_factorize"><code class="md-code-inline">suitesparse_factorize</code></a> does.</p>
-<p><strong>Examples</strong></p>
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">using Bramble: suitesparse_qr_factorize
-A, F = assemble(a, l; dirichlet = :boundary =&gt; x -&gt; 0.0)
-fact = suitesparse_qr_factorize(A)
-u = fact \ F</code></pre>
-</div>
-<p>See also <a href="../../api/solvers/#Bramble.suitesparse_qr_solve"><code class="md-code-inline">suitesparse_qr_solve</code></a>, <a href="../../api/solvers/#Bramble.suitesparse_factorize"><code class="md-code-inline">suitesparse_factorize</code></a>, <a href="../../api/solvers/#Bramble.pde_solve"><code class="md-code-inline">pde_solve</code></a>.</p>
-</div>
-</div>
-<div class="md-docstring" id="Bramble.suitesparse_qr_solve">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.suitesparse_qr_solve</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/suitesparse_solver.jl#L185-L196" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">suitesparse_qr_solve(A::SparseMatrixCSC, F::AbstractVector; tol = ..., ordering = ..., kwargs...) -&gt; Vector
-suitesparse_qr_solve(a::BilinearForm, l::LinearForm; dirichlet = nothing, dirichlet_components = nothing,
-                    kwargs...) -&gt; VectorElement</code></pre>
-</div>
-<p>Directly solve <code class="md-code-inline">A u = F</code> (exactly if square, least-squares if overdetermined) using SuiteSparse&#39;s SPQR sparse QR factorization. Needs only <code class="md-code-inline">SparseArrays</code>; no <code class="md-code-inline">using SuiteSparse</code> required. A <code class="md-code-inline">BilinearForm</code> on a dense or CSR backend is converted to <code class="md-code-inline">SparseMatrixCSC</code> first.</p>
-<p>See also <a href="../../api/solvers/#Bramble.suitesparse_qr_factorize"><code class="md-code-inline">suitesparse_qr_factorize</code></a>, <a href="../../api/solvers/#Bramble.pde_solve"><code class="md-code-inline">pde_solve</code></a>.</p>
-</div>
-</div>
 <h3 id="Apple-Accelerate-solver" class="md-heading">Apple Accelerate solver<a href="#Apple-Accelerate-solver" class="md-heading-anchor" aria-label="Link to this section">#</a></h3>
-<p>Accelerate serves the symmetric factorizations (Cholesky and LDLᵀ); the <a href="../../api/solvers/#Bramble.pde_solve"><code class="md-code-inline">pde_solve</code></a> docstring states the dispatch. <code class="md-code-inline">:default</code> never routes an unsymmetric system to it (gpena/Bramble.jl#246). The extension is used only when <code class="md-code-inline">Sys.isapple()</code> and <code class="md-code-inline">Base.get_extension(Bramble, :BrambleAppleAccelerateExt) !== nothing</code>, so <code class="md-code-inline">using AppleAccelerate</code> on Linux or Windows still resolves <code class="md-code-inline">:default</code> to <code class="md-code-inline">A \ F</code>.</p>
+<p>Accelerate serves the symmetric factorizations (Cholesky and LDLᵀ); the <a href="../../api/solvers/#Bramble.pde_solve"><code class="md-code-inline">pde_solve</code></a> docstring states the dispatch. Under <code class="md-code-inline">sym = :auto</code>, <code class="md-code-inline">:default</code> routes a system to it only when <code class="md-code-inline">issymmetric(A)</code>. An explicit <code class="md-code-inline">sym = :spd</code> or <code class="md-code-inline">:symmetric</code> hint sends it to Accelerate. The hint is not checked, so an unsymmetric <code class="md-code-inline">A</code> given one throws there (gpena/Bramble.jl#246). The extension is used only when <code class="md-code-inline">Sys.isapple()</code> and <code class="md-code-inline">Base.get_extension(Bramble, :BrambleAppleAccelerateExt) !== nothing</code>, so <code class="md-code-inline">using AppleAccelerate</code> on Linux or Windows still resolves <code class="md-code-inline">:default</code> to <code class="md-code-inline">A \ F</code>.</p>
 <p>vecLib reorders floating-point reductions, so two calls into the same factorization are not always bit-identical: compare with <code class="md-code-inline">isapprox</code>.</p>
 <p>Under <code class="md-code-inline">:default</code>, an unrecognised <code class="md-code-inline">sym</code> (anything other than <code class="md-code-inline">:auto</code>, <code class="md-code-inline">:spd</code>, <code class="md-code-inline">:definite</code>, <code class="md-code-inline">:symmetric</code>, <code class="md-code-inline">:unsymmetric</code> and their integer aliases) falls back to <code class="md-code-inline">A \ F</code> without raising. <code class="md-code-inline">solver = :accelerate</code> validates <code class="md-code-inline">sym</code> and throws on an unrecognised value.</p>
 <div class="md-docstring" id="Bramble.AccelerateFactorization">
@@ -1975,93 +1964,6 @@ u = mumps_solve(A, F)</code></pre>
 <p>See also <a href="../../api/solvers/#Bramble.refactor!"><code class="md-code-inline">refactor!</code></a>, <a href="../../api/solvers/#Bramble.mumps_factorize"><code class="md-code-inline">mumps_factorize</code></a>.</p>
 </div>
 </div>
-<h3 id="Sparspak-sparse-direct-solver" class="md-heading">Sparspak sparse direct solver<a href="#Sparspak-sparse-direct-solver" class="md-heading-anchor" aria-label="Link to this section">#</a></h3>
-<div class="md-docstring" id="Bramble.SparspakFactorization">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.SparspakFactorization</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/sparspak_solver.jl#L11-L17" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">SparspakFactorization{T} &lt;: Factorization{T}</code></pre>
-</div>
-<p>Wrapper type representing a factorized <a href="https://github.com/PetrKryslUCSD/Sparspak.jl">Sparspak.jl</a> sparse LU system, supporting in-place solves via <code class="md-code-inline">LinearAlgebra.ldiv!</code>, back-substitution via <code class="md-code-inline">\</code>, and non-allocating reuse for transient PDE time stepping.</p>
-</div>
-</div>
-<div class="md-docstring" id="Bramble.sparspak_factorize">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.sparspak_factorize</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/sparspak_solver.jl#L27-L64" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">sparspak_factorize(A::SparseMatrixCSC) -&gt; SparspakFactorization
-sparspak_factorize(a::BilinearForm; dirichlet = nothing, dirichlet_components = nothing) -&gt; SparspakFactorization</code></pre>
-</div>
-<p>Compute the pure-Julia sparse direct LU factorization of <code class="md-code-inline">A</code> (or the assembled matrix of <code class="md-code-inline">a</code>) using <a href="https://github.com/PetrKryslUCSD/Sparspak.jl">Sparspak.jl</a>.</p>
-<p>Sparspak has no binary dependency, so it factors matrices whose entries are not <code class="md-code-inline">Float64</code>/<code class="md-code-inline">ComplexF64</code> – <code class="md-code-inline">Float32</code>, <code class="md-code-inline">BigFloat</code>, or a <code class="md-code-inline">ForwardDiff.Dual</code> – where SuiteSparse and MUMPS cannot. <code class="md-code-inline">pde_solve</code> does not hand it a <code class="md-code-inline">Dual</code> matrix: it factors the <code class="md-code-inline">Float64</code> values of that matrix once and solves each partial against them (see <a href="../../api/solvers/#Bramble.pde_solve"><code class="md-code-inline">pde_solve</code></a>), so a <code class="md-code-inline">Dual</code> factor is built only by a direct call.</p>
-<p>A singular matrix throws a <code class="md-code-inline">SingularException</code>, as it does for SuiteSparse, MUMPS and Accelerate, from the factorization or from the solve: a rank-deficient or structurally singular matrix at factorization, and a stored zero pivot or an empty row or column when a solve returns a non-finite entry for a finite right-hand side. Sparspak&#39;s own failure is a misleading <code class="md-code-inline">ErrorException</code> or an <code class="md-code-inline">Inf</code> in the solution. The index of the <code class="md-code-inline">SingularException</code> is <code class="md-code-inline">0</code>, not a pivot position.</p>
-<p>A <code class="md-code-inline">BilinearForm</code> on a dense or CSR backend is converted to <code class="md-code-inline">SparseMatrixCSC</code> first.</p>
-<p>Requires <a href="https://github.com/PetrKryslUCSD/Sparspak.jl">Sparspak.jl</a>; call <code class="md-code-inline">using Sparspak</code> before calling this function.</p>
-<p><strong>Examples</strong></p>
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">using Bramble: sparspak_factorize
-using Sparspak
-
-A, F = assemble(a, l; dirichlet = :boundary =&gt; x -&gt; 0.0)
-fact = sparspak_factorize(A)
-u = fact \ F</code></pre>
-</div>
-<p>See also <a href="../../api/solvers/#Bramble.sparspak_solve"><code class="md-code-inline">sparspak_solve</code></a>, <a href="../../api/solvers/#Bramble.sparspak_refactor!"><code class="md-code-inline">sparspak_refactor!</code></a>, <a href="../../api/solvers/#Bramble.pde_solve"><code class="md-code-inline">pde_solve</code></a>, <a href="../../api/forms/#Bramble.assemble"><code class="md-code-inline">assemble</code></a>.</p>
-</div>
-</div>
-<div class="md-docstring" id="Bramble.sparspak_solve">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.sparspak_solve</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/sparspak_solver.jl#L80-L110" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">sparspak_solve(A::SparseMatrixCSC, F::AbstractVector) -&gt; Vector
-sparspak_solve(a::BilinearForm, l::LinearForm; dirichlet = nothing, dirichlet_components = nothing,
-               symmetrize = false) -&gt; VectorElement</code></pre>
-</div>
-<p>Directly solve <code class="md-code-inline">A u = F</code> (or <code class="md-code-inline">assemble(a, l)</code> system) using Sparspak&#39;s pure-Julia sparse direct LU factorization.</p>
-<p>A singular matrix throws a <code class="md-code-inline">SingularException</code> with index <code class="md-code-inline">0</code> (see <a href="../../api/solvers/#Bramble.sparspak_factorize"><code class="md-code-inline">sparspak_factorize</code></a>).</p>
-<p>With ForwardDiff loaded, a <code class="md-code-inline">Dual</code> matrix or load nested against ForwardDiff&#39;s tag order throws an <code class="md-code-inline">ArgumentError</code>.</p>
-<p>A <code class="md-code-inline">BilinearForm</code> on a dense or CSR backend is converted to <code class="md-code-inline">SparseMatrixCSC</code> first.</p>
-<p>Requires <a href="https://github.com/PetrKryslUCSD/Sparspak.jl">Sparspak.jl</a>; call <code class="md-code-inline">using Sparspak</code> before calling this function.</p>
-<p><strong>Examples</strong></p>
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">using Bramble: sparspak_solve
-using Sparspak
-
-A, F = assemble(a, l; dirichlet = :boundary =&gt; x -&gt; 0.0)
-u = sparspak_solve(A, F)</code></pre>
-</div>
-<p>See also <a href="../../api/solvers/#Bramble.sparspak_factorize"><code class="md-code-inline">sparspak_factorize</code></a>, <a href="../../api/solvers/#Bramble.sparspak_refactor!"><code class="md-code-inline">sparspak_refactor!</code></a>, <a href="../../api/solvers/#Bramble.pde_solve"><code class="md-code-inline">pde_solve</code></a>.</p>
-</div>
-</div>
-<div class="md-docstring" id="Bramble.sparspak_refactor!">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.sparspak_refactor!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/sparspak_solver.jl#L126-L139" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">sparspak_refactor!(fact::SparspakFactorization, A::SparseMatrixCSC) -&gt; SparspakFactorization</code></pre>
-</div>
-<p>Recompute the numeric factorization of <code class="md-code-inline">A</code> inside <code class="md-code-inline">fact</code> <strong>reusing the existing symbolic factorization</strong> (fill-reducing ordering). <code class="md-code-inline">A</code> must have the exact same sparsity pattern as the matrix originally factored. A singular <code class="md-code-inline">A</code> throws a <code class="md-code-inline">SingularException</code> with index <code class="md-code-inline">0</code>.</p>
-<p>A refactor refused for a singular <code class="md-code-inline">A</code>, or for any other failure of the numeric factorization, leaves <code class="md-code-inline">fact</code> unusable until a later refactor succeeds: every solve with it rethrows the exception the refactor threw. An <code class="md-code-inline">A</code> with another sparsity pattern is refused before the factors are touched, and <code class="md-code-inline">fact</code> still solves the system it held.</p>
-<p>See also <a href="../../api/solvers/#Bramble.refactor!"><code class="md-code-inline">refactor!</code></a>, <a href="../../api/solvers/#Bramble.sparspak_factorize"><code class="md-code-inline">sparspak_factorize</code></a>.</p>
-</div>
-</div>
       </article>
       <footer class="md-footer">
 <p>Built with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and <a href="https://github.com/mthelm85/MaterialDocs.jl">MaterialDocs.jl</a>.</p>
@@ -2073,17 +1975,15 @@ u = sparspak_solve(A, F)</code></pre>
           <a class="md-toc-link md-toc-h2" href="#Linear-solve">Linear solve</a>
           <a class="md-toc-link md-toc-h2" href="#Algebraic-multigrid-preconditioning">Algebraic multigrid preconditioning</a>
           <a class="md-toc-link md-toc-h2" href="#Zero-fill-ILU-preconditioning">Zero-fill ILU preconditioning</a>
+          <a class="md-toc-link md-toc-h2" href="#Zero-fill-incomplete-Cholesky">Zero-fill incomplete Cholesky</a>
           <a class="md-toc-link md-toc-h2" href="#Matrix-free-preconditioners">Matrix-free preconditioners</a>
           <a class="md-toc-link md-toc-h2" href="#Geometric-multigrid">Geometric multigrid</a>
             <a class="md-toc-link md-toc-h3" href="#Mesh-hierarchy-and-transfers">Mesh hierarchy and transfers</a>
             <a class="md-toc-link md-toc-h3" href="#Smoothers">Smoothers</a>
             <a class="md-toc-link md-toc-h3" href="#Cycles-and-solve">Cycles and solve</a>
           <a class="md-toc-link md-toc-h2" href="#Sparse-direct-solvers-and-factorization-reuse">Sparse direct solvers and factorization reuse</a>
-            <a class="md-toc-link md-toc-h3" href="#SuiteSparse-solver">SuiteSparse solver</a>
-            <a class="md-toc-link md-toc-h3" href="#SPQR-sparse-QR">SPQR sparse QR</a>
             <a class="md-toc-link md-toc-h3" href="#Apple-Accelerate-solver">Apple Accelerate solver</a>
             <a class="md-toc-link md-toc-h3" href="#MUMPS-sparse-direct-solver">MUMPS sparse direct solver</a>
-            <a class="md-toc-link md-toc-h3" href="#Sparspak-sparse-direct-solver">Sparspak sparse direct solver</a>
       </div>
     </aside>
   </div>
@@ -2101,6 +2001,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=4446db94"></script>
+  <script src="../../assets/materialdocs.js?v=49769e0f"></script>
 </body>
 </html>

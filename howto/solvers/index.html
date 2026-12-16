@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>How to choose a linear solver — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=8740eeee">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=24d30526">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="How to choose a linear solver — Bramble.jl">
   <meta property="og:title" content="How to choose a linear solver — Bramble.jl">
@@ -118,11 +118,15 @@
 <tbody>
 <tr>
 <td style="text-align:right">Symmetric positive definite, one solve</td>
-<td style="text-align:right"><code class="md-code-inline">pde_solve(A, F; solver = :suitesparse, sym = :spd)</code></td>
+<td style="text-align:right"><code class="md-code-inline">pde_solve(sparse_factorize(A; sym = :spd), F)</code></td>
 </tr>
 <tr>
 <td style="text-align:right">Symmetric positive definite, many solves with one sparsity pattern</td>
 <td style="text-align:right"><code class="md-code-inline">sparse_factorize</code> once, then <code class="md-code-inline">refactor!</code></td>
+</tr>
+<tr>
+<td style="text-align:right">Symmetric positive definite, iterative</td>
+<td style="text-align:right">CG with <a href="../../api/solvers/#Bramble.ic_preconditioner"><code class="md-code-inline">ic_preconditioner</code></a></td>
 </tr>
 <tr>
 <td style="text-align:right">Symmetric positive definite, 3D with many unknowns</td>
@@ -136,10 +140,6 @@
 <td style="text-align:right">Pure Neumann</td>
 <td style="text-align:right"><code class="md-code-inline">pde_solve(A, F; mean_zero = w)</code></td>
 </tr>
-<tr>
-<td style="text-align:right">Element type other than <code class="md-code-inline">Float64</code>, or no binary dependency</td>
-<td style="text-align:right"><code class="md-code-inline">pde_solve(A, F; solver = :sparspak)</code></td>
-</tr>
 </tbody>
 </table>
 </div>
@@ -147,7 +147,7 @@
 <div class="md-multi-output">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">using Bramble, LinearAlgebra, Random, SparseArrays, SuiteSparse
+<pre><code class="language-julia">using Bramble, LinearAlgebra, Random, SparseArrays
 using Bramble: sparse_factorize, refactor!
 
 relres(A, u, F) = norm(A * u - F) / norm(F)
@@ -180,12 +180,13 @@ size(A)</code></pre>
 <pre class="md-output md-output-text"><code class="nohighlight ansi">(1600, 1600)</code></pre>
 </div>
 <h2 id="Symmetric-positive-definite:-one-solve" class="md-heading">Symmetric positive definite: one solve<a href="#Symmetric-positive-definite:-one-solve" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
-<p><code class="md-code-inline">solver = :suitesparse</code> with <code class="md-code-inline">sym = :spd</code> factors with CHOLMOD and skips the symmetry test. The default <code class="md-code-inline">A \ F</code> tries Cholesky only on an exactly symmetric matrix, so one that is symmetric up to rounding goes to UMFPACK.</p>
+<p><code class="md-code-inline">sparse_factorize(A; sym = :spd)</code> factors with CHOLMOD and skips the symmetry test. The default <code class="md-code-inline">A \ F</code> tries Cholesky only on an exactly symmetric matrix, so one that is symmetric up to rounding goes to UMFPACK.</p>
 <div class="md-multi-output">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">u = pde_solve(A, F; solver = :suitesparse, sym = :spd)
+<pre><code class="language-julia">u = pde_solve(sparse_factorize(A; sym = :spd), F)
 @assert relres(A, u, F) &lt; 1e-10
+@assert norm(u - Matrix(A) \ F) &lt; 1e-8 * norm(u)   # against a dense solve
 relres(A, u, F)</code></pre>
 </div>
 <pre class="md-output md-output-text"><code class="nohighlight ansi">2.944351096933449e-15</code></pre>
@@ -205,14 +206,31 @@ relres(A_next, fact \ F, F)</code></pre>
 </div>
 <pre class="md-output md-output-text"><code class="nohighlight ansi">5.143404520847331e-16</code></pre>
 </div>
-<h2 id="Non-symmetric-systems" class="md-heading">Non-symmetric systems<a href="#Non-symmetric-systems" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
-<p>Advection makes the matrix non-symmetric. The default <code class="md-code-inline">pde_solve</code> factors it with UMFPACK, and <code class="md-code-inline">sym = :unsymmetric</code> selects UMFPACK without a symmetry test. For an iterative solve, GMRES takes the place of CG, and ILU(0) preconditions it. Convection-dominated matrices are far from an M-matrix, and algebraic multigrid degrades on them (<a href="https://github.com/gpena/Bramble.jl/issues/244">#244</a>), so ILU(0) is the preconditioner here.</p>
+<h2 id="Symmetric-positive-definite:-CG-with-IC(0)" class="md-heading">Symmetric positive definite: CG with IC(0)<a href="#Symmetric-positive-definite:-CG-with-IC(0)" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
+<p>For an iterative solve of a symmetric positive definite matrix, <a href="../../api/solvers/#Bramble.ic_preconditioner"><code class="md-code-inline">ic_preconditioner</code></a> builds a zero-fill incomplete Cholesky factor <code class="md-code-inline">L</code> with the sparsity pattern of the lower triangle of <code class="md-code-inline">A</code>, and CG applies <span class="md-math md-math-inline">\((L L^T)^{-1}\)</span>. It applies the operator of <a href="../../api/solvers/#Bramble.ilu_preconditioner"><code class="md-code-inline">ilu_preconditioner</code></a> on a symmetric matrix with half the storage, and keeps the preconditioned system symmetric, as CG needs. The matrix must be symmetric, so assemble with <code class="md-code-inline">symmetrize = true</code>. LinearSolve.jl is a separate package that Bramble does not install, so add it first with <code class="md-code-inline">Pkg.add(&quot;LinearSolve&quot;)</code>:</p>
 <div class="md-multi-output">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">using LinearSolve, ILUZero
+<pre><code class="language-julia">using LinearSolve
 
-function convection_diffusion_system(Ω, n; ε = 1.0e-2)
+problem = LinearProblem(A, F)
+plain_cg = solve(problem, KrylovJL_CG(); reltol = 1e-10, abstol = 1e-10)
+with_ic = solve(problem, KrylovJL_CG(); Pl = ic_preconditioner(A),
+    reltol = 1e-10, abstol = 1e-10)
+@assert relres(A, with_ic.u, F) &lt; 1e-8
+@assert norm(with_ic.u - u) &lt; 1e-8 * norm(u)   # against the CHOLMOD solution above
+@assert with_ic.iters &lt; plain_cg.iters
+plain_cg.iters, with_ic.iters</code></pre>
+</div>
+<pre class="md-output md-output-text"><code class="nohighlight ansi">(763, 60)</code></pre>
+</div>
+<p><code class="md-code-inline">ic_preconditioner</code> throws an <code class="md-code-inline">ArgumentError</code> for a matrix that is not symmetric and for a pivot that is not positive; it applies no shift. <code class="md-code-inline">ic0!</code> refactors in place when the sparsity pattern stays the same. The <code class="md-code-inline">preconditioner</code> keyword of <code class="md-code-inline">solve(a, l; ...)</code> takes the symbols <code class="md-code-inline">:amg</code> and <code class="md-code-inline">:ilu0</code>, or an already-built factor, so pass the IC(0) factor as that object or as <code class="md-code-inline">Pl</code>, as above.</p>
+<h2 id="Non-symmetric-systems" class="md-heading">Non-symmetric systems<a href="#Non-symmetric-systems" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
+<p>Advection makes the matrix non-symmetric. The default <code class="md-code-inline">pde_solve</code> factors it with UMFPACK, and <code class="md-code-inline">sparse_factorize</code> with <code class="md-code-inline">sym = :unsymmetric</code> selects UMFPACK without a symmetry test. For an iterative solve, GMRES takes the place of CG, and ILU(0) preconditions it. Convection-dominated matrices are far from an M-matrix, and algebraic multigrid degrades on them (<a href="https://github.com/gpena/Bramble.jl/issues/244">#244</a>), so ILU(0) is the preconditioner here.</p>
+<div class="md-multi-output">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">function convection_diffusion_system(Ω, n; ε = 1.0e-2)
     Ωₕ = mesh(Ω, n, (false, false))
     Wₕ = gridspace(Ωₕ)
     a = form(Wₕ, Wₕ, (u, v) -&gt; ε * inner₊(∇ₕ(u), ∇ₕ(v)) + inner₊(Mₕ(u), ∇ₕ(v)))
@@ -226,8 +244,9 @@ end
 Acd, Fcd = convection_diffusion_system(Ω₂, (40, 40))
 @assert !issymmetric(Acd)
 
-u_direct = pde_solve(Acd, Fcd; solver = :suitesparse, sym = :unsymmetric)
+u_direct = pde_solve(sparse_factorize(Acd; sym = :unsymmetric), Fcd)
 @assert relres(Acd, u_direct, Fcd) &lt; 1e-10
+@assert norm(u_direct - Matrix(Acd) \ Fcd) &lt; 1e-8 * norm(u_direct)   # against a dense solve
 
 problem = LinearProblem(Acd, Fcd)
 plain = solve(problem, KrylovJL_GMRES(); reltol = 1e-10, abstol = 1e-10)
@@ -239,11 +258,12 @@ plain.iters, with_ilu.iters</code></pre>
 </div>
 <pre class="md-output md-output-text"><code class="nohighlight ansi">(299, 34)</code></pre>
 </div>
+<p>A symmetric positive definite matrix pairs CG with <a href="../../api/solvers/#Bramble.ic_preconditioner"><code class="md-code-inline">ic_preconditioner</code></a> instead, as shown above.</p>
 <h2 id="Pure-Neumann" class="md-heading">Pure Neumann<a href="#Pure-Neumann" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
 <p>With the normal derivative given on the whole boundary, the matrix annihilates constants and <code class="md-code-inline">A \ F</code> is singular, so <code class="md-code-inline">pde_solve</code> logs a warning that names <code class="md-code-inline">mean_zero</code>. Pass <code class="md-code-inline">mean_zero = w</code>, the weights of the discrete average, and it solves the bordered system <span class="md-math md-math-inline">\([A\ w; w^T\ 0]\)</span>.</p>
 <p>The <a href="../../howto/pure_neumann/#howto_pure_neumann">pure Neumann how-to</a> builds <code class="md-code-inline">w</code>, checks the compatibility condition and shows <code class="md-code-inline">gauge</code>, the keyword for a kernel in the ghost values of a ghost space.</p>
 <h2 id="Large-systems-in-3D" class="md-heading">Large systems in 3D<a href="#Large-systems-in-3D" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
-<p>On a 3D grid a sparse direct factorization fills in heavily past a few hundred thousand unknowns. CG with an algebraic multigrid preconditioner stores the hierarchy only. <a href="../../api/solvers/#Bramble.amg_preconditioner"><code class="md-code-inline">amg_preconditioner</code></a> returns the hierarchy, and <code class="md-code-inline">aspreconditioner</code> from AlgebraicMultigrid.jl turns it into the <code class="md-code-inline">Pl</code> that LinearSolve takes. The system below is small enough to compare with plain CG:</p>
+<p>On a 3D grid a sparse direct factorization fills in heavily as the grid is refined. CG with an algebraic multigrid preconditioner stores the hierarchy only. <a href="../../api/solvers/#Bramble.amg_preconditioner"><code class="md-code-inline">amg_preconditioner</code></a> returns the hierarchy, and <code class="md-code-inline">aspreconditioner</code> from AlgebraicMultigrid.jl turns it into the <code class="md-code-inline">Pl</code> that LinearSolve takes. The system below is small enough to compare with plain CG:</p>
 <div class="md-multi-output">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
@@ -264,7 +284,7 @@ size(A₃, 1), cg.iters, cg_amg.iters</code></pre>
 </div>
 <p><code class="md-code-inline">solve(a, l; solver = KrylovJL_CG(), preconditioner = :amg, symmetrize = true, dirichlet = bcs)</code> assembles the form and builds the hierarchy in one call (<code class="md-code-inline">:ilu0</code> is the other value). It needs <code class="md-code-inline">symmetrize = true</code> for CG, and it refuses a <code class="md-code-inline">preconditioner</code> without a Krylov <code class="md-code-inline">solver</code>.</p>
 <h2 id="Other-direct-solvers" class="md-heading">Other direct solvers<a href="#Other-direct-solvers" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
-<p>Each backend loads with its package and takes the same <code class="md-code-inline">pde_solve</code> and <a href="../../api/solvers/#Bramble.sparse_factorize"><code class="md-code-inline">sparse_factorize</code></a> keywords:</p>
+<p>The default backend needs no package. The others load with theirs. <a href="../../api/solvers/#Bramble.sparse_factorize"><code class="md-code-inline">sparse_factorize</code></a> takes the same <code class="md-code-inline">solver</code> values:</p>
 <div class="md-table-wrap">
 <table class="md-table">
 <thead>
@@ -277,17 +297,7 @@ size(A₃, 1), cg.iters, cg_amg.iters</code></pre>
 <tbody>
 <tr>
 <td style="text-align:right"><code class="md-code-inline">:default</code></td>
-<td style="text-align:right"><code class="md-code-inline">A \ F</code>; on macOS the Accelerate route, when it is loaded and <code class="md-code-inline">A</code> is symmetric</td>
-<td style="text-align:right"></td>
-</tr>
-<tr>
-<td style="text-align:right"><code class="md-code-inline">:suitesparse</code></td>
-<td style="text-align:right">CHOLMOD for a symmetric <code class="md-code-inline">A</code>, UMFPACK otherwise, chosen by <code class="md-code-inline">sym</code></td>
-<td style="text-align:right"><code class="md-code-inline">using SuiteSparse</code></td>
-</tr>
-<tr>
-<td style="text-align:right"><code class="md-code-inline">:spqr</code></td>
-<td style="text-align:right">least squares, or a rectangular <code class="md-code-inline">A</code></td>
+<td style="text-align:right">CHOLMOD for a symmetric <code class="md-code-inline">A</code> with a positive diagonal, UMFPACK otherwise; <code class="md-code-inline">sparse_factorize</code> refuses a rectangular <code class="md-code-inline">A</code>, which <code class="md-code-inline">pde_solve</code> sends to SPQR; in <code class="md-code-inline">pde_solve</code> on macOS the Accelerate route, when it is loaded, <code class="md-code-inline">A</code> is symmetric and the element type is <code class="md-code-inline">Float32</code> or <code class="md-code-inline">Float64</code> (or complex)</td>
 <td style="text-align:right"></td>
 </tr>
 <tr>
@@ -300,20 +310,20 @@ size(A₃, 1), cg.iters, cg_amg.iters</code></pre>
 <td style="text-align:right">MUMPS multifrontal factorization</td>
 <td style="text-align:right"><code class="md-code-inline">using MUMPS</code></td>
 </tr>
-<tr>
-<td style="text-align:right"><code class="md-code-inline">:sparspak</code></td>
-<td style="text-align:right">a pure Julia LU that factors <code class="md-code-inline">Float32</code> and <code class="md-code-inline">BigFloat</code> entries</td>
-<td style="text-align:right"><code class="md-code-inline">using Sparspak</code></td>
-</tr>
 </tbody>
 </table>
 </div>
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">using Sparspak, SparseArrays
-
-u32 = pde_solve(SparseMatrixCSC{Float32}(A), Float32.(F); solver = :sparspak)</code></pre>
-</div>
+<h2 id="Which-direct-solver-to-pick" class="md-heading">Which direct solver to pick<a href="#Which-direct-solver-to-pick" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
+<p>The default is the stdlib factorizations: CHOLMOD for a symmetric positive definite <code class="md-code-inline">A</code>, UMFPACK otherwise. Load another backend only for the case it suits:</p>
+<ul class="md-list-tight">
+<li><p><code class="md-code-inline">:accelerate</code> (macOS): the best general choice there. It helps most on large systems and when one pattern is refactorized many times, and it uses the least memory. On small non-symmetric systems UMFPACK is faster.</p>
+</li>
+<li><p><code class="md-code-inline">:mumps</code>: large non-symmetric 3D systems. On 2D and symmetric positive definite systems CHOLMOD is faster.</p>
+</li>
+<li><p>KLU.jl: not recommended. Its ordering suits circuit matrices, not mesh matrices.</p>
+</li>
+</ul>
+<p>On other platforms use the default route. For 3D systems with many unknowns, use the iterative route of the previous section.</p>
       </article>
       <footer class="md-footer">
 <p>Built with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and <a href="https://github.com/mthelm85/MaterialDocs.jl">MaterialDocs.jl</a>.</p>
@@ -324,10 +334,12 @@ u32 = pde_solve(SparseMatrixCSC{Float32}(A), Float32.(F); solver = :sparspak)</c
         <p class="md-toc-title">On this page</p>
           <a class="md-toc-link md-toc-h2" href="#Symmetric-positive-definite:-one-solve">Symmetric positive definite: one solve</a>
           <a class="md-toc-link md-toc-h2" href="#Many-solves-with-one-pattern">Many solves with one pattern</a>
+          <a class="md-toc-link md-toc-h2" href="#Symmetric-positive-definite:-CG-with-IC(0)">Symmetric positive definite: CG with IC(0)</a>
           <a class="md-toc-link md-toc-h2" href="#Non-symmetric-systems">Non-symmetric systems</a>
           <a class="md-toc-link md-toc-h2" href="#Pure-Neumann">Pure Neumann</a>
           <a class="md-toc-link md-toc-h2" href="#Large-systems-in-3D">Large systems in 3D</a>
           <a class="md-toc-link md-toc-h2" href="#Other-direct-solvers">Other direct solvers</a>
+          <a class="md-toc-link md-toc-h2" href="#Which-direct-solver-to-pick">Which direct solver to pick</a>
       </div>
     </aside>
   </div>
@@ -345,6 +357,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=8740eeee"></script>
+  <script src="../../assets/materialdocs.js?v=24d30526"></script>
 </body>
 </html>

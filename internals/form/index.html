@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Forms — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=742b54dd">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=2770414b">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Forms — Bramble.jl">
   <meta property="og:title" content="Forms — Bramble.jl">
@@ -110,47 +110,47 @@
 <div class="md-docstring" id="Bramble._batch_linear_band_sweep!-NTuple{11, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._batch_linear_band_sweep!</code> — <span class="md-docstring-sig">NTuple{11, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear.jl#L1436-L1443" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear_sweeps.jl#L86-L93" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
 <pre><code class="language-julia">_batch_linear_band_sweep!(b, sp, term, ax, bidx, nbands, rest, lin_indices, mesh_markers, offset, α) -&gt; Nothing</code></pre>
 </div>
-<p><a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a>&#39;s counterpart of the <code class="md-code-inline">Threads.@threads</code> body in <a href="../../internals/form/#Bramble._sweep_linear_band_colour!-Union{Tuple{TERM}, Tuple{Bramble.CpuThreaded, AbstractVector, Any, TERM, Any, Any, Int64, Any, Any, Any, Int64}, Tuple{Bramble.CpuThreaded, AbstractVector, Any, TERM, Any, Any, Int64, Any, Any, Any, Int64, Any}} where TERM"><code class="md-code-inline">_sweep_linear_band_colour!</code></a>, filled by <code class="md-code-inline">BramblePolyesterExt</code>. Its <code class="md-code-inline">src/</code> method only throws, naming Polyester; <code class="md-code-inline">BramblePolyesterExt</code> defines the one that runs.</p>
+<p><a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a>&#39;s counterpart of the <code class="md-code-inline">Threads.@threads</code> body in <code class="md-code-inline">_launch_band_colour!</code>, filled by <code class="md-code-inline">BramblePolyesterExt</code>. Its <code class="md-code-inline">src/</code> method only throws, naming Polyester; <code class="md-code-inline">BramblePolyesterExt</code> defines the one that runs.</p>
 </div>
 </div>
 <div class="md-docstring" id="Bramble._batch_linear_colour_sweep!-NTuple{8, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._batch_linear_colour_sweep!</code> — <span class="md-docstring-sig">NTuple{8, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear.jl#L1490-L1496" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear_sweeps.jl#L124-L130" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
 <pre><code class="language-julia">_batch_linear_colour_sweep!(b, sp, term, idxs, lin_indices, mesh_markers, offset, α) -&gt; Nothing</code></pre>
 </div>
-<p><a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a>&#39;s counterpart of the <code class="md-code-inline">Threads.@threads</code> body in <code class="md-code-inline">_sweep_colour!</code>, filled by <code class="md-code-inline">BramblePolyesterExt</code>. Its <code class="md-code-inline">src/</code> method only throws, naming Polyester; <code class="md-code-inline">BramblePolyesterExt</code> defines the one that runs.</p>
+<p><a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a>&#39;s counterpart of the <code class="md-code-inline">Threads.@threads</code> body in <code class="md-code-inline">_launch_colour!</code>, filled by <code class="md-code-inline">BramblePolyesterExt</code>. Its <code class="md-code-inline">src/</code> method only throws, naming Polyester; <code class="md-code-inline">BramblePolyesterExt</code> defines the one that runs.</p>
 </div>
 </div>
 <div class="md-docstring" id="Bramble._zero_stored!-Tuple{SparseArrays.SparseMatrixCSC}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._zero_stored!</code> — <span class="md-docstring-sig">Tuple{SparseArrays.SparseMatrixCSC}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear.jl#L189-L200" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear.jl#L191-L202" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
 <pre><code class="language-julia">_zero_stored!(A::AbstractMatrix) -&gt; AbstractMatrix</code></pre>
 </div>
-<p>Zero every value a refill will touch, before <code class="md-code-inline">_assemble_bilinear_core_cached!</code>/ <code class="md-code-inline">_assemble_bilinear_parallel_cached!</code> add each term&#39;s contribution back in.</p>
+<p>Zero every value a refill will touch, before <code class="md-code-inline">_assemble_bilinear_cached!</code> adds each term&#39;s contribution back in.</p>
 <p>Part of the matrix-type seam (gpena/Bramble.jl#12): <code class="md-code-inline">SparseMatrixCSC</code> only has to zero its stored <code class="md-code-inline">nzval</code> entries (the sparsity pattern itself never changes between refills), while a dense <code class="md-code-inline">Matrix</code> – the seam&#39;s positive control – has no such distinction and zeros the whole backing array. A future backend (tridiagonal, banded, ...) implements whichever of the two shapes its own storage has.</p>
 </div>
 </div>
 <div class="md-docstring" id="Bramble._scatter_add!-Tuple{SparseArrays.SparseMatrixCSC, Integer, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._scatter_add!</code> — <span class="md-docstring-sig">Tuple{SparseArrays.SparseMatrixCSC, Integer, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L66-L76" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/scatter_seam.jl#L63-L73" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -164,7 +164,7 @@
 <div class="md-docstring" id="Bramble._scatter_position-Tuple{SparseArrays.SparseMatrixCSC, Int64, Int64}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._scatter_position</code> — <span class="md-docstring-sig">Tuple{SparseArrays.SparseMatrixCSC, Int64, Int64}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L10-L30" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/scatter_seam.jl#L7-L27" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -193,27 +193,27 @@
 <div class="md-docstring" id="Bramble._batch_bilinear_band_replay!-NTuple{11, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._batch_bilinear_band_replay!</code> — <span class="md-docstring-sig">NTuple{11, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_execution.jl#L1337-L1347" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_sweep.jl#L365-L375" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
 <pre><code class="language-julia">_batch_bilinear_band_replay!(target, sp, term, ax, bidx, nbands, rest, lin_indices, mesh_markers, row_offset, col_offset) -&gt; Nothing</code></pre>
 </div>
-<p><a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a>&#39;s counterpart of the <code class="md-code-inline">Threads.@threads</code> body in <a href="../../internals/form/#Bramble._sweep_band_colour!-Union{Tuple{TERM}, Tuple{Bramble.CpuThreaded, Any, Any, TERM, Any, Any, Int64, Any, Any, Any, Int64, Int64, Any}} where TERM"><code class="md-code-inline">_sweep_band_colour!</code></a> when it replays: for each band <code class="md-code-inline">b</code> in <code class="md-code-inline">bidx</code>, every <code class="md-code-inline">I</code> in <code class="md-code-inline">CartesianIndices((rest..., _band_range(ax, nbands, b)))</code> gets <a href="../../internals/form/#Bramble._replay_point!-Union{Tuple{TERM}, Tuple{SINK}, Tuple{SINK, TERM, Any, CartesianIndex, Any, Any, Int64, Int64}} where {SINK, TERM}"><code class="md-code-inline">_replay_point!</code></a><code class="md-code-inline">(target, term, sp, I, lin_indices, mesh_markers, row_offset, col_offset)</code>. <code class="md-code-inline">target</code> is a <a href="../../internals/form/#Bramble._ReplayTarget"><code class="md-code-inline">_ReplayTarget</code></a> or an action target, crossing <code class="md-code-inline">@batch</code> as <a href="../../internals/form/#Bramble._batch_bilinear_colour_replay!-NTuple{8, Any}"><code class="md-code-inline">_batch_bilinear_colour_replay!</code></a> describes. Its <code class="md-code-inline">src/</code> method only throws, naming Polyester; <code class="md-code-inline">BramblePolyesterExt</code> defines the one that runs.</p>
+<p><a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a>&#39;s counterpart of the <code class="md-code-inline">Threads.@threads</code> body in <code class="md-code-inline">_launch_band_colour!</code> when it replays: for each band <code class="md-code-inline">b</code> in <code class="md-code-inline">bidx</code>, every <code class="md-code-inline">I</code> in <code class="md-code-inline">CartesianIndices((rest..., _band_range(ax, nbands, b)))</code> gets <a href="../../internals/form/#Bramble._replay_point!-Union{Tuple{TERM}, Tuple{SINK}, Tuple{SINK, TERM, Any, CartesianIndex, Any, Any, Int64, Int64}} where {SINK, TERM}"><code class="md-code-inline">_replay_point!</code></a><code class="md-code-inline">(target, term, sp, I, lin_indices, mesh_markers, row_offset, col_offset)</code>. <code class="md-code-inline">target</code> is a <a href="../../internals/form/#Bramble._ReplayTarget"><code class="md-code-inline">_ReplayTarget</code></a> or an action target, crossing <code class="md-code-inline">@batch</code> as <a href="../../internals/form/#Bramble._batch_bilinear_colour_replay!-NTuple{8, Any}"><code class="md-code-inline">_batch_bilinear_colour_replay!</code></a> describes. Its <code class="md-code-inline">src/</code> method only throws, naming Polyester; <code class="md-code-inline">BramblePolyesterExt</code> defines the one that runs.</p>
 </div>
 </div>
 <div class="md-docstring" id="Bramble._batch_bilinear_colour_replay!-NTuple{8, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._batch_bilinear_colour_replay!</code> — <span class="md-docstring-sig">NTuple{8, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_execution.jl#L1229-L1240" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_sweep.jl#L284-L295" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
 <pre><code class="language-julia">_batch_bilinear_colour_replay!(target, sp, term, idxs, lin_indices, mesh_markers, row_offset, col_offset) -&gt; Nothing</code></pre>
 </div>
-<p><a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a>&#39;s counterpart of the <code class="md-code-inline">Threads.@threads</code> body in <code class="md-code-inline">_sweep_bilinear_colour!</code> when it replays: the same loop over <code class="md-code-inline">idxs</code>, calling <a href="../../internals/form/#Bramble._replay_point!-Union{Tuple{TERM}, Tuple{SINK}, Tuple{SINK, TERM, Any, CartesianIndex, Any, Any, Int64, Int64}} where {SINK, TERM}"><code class="md-code-inline">_replay_point!</code></a><code class="md-code-inline">(target, term, sp, I, lin_indices, mesh_markers, row_offset, col_offset)</code> per point. <code class="md-code-inline">target</code> is a <a href="../../internals/form/#Bramble._ReplayTarget"><code class="md-code-inline">_ReplayTarget</code></a> or an action target. The loop captures none of them whole: the target&#39;s storage vector (<code class="md-code-inline">nzval</code>, or <code class="md-code-inline">y</code> and <code class="md-code-inline">x</code>) crosses as a top-level argument, the rest of <code class="md-code-inline">target</code>, <code class="md-code-inline">sp</code>, <code class="md-code-inline">term</code> and <code class="md-code-inline">mesh_markers</code> as one <a href="../../internals/utils/#Bramble._batch_split-Tuple{Any}"><code class="md-code-inline">_batch_split</code></a>, rebuilt in each task. Its <code class="md-code-inline">src/</code> method only throws, naming Polyester; <code class="md-code-inline">BramblePolyesterExt</code> defines the one that runs.</p>
+<p><a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a>&#39;s counterpart of the <code class="md-code-inline">Threads.@threads</code> body in <code class="md-code-inline">_launch_colour!</code> when it replays: the same loop over <code class="md-code-inline">idxs</code>, calling <a href="../../internals/form/#Bramble._replay_point!-Union{Tuple{TERM}, Tuple{SINK}, Tuple{SINK, TERM, Any, CartesianIndex, Any, Any, Int64, Int64}} where {SINK, TERM}"><code class="md-code-inline">_replay_point!</code></a><code class="md-code-inline">(target, term, sp, I, lin_indices, mesh_markers, row_offset, col_offset)</code> per point. <code class="md-code-inline">target</code> is a <a href="../../internals/form/#Bramble._ReplayTarget"><code class="md-code-inline">_ReplayTarget</code></a> or an action target. The loop captures none of them whole: the target&#39;s storage vector (<code class="md-code-inline">nzval</code>, or <code class="md-code-inline">y</code> and <code class="md-code-inline">x</code>) crosses as a top-level argument, the rest of <code class="md-code-inline">target</code>, <code class="md-code-inline">sp</code>, <code class="md-code-inline">term</code> and <code class="md-code-inline">mesh_markers</code> as one <a href="../../internals/utils/#Bramble._batch_split-Tuple{Any}"><code class="md-code-inline">_batch_split</code></a>, rebuilt in each task. Its <code class="md-code-inline">src/</code> method only throws, naming Polyester; <code class="md-code-inline">BramblePolyesterExt</code> defines the one that runs.</p>
 </div>
 </div>
 <div class="md-docstring" id="Bramble.GridFunctionScale">
@@ -311,7 +311,7 @@
 <div class="md-docstring" id="Bramble.AbsoluteColumn">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.AbsoluteColumn</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L324-L335" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L325-L336" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -325,7 +325,7 @@
 <div class="md-docstring" id="Bramble.AbsoluteRow">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.AbsoluteRow</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L340-L351" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L341-L352" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -365,7 +365,7 @@
 <div class="md-docstring" id="Bramble.PointDependentStencil">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.PointDependentStencil</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L386-L392" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L387-L393" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -378,7 +378,7 @@
 <div class="md-docstring" id="Bramble.SourceConstant">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.SourceConstant</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L290-L301" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L291-L302" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -392,7 +392,7 @@
 <div class="md-docstring" id="Bramble.SourceFunction">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.SourceFunction</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L261-L265" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L262-L266" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -405,7 +405,7 @@
 <div class="md-docstring" id="Bramble.SourceVector">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.SourceVector</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L270-L285" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L271-L286" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -433,7 +433,7 @@
 <div class="md-docstring" id="Bramble.TranslationInvariantStencil">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.TranslationInvariantStencil</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L378-L383" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L379-L384" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -459,7 +459,7 @@
 <div class="md-docstring" id="Bramble._grid_function_value-Tuple{Any, Int64}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._grid_function_value</code> — <span class="md-docstring-sig">Tuple{Any, Int64}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L612-L624" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L614-L626" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -473,7 +473,7 @@
 <div class="md-docstring" id="Bramble._in_grid-Union{Tuple{D}, Tuple{Any, CartesianIndex{D}}} where D">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._in_grid</code> — <span class="md-docstring-sig">Union{Tuple{D}, Tuple{Any, CartesianIndex{D}}} where D</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L455-L464" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L456-L465" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -497,7 +497,7 @@ entry_weights(stencil::Tuple)</code></pre>
 </div>
 <p>A stencil&#39;s offsets and its coefficients, as two separate containers: <code class="md-code-inline">entry_offsets</code> keeps each entry&#39;s offsets alone (<code class="md-code-inline">(off_u, off_v)</code> for a bilinear entry, <code class="md-code-inline">(off_v,)</code> for a linear one) and <code class="md-code-inline">entry_weights</code> keeps the coefficients.</p>
 <p>Taken apart for <code class="md-code-inline">Enzyme</code>, which cannot type a stencil entry&#39;s mixed <code class="md-code-inline">Int</code>/<code class="md-code-inline">Float64</code> tuple in a function that reads <em>both</em> halves of it and is not inlined into the function being differentiated. All three conditions are needed, measured one at a time: the same loop written inside the differentiated closure compiles, so does one that reads only the offsets, and so does one that reads only the weights – what fails is the combination, with <code class="md-code-inline">EnzymeNoTypeError</code> inside <code class="md-code-inline">_visit_guarded_region!</code>. Reading the offsets from a container of <code class="md-code-inline">Int</code>s and the weights from a container of <code class="md-code-inline">Float64</code>s removes it, for a coefficient scaling the form and for a <code class="md-code-inline">VectorElement</code> coefficient alike, in 1D, 2D and 3D.</p>
-<p>The stencil itself is unchanged: <code class="md-code-inline">local_stencil</code> returns what it always did, and the split happens where the entries are consumed (<code class="md-code-inline">_visit_entries</code>). That is enough, and the narrower change: every <code class="md-code-inline">local_stencil</code> method, the stencil algebra above and the tests that compare stencils against literal tuples all stay as they are. Enzyme differentiates <code class="md-code-inline">local_stencil</code> and <code class="md-code-inline">scale_stencil</code> themselves correctly at any stencil size measured, up to 63 machine words – a failure at a large stencil is really <code class="md-code-inline">_peelable</code> selecting the guarded walk, not an aggregate Enzyme cannot type.</p>
+<p>The stencil itself is unchanged: <code class="md-code-inline">local_stencil</code> returns what it always did, and the split happens where the entries are consumed (<code class="md-code-inline">_stencil_entries</code>). That is enough, and the narrower change: every <code class="md-code-inline">local_stencil</code> method, the stencil algebra above and the tests that compare stencils against literal tuples all stay as they are. Enzyme differentiates <code class="md-code-inline">local_stencil</code> and <code class="md-code-inline">scale_stencil</code> themselves correctly at any stencil size measured, up to 63 machine words – a failure at a large stencil is really <code class="md-code-inline">_peelable</code> selecting the guarded walk, not an aggregate Enzyme cannot type.</p>
 <p>Both are an <code class="md-code-inline">ntuple</code> over <code class="md-code-inline">Val(length(stencil))</code>, which unrolls at any length, so neither call allocates whatever the stencil&#39;s size. <code class="md-code-inline">map</code> would not do: over a <code class="md-code-inline">Tuple</code> of more than 32 entries Base&#39;s <code class="md-code-inline">map</code> collects into a <code class="md-code-inline">Vector{Any}</code> and boxes, and a product of two nested operands (<code class="md-code-inline">innerₕ(D̽ₓ(D₋ₓ(u)), D̽ₓ(D₋ₓ(v)))</code>) is that long at every grid point.</p>
 </div>
 </div>
@@ -514,7 +514,7 @@ entry_weights(stencil::Tuple)</code></pre>
 </div>
 <p>A stencil&#39;s offsets and its coefficients, as two separate containers: <code class="md-code-inline">entry_offsets</code> keeps each entry&#39;s offsets alone (<code class="md-code-inline">(off_u, off_v)</code> for a bilinear entry, <code class="md-code-inline">(off_v,)</code> for a linear one) and <code class="md-code-inline">entry_weights</code> keeps the coefficients.</p>
 <p>Taken apart for <code class="md-code-inline">Enzyme</code>, which cannot type a stencil entry&#39;s mixed <code class="md-code-inline">Int</code>/<code class="md-code-inline">Float64</code> tuple in a function that reads <em>both</em> halves of it and is not inlined into the function being differentiated. All three conditions are needed, measured one at a time: the same loop written inside the differentiated closure compiles, so does one that reads only the offsets, and so does one that reads only the weights – what fails is the combination, with <code class="md-code-inline">EnzymeNoTypeError</code> inside <code class="md-code-inline">_visit_guarded_region!</code>. Reading the offsets from a container of <code class="md-code-inline">Int</code>s and the weights from a container of <code class="md-code-inline">Float64</code>s removes it, for a coefficient scaling the form and for a <code class="md-code-inline">VectorElement</code> coefficient alike, in 1D, 2D and 3D.</p>
-<p>The stencil itself is unchanged: <code class="md-code-inline">local_stencil</code> returns what it always did, and the split happens where the entries are consumed (<code class="md-code-inline">_visit_entries</code>). That is enough, and the narrower change: every <code class="md-code-inline">local_stencil</code> method, the stencil algebra above and the tests that compare stencils against literal tuples all stay as they are. Enzyme differentiates <code class="md-code-inline">local_stencil</code> and <code class="md-code-inline">scale_stencil</code> themselves correctly at any stencil size measured, up to 63 machine words – a failure at a large stencil is really <code class="md-code-inline">_peelable</code> selecting the guarded walk, not an aggregate Enzyme cannot type.</p>
+<p>The stencil itself is unchanged: <code class="md-code-inline">local_stencil</code> returns what it always did, and the split happens where the entries are consumed (<code class="md-code-inline">_stencil_entries</code>). That is enough, and the narrower change: every <code class="md-code-inline">local_stencil</code> method, the stencil algebra above and the tests that compare stencils against literal tuples all stay as they are. Enzyme differentiates <code class="md-code-inline">local_stencil</code> and <code class="md-code-inline">scale_stencil</code> themselves correctly at any stencil size measured, up to 63 machine words – a failure at a large stencil is really <code class="md-code-inline">_peelable</code> selecting the guarded walk, not an aggregate Enzyme cannot type.</p>
 <p>Both are an <code class="md-code-inline">ntuple</code> over <code class="md-code-inline">Val(length(stencil))</code>, which unrolls at any length, so neither call allocates whatever the stencil&#39;s size. <code class="md-code-inline">map</code> would not do: over a <code class="md-code-inline">Tuple</code> of more than 32 entries Base&#39;s <code class="md-code-inline">map</code> collects into a <code class="md-code-inline">Vector{Any}</code> and boxes, and a product of two nested operands (<code class="md-code-inline">innerₕ(D̽ₓ(D₋ₓ(u)), D̽ₓ(D₋ₓ(v)))</code>) is that long at every grid point.</p>
 </div>
 </div>
@@ -548,7 +548,7 @@ entry_weights(stencil::Tuple)</code></pre>
 <div class="md-docstring" id="Bramble.shifted_inner_stencil-Union{Tuple{Dim}, Tuple{D}, Tuple{Any, Any, Any, CartesianIndex{D}, Any, Val{Dim}, Any}} where {D, Dim}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.shifted_inner_stencil</code> — <span class="md-docstring-sig">Union{Tuple{Dim}, Tuple{D}, Tuple{Any, Any, Any, CartesianIndex{D}, Any, Val{Dim}, Any}} where {D, Dim}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L467-L503" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L468-L505" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -557,7 +557,7 @@ entry_weights(stencil::Tuple)</code></pre>
 </div>
 <p>The stencil <code class="md-code-inline">inner_op</code> contributes <code class="md-code-inline">delta</code> points away in direction <code class="md-code-inline">Dim</code>, given <code class="md-code-inline">inner</code>, its stencil already evaluated at <code class="md-code-inline">I</code>. Called from a <a href="../../internals/space/#Bramble.ShiftNode"><code class="md-code-inline">ShiftNode</code></a>, <code class="md-code-inline">inner</code> is that stencil only for a trial or test leaf (<code class="md-code-inline">TrialFunction</code>, <code class="md-code-inline">TestFunction</code> or a component <code class="md-code-inline">u(i)</code>, <code class="md-code-inline">v(i)</code>), and <code class="md-code-inline">nothing</code> for any other operand, whose paths below re-evaluate it at the shifted point and never read <code class="md-code-inline">inner</code>.</p>
 <p>The one place the &quot;shift by relabelling&quot; assumption is made, so the one place a node that cannot be relabelled has to be handled. The default dispatches on <code class="md-code-inline">stencil_shift_trait</code>: <a href="../../internals/form/#Bramble.TranslationInvariantStencil"><code class="md-code-inline">TranslationInvariantStencil</code></a> evaluates <code class="md-code-inline">inner_op</code> at the shifted point and relabels its offsets (a trial or test leaf relabels <code class="md-code-inline">inner</code> itself); <a href="../../internals/form/#Bramble.PointDependentStencil"><code class="md-code-inline">PointDependentStencil</code></a> evaluates <code class="md-code-inline">inner_op</code> at the shifted point, relabelling its offsets only when they are offsets (<code class="md-code-inline">_has_relative_offsets</code>): not for an interpolation&#39;s absolute columns or a source&#39;s value.</p>
-<p>Five node types override this default outright rather than answering through the trait alone. Two are below; the others are <code class="md-code-inline">RegionRestriction</code> and <code class="md-code-inline">OperatorScale</code> (operators/region<em>restriction.jl) and <code class="md-code-inline">TappedNode</code> (assembly/stencil</em>eval.jl). The trait&#39;s two stock branches cannot express what the two below need. Re-evaluating the whole subtree at the shifted point is exact for a source, which carries only a value, but wrong for anything that also carries a trial or test column, since that column has to move by relabelling while whatever multiplies it has to be read at the new point:</p>
+<p>Five node types override this default outright rather than answering through the trait alone. Two are below; the others are <code class="md-code-inline">RegionRestriction</code> and <code class="md-code-inline">OperatorScale</code> (operators/region<em>restriction.jl) and <code class="md-code-inline">TappedNode</code> (operators/node</em>family.jl, its method in assembly/stencil_eval.jl). The trait&#39;s two stock branches cannot express what the two below need. Re-evaluating the whole subtree at the shifted point is exact for a source, which carries only a value, but wrong for anything that also carries a trial or test column, since that column has to move by relabelling while whatever multiplies it has to be read at the new point:</p>
 <ul class="md-list-tight">
 <li><p><code class="md-code-inline">GridFunctionScale</code> shifts its operand by the operand&#39;s own rule (a recursive call to this same function), then reads its coefficient at the shifted point and scales by it, so <code class="md-code-inline">D₋ₓ(cₕ * u)</code> moves the trial column <em>and</em> re-reads <code class="md-code-inline">cₕ</code> at the tap.</p>
 </li>
@@ -570,7 +570,7 @@ entry_weights(stencil::Tuple)</code></pre>
 <div class="md-docstring" id="Bramble.source_function-Union{Tuple{D}, Tuple{Any, Val{D}}} where D">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.source_function</code> — <span class="md-docstring-sig">Union{Tuple{D}, Tuple{Any, Val{D}}} where D</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L689-L693" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L691-L695" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -597,7 +597,7 @@ entry_weights(stencil::Tuple)</code></pre>
 <div class="md-docstring" id="Bramble.test_function-Tuple{Bramble.AbstractSpaceType}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.test_function</code> — <span class="md-docstring-sig">Tuple{Bramble.AbstractSpaceType}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L682-L686" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L684-L688" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -610,7 +610,7 @@ entry_weights(stencil::Tuple)</code></pre>
 <div class="md-docstring" id="Bramble.trial_function-Tuple{Bramble.AbstractSpaceType}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.trial_function</code> — <span class="md-docstring-sig">Tuple{Bramble.AbstractSpaceType}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L675-L679" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/common.jl#L677-L681" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -633,27 +633,10 @@ entry_weights(stencil::Tuple)</code></pre>
 <p>Zero-initialized offset tuple of dimension <code class="md-code-inline">D</code>.</p>
 </div>
 </div>
-<div class="md-docstring" id="Bramble.UnaryWrapper">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.UnaryWrapper</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/stencil_eval.jl#L70-L94" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">UnaryWrapper{D}</code></pre>
-</div>
-<p>The AST nodes that wrap exactly one operand in an <code class="md-code-inline">inner_op</code> field.</p>
-<p>Fourteen node types, and the reason they are worth naming together: a query about a term usually has the same answer for a wrapper as for the operand inside it, so each such query used to be registered against all fourteen by hand – one line apiece, per query (gpena/Bramble.jl#52). A query that forgot one inherited a fallback instead, and every fallback in this family is a plausible wrong answer rather than an error: <code class="md-code-inline">test_component_or_nothing</code> answering <code class="md-code-inline">nothing</code> sends a term to every block.</p>
-<p>Written as a union of concrete types rather than reached through a generic child accessor, deliberately. Dispatch resolves it at compile time and each method still reads <code class="md-code-inline">op.inner_op</code> directly, so nothing on the assembly path pays for the generality.</p>
-<p>Products and sums are not members. <code class="md-code-inline">BilinearProduct</code> and <code class="md-code-inline">LinearProduct</code> hold two operands with different roles – trial on the left, test on the right – so a query about the test component reads <code class="md-code-inline">right_op</code> alone, and <code class="md-code-inline">OperatorAdd</code> has to reconcile both sides. Those stay written out, which is the point: what is left explicit is what genuinely differs.</p>
-<p>The stencil nodes are a member as <code class="md-code-inline">StencilNode{D}</code>, not one by one: a method on <code class="md-code-inline">StencilNode</code> (<code class="md-code-inline">_widened</code>, bilinear.jl) must stay more specific than one on this union, and a list of the eleven nodes outranks the abstract type (gpena/Bramble.jl#930).</p>
-</div>
-</div>
 <div class="md-docstring" id="Bramble._face_margins-Union{Tuple{D}, Tuple{Any, NTuple{D, AbstractUnitRange{Int64}}}} where D">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._face_margins</code> — <span class="md-docstring-sig">Union{Tuple{D}, Tuple{Any, NTuple{D, AbstractUnitRange{Int64}}}} where D</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/stencil_eval.jl#L489-L498" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/ghost_stencil_rules.jl#L342-L351" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -663,10 +646,27 @@ entry_weights(stencil::Tuple)</code></pre>
 <p>The walk&#39;s guarded margin on each face of the grid with axes <code class="md-code-inline">ax</code>, <code class="md-code-inline">(low, high)</code> per axis: <a href="../../internals/form/#Bramble._stencil_margin-Tuple{Union{Bramble.DiracSource, Bramble.IdentityOperator, Bramble.IndexedTestFunction, Bramble.IndexedTrialFunction, Bramble.SourceConstant, Bramble.SourceFunction, Bramble.SourceVector, Bramble.TestFunction, Bramble.TrialFunction, Bramble.ZeroOperator}}"><code class="md-code-inline">_stencil_margin</code></a><code class="md-code-inline">(term)</code> on every face. A marked function of <code class="md-code-inline">term</code> sits only inside a mixed difference (<code class="md-code-inline">_mark</code>), so it reaches at most <code class="md-code-inline">m - 1</code> along any one axis, <code class="md-code-inline">m = _stencil_margin(term)</code>, and an interior point <code class="md-code-inline">m</code> in from a marked face reads the first node in from that face, never its ghost layer: the interior takes the term unmarked (<code class="md-code-inline">_interior_term</code>) without widening the margin on a marked facet.</p>
 </div>
 </div>
+<div class="md-docstring" id="Bramble.UnaryWrapper">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.UnaryWrapper</code></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/structure.jl#L17-L41" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">UnaryWrapper{D}</code></pre>
+</div>
+<p>The AST nodes that wrap exactly one operand in an <code class="md-code-inline">inner_op</code> field.</p>
+<p>Fourteen node types share this shape. A query about a term usually has the same answer for a wrapper as for the operand inside it, so one method on this union answers each such query for all fourteen (gpena/Bramble.jl#52). Registered by hand, a query that forgot one inherited a fallback instead, and every fallback in this family is a plausible wrong answer, not an error: <code class="md-code-inline">test_component_or_nothing</code> answering <code class="md-code-inline">nothing</code> sends a term to every block.</p>
+<p>The union lists concrete types, and no generic child accessor reaches them. Dispatch resolves it at compile time and each method still reads <code class="md-code-inline">op.inner_op</code> directly, so nothing on the assembly path pays for the generality.</p>
+<p>Products and sums are not members. <code class="md-code-inline">BilinearProduct</code> and <code class="md-code-inline">LinearProduct</code> hold two operands with different roles (trial on the left, test on the right), so a query about the test component reads <code class="md-code-inline">right_op</code> alone, and <code class="md-code-inline">OperatorAdd</code> has to reconcile both sides. Those stay written out, as the nodes whose answers genuinely differ.</p>
+<p>The stencil nodes are a member as <code class="md-code-inline">StencilNode{D}</code>, not one by one: a method on <code class="md-code-inline">StencilNode</code> (<code class="md-code-inline">_widened</code>, restricted_split.jl) must stay more specific than one on this union, and a list of the eleven nodes outranks the abstract type (gpena/Bramble.jl#930).</p>
+</div>
+</div>
 <div class="md-docstring" id="Bramble._is_source_only-Tuple{Union{Bramble.GridFunctionScale{D, VType, OpType} where {VType, OpType&lt;:Bramble.LazyOp{D}}, Bramble.InterpolationNode{D, S, OpType} where {S, OpType&lt;:Bramble.LazyOp{D}}, Bramble.OperatorScale{D, ScalarType, OpType} where {ScalarType, OpType&lt;:Bramble.LazyOp{D}}, Bramble.RegionRestriction{D, RegionType, OpType} where {RegionType, OpType&lt;:Bramble.LazyOp{D}}, Bramble.StencilNode{D, Dim, OpType} where {Dim, OpType&lt;:Bramble.LazyOp{D}}, Bramble._FacetExtrapolated{D, OpType} where OpType&lt;:Bramble.LazyOp{D}} where D}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._is_source_only</code> — <span class="md-docstring-sig">Tuple{Union{Bramble.GridFunctionScale{D, VType, OpType} where {VType, OpType&lt;:Bramble.LazyOp{D}}, Bramble.InterpolationNode{D, S, OpType} where {S, OpType&lt;:Bramble.LazyOp{D}}, Bramble.OperatorScale{D, ScalarType, OpType} where {ScalarType, OpType&lt;:Bramble.LazyOp{D}}, Bramble.RegionRestriction{D, RegionType, OpType} where {RegionType, OpType&lt;:Bramble.LazyOp{D}}, Bramble.StencilNode{D, Dim, OpType} where {Dim, OpType&lt;:Bramble.LazyOp{D}}, Bramble._FacetExtrapolated{D, OpType} where OpType&lt;:Bramble.LazyOp{D}} where D}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/stencil_eval.jl#L1207-L1227" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/ast/traits.jl#L29-L49" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -674,7 +674,7 @@ entry_weights(stencil::Tuple)</code></pre>
 <pre><code class="language-julia">_is_source_only(op::LazyOp) -&gt; Bool</code></pre>
 </div>
 <p>Whether a <code class="md-code-inline">LazyOp</code> subtree is source-only: built entirely from sources (<code class="md-code-inline">SourceFunction</code>, <code class="md-code-inline">SourceVector</code>, <code class="md-code-inline">SourceConstant</code>, <code class="md-code-inline">DiracSource</code>) and the plain operators that wrap them, never bottoming out in a <code class="md-code-inline">TrialFunction</code>/<code class="md-code-inline">IndexedTrialFunction</code> leaf.</p>
-<p><code class="md-code-inline">innerₕ</code>&#39;s <code class="md-code-inline">l::Union{Function, Number, VectorElement}</code> overload (<code class="md-code-inline">operators/inner.jl</code>) never needs this: those three types are never anything but a source, so wrapping them in a <code class="md-code-inline">LinearProduct</code> is unconditional. The question only exists for an argument that already arrived as a <code class="md-code-inline">LazyOp</code>: <code class="md-code-inline">πₕ(uₕ)</code> (<a href="../../api/spaces/#Bramble.interpolate_at"><code class="md-code-inline">interpolate_at</code></a>) or <code class="md-code-inline">D₋ₓ(πₕ(uₕ))</code> are sources too, just already wrapped, and the generic <code class="md-code-inline">innerₕ(::LazyOp, ::LazyOp)</code> used to build a <code class="md-code-inline">BilinearProduct</code> regardless, which is the wrong AST shape for a <code class="md-code-inline">LinearForm</code>&#39;s assembly walk, since a <code class="md-code-inline">BilinearProduct</code>&#39;s stencil carries a pair of offsets (trial and test), where <code class="md-code-inline">_scatter_term!</code> (<code class="md-code-inline">assembly/linear.jl</code>) expects one.</p>
+<p><code class="md-code-inline">innerₕ</code>&#39;s <code class="md-code-inline">l::Union{Function, Number, VectorElement}</code> overload (<code class="md-code-inline">operators/inner_builders.jl</code>) never needs this: those three types are never anything but a source, so wrapping them in a <code class="md-code-inline">LinearProduct</code> is unconditional. The question only exists for an argument that already arrived as a <code class="md-code-inline">LazyOp</code>: <code class="md-code-inline">πₕ(uₕ)</code> (<a href="../../api/spaces/#Bramble.interpolate_at"><code class="md-code-inline">interpolate_at</code></a>) or <code class="md-code-inline">D₋ₓ(πₕ(uₕ))</code> are sources too, just already wrapped, and the generic <code class="md-code-inline">innerₕ(::LazyOp, ::LazyOp)</code> used to build a <code class="md-code-inline">BilinearProduct</code> regardless, which is the wrong AST shape for a <code class="md-code-inline">LinearForm</code>&#39;s assembly walk, since a <code class="md-code-inline">BilinearProduct</code>&#39;s stencil carries a pair of offsets (trial and test), where <code class="md-code-inline">_scatter_term!</code> (<code class="md-code-inline">assembly/linear.jl</code>) expects one.</p>
 <p>A missing case defaults to <code class="md-code-inline">false</code> (the fallback <code class="md-code-inline">::LazyOp</code> method below), which is conservative, since that is exactly the behavior every node had before this predicate existed (always <code class="md-code-inline">BilinearProduct</code>) for anything not explicitly listed as source-only.</p>
 </div>
 </div>
@@ -946,7 +946,7 @@ _bind_walk(term, sp::ScalarGridSpace) -&gt; Tuple{bound_term, Union{AbstractMatr
 <div class="md-docstring" id="Bramble.AbstractInnerGamma">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.AbstractInnerGamma</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/inner.jl#L62-L68" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/inner_weights.jl#L52-L58" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -959,7 +959,7 @@ _bind_walk(term, sp::ScalarGridSpace) -&gt; Tuple{bound_term, Union{AbstractMatr
 <div class="md-docstring" id="Bramble.AbstractInnerProduct">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.AbstractInnerProduct</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/inner.jl#L20-L24" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/inner_weights.jl#L10-L14" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -972,7 +972,7 @@ _bind_walk(term, sp::ScalarGridSpace) -&gt; Tuple{bound_term, Union{AbstractMatr
 <div class="md-docstring" id="Bramble.BilinearProduct">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.BilinearProduct</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/inner.jl#L95-L102" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/inner_weights.jl#L85-L92" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -986,7 +986,7 @@ _bind_walk(term, sp::ScalarGridSpace) -&gt; Tuple{bound_term, Union{AbstractMatr
 <div class="md-docstring" id="Bramble.InnerGamma">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.InnerGamma</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/inner.jl#L71-L82" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/inner_weights.jl#L61-L72" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -997,10 +997,37 @@ _bind_walk(term, sp::ScalarGridSpace) -&gt; Tuple{bound_term, Union{AbstractMatr
 <p>Building the node holds the labels, <code class="md-code-inline">mask::_SurfaceLabels{L}</code>; <code class="md-code-inline">form</code> resolves them once, against the mesh of the test space (<code class="md-code-inline">_resolve_surfaces</code>), into the per-axis <code class="md-code-inline">(min, max)</code> face mask <code class="md-code-inline">_surface_mask</code> (mesh/queries.jl) answers, <code class="md-code-inline">mask::NTuple{D, NTuple{2, Bool}}</code>. The mask is a field, not a type parameter, so the resolved type is fixed by <code class="md-code-inline">D</code> and <code class="md-code-inline">form</code> infers whatever faces the labels name (gpena/Bramble.jl#895).</p>
 </div>
 </div>
+<div class="md-docstring" id="Bramble.InnerGammaFacet">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.InnerGammaFacet</code></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/inner_weights.jl#L267-L278" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">InnerGammaFacet{M, DIM, SIDE, G} &lt;: AbstractInnerGamma{M}</code></pre>
+</div>
+<p>The quadrature weight of one facet: the transverse measure <code class="md-code-inline">∏_{e ≠ DIM} ĥ_e</code> at the nodes of the facet of normal axis <code class="md-code-inline">DIM</code>, side <code class="md-code-inline">SIDE</code> (1 the minimum, 2 the maximum), when <code class="md-code-inline">mask</code> selects it, and zero anywhere else. Unsigned, since a <code class="md-code-inline">FacetOperator</code> carries its outward sign. <code class="md-code-inline">G[e]</code> says whether the term may read the ghosts along axis <code class="md-code-inline">e</code> (the facet&#39;s own for <code class="md-code-inline">e == DIM</code>, both <code class="md-code-inline">e</code> facets&#39; at its corners otherwise): the facet operator&#39;s structural reach, which no weight reads. <code class="md-code-inline">form</code> checks it on the product&#39;s operands, skipping an axis <code class="md-code-inline">e ≠ DIM</code> that each conormal term there reads through a zero <code class="md-code-inline">K[DIM, e]</code>. <code class="md-code-inline">mask</code> holds the labels, then the face mask, as <code class="md-code-inline">InnerGamma</code>&#39;s does.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.InnerGammaNormal">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.InnerGammaNormal</code></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/inner_weights.jl#L217-L227" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">InnerGammaNormal{M, DIM} &lt;: AbstractInnerGamma{M}</code></pre>
+</div>
+<p>The quadrature weight of the faces whose normal points along <code class="md-code-inline">DIM</code>, signed by which side of the axis the point sits on: <code class="md-code-inline">-∏_{e ≠ DIM} ĥ_e</code> on the <code class="md-code-inline">min</code> face, <code class="md-code-inline">+</code> on the <code class="md-code-inline">max</code> one, and zero anywhere else.</p>
+<p>The directional counterpart of <a href="../../internals/form/#Bramble.InnerGamma"><code class="md-code-inline">InnerGamma</code></a>, which lumps every incident face into one number. Both hold their labels in <code class="md-code-inline">mask</code> until <code class="md-code-inline">form</code> resolves them, once, into the face mask, a field as <code class="md-code-inline">InnerGamma</code>&#39;s is.</p>
+</div>
+</div>
 <div class="md-docstring" id="Bramble.InnerH">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.InnerH</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/inner.jl#L27-L31" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/inner_weights.jl#L17-L21" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1013,7 +1040,7 @@ _bind_walk(term, sp::ScalarGridSpace) -&gt; Tuple{bound_term, Union{AbstractMatr
 <div class="md-docstring" id="Bramble.InnerPlus">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.InnerPlus</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/inner.jl#L34-L38" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/inner_weights.jl#L24-L28" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1026,7 +1053,7 @@ _bind_walk(term, sp::ScalarGridSpace) -&gt; Tuple{bound_term, Union{AbstractMatr
 <div class="md-docstring" id="Bramble.InnerPlusSet">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.InnerPlusSet</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/inner.jl#L41-L59" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/inner_weights.jl#L31-L49" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1035,13 +1062,13 @@ _bind_walk(term, sp::ScalarGridSpace) -&gt; Tuple{bound_term, Union{AbstractMatr
 </div>
 <p>Quadrature weights for the modified <span class="md-math md-math-inline">\(L^2_+\)</span> inner product staggered in every direction the set <code class="md-code-inline">S</code> names at once, for <code class="md-code-inline">|S| \geq 2</code> (gpena/Bramble.jl#115, #234).</p>
 <p>The empty set is <a href="../../internals/form/#Bramble.InnerH"><code class="md-code-inline">InnerH</code></a> and a one-element set is <a href="../../internals/form/#Bramble.InnerPlus"><code class="md-code-inline">InnerPlus</code></a>: those two keep their own node types rather than becoming a special case of this one, because other code matches on their literal types (<code class="md-code-inline">src/assembly/kronecker.jl</code>&#39;s separability match, and the <code class="md-code-inline">typeof(inner₊ₓ(id, id)).parameters[2] === InnerPlus{1}</code>-style pin in <code class="md-code-inline">test/form/inner_products.jl</code>) and widening what they resolve to would change what those match. <a href="../../api/inner_products/#Bramble.inner₊"><code class="md-code-inline">inner₊</code></a><code class="md-code-inline">(u, v, Val(S))</code> is what builds this node; it is never constructed for <code class="md-code-inline">S</code> shorter than 2.</p>
-<p><code class="md-code-inline">S</code> is stored sorted (<code class="md-code-inline">_canonical_set</code>, this file) so two callers naming the same set in a different order – <code class="md-code-inline">Val((1,2))</code> and <code class="md-code-inline">Val((2,1))</code> – produce the identical singleton type, which is what lets <code class="md-code-inline">which(inner₊, ...)</code> resolve one way regardless of the order the caller wrote <code class="md-code-inline">S</code> in.</p>
+<p><code class="md-code-inline">S</code> is stored sorted (<code class="md-code-inline">_canonical_set</code>, <code class="md-code-inline">inner_plus_builders.jl</code>) so two callers naming the same set in a different order – <code class="md-code-inline">Val((1,2))</code> and <code class="md-code-inline">Val((2,1))</code> – produce the identical singleton type, which is what lets <code class="md-code-inline">which(inner₊, ...)</code> resolve one way regardless of the order the caller wrote <code class="md-code-inline">S</code> in.</p>
 </div>
 </div>
 <div class="md-docstring" id="Bramble.LinearProduct">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.LinearProduct</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/inner.jl#L116-L122" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/inner_weights.jl#L106-L112" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1055,7 +1082,7 @@ _bind_walk(term, sp::ScalarGridSpace) -&gt; Tuple{bound_term, Union{AbstractMatr
 <div class="md-docstring" id="Bramble.inner_plus-Union{Tuple{N}, Tuple{D}, Tuple{NTuple{D, Bramble.LazyOp{D}}, NTuple{D, Bramble.LazyOp{D}}}} where {D, N}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.inner_plus</code> — <span class="md-docstring-sig">Union{Tuple{N}, Tuple{D}, Tuple{NTuple{D, Bramble.LazyOp{D}}, NTuple{D, Bramble.LazyOp{D}}}} where {D, N}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/inner.jl#L353-L361" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/inner_builders.jl#L132-L140" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1083,14 +1110,14 @@ _bind_walk(term, sp::ScalarGridSpace) -&gt; Tuple{bound_term, Union{AbstractMatr
 </li>
 <li><p><code class="md-code-inline">inner_op::OpType</code>: Underlying operator being restricted.</p>
 </li>
-<li><p><code class="md-code-inline">zero_stencil::Z</code>: what the node answers outside its region: <code class="md-code-inline">nothing</code> for the empty stencil <code class="md-code-inline">()</code>, or, for a restricted source a <code class="md-code-inline">form</code> has probed (<code class="md-code-inline">_typed_restrictions</code>, assembly/linear.jl), a zero stencil of the type the source has inside its region.</p>
+<li><p><code class="md-code-inline">zero_stencil::Z</code>: what the node answers outside its region: <code class="md-code-inline">nothing</code> for the empty stencil <code class="md-code-inline">()</code>, or, for a restricted source a <code class="md-code-inline">form</code> has probed (<code class="md-code-inline">_typed_restrictions</code>, assembly/form_lowering.jl), a zero stencil of the type the source has inside its region.</p>
 </li>
 </ul>
 </div>
 </div>
-<div class="md-docstring" id="Bramble.restrict_to-Union{Tuple{D}, Tuple{Union{Symbol, Tuple{Vararg{Symbol}}}, Bramble.LazyOp{D}}} where D">
+<div class="md-docstring" id="Bramble.restrict_to-Union{Tuple{R}, Tuple{D}, Tuple{R, Bramble.LazyOp{D}}} where {D, R&lt;:Union{Symbol, Tuple{Vararg{Symbol}}}}">
 <div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.restrict_to</code> — <span class="md-docstring-sig">Union{Tuple{D}, Tuple{Union{Symbol, Tuple{Vararg{Symbol}}}, Bramble.LazyOp{D}}} where D</span></h4>
+<h4 class="md-docstring-binding"><code>Bramble.restrict_to</code> — <span class="md-docstring-sig">Union{Tuple{R}, Tuple{D}, Tuple{R, Bramble.LazyOp{D}}} where {D, R&lt;:Union{Symbol, Tuple{Vararg{Symbol}}}}</span></h4>
 <a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/operators/region_restriction.jl#L36-L62" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
@@ -1149,7 +1176,7 @@ restrict_to((:left, :right), U)</code></pre>
 <pre><code class="language-julia">_node_bind_expr(node_name; source = nothing)</code></pre>
 </div>
 <p>Returns the expression defining <code class="md-code-inline">_bind_interp_spaces</code> for one node family.</p>
-<p>The interpolation binding pass (<code class="md-code-inline">operators/interpolation.jl</code>) walks a term the way <code class="md-code-inline">resolve_ast</code> does, and a directional node&#39;s share of that walk is the same line per family as its <code class="md-code-inline">resolve_ast</code>: rebuild with the bound operand inside.</p>
+<p>The interpolation binding pass (<code class="md-code-inline">operators/interpolation_node.jl</code>) walks a term the way <code class="md-code-inline">resolve_ast</code> does, and a directional node&#39;s share of that walk is the same line per family as its <code class="md-code-inline">resolve_ast</code>: rebuild with the bound operand inside.</p>
 </div>
 </div>
 <div class="md-docstring" id="Bramble._node_componentwise_expr-Tuple{Any}">
@@ -1251,52 +1278,24 @@ restrict_to((:left, :right), U)</code></pre>
 <p>The space-layer counterpart is <code class="md-code-inline">@operator_family</code> in <code class="md-code-inline">operators/stencil.jl</code>, and the line attribution both share is its <code class="md-code-inline">_relocate!</code>.</p>
 </div>
 </div>
-<div class="md-docstring" id="Bramble.ConstraintMarkers">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.ConstraintMarkers</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/dirichlet_constraints.jl#L25-L30" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">ConstraintMarkers</code></pre>
-</div>
-<p>Union representing either unevaluated Dirichlet constraints (<code class="md-code-inline">DomainMarkers</code>) or time-evaluated constraints (<code class="md-code-inline">EvaluatedDomainMarkers</code>).</p>
-</div>
-</div>
 <div class="md-docstring" id="Bramble._dirichlet_bc_indices!-Tuple{AbstractMatrix, BitVector}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._dirichlet_bc_indices!</code> — <span class="md-docstring-sig">Tuple{AbstractMatrix, BitVector}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/dirichlet_constraints.jl#L618-L629" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/dirichlet_constraints.jl#L571-L582" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
 <pre><code class="language-julia">_dirichlet_bc_indices!(A::AbstractMatrix, index_in_marker::BitVector)</code></pre>
 </div>
-<p>Internal helper to apply Dirichlet boundary conditions to matrix <code class="md-code-inline">A</code> at the indices marked in <code class="md-code-inline">index_in_marker</code>: each marked row is zeroed and its diagonal set to one. A marked row with no diagonal column (<code class="md-code-inline">A</code> has fewer columns than rows) is zeroed but gets no identity entry, as in the sparse method.</p>
-<p>Costs the boundary cardinality, not <code class="md-code-inline">ndofs</code>: the marked indices are walked with <code class="md-code-inline">_each_marked</code> rather than scanned for. A matrix in device memory takes <code class="md-code-inline">_dirichlet_bc_device!</code> instead.</p>
-</div>
-</div>
-<div class="md-docstring" id="Bramble._dirichlet_bc_indices!-Tuple{SparseArrays.SparseMatrixCSC, BitVector}">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble._dirichlet_bc_indices!</code> — <span class="md-docstring-sig">Tuple{SparseArrays.SparseMatrixCSC, BitVector}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/dirichlet_constraints.jl#L647-L662" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">_dirichlet_bc_indices!(A::SparseMatrixCSC, index_in_marker::BitVector)</code></pre>
-</div>
-<p>Apply Dirichlet boundary conditions to a sparse matrix <code class="md-code-inline">A</code> by directly manipulating its CSC data structure.</p>
-<p>A single sweep of the stored values does both halves of the job: entries in a constrained row are zeroed, and the diagonal of such a row is set to one where the sweep meets it, rather than by a second pass afterwards. Explicit zeros are left in place, so the sparsity pattern is unchanged and the matrix can be refilled without reallocating its columns.</p>
-<p><code class="md-code-inline">index_in_marker</code> has one entry per row, and <code class="md-code-inline">A</code> may have more columns than rows (a scalar test space against a composite trial space), so each lookup is bounds-checked through <code class="md-code-inline">_row_marked</code>, as in <code class="md-code-inline">_dirichlet_bc_rows!</code>. A marked row with no diagonal column is zeroed but gets no identity entry.</p>
+<p>Apply Dirichlet boundary conditions to matrix <code class="md-code-inline">A</code> at the indices marked in <code class="md-code-inline">index_in_marker</code>: each marked row is zeroed and its diagonal set to one. A marked row with no diagonal column (<code class="md-code-inline">A</code> has fewer columns than rows) is zeroed but gets no identity entry.</p>
+<p>One entry at offset zero over the whole mask, so this is <code class="md-code-inline">_dirichlet_bc_rows!</code> and takes its host dense, <code class="md-code-inline">SparseMatrixCSC</code>, <code class="md-code-inline">SparseMatrixCSR</code> and device CSR paths. <code class="md-code-inline">index_in_marker</code> has one entry per row and <code class="md-code-inline">A</code> may have more columns than rows (a scalar test space against a composite trial space), which <code class="md-code-inline">_row_marked</code> bounds-checks.</p>
 </div>
 </div>
 <div class="md-docstring" id="Bramble._has_device_csr_mirror-Tuple{Type{&lt;:AbstractMatrix}}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._has_device_csr_mirror</code> — <span class="md-docstring-sig">Tuple{Type{&lt;:AbstractMatrix}}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/dirichlet_constraints.jl#L716-L722" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/dirichlet_constraints.jl#L606-L612" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1309,7 +1308,7 @@ restrict_to((:left, :right), U)</code></pre>
 <div class="md-docstring" id="Bramble._launch_dirichlet_rows_csr!-NTuple{4, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._launch_dirichlet_rows_csr!</code> — <span class="md-docstring-sig">NTuple{4, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/dirichlet_constraints.jl#L763-L775" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/dirichlet_constraints.jl#L653-L665" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1328,7 +1327,7 @@ restrict_to((:left, :right), U)</code></pre>
 <div class="md-docstring" id="Bramble._normalize_dirichlet-Tuple{Nothing}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._normalize_dirichlet</code> — <span class="md-docstring-sig">Tuple{Nothing}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/dirichlet_constraints.jl#L203-L216" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/dirichlet_constraints.jl#L195-L208" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1342,7 +1341,7 @@ restrict_to((:left, :right), U)</code></pre>
 <div class="md-docstring" id="Bramble.LinearForm">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.LinearForm</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear.jl#L3-L26" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear.jl#L10-L33" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1369,10 +1368,36 @@ assemble!(b, l) # zero allocations, evaluates with α = 2.5</code></pre>
 </div>
 </div>
 </div>
+<div class="md-docstring" id="Bramble.resolve_form_ast-Tuple{Bramble.LinearForm}">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.resolve_form_ast</code> — <span class="md-docstring-sig">Tuple{Bramble.LinearForm}</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear.jl#L156-L160" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">resolve_form_ast(form::LinearForm)</code></pre>
+</div>
+<p>Return the resolved AST stored inside the linear form.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.test_space-Tuple{Bramble.LinearForm}">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.test_space</code> — <span class="md-docstring-sig">Tuple{Bramble.LinearForm}</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear.jl#L39-L43" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">test_space(form::LinearForm)</code></pre>
+</div>
+<p>Return the test space of the linear form.</p>
+</div>
+</div>
 <div class="md-docstring" id="Bramble._colour_strides-Union{Tuple{Array{NTuple{D, Int64}, 1}}, Tuple{D}} where D">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._colour_strides</code> — <span class="md-docstring-sig">Union{Tuple{Array{NTuple{D, Int64}, 1}}, Tuple{D}} where D</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear.jl#L1258-L1271" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/colouring.jl#L7-L20" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1387,7 +1412,7 @@ assemble!(b, l) # zero allocations, evaluates with α = 2.5</code></pre>
 <div class="md-docstring" id="Bramble._scatter_linear_point!-Union{Tuple{TERM}, Tuple{AbstractVector, Any, TERM, CartesianIndex, Any, Any, Int64}, Tuple{AbstractVector, Any, TERM, CartesianIndex, Any, Any, Int64, Any}} where TERM">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._scatter_linear_point!</code> — <span class="md-docstring-sig">Union{Tuple{TERM}, Tuple{AbstractVector, Any, TERM, CartesianIndex, Any, Any, Int64}, Tuple{AbstractVector, Any, TERM, CartesianIndex, Any, Any, Int64, Any}} where TERM</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear.jl#L1331-L1337" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear_sweeps.jl#L6-L12" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1398,50 +1423,24 @@ assemble!(b, l) # zero allocations, evaluates with α = 2.5</code></pre>
 <p>Shared by the banded and the point-coloured sweep, so the two cannot drift apart.</p>
 </div>
 </div>
-<div class="md-docstring" id="Bramble._sweep_linear_band_colour!-Union{Tuple{TERM}, Tuple{Bramble.CpuThreaded, AbstractVector, Any, TERM, Any, Any, Int64, Any, Any, Any, Int64}, Tuple{Bramble.CpuThreaded, AbstractVector, Any, TERM, Any, Any, Int64, Any, Any, Any, Int64, Any}} where TERM">
+<div class="md-docstring" id="Bramble._sweep_linear_band_colour!-Union{Tuple{TERM}, Tuple{Bramble.CpuPolyester, AbstractVector, Any, TERM, Any, Any, Int64, Any, Any, Any, Int64}, Tuple{Bramble.CpuPolyester, AbstractVector, Any, TERM, Any, Any, Int64, Any, Any, Any, Int64, Any}} where TERM">
 <div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble._sweep_linear_band_colour!</code> — <span class="md-docstring-sig">Union{Tuple{TERM}, Tuple{Bramble.CpuThreaded, AbstractVector, Any, TERM, Any, Any, Int64, Any, Any, Any, Int64}, Tuple{Bramble.CpuThreaded, AbstractVector, Any, TERM, Any, Any, Int64, Any, Any, Any, Int64, Any}} where TERM</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear.jl#L1380-L1389" title="View source">source</a>
+<h4 class="md-docstring-binding"><code>Bramble._sweep_linear_band_colour!</code> — <span class="md-docstring-sig">Union{Tuple{TERM}, Tuple{Bramble.CpuPolyester, AbstractVector, Any, TERM, Any, Any, Int64, Any, Any, Any, Int64}, Tuple{Bramble.CpuPolyester, AbstractVector, Any, TERM, Any, Any, Int64, Any, Any, Any, Int64, Any}} where TERM</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear_sweeps.jl#L55-L65" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
 <pre><code class="language-julia">_sweep_linear_band_colour!(policy, b, sp, term, ax, bidx, nbands, rest, lin_indices, mesh_markers, offset, α = true) -&gt; Nothing</code></pre>
 </div>
-<p>Scatter one band colour of <code class="md-code-inline">term</code> into <code class="md-code-inline">b</code> across threads.</p>
+<p>Scatter one band colour of <code class="md-code-inline">term</code> into <code class="md-code-inline">b</code> under <a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a>, the spread <code class="md-code-inline">_sweep_bands!</code> makes of a point.</p>
 <p>Two points collide only when they write the same entry of <code class="md-code-inline">b</code>, which needs their difference to lie inside the stencil&#39;s reach in every axis at once. Being at least <code class="md-code-inline">strides[D]</code> apart along the banded axis rules that out on its own, so alternate slabs never race. A term that reaches only its own point cannot collide at all, and then <code class="md-code-inline">bidx</code> is every band at once.</p>
-</div>
-</div>
-<div class="md-docstring" id="Bramble.resolve_form_ast-Tuple{Bramble.LinearForm}">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.resolve_form_ast</code> — <span class="md-docstring-sig">Tuple{Bramble.LinearForm}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear.jl#L149-L153" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">resolve_form_ast(form::LinearForm)</code></pre>
-</div>
-<p>Return the resolved AST stored inside the linear form.</p>
-</div>
-</div>
-<div class="md-docstring" id="Bramble.test_space-Tuple{Bramble.LinearForm}">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.test_space</code> — <span class="md-docstring-sig">Tuple{Bramble.LinearForm}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear.jl#L32-L36" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">test_space(form::LinearForm)</code></pre>
-</div>
-<p>Return the test space of the linear form.</p>
 </div>
 </div>
 <div class="md-docstring" id="Bramble.BilinearForm">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.BilinearForm</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear.jl#L233-L258" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear.jl#L235-L260" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1474,7 +1473,7 @@ assemble!(A, a) # zero allocations, evaluates with β = 3.0</code></pre>
 <div class="md-docstring" id="Bramble.BilinearForm-Tuple{Any, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.BilinearForm</code> — <span class="md-docstring-sig">Tuple{Any, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear.jl#L280-L317" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear.jl#L282-L319" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1509,7 +1508,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.Segment">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.Segment</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear.jl#L9-L50" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear.jl#L11-L52" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1533,7 +1532,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.resolve_form_ast-Tuple{Bramble.BilinearForm}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.resolve_form_ast</code> — <span class="md-docstring-sig">Tuple{Bramble.BilinearForm}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear.jl#L324-L328" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear.jl#L326-L330" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1546,7 +1545,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.test_space-Tuple{Bramble.BilinearForm}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.test_space</code> — <span class="md-docstring-sig">Tuple{Bramble.BilinearForm}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear.jl#L273-L277" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear.jl#L275-L279" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1559,7 +1558,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.trial_space-Tuple{Bramble.BilinearForm}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.trial_space</code> — <span class="md-docstring-sig">Tuple{Bramble.BilinearForm}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear.jl#L266-L270" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear.jl#L268-L272" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1569,57 +1568,10 @@ true</code></pre>
 <p>Return the trial space of the bilinear form.</p>
 </div>
 </div>
-<div class="md-docstring" id="Bramble.DiagonalReplaySink">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.DiagonalReplaySink</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L1530-L1546" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">DiagonalReplaySink(A::AbstractMatrix, interior::CartesianIndices, base::Vector{Int}, stride::Vector{Int}, P::Int, α)</code></pre>
-</div>
-<p>Add a term&#39;s values to <code class="md-code-inline">A</code>&#39;s interior core using <a href="../../internals/form/#Bramble.Segment"><code class="md-code-inline">Segment</code></a>&#39;s per-tap stride instead of a stored position per entry.</p>
-<p>Paired with an ordinary <a href="../../internals/form/#Bramble.ReplaySink"><code class="md-code-inline">ReplaySink</code></a> for the boundary shell through the two-sink walk <code class="md-code-inline">_visit_stencil!</code>: this sink is only ever handed the interior region, so <code class="md-code-inline">_sink_point!</code> addresses a point by its rank <code class="md-code-inline">n</code> in <code class="md-code-inline">interior</code>&#39;s own iteration order (zero-based, via an incrementing counter on the sink itself) rather than by <code class="md-code-inline">lin_idx</code>, matching the order <code class="md-code-inline">_try_diagonal_segment</code> validated the stride against. The <code class="md-code-inline">k</code>-th tap of that point (<code class="md-code-inline">1</code>-based, <code class="md-code-inline">k in 1:P</code>) then lands at <code class="md-code-inline">base[k] + stride[k] * n</code>, recovered from the running <code class="md-code-inline">slot</code> the shared walk already threads (<code class="md-code-inline">slot = n * P + (k - 1)</code>), so no per-entry lookup runs at all.</p>
-<p>See also: <a href="../../internals/form/#Bramble.visit_bilinear_stencil-Tuple{Any, Any, Any, Int64, Int64}"><code class="md-code-inline">visit_bilinear_stencil</code></a>, <code class="md-code-inline">_replay_segment!</code>.</p>
-</div>
-</div>
-<div class="md-docstring" id="Bramble.ReplaySink">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble.ReplaySink</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L1425-L1447" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">ReplaySink(A::AbstractMatrix, point_ptr::AbstractVector{Int}, positions::AbstractVector{Int}, α)</code></pre>
-</div>
-<p>Add a term&#39;s values to <code class="md-code-inline">A</code> using slots the coordinate walk recorded (<code class="md-code-inline">_CoordSink</code>, searched in <code class="md-code-inline">A</code> by <code class="md-code-inline">_coordinates_to_positions!</code>).</p>
-<p>Holds <code class="md-code-inline">A</code>&#39;s storage (<a href="../../internals/form/#Bramble._scatter_storage-Tuple{SparseArrays.SparseMatrixCSC}"><code class="md-code-inline">_scatter_storage</code></a>: the <code class="md-code-inline">nzval</code> vector of a sparse matrix) and its positions as any <code class="md-code-inline">AbstractVector{Int}</code>, so a sparse sink is plain vectors throughout (gpena/Bramble.jl#437).</p>
-<p>The same walk and the same fresh stencil evaluation, because weights may be live: a coefficient grid function updated in place through <code class="md-code-inline">Rₕ!</code> is seen by the next assembly. Only the slot lookup is skipped, taken from <code class="md-code-inline">positions</code> rather than searched for, which is what the cache buys. <code class="md-code-inline">row</code> and <code class="md-code-inline">col</code> are ignored for that reason, and <a href="../../internals/form/#Bramble._sink_needs_coordinates-Tuple{Any}"><code class="md-code-inline">_sink_needs_coordinates</code></a> tells <a href="../../internals/form/#Bramble._step_entry!-Union{Tuple{SINK}, Tuple{SINK, Any, Any, Any, Any, Any, Int64, Int64, Int64}} where SINK"><code class="md-code-inline">_step_entry!</code></a> as much, so it skips computing them at all rather than computing and discarding them.</p>
-<p>Immutable: the walk&#39;s position advances as a loop-local in <a href="../../internals/form/#Bramble.visit_bilinear_stencil-Tuple{Any, Any, Any, Int64, Int64}"><code class="md-code-inline">visit_bilinear_stencil</code></a>, handed back through <code class="md-code-inline">slot</code>, rather than as a field of the sink. Carrying it as a mutable field measured about 20% slower on the cheapest replays.</p>
-<p>See also: <a href="../../internals/form/#Bramble.visit_bilinear_stencil-Tuple{Any, Any, Any, Int64, Int64}"><code class="md-code-inline">visit_bilinear_stencil</code></a>.</p>
-</div>
-</div>
-<div class="md-docstring" id="Bramble._CoordSink">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble._CoordSink</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L1374-L1390" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">_CoordSink(point_ptr, I, J, base, tbase, dr, dc, half, fill, n)</code></pre>
-</div>
-<p>The coordinate walk&#39;s sink (<code class="md-code-inline">_coord_walk!</code>, bilinear<em>pattern.jl): opens each grid point&#39;s slice of the unit&#39;s entries in `point</em>ptr<code class="md-code-inline">(counting pass) or writes each entry&#39;s</code>(row, col)<code class="md-code-inline">into</code>I[base + n]<code class="md-code-inline">/</code>J[base + n]<code class="md-code-inline">(filling pass,</code>fill = true<code class="md-code-inline">),</code>n<code class="md-code-inline">counting the unit&#39;s entries. For a transposed pair&#39;s unit (</code>half &gt;= 0<code class="md-code-inline">) the filling pass also writes the transposed coordinate</code>(col + dr, row + dc)<code class="md-code-inline">at</code>tbase + n<code class="md-code-inline">;</code>half = 1<code class="md-code-inline">writes the direct coordinate only and</code>half = 2<code class="md-code-inline">the transposed only, as</code>_PairReplaySink` scatters them.</p>
-<p>One concrete type for both passes and every unit, so a term&#39;s walk compiles once. Entries are written with <code class="md-code-inline">setindex!</code> into vectors sized by the counting pass, never grown with <code class="md-code-inline">push!</code>: <code class="md-code-inline">push!</code> in a recording pass is what made <code class="md-code-inline">Enzyme</code> unable to compile it when a term&#39;s own coefficient is differentiated (gpena/Bramble.jl#240).</p>
-<p>See also: <a href="../../internals/form/#Bramble.visit_bilinear_stencil-Tuple{Any, Any, Any, Int64, Int64}"><code class="md-code-inline">visit_bilinear_stencil</code></a>, <a href="../../internals/form/#Bramble.ReplaySink"><code class="md-code-inline">ReplaySink</code></a>.</p>
-</div>
-</div>
 <div class="md-docstring" id="Bramble._DeviceSparseMirror">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._DeviceSparseMirror</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L157-L173" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/scatter_seam.jl#L154-L170" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1630,38 +1582,10 @@ true</code></pre>
 <p><code class="md-code-inline">rowptr</code>/<code class="md-code-inline">colval</code> are host copies of the matrix&#39;s CSR structure, carried in the matrix&#39;s own index type <code class="md-code-inline">Ti</code> rather than widened to <code class="md-code-inline">Int</code>: on a device where the index and value arrays share physical memory with the host (Apple Silicon&#39;s unified DRAM), a mirror hardcoded to <code class="md-code-inline">Int</code> costs more host memory than the device arrays it mirrors the moment <code class="md-code-inline">Ti</code> is narrower than <code class="md-code-inline">Int</code> (<code class="md-code-inline">Int32</code>, say – half the footprint per index). <code class="md-code-inline">nzval</code> is what every scatter into that matrix actually accumulates into – the device array itself is left untouched until <a href="../../internals/form/#Bramble._flush_device_scatter!-Tuple{AbstractMatrix}"><code class="md-code-inline">_flush_device_scatter!</code></a> copies <code class="md-code-inline">nzval</code> across in one bulk <code class="md-code-inline">copyto!</code>. Any device sparse matrix type that wants to plug into assembly carries exactly this shape in a field named <code class="md-code-inline">mirror</code>: <a href="../../internals/form/#Bramble._scatter_position-Tuple{SparseArrays.SparseMatrixCSC, Int64, Int64}"><code class="md-code-inline">_scatter_position</code></a>/<a href="../../internals/form/#Bramble._scatter_add!-Tuple{SparseArrays.SparseMatrixCSC, Integer, Any}"><code class="md-code-inline">_scatter_add!</code></a> below duck-type it off <code class="md-code-inline">A.mirror</code> directly, so no file under <code class="md-code-inline">src/</code> needs to name the concrete matrix type (<code class="md-code-inline">BrambleMetalExt.MetalSparseMatrixCSR</code> today). See <code class="md-code-inline">docs/notes/internals/gpu.md</code>.</p>
 </div>
 </div>
-<div class="md-docstring" id="Bramble._PairReplaySink">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble._PairReplaySink</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L1472-L1484" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">_PairReplaySink(A, point_ptr, positions, positions_t, α1, α2, half::Int)</code></pre>
-</div>
-<p><a href="../../internals/form/#Bramble.ReplaySink"><code class="md-code-inline">ReplaySink</code></a> for a transposed pair ⟨Au, Bv⟩ + ⟨Bu, Av⟩, walking ⟨Au, Bv⟩ only. An entry adds <code class="md-code-inline">α1 * weight</code> at its recorded position and <code class="md-code-inline">α2 * weight</code> at its recorded transposed one, the entry <code class="md-code-inline">(col + dr, row + dc)</code> the second term writes (<code class="md-code-inline">_CoordSink</code>): at a grid point the second term&#39;s stencil is the first&#39;s with trial and test offsets exchanged.</p>
-<p><code class="md-code-inline">half</code> is <code class="md-code-inline">0</code> for both entries, <code class="md-code-inline">1</code> for the first term&#39;s only and <code class="md-code-inline">2</code> for the transposed only: a pair whose two blocks sit on different leaf objects walks ⟨Au, Bv⟩ once per leaf, one half each, since the second term&#39;s stencil is the first&#39;s exchanged only on its own leaf. The skipped half&#39;s positions are never read.</p>
-</div>
-</div>
-<div class="md-docstring" id="Bramble._WalkRows">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble._WalkRows</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L1152-L1167" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">_WalkRows</code></pre>
-</div>
-<p>The part of the padded grid a form on ghost spaces walks: the points <code class="md-code-inline">points</code> whose stencil writes a row of <code class="md-code-inline">rows</code>, the padded rows its test closure reads, and the columns <code class="md-code-inline">cols</code> those points read (<code class="md-code-inline">_ghost_walk</code>, ghost<em>assembly.jl). <code class="md-code-inline">whole</code> when the closure reads every row, a ghost box: the walk is then the plain one. <code class="md-code-inline">salt</code> tells a recording of this walk from one of the whole grid on one matrix (`</em>walk<em>stamp<code class="md-code-inline">).</code>starts<code class="md-code-inline">moves the fused matrix-free product&#39;s bands so that each holds as many walked points (</code></em>walk<em>own<code class="md-code-inline">), and</code>bands[span]<code class="md-code-inline">holds the starts of the replay&#39;s balanced bands for a unit of row reach</code>span<code class="md-code-inline">(</code></em>cut_slices`); both are empty on a whole walk.</p>
-<p>Mutable, so that a threaded sweep&#39;s task captures it as one pointer: inline, its three <code class="md-code-inline">_GridLines</code> grew each <code class="md-code-inline">Threads.@threads</code> closure of a <code class="md-code-inline">CpuThreaded</code> refill by 144 bytes. A <code class="md-code-inline">CpuPolyester</code> task, which takes no mutable value, receives its <code class="md-code-inline">_WalkCut</code> instead.</p>
-</div>
-</div>
 <div class="md-docstring" id="Bramble._flush_device_scatter!-Tuple{AbstractMatrix}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._flush_device_scatter!</code> — <span class="md-docstring-sig">Tuple{AbstractMatrix}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L180-L199" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/scatter_seam.jl#L177-L196" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1677,7 +1601,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble._replay_add!-Tuple{AbstractArray, Integer, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._replay_add!</code> — <span class="md-docstring-sig">Tuple{AbstractArray, Integer, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L111-L116" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/scatter_seam.jl#L108-L113" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1690,7 +1614,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble._scatter_storage-Tuple{SparseArrays.SparseMatrixCSC}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._scatter_storage</code> — <span class="md-docstring-sig">Tuple{SparseArrays.SparseMatrixCSC}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L87-L106" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/scatter_seam.jl#L84-L103" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1702,24 +1626,10 @@ true</code></pre>
 <p>What the replay sinks (<a href="../../internals/form/#Bramble.ReplaySink"><code class="md-code-inline">ReplaySink</code></a>, <code class="md-code-inline">_PairReplaySink</code>, <code class="md-code-inline">_StrideReplaySink</code>, <code class="md-code-inline">_DiagonalReplayTarget</code>) hold instead of <code class="md-code-inline">A</code>, so a sparse sink carries plain vectors only and a threaded sweep can hand it across a task boundary as is (gpena/Bramble.jl#437). Each sink adds through <a href="../../internals/form/#Bramble._replay_add!-Tuple{AbstractArray, Integer, Any}"><code class="md-code-inline">_replay_add!</code></a>, the same <code class="md-code-inline">+=</code> as <code class="md-code-inline">_scatter_add!</code>, so a replay stores the same bits as before.</p>
 </div>
 </div>
-<div class="md-docstring" id="Bramble._sink_entry!">
-<div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble._sink_entry!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L1347-L1356" title="View source">source</a>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">_sink_entry!(sink, row::Int, col::Int, weight, slot::Int) -&gt; Nothing</code></pre>
-</div>
-<p>Act on one stencil entry landing at <code class="md-code-inline">(row, col)</code> with coefficient <code class="md-code-inline">weight</code>.</p>
-<p>The one method each sink has to supply. Called by <a href="../../internals/form/#Bramble.visit_bilinear_stencil-Tuple{Any, Any, Any, Int64, Int64}"><code class="md-code-inline">visit_bilinear_stencil</code></a> only for entries that land inside the matrix, so a sink never has to guard the index itself. <code class="md-code-inline">slot</code> counts accepted entries from this point&#39;s base (<a href="../../internals/form/#Bramble._sink_point!-Tuple{Any, Int64, CartesianIndex}"><code class="md-code-inline">_sink_point!</code></a>) and matters only to <a href="../../internals/form/#Bramble.ReplaySink"><code class="md-code-inline">ReplaySink</code></a>; the others ignore it.</p>
-</div>
-</div>
 <div class="md-docstring" id="Bramble._sink_needs_coordinates-Tuple{Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._sink_needs_coordinates</code> — <span class="md-docstring-sig">Tuple{Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L435-L448" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L119-L132" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1734,7 +1644,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble._sink_point!-Tuple{Any, Int64, CartesianIndex}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._sink_point!</code> — <span class="md-docstring-sig">Tuple{Any, Int64, CartesianIndex}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L451-L466" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L135-L150" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1749,7 +1659,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble._step_entry!-Union{Tuple{SINK}, Tuple{SINK, Any, Any, Any, Any, Any, Int64, Int64, Int64}} where SINK">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._step_entry!</code> — <span class="md-docstring-sig">Union{Tuple{SINK}, Tuple{SINK, Any, Any, Any, Any, Any, Int64, Int64, Int64}} where SINK</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L469-L478" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L153-L162" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1763,7 +1673,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble._step_entry_unguarded!-Union{Tuple{SINK}, Tuple{SINK, Any, Any, Any, Any, Any, Int64, Int64, Int64}} where SINK">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._step_entry_unguarded!</code> — <span class="md-docstring-sig">Union{Tuple{SINK}, Tuple{SINK, Any, Any, Any, Any, Any, Int64, Int64, Int64}} where SINK</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L504-L511" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L188-L195" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1776,7 +1686,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble._test_inbounds-Tuple{Any, CartesianIndex, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._test_inbounds</code> — <span class="md-docstring-sig">Tuple{Any, CartesianIndex, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L384-L389" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L68-L73" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1789,7 +1699,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble._test_row-Tuple{Any, CartesianIndex, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._test_row</code> — <span class="md-docstring-sig">Tuple{Any, CartesianIndex, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L368-L376" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L52-L60" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1803,7 +1713,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble._test_row_unguarded-Tuple{Any, CartesianIndex, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._test_row_unguarded</code> — <span class="md-docstring-sig">Tuple{Any, CartesianIndex, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L395-L400" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L79-L84" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1816,7 +1726,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble._trial_column-Tuple{Any, CartesianIndex, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._trial_column</code> — <span class="md-docstring-sig">Tuple{Any, CartesianIndex, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L337-L346" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L21-L30" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1830,7 +1740,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble._trial_column_unguarded-Tuple{Any, CartesianIndex, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._trial_column_unguarded</code> — <span class="md-docstring-sig">Tuple{Any, CartesianIndex, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L404-L413" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L88-L97" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1844,7 +1754,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble._trial_inbounds-Tuple{Any, CartesianIndex, Any}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._trial_inbounds</code> — <span class="md-docstring-sig">Tuple{Any, CartesianIndex, Any}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L354-L361" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L38-L45" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1857,7 +1767,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.visit_bilinear_stencil-Tuple{Any, Any, Any, Int64, Int64}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.visit_bilinear_stencil</code> — <span class="md-docstring-sig">Tuple{Any, Any, Any, Int64, Int64}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L975-L1019" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_traversal.jl#L631-L675" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1888,10 +1798,99 @@ true</code></pre>
 <p>See also: <a href="../../api/forms/#Bramble.allocate_system_matrix"><code class="md-code-inline">allocate_system_matrix</code></a>, <a href="../../internals/form/#Bramble._scatter_position-Tuple{SparseArrays.SparseMatrixCSC, Int64, Int64}"><code class="md-code-inline">_scatter_position</code></a>.</p>
 </div>
 </div>
+<div class="md-docstring" id="Bramble._WalkRows">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble._WalkRows</code></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/walk_rows.jl#L47-L62" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">_WalkRows</code></pre>
+</div>
+<p>The part of the padded grid a form on ghost spaces walks: the points <code class="md-code-inline">points</code> whose stencil writes a row of <code class="md-code-inline">rows</code>, the padded rows its test closure reads, and the columns <code class="md-code-inline">cols</code> those points read (<code class="md-code-inline">_ghost_walk</code>, ghost<em>form</em>construction.jl). <code class="md-code-inline">whole</code> when the closure reads every row, a ghost box: the walk is then the plain one. <code class="md-code-inline">salt</code> tells a recording of this walk from one of the whole grid on one matrix (<code class="md-code-inline">_walk_stamp</code>). <code class="md-code-inline">starts</code> moves the fused matrix-free product&#39;s bands so that each holds as many walked points (<code class="md-code-inline">_walk_own</code>), and <code class="md-code-inline">bands[span]</code> holds the starts of the replay&#39;s balanced bands for a unit of row reach <code class="md-code-inline">span</code> (<code class="md-code-inline">_cut_slices</code>); both are empty on a whole walk.</p>
+<p>Mutable, so that a threaded sweep&#39;s task captures it as one pointer: inline, its three <code class="md-code-inline">_GridLines</code> grew each <code class="md-code-inline">Threads.@threads</code> closure of a <code class="md-code-inline">CpuThreaded</code> refill by 144 bytes. A <code class="md-code-inline">CpuPolyester</code> task, which takes no mutable value, receives its <code class="md-code-inline">_WalkCut</code> instead.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.DiagonalReplaySink">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.DiagonalReplaySink</code></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_sinks.jl#L189-L205" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">DiagonalReplaySink(A::AbstractMatrix, interior::CartesianIndices, base::Vector{Int}, stride::Vector{Int}, P::Int, α)</code></pre>
+</div>
+<p>Add a term&#39;s values to <code class="md-code-inline">A</code>&#39;s interior core using <a href="../../internals/form/#Bramble.Segment"><code class="md-code-inline">Segment</code></a>&#39;s per-tap stride instead of a stored position per entry.</p>
+<p>Paired with an ordinary <a href="../../internals/form/#Bramble.ReplaySink"><code class="md-code-inline">ReplaySink</code></a> for the boundary shell through the two-sink walk <code class="md-code-inline">_visit_stencil!</code>: this sink is only ever handed the interior region, so <code class="md-code-inline">_sink_point!</code> addresses a point by its rank <code class="md-code-inline">n</code> in <code class="md-code-inline">interior</code>&#39;s own iteration order (zero-based, via an incrementing counter on the sink itself) rather than by <code class="md-code-inline">lin_idx</code>, matching the order <code class="md-code-inline">_try_diagonal_segment</code> validated the stride against. The <code class="md-code-inline">k</code>-th tap of that point (<code class="md-code-inline">1</code>-based, <code class="md-code-inline">k in 1:P</code>) then lands at <code class="md-code-inline">base[k] + stride[k] * n</code>, recovered from the running <code class="md-code-inline">slot</code> the shared walk already threads (<code class="md-code-inline">slot = n * P + (k - 1)</code>), so no per-entry lookup runs at all.</p>
+<p>See also: <a href="../../internals/form/#Bramble.visit_bilinear_stencil-Tuple{Any, Any, Any, Int64, Int64}"><code class="md-code-inline">visit_bilinear_stencil</code></a>, <code class="md-code-inline">_replay_segment!</code>.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble.ReplaySink">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble.ReplaySink</code></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_sinks.jl#L84-L106" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">ReplaySink(A::AbstractMatrix, point_ptr::AbstractVector{Int}, positions::AbstractVector{Int}, α)</code></pre>
+</div>
+<p>Add a term&#39;s values to <code class="md-code-inline">A</code> using slots the coordinate walk recorded (<code class="md-code-inline">_CoordSink</code>, searched in <code class="md-code-inline">A</code> by <code class="md-code-inline">_coordinates_to_positions!</code>).</p>
+<p>Holds <code class="md-code-inline">A</code>&#39;s storage (<a href="../../internals/form/#Bramble._scatter_storage-Tuple{SparseArrays.SparseMatrixCSC}"><code class="md-code-inline">_scatter_storage</code></a>: the <code class="md-code-inline">nzval</code> vector of a sparse matrix) and its positions as any <code class="md-code-inline">AbstractVector{Int}</code>, so a sparse sink is plain vectors throughout (gpena/Bramble.jl#437).</p>
+<p>The same walk and the same fresh stencil evaluation, because weights may be live: a coefficient grid function updated in place through <code class="md-code-inline">Rₕ!</code> is seen by the next assembly. Only the slot lookup is skipped, taken from <code class="md-code-inline">positions</code> rather than searched for, which is what the cache buys. <code class="md-code-inline">row</code> and <code class="md-code-inline">col</code> are ignored for that reason, and <a href="../../internals/form/#Bramble._sink_needs_coordinates-Tuple{Any}"><code class="md-code-inline">_sink_needs_coordinates</code></a> tells <a href="../../internals/form/#Bramble._step_entry!-Union{Tuple{SINK}, Tuple{SINK, Any, Any, Any, Any, Any, Int64, Int64, Int64}} where SINK"><code class="md-code-inline">_step_entry!</code></a> as much, so it skips computing them at all rather than computing and discarding them.</p>
+<p>Immutable: the walk&#39;s position advances as a loop-local in <a href="../../internals/form/#Bramble.visit_bilinear_stencil-Tuple{Any, Any, Any, Int64, Int64}"><code class="md-code-inline">visit_bilinear_stencil</code></a>, handed back through <code class="md-code-inline">slot</code>, rather than as a field of the sink. Carrying it as a mutable field measured about 20% slower on the cheapest replays.</p>
+<p>See also: <a href="../../internals/form/#Bramble.visit_bilinear_stencil-Tuple{Any, Any, Any, Int64, Int64}"><code class="md-code-inline">visit_bilinear_stencil</code></a>.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble._CoordSink">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble._CoordSink</code></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_sinks.jl#L33-L49" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">_CoordSink(point_ptr, I, J, base, tbase, dr, dc, half, fill, n)</code></pre>
+</div>
+<p>The coordinate walk&#39;s sink (<code class="md-code-inline">_coord_walk!</code>, bilinear<em>pattern.jl): opens each grid point&#39;s slice of the unit&#39;s entries in `point</em>ptr<code class="md-code-inline">(counting pass) or writes each entry&#39;s</code>(row, col)<code class="md-code-inline">into</code>I[base + n]<code class="md-code-inline">/</code>J[base + n]<code class="md-code-inline">(filling pass,</code>fill = true<code class="md-code-inline">),</code>n<code class="md-code-inline">counting the unit&#39;s entries. For a transposed pair&#39;s unit (</code>half &gt;= 0<code class="md-code-inline">) the filling pass also writes the transposed coordinate</code>(col + dr, row + dc)<code class="md-code-inline">at</code>tbase + n<code class="md-code-inline">;</code>half = 1<code class="md-code-inline">writes the direct coordinate only and</code>half = 2<code class="md-code-inline">the transposed only, as</code>_PairReplaySink` scatters them.</p>
+<p>One concrete type for both passes and every unit, so a term&#39;s walk compiles once. Entries are written with <code class="md-code-inline">setindex!</code> into vectors sized by the counting pass, never grown with <code class="md-code-inline">push!</code>: <code class="md-code-inline">push!</code> in a recording pass is what made <code class="md-code-inline">Enzyme</code> unable to compile it when a term&#39;s own coefficient is differentiated (gpena/Bramble.jl#240).</p>
+<p>See also: <a href="../../internals/form/#Bramble.visit_bilinear_stencil-Tuple{Any, Any, Any, Int64, Int64}"><code class="md-code-inline">visit_bilinear_stencil</code></a>, <a href="../../internals/form/#Bramble.ReplaySink"><code class="md-code-inline">ReplaySink</code></a>.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble._PairReplaySink">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble._PairReplaySink</code></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_sinks.jl#L131-L143" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">_PairReplaySink(A, point_ptr, positions, positions_t, α1, α2, half::Int)</code></pre>
+</div>
+<p><a href="../../internals/form/#Bramble.ReplaySink"><code class="md-code-inline">ReplaySink</code></a> for a transposed pair ⟨Au, Bv⟩ + ⟨Bu, Av⟩, walking ⟨Au, Bv⟩ only. An entry adds <code class="md-code-inline">α1 * weight</code> at its recorded position and <code class="md-code-inline">α2 * weight</code> at its recorded transposed one, the entry <code class="md-code-inline">(col + dr, row + dc)</code> the second term writes (<code class="md-code-inline">_CoordSink</code>): at a grid point the second term&#39;s stencil is the first&#39;s with trial and test offsets exchanged.</p>
+<p><code class="md-code-inline">half</code> is <code class="md-code-inline">0</code> for both entries, <code class="md-code-inline">1</code> for the first term&#39;s only and <code class="md-code-inline">2</code> for the transposed only: a pair whose two blocks sit on different leaf objects walks ⟨Au, Bv⟩ once per leaf, one half each, since the second term&#39;s stencil is the first&#39;s exchanged only on its own leaf. The skipped half&#39;s positions are never read.</p>
+</div>
+</div>
+<div class="md-docstring" id="Bramble._sink_entry!">
+<div class="md-docstring-header">
+<h4 class="md-docstring-binding"><code>Bramble._sink_entry!</code></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_sinks.jl#L6-L15" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">_sink_entry!(sink, row::Int, col::Int, weight, slot::Int) -&gt; Nothing</code></pre>
+</div>
+<p>Act on one stencil entry landing at <code class="md-code-inline">(row, col)</code> with coefficient <code class="md-code-inline">weight</code>.</p>
+<p>The one method each sink has to supply. Called by <a href="../../internals/form/#Bramble.visit_bilinear_stencil-Tuple{Any, Any, Any, Int64, Int64}"><code class="md-code-inline">visit_bilinear_stencil</code></a> only for entries that land inside the matrix, so a sink never has to guard the index itself. <code class="md-code-inline">slot</code> counts accepted entries from this point&#39;s base (<a href="../../internals/form/#Bramble._sink_point!-Tuple{Any, Int64, CartesianIndex}"><code class="md-code-inline">_sink_point!</code></a>) and matters only to <a href="../../internals/form/#Bramble.ReplaySink"><code class="md-code-inline">ReplaySink</code></a>; the others ignore it.</p>
+</div>
+</div>
 <div class="md-docstring" id="Bramble._ReplayTarget">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._ReplayTarget</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_execution.jl#L688-L697" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_replay_targets.jl#L62-L71" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1905,7 +1904,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble._replay_point!-Union{Tuple{TERM}, Tuple{SINK}, Tuple{SINK, TERM, Any, CartesianIndex, Any, Any, Int64, Int64}} where {SINK, TERM}">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble._replay_point!</code> — <span class="md-docstring-sig">Union{Tuple{TERM}, Tuple{SINK}, Tuple{SINK, TERM, Any, CartesianIndex, Any, Any, Int64, Int64}} where {SINK, TERM}</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_execution.jl#L700-L714" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_replay_targets.jl#L74-L88" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1913,28 +1912,28 @@ true</code></pre>
 <pre><code class="language-julia">_replay_point!(target, term, sp, I::CartesianIndex, lin_indices, mesh_markers, row_offset::Int, col_offset::Int) -&gt; Nothing</code></pre>
 </div>
 <p>Replay one grid point <code class="md-code-inline">I</code> of one unit: evaluate <code class="md-code-inline">term</code>&#39;s stencil there (weights are live) and add each entry at the position <code class="md-code-inline">target</code>&#39;s recording holds for it, with no search.</p>
-<p>The per-point step of the threaded replay, which a threaded sweep calls once per point of its band or colour. Correct in any visit order and from any thread, since the recording is addressed by <code class="md-code-inline">lin_indices[I]</code>, and race-free under the caller&#39;s colouring, which keeps two concurrently-replayed points off the same entry. The guarded entry walk (<code class="md-code-inline">_visit_entries</code>) keeps exactly the entries the recording pass kept, interior points included.</p>
+<p>The per-point step of the threaded replay, which a threaded sweep calls once per point of its band or colour. Correct in any visit order and from any thread, since the recording is addressed by <code class="md-code-inline">lin_indices[I]</code>, and race-free under the caller&#39;s colouring, which keeps two concurrently-replayed points off the same entry. The guarded entry walk (<code class="md-code-inline">_stencil_entries</code>) keeps exactly the entries the recording pass kept, interior points included.</p>
 <p>See also: <a href="../../internals/form/#Bramble._ReplayTarget"><code class="md-code-inline">_ReplayTarget</code></a>, <a href="../../internals/form/#Bramble._batch_bilinear_band_replay!-NTuple{11, Any}"><code class="md-code-inline">_batch_bilinear_band_replay!</code></a>.</p>
 </div>
 </div>
-<div class="md-docstring" id="Bramble._sweep_band_colour!-Union{Tuple{TERM}, Tuple{Bramble.CpuThreaded, Any, Any, TERM, Any, Any, Int64, Any, Any, Any, Int64, Int64, Any}} where TERM">
+<div class="md-docstring" id="Bramble._sweep_band_colour!-Union{Tuple{TERM}, Tuple{Bramble.CpuPolyester, Union{Bramble.ReplaySink, Bramble._DiagonalReplayTarget, Bramble._PairReplaySink}, Any, TERM, Any, Any, Int64, Any, Any, Any, Int64, Int64}} where TERM">
 <div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble._sweep_band_colour!</code> — <span class="md-docstring-sig">Union{Tuple{TERM}, Tuple{Bramble.CpuThreaded, Any, Any, TERM, Any, Any, Int64, Any, Any, Any, Int64, Int64, Any}} where TERM</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_execution.jl#L1274-L1286" title="View source">source</a>
+<h4 class="md-docstring-binding"><code>Bramble._sweep_band_colour!</code> — <span class="md-docstring-sig">Union{Tuple{TERM}, Tuple{Bramble.CpuPolyester, Union{Bramble.ReplaySink, Bramble._DiagonalReplayTarget, Bramble._PairReplaySink}, Any, TERM, Any, Any, Int64, Any, Any, Any, Int64, Int64}} where TERM</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_sweep.jl#L329-L342" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">_sweep_band_colour!(policy, A, sp, term, ax, bidx, nbands, rest, lin_indices, mesh_markers, row_offset, col_offset, α) -&gt; Nothing</code></pre>
+<pre><code class="language-julia">_sweep_band_colour!(policy, A, sp, term, ax, bidx, nbands, rest, lin_indices, mesh_markers, row_offset, col_offset) -&gt; Nothing</code></pre>
 </div>
-<p>Scatter one band colour of <code class="md-code-inline">term</code> into <code class="md-code-inline">A</code> across threads. <code class="md-code-inline">A</code> is a <a href="../../internals/form/#Bramble._ReplayTarget"><code class="md-code-inline">_ReplayTarget</code></a>, whose recorded positions are written, or an action target.</p>
+<p>Scatter one band colour of <code class="md-code-inline">term</code> into <code class="md-code-inline">A</code> under <a href="../../api/utilities/#Bramble.CpuPolyester"><code class="md-code-inline">CpuPolyester</code></a>, the spread <code class="md-code-inline">_sweep_bands!</code> makes of a point. <code class="md-code-inline">A</code> is a <a href="../../internals/form/#Bramble._ReplayTarget"><code class="md-code-inline">_ReplayTarget</code></a>, whose recorded positions are written, or an action target.</p>
 <p>Each thread takes one slab of the last axis and walks it whole. Two grid points can only reach the same matrix entry when they are closer than <code class="md-code-inline">strides[D]</code> along that axis – their stencil footprints cannot meet otherwise – so slabs of at least that width, taken every other one, never write the same entry concurrently, whatever the remaining axes do. A term that reaches only its own point cannot collide at all, and then <code class="md-code-inline">bidx</code> is every band at once.</p>
 </div>
 </div>
-<div class="md-docstring" id="Bramble._sweep_coloured!-Union{Tuple{P}, Tuple{Any, P, Any, Any}} where P">
+<div class="md-docstring" id="Bramble._sweep_coloured!-Union{Tuple{P}, Tuple{Any, P, CartesianIndices, Any}} where P">
 <div class="md-docstring-header">
-<h4 class="md-docstring-binding"><code>Bramble._sweep_coloured!</code> — <span class="md-docstring-sig">Union{Tuple{P}, Tuple{Any, P, Any, Any}} where P</span></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_execution.jl#L1135-L1149" title="View source">source</a>
+<h4 class="md-docstring-binding"><code>Bramble._sweep_coloured!</code> — <span class="md-docstring-sig">Union{Tuple{P}, Tuple{Any, P, CartesianIndices, Any}} where P</span></h4>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_sweep.jl#L216-L230" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -2043,6 +2042,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=742b54dd"></script>
+  <script src="../../assets/materialdocs.js?v=2770414b"></script>
 </body>
 </html>

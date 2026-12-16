@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Automatic differentiation — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=bb669b73">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=8995e933">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Automatic differentiation — Bramble.jl">
   <meta property="og:title" content="Automatic differentiation — Bramble.jl">
@@ -406,11 +406,13 @@ size(J_rhs)</code></pre>
 </li>
 <li><p>Enzyme cannot differentiate a factorization built inside the differentiated function: <code class="md-code-inline">pde_solve(sparse_factorize(A), F)</code> with <code class="md-code-inline">A</code> active throws an <code class="md-code-inline">IllegalTypeAnalysisException</code> in both modes. Pass <code class="md-code-inline">A</code> to <code class="md-code-inline">pde_solve</code> directly.</p>
 </li>
-<li><p>ForwardDiff throws an <code class="md-code-inline">ArgumentError</code> on <code class="md-code-inline">pde_solve(RankOneUpdate(...), F)</code>. Enzyme differentiates it.</p>
+<li><p>ForwardDiff throws an <code class="md-code-inline">ArgumentError</code> on <code class="md-code-inline">pde_solve(RankOneUpdate(...), F)</code> when the update carries a <code class="md-code-inline">Dual</code>: a parameter in <code class="md-code-inline">A</code>, <code class="md-code-inline">σ</code> or the vectors. A constant <code class="md-code-inline">RankOneUpdate</code> with a <code class="md-code-inline">Dual</code> load works. Enzyme differentiates both.</p>
 </li>
 <li><p>Enzyme pays a large first-call compile cost, far above ForwardDiff&#39;s, for the <code class="md-code-inline">pde_solve</code> adjoint and more so for a threaded ghost assemble. It repays the compile only over many calls, and only once the parameter count is large enough. The timings are in <code class="md-code-inline">docs/notes/internals/ad_coverage.md</code> in the repository.</p>
 </li>
 <li><p>Both backends differentiate under <code class="md-code-inline">CpuSerial</code>, <code class="md-code-inline">CpuThreaded</code> and <code class="md-code-inline">CpuPolyester</code>. <code class="md-code-inline">CpuPolyester</code> under Enzyme needs <code class="md-code-inline">using Polyester</code>, which loads <code class="md-code-inline">BrambleEnzymePolyesterExt</code>. The coverage matrix marks the cells not run.</p>
+</li>
+<li><p>Enzyme reverse returns a zero gradient, with no error, for a form whose terms are summed by a generator over two indices, <code class="md-code-inline">sum(p[i + 3(j - 1)] * innerₕ(u(i), v(j)) for i in 1:3, j in 1:3)</code>. The cause is in Enzyme, a <code class="md-code-inline">sum</code> over a generator of <code class="md-code-inline">Iterators.product</code>, not in the form. Sum over one index (<code class="md-code-inline">for k in 1:9</code>), accumulate in a loop, or write the terms out.</p>
 </li>
 </ul>
 <p>The full matrix of what each backend differentiates, with the failures, is in <code class="md-code-inline">docs/notes/internals/ad_coverage.md</code> in the repository.</p>
@@ -450,6 +452,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=bb669b73"></script>
+  <script src="../../assets/materialdocs.js?v=8995e933"></script>
 </body>
 </html>

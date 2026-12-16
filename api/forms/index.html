@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Forms — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=59e85ca5">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=5b84f014">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Forms — Bramble.jl">
   <meta property="og:title" content="Forms — Bramble.jl">
@@ -111,7 +111,7 @@
 <div class="md-docstring" id="Bramble.form">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.form</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear.jl#L396-L450" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear.jl#L163-L217" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -278,7 +278,7 @@ end</code></pre>
 <div class="md-docstring" id="Bramble.assemble">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.assemble</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear.jl#L830-L843" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear.jl#L276-L289" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -345,7 +345,7 @@ assemble!(K::RankOneUpdate, F, a::RankOneForm, l::GhostLinearForm; dirichlet = n
 <div class="md-docstring" id="Bramble.assemble!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.assemble!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear.jl#L1705-L1738" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear.jl#L590-L623" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -417,7 +417,7 @@ assemble!(K::RankOneUpdate, F, a::RankOneForm, l::GhostLinearForm; dirichlet = n
 <div class="md-docstring" id="Bramble.assemble_parallel!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.assemble_parallel!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear.jl#L1874-L1883" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear.jl#L759-L768" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -439,7 +439,7 @@ assemble!(K::RankOneUpdate, F, a::RankOneForm, l::GhostLinearForm; dirichlet = n
 <div class="md-docstring" id="Bramble.allocate_system_matrix">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.allocate_system_matrix</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_pattern.jl#L353-L378" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/bilinear_pattern.jl#L292-L317" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -463,7 +463,7 @@ end</code></pre>
 <div class="md-docstring" id="Bramble.evaluate!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.evaluate!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear.jl#L95-L117" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/linear.jl#L102-L124" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -540,13 +540,13 @@ A = assemble(form(Wₕ, Wₕ, (u, v) -&gt; inner₊(∇ₕ(u), ∇ₕ(v))))
 </div>
 </div>
 <h2 id="Matrix-free-Kronecker-operators" class="md-heading">Matrix-free Kronecker operators<a href="#Matrix-free-Kronecker-operators" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
-<p>For a separable <code class="md-code-inline">BilinearForm</code> (one whose assembled matrix is an exact sum of Kronecker products of one-dimensional factors over a <code class="md-code-inline">MeshnD</code>), <code class="md-code-inline">kronecker_operator</code> builds a <code class="md-code-inline">KroneckerLinearOperator</code> that applies in one fused pass over the grid instead of ever assembling the <code class="md-code-inline">D</code>-dimensional matrix: a <code class="md-code-inline">200^3</code> mesh stores <code class="md-code-inline">O(200)</code> numbers per axis against the assembled matrix&#39;s <code class="md-code-inline">O(200^3)</code> stored entries. <code class="md-code-inline">is_separable</code> checks the condition beforehand and lists what factors.</p>
-<p>What factors: the difference, average, jump and shift families along any axis and chains of them, so mixed derivatives and advection terms (whose factors need not be symmetric); <code class="md-code-inline">innerₕ</code>, <code class="md-code-inline">inner₊</code> and <code class="md-code-inline">inner_Γ</code> weights; a restriction to <code class="md-code-inline">:interior</code>; a grid-function coefficient that varies along one axis; and scalar or <code class="md-code-inline">Ref</code> coefficients. A form on a ghost space factors where its closure is separable and both spaces pad one physical mesh at the same facets. A composite space whose leaves share one mesh gives a block operator, one Kronecker operator per block; a composite of ghost spaces is refused. What does not: a coefficient varying along several axes, other region restrictions (Dirichlet rows included), an interpolation, a 1D mesh, trial and test spaces on different meshes, and the star and cross-weighted differences. A grid-function coefficient is read once, when the operator is built, and warns so; use a <code class="md-code-inline">Ref</code> for a coefficient that changes, or <code class="md-code-inline">matrix_free_operator</code>, which reads it live. Under <code class="md-code-inline">CpuThreaded</code> the product runs threaded, and an operator whose mesh was mutated in place afterwards throws instead of applying.</p>
+<p>For a separable <code class="md-code-inline">BilinearForm</code> (one whose assembled matrix is an exact sum of Kronecker products of one-dimensional factors over a <code class="md-code-inline">MeshnD</code>), <code class="md-code-inline">kronecker_operator</code> builds a <code class="md-code-inline">KroneckerLinearOperator</code> that applies in one fused pass over the grid instead of ever assembling the <code class="md-code-inline">D</code>-dimensional matrix: a <code class="md-code-inline">200^3</code> mesh stores <code class="md-code-inline">O(200)</code> numbers per axis against the assembled matrix&#39;s <code class="md-code-inline">O(200^3)</code> stored entries. <code class="md-code-inline">is_separable</code> returns a <code class="md-code-inline">Bool</code>, so the condition can be checked before the operator is built. The list below says what factors.</p>
+<p>What factors: the difference, average, jump and shift families along any axis and chains of them, so mixed derivatives and advection terms (whose factors need not be symmetric); <code class="md-code-inline">innerₕ</code>, <code class="md-code-inline">inner₊</code> and <code class="md-code-inline">inner_Γ</code> weights; a restriction to <code class="md-code-inline">:interior</code>; a grid-function coefficient that varies along one axis; and scalar or <code class="md-code-inline">Ref</code> coefficients. A form on a ghost space factors when each facet has one relation along its normal (Dirichlet, Neumann or Robin with a constant coefficient, or a conormal with diagonal <code class="md-code-inline">K</code>), both spaces pad one physical mesh at the same facets, and no term reads ghosts on two axes, as a mixed derivative does. On a ghost space <code class="md-code-inline">kronecker_operator</code> refuses a region restriction (<code class="md-code-inline">:interior</code> too), a grid-function coefficient, a polygon space and a composite of ghost spaces. A composite space whose leaves share one mesh gives a block operator, one Kronecker operator per block. What does not: a coefficient varying along several axes, other region restrictions (Dirichlet rows included), an interpolation, a 1D mesh, trial and test spaces on different meshes, and the star and cross-weighted differences. A grid-function coefficient is read once, when the operator is built, and warns so; use a <code class="md-code-inline">Ref</code> for a coefficient that changes, or <code class="md-code-inline">matrix_free_operator</code>, which reads it live. Under <code class="md-code-inline">CpuThreaded</code> the product runs threaded, and an operator whose mesh was mutated in place afterwards throws instead of applying.</p>
 <p><code class="md-code-inline">fdm_solve</code> requires <code class="md-code-inline">using Kronecker</code> (the <code class="md-code-inline">BrambleKroneckerExt</code> extension). It solves a Laplacian-like system, one whose terms each differ from one mass per axis on at most one axis, without a general sparse factorisation: by fast diagonalisation when it is symmetric, and by a Schur-form solve when advection terms make it non-symmetric. A mixed derivative is refused. On a ghost space it is accepted where the closure and the terms are separable; a 1D form, the <code class="md-code-inline">dirichlet</code> keyword and a form with <code class="md-code-inline">Δₕ</code> are refused with an <code class="md-code-inline">ArgumentError</code>. For such a form, <code class="md-code-inline">fdm_preconditioner</code> (in <a href="../../api/solvers/">Solvers and preconditioners</a>) preconditions a Krylov solver with its Laplacian-like part. <code class="md-code-inline">fdm_factorize</code> factorises once, and <code class="md-code-inline">fdm_solve!</code> then solves each right-hand side with zero allocations; <code class="md-code-inline">fdm_factorize!</code> refills that factorisation after a coefficient or the mesh changed, without building it again.</p>
 <div class="md-docstring" id="Bramble.is_separable">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.is_separable</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/kronecker.jl#L126-L181" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/kronecker.jl#L205-L260" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -600,7 +600,7 @@ is_separable(form(Wₕ, Wₕ, (u, v) -&gt; innerₕ(fₕ * u, v)))  # false: var
 <div class="md-docstring" id="Bramble.kronecker_operator">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.kronecker_operator</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/kronecker.jl#L507-L574" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/kronecker.jl#L604-L671" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -644,7 +644,7 @@ K * x ≈ assemble(a) * x</code></pre>
 <div class="md-docstring" id="Bramble.KroneckerLinearOperator">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.KroneckerLinearOperator</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/kronecker.jl#L250-L322" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/kronecker.jl#L333-L405" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -683,7 +683,7 @@ fdm_solve(K::KroneckerLinearOperator, F::AbstractVector) -&gt; Vector</code></pr
 <div class="md-docstring" id="Bramble.fdm_factorize">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.fdm_factorize</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/fdm.jl#L89-L135" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/fdm.jl#L94-L140" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -723,7 +723,7 @@ end</code></pre>
 <div class="md-docstring" id="Bramble.fdm_factorize!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.fdm_factorize!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/fdm.jl#L138-L197" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/fdm.jl#L143-L202" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -768,7 +768,7 @@ end</code></pre>
 <div class="md-docstring" id="Bramble.fdm_solve!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.fdm_solve!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/fdm.jl#L200-L221" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/fdm.jl#L205-L226" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -792,11 +792,11 @@ end</code></pre>
 </div>
 </div>
 <h2 id="Matrix-free-operators" class="md-heading">Matrix-free operators<a href="#Matrix-free-operators" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
-<p><code class="md-code-inline">matrix_free_operator</code> applies any <code class="md-code-inline">BilinearForm</code> or ghost-space form that <code class="md-code-inline">assemble</code> accepts, separable or not, without building its matrix. A composite of ghost spaces is refused. <code class="md-code-inline">mul!(y, op, x)</code> walks the form&#39;s stencil and agrees with <code class="md-code-inline">assemble(a) * x</code>, Dirichlet rows included, on vectors and <code class="md-code-inline">VectorElement</code>s. Its execution policy comes from the trial space, as for assembly. Preconditioners and multigrid built on it are in <a href="../../api/solvers/">Solvers and preconditioners</a>.</p>
+<p><code class="md-code-inline">matrix_free_operator</code> applies a <code class="md-code-inline">BilinearForm</code> or a ghost-space form without building its matrix, separable or not. It refuses a <code class="md-code-inline">GpuPolicy</code>, since a device matrix-free <code class="md-code-inline">mul!</code> is not available, and a polygon form that reads a conflict node of its trial space in a tested row, both of which <code class="md-code-inline">assemble</code> takes. A composite of ghost spaces is refused. <code class="md-code-inline">mul!(y, op, x)</code> walks the form&#39;s stencil and agrees with <code class="md-code-inline">assemble(a) * x</code>, Dirichlet rows included, on vectors and <code class="md-code-inline">VectorElement</code>s. Its execution policy comes from the trial space, as for assembly. Preconditioners and multigrid built on it are in <a href="../../api/solvers/">Solvers and preconditioners</a>.</p>
 <div class="md-docstring" id="Bramble.matrix_free_operator">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.matrix_free_operator</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/matrix_free.jl#L200-L265" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/matrix_free.jl#L207-L272" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -861,7 +861,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.MatrixFreeOperator">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.MatrixFreeOperator</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/matrix_free.jl#L128-L177" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/matrix_free.jl#L135-L184" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -905,7 +905,7 @@ true</code></pre>
 assemble_add!(A::AbstractMatrix, a::BilinearForm, α) -&gt; AbstractMatrix</code></pre>
 </div>
 <p>Add <code class="md-code-inline">a</code>&#39;s contribution to the preallocated <code class="md-code-inline">A</code>, in place, <strong>without</strong> first zeroing it – unlike <a href="../../api/forms/#Bramble.assemble!"><code class="md-code-inline">assemble!</code></a>, which refills <code class="md-code-inline">A</code> from scratch. The scaled form adds <code class="md-code-inline">α *</code> <code class="md-code-inline">a</code>&#39;s contribution instead; <code class="md-code-inline">α</code> may be a plain number or a <code class="md-code-inline">Base.RefValue</code>, dereferenced once per call, so a time-stepping loop can vary it (a changing step size, a continuation parameter) without rebuilding anything.</p>
-<p><code class="md-code-inline">A</code>&#39;s sparsity pattern must already contain every entry <code class="md-code-inline">a</code> touches. When several pieces accumulate into the same <code class="md-code-inline">A</code> (a mass and a stiffness form, say, with different stencils), <a href="../../api/forms/#Bramble.allocate_system_matrix"><code class="md-code-inline">allocate_system_matrix</code></a> against a form whose AST is their <em>sum</em> – built once, for the pattern alone, never assembled itself – gives a matrix wide enough for every piece: its coordinate walk (<code class="md-code-inline">_CoordSink</code>, <code class="md-code-inline">bilinear_traversal.jl</code>) takes the union of every summand&#39;s entries, exactly what this needs. A missing entry raises an <code class="md-code-inline">ArgumentError</code> naming the term, exactly as <a href="../../api/forms/#Bramble.assemble!"><code class="md-code-inline">assemble!</code></a>&#39;s own first call does; nothing is silently dropped or reallocated. An <code class="md-code-inline">A</code> whose size is not <code class="md-code-inline">(ndofs(test_space(a)), ndofs(trial_space(a)))</code> raises a <code class="md-code-inline">DimensionMismatch</code> before anything is written.</p>
+<p><code class="md-code-inline">A</code>&#39;s sparsity pattern must already contain every entry <code class="md-code-inline">a</code> touches. When several pieces accumulate into the same <code class="md-code-inline">A</code> (a mass and a stiffness form, say, with different stencils), <a href="../../api/forms/#Bramble.allocate_system_matrix"><code class="md-code-inline">allocate_system_matrix</code></a> against a form whose AST is their <em>sum</em> – built once, for the pattern alone, never assembled itself – gives a matrix wide enough for every piece: its coordinate walk (<code class="md-code-inline">_CoordSink</code>, <code class="md-code-inline">bilinear_sinks.jl</code>) takes the union of every summand&#39;s entries, exactly what this needs. A missing entry raises an <code class="md-code-inline">ArgumentError</code> naming the term, exactly as <a href="../../api/forms/#Bramble.assemble!"><code class="md-code-inline">assemble!</code></a>&#39;s own first call does; nothing is silently dropped or reallocated. An <code class="md-code-inline">A</code> whose size is not <code class="md-code-inline">(ndofs(test_space(a)), ndofs(trial_space(a)))</code> raises a <code class="md-code-inline">DimensionMismatch</code> before anything is written.</p>
 <p>Threads following <code class="md-code-inline">trial_space(a)</code>&#39;s backend <a href="../../api/utilities/#Bramble.execution_policy"><code class="md-code-inline">execution_policy</code></a>, same as <a href="../../api/forms/#Bramble.assemble!"><code class="md-code-inline">assemble!</code></a>. <strong>0 additional bytes</strong> allocated on every call after the very first one against a given <code class="md-code-inline">(A, a)</code> pair – the same record/replay cache <code class="md-code-inline">assemble!</code> uses, shared with it: calling <code class="md-code-inline">assemble!(A, a)</code> and <code class="md-code-inline">assemble_add!(A, a, α)</code> against the same <code class="md-code-inline">(A, a)</code> both replay from whichever one recorded first.</p>
 <p>Never applies <code class="md-code-inline">dirichlet_bc!</code> – see this file&#39;s own header for why accumulating into an already-constrained row is almost always wrong. Assemble every piece additively first, constrain once, last.</p>
 <p><strong>Examples</strong></p>
@@ -1054,7 +1054,7 @@ jacobian!(J, jf, u)                    # J = ∂R/∂u at u</code></pre>
 <p>Thrown by <a href="../../api/forms/#Bramble.jacobian_form"><code class="md-code-inline">jacobian_form</code></a> when a node on a path from the form&#39;s root to a declared coefficient has no derivative rule. <code class="md-code-inline">node</code> names the node&#39;s type. The term is refused rather than dropped, so the Jacobian is never silently missing a part.</p>
 </div>
 </div>
-<p>The sparse and iterative solver backends are in <a href="../../api/solvers/">Solvers and preconditioners</a>: <code class="md-code-inline">pde_solve</code>, AMG preconditioning, and the SuiteSparse, Apple Accelerate, MUMPS and Sparspak direct solvers. Time integration and the SciML stack (<code class="md-code-inline">semidiscretize</code>, <code class="md-code-inline">ode_problem</code>, <code class="md-code-inline">linear_problem</code>, <code class="md-code-inline">nonlinear_problem</code>, ...) and <code class="md-code-inline">type_cached_assemble!</code> are in the <a href="../../api_sciml/">scientific computing reference</a>.</p>
+<p>The sparse and iterative solver backends are in <a href="../../api/solvers/">Solvers and preconditioners</a>: <code class="md-code-inline">pde_solve</code>, AMG preconditioning, and the default, Apple Accelerate and MUMPS direct solvers. Time integration and the SciML stack (<code class="md-code-inline">semidiscretize</code>, <code class="md-code-inline">ode_problem</code>, <code class="md-code-inline">linear_problem</code>, <code class="md-code-inline">nonlinear_problem</code>, ...) and <code class="md-code-inline">type_cached_assemble!</code> are in the <a href="../../api_sciml/">scientific computing reference</a>.</p>
 <h2 id="Dirichlet-conditions" class="md-heading">Dirichlet conditions<a href="#Dirichlet-conditions" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
 <div class="md-docstring" id="Bramble.DirichletConstraint">
 <div class="md-docstring-header">
@@ -1072,7 +1072,7 @@ jacobian!(J, jf, u)                    # J = ∂R/∂u at u</code></pre>
 <div class="md-docstring" id="Bramble.dirichlet_constraints">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.dirichlet_constraints</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/dirichlet_constraints.jl#L33-L43" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/dirichlet_constraints.jl#L25-L35" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1095,7 +1095,7 @@ jacobian!(J, jf, u)                    # J = ∂R/∂u at u</code></pre>
 <div class="md-docstring" id="Bramble.dirichlet_bc!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.dirichlet_bc!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/dirichlet_constraints.jl#L325-L334" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/dirichlet_constraints.jl#L317-L326" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1128,23 +1128,15 @@ dirichlet_bc!(A, Wₕ, :left, :right; components = 1)   # velocity only</code></
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">dirichlet_bc!(v::AbstractVector, Ωₕ::AbstractMeshType, bcs::ConstraintMarkers, labels::Symbol...) -&gt; AbstractVector</code></pre>
+<pre><code class="language-julia">dirichlet_bc!(v::AbstractVector, Ωₕ::AbstractMeshType, bcs::DomainMarkers, labels::Symbol...) -&gt; AbstractVector</code></pre>
 </div>
 <p>Write Dirichlet values into <code class="md-code-inline">v</code> at the points marked by <code class="md-code-inline">labels</code>.</p>
-<p><code class="md-code-inline">bcs</code> may be unevaluated constraints or time-evaluated constraints (see <a href="../../internals/form/#Bramble.ConstraintMarkers"><code class="md-code-inline">ConstraintMarkers</code></a>). Only the marked entries are modified, with complexity proportional to the boundary cardinality.</p>
+<p><code class="md-code-inline">bcs</code> is a <a href="../../internals/geometry/#Bramble.DomainMarkers"><code class="md-code-inline">DomainMarkers</code></a>, as built by <code class="md-code-inline">dirichlet_constraints</code> or returned by evaluating one at a time <code class="md-code-inline">t</code> (and a parameter <code class="md-code-inline">p</code>), as <code class="md-code-inline">bcs(t)</code> or <code class="md-code-inline">bcs(t, p)</code>. Only the marked entries are modified, with complexity proportional to the boundary cardinality.</p>
 <p><strong>Throws</strong></p>
 <ul class="md-list-tight">
 <li><p><code class="md-code-inline">ArgumentError</code>: if a label in <code class="md-code-inline">labels</code> has no condition in <code class="md-code-inline">bcs</code>.</p>
 </li>
 </ul>
-</div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">dirichlet_bc!(v::AbstractVector, Ωₕ::AbstractMeshType, bcs::EvaluatedParametricDomainMarkers, labels::Symbol...) -&gt; AbstractVector</code></pre>
-</div>
-<p>Write Dirichlet values into <code class="md-code-inline">v</code> at the points marked by <code class="md-code-inline">labels</code>, from a time- and parameter-evaluated constraint set (see <a href="../../internals/geometry/#Bramble.EvaluatedParametricDomainMarkers"><code class="md-code-inline">EvaluatedParametricDomainMarkers</code></a>).</p>
-<p>A separate method rather than a third member of <a href="../../internals/form/#Bramble.ConstraintMarkers"><code class="md-code-inline">ConstraintMarkers</code></a>: the body is otherwise identical to the <code class="md-code-inline">bcs::ConstraintMarkers</code> method above, but widening that <code class="md-code-inline">Union</code> is exactly the shape of change gpena/Bramble.jl#240 removed from the assembly path for Enzyme&#39;s sake, and this method sits on the same residual Enzyme differentiates for a <code class="md-code-inline">p</code>-dependent boundary value.</p>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1167,7 +1159,7 @@ symmetrize!(A, F, Vₕ::CompositeGridSpace, labels::Symbol...; components = noth
 <div class="md-docstring" id="Bramble.symmetrize!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.symmetrize!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/dirichlet_constraints.jl#L804-L806" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/dirichlet_constraints.jl#L694-L696" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <p><code class="md-code-inline">symmetrize!(A, F, Wₕ::ScalarGridSpace, labels...; components = nothing)</code>: the same on <code class="md-code-inline">mesh(Wₕ)</code>; <code class="md-code-inline">components</code> may only be <code class="md-code-inline">nothing</code> or <code class="md-code-inline">1</code></p>
@@ -1197,7 +1189,7 @@ symmetrize!(A, F, Vₕ::CompositeGridSpace, labels::Symbol...; components = noth
 <p>Symmetrize a coupled linear system leaf space by leaf space.</p>
 <p>The counterpart of the composite <code class="md-code-inline">dirichlet_bc!</code>: each leaf&#39;s marker mask is read at that leaf&#39;s offset into the global system without allocating full-system masks. <code class="md-code-inline">leaf_spaces_offsets</code> returns a tuple, enabling loop unrolling and type stability.</p>
 <p>Takes the same <code class="md-code-inline">components</code> keyword as composite <code class="md-code-inline">dirichlet_bc!</code>, restricting which leaf components <code class="md-code-inline">labels</code> binds to (1-based positions in <code class="md-code-inline">leaf_spaces_offsets(Wₕ)</code>). <code class="md-code-inline">components = nothing</code> (the default) applies to every leaf.</p>
-<p>Combines every label into one mask per leaf (<code class="md-code-inline">_combined_mask</code>, space/inner<em>product.jl) rather than visiting each leaf once per label: by the time <code class="md-code-inline">symmetrize!</code> runs, `dirichlet</em>bc!<code class="md-code-inline">has already zeroed every marked row of</code>A<code class="md-code-inline">off its diagonal (the documented order of use), so for any two marked indices</code>i<code class="md-code-inline">,</code>k<code class="md-code-inline">in the combined set,</code>A[k, i] == 0`. That makes each marked index&#39;s elimination read/write entries that no other marked index&#39;s elimination touches, so the order they are visited in cannot change the result, and a row marked by several labels is visited once.</p>
+<p>Combines every label into one mask per leaf (<code class="md-code-inline">_combined_mask</code>, mesh/marker<em>masks.jl) rather than visiting each leaf once per label: by the time <code class="md-code-inline">symmetrize!</code> runs, `dirichlet</em>bc!<code class="md-code-inline">has already zeroed every marked row of</code>A<code class="md-code-inline">off its diagonal (the documented order of use), so for any two marked indices</code>i<code class="md-code-inline">,</code>k<code class="md-code-inline">in the combined set,</code>A[k, i] == 0`. That makes each marked index&#39;s elimination read/write entries that no other marked index&#39;s elimination touches, so the order they are visited in cannot change the result, and a row marked by several labels is visited once.</p>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1212,7 +1204,14 @@ symmetrize!(A, F, Vₕ::CompositeGridSpace, labels::Symbol...; components = noth
 <div class="md-docstring" id="Bramble.reaction">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.reaction</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/postprocessing/reaction.jl#L364-L405" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/assembly/ghost_contract.jl#L180-L187" title="View source">source</a>
+</div>
+<div class="md-docstring-content">
+<div class="md-code-block">
+<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
+<pre><code class="language-julia">reaction(a::GhostBilinearForm, l::GhostLinearForm, uₕ::VectorElement; marker, dirichlet_components = nothing)</code></pre>
+</div>
+<p>Refuses with an <code class="md-code-inline">ArgumentError</code>. A reaction reads the rows of the unconstrained plain system at the marked nodes, and a ghost space has replaced those rows by its relations. Pose <code class="md-code-inline">a</code> and <code class="md-code-inline">l</code> on the plain space <code class="md-code-inline">gridspace(Ωₕ)</code>, fill an element of it with the physical values of <code class="md-code-inline">Bramble.lift(C, u)</code>, and call <a href="../../api/forms/#Bramble.reaction"><code class="md-code-inline">reaction</code></a> there.</p>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1250,18 +1249,11 @@ reaction(a, l, uₕ; marker = :right)   # ≈ π</code></pre>
 </div>
 <p>Reassembles the unconstrained <code class="md-code-inline">a</code>/<code class="md-code-inline">l</code> (<code class="md-code-inline">assemble</code> with no <code class="md-code-inline">dirichlet</code> keyword) and calls <a href="../../api/forms/#Bramble.reaction"><code class="md-code-inline">reaction</code></a><code class="md-code-inline">(A, F, uₕ; marker, components)</code>. Takes <code class="md-code-inline">components</code> or its alias <code class="md-code-inline">dirichlet_components</code>, not both. <code class="md-code-inline">a</code> and <code class="md-code-inline">l</code> must be posed on the same space as <code class="md-code-inline">uₕ</code>.</p>
 </div>
-<div class="md-docstring-content">
-<div class="md-code-block">
-<button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
-<pre><code class="language-julia">reaction(a::GhostBilinearForm, l::GhostLinearForm, uₕ::VectorElement; marker, dirichlet_components = nothing)</code></pre>
-</div>
-<p>Refuses with an <code class="md-code-inline">ArgumentError</code>. A reaction reads the rows of the unconstrained plain system at the marked nodes, and a ghost space has replaced those rows by its relations. Pose <code class="md-code-inline">a</code> and <code class="md-code-inline">l</code> on the plain space <code class="md-code-inline">gridspace(Ωₕ)</code>, fill an element of it with the physical values of <code class="md-code-inline">Bramble.lift(C, u)</code>, and call <a href="../../api/forms/#Bramble.reaction"><code class="md-code-inline">reaction</code></a> there.</p>
-</div>
 </div>
 <div class="md-docstring" id="Bramble.reaction!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.reaction!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/postprocessing/reaction.jl#L441-L451" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/postprocessing/reaction.jl#L419-L429" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1274,7 +1266,7 @@ reaction(a, l, uₕ; marker = :right)   # ≈ π</code></pre>
 <div class="md-docstring" id="Bramble.reaction_density">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.reaction_density</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/postprocessing/reaction.jl#L502-L520" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/postprocessing/reaction.jl#L480-L498" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1295,7 +1287,7 @@ reaction(a, l, uₕ; marker = :right)   # ≈ π</code></pre>
 <div class="md-docstring" id="Bramble.reaction_density!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.reaction_density!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/postprocessing/reaction.jl#L549-L559" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/postprocessing/reaction.jl#L527-L537" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1343,6 +1335,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=59e85ca5"></script>
+  <script src="../../assets/materialdocs.js?v=5b84f014"></script>
 </body>
 </html>
