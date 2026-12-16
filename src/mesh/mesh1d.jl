@@ -613,14 +613,14 @@ end
 @inline eltype(::Type{<:Mesh1D{BT}}) where {BT} = eltype(BT)
 @inline eltype(::Type{<:Mesh1DState{BT}}) where {BT} = eltype(BT)
 
-"""
+@doc """
     (Ωₕ::Mesh1D)(i::Integer) -> Mesh1D
 
 Return the `i`-th submesh of `Ωₕ`. A 1D mesh is its own only submesh, returning
 `Ωₕ` itself; provided for uniform indexing in multi-dimensional generic algorithms.
-"""
-@inline (Ωₕ::Mesh1D)(::Integer) = Ωₕ
-@inline (s::Mesh1DState)(::Integer) = s
+""" (Ωₕ::Mesh1D)(i::Integer)
+
+@inline (Ωₕ::_Mesh1DLike)(::Integer) = Ωₕ
 
 @inline npoints(Ωₕ::_Mesh1DLike) = length(points(Ωₕ))
 @inline npoints(Ωₕ::_Mesh1DLike, ::Type{Tuple}) = (npoints(Ωₕ),)
@@ -635,16 +635,15 @@ Return the `i`-th submesh of `Ωₕ`. A 1D mesh is its own only submesh, returni
 # locality check in the single most-called accessor in this file for a message this array
 # type already gives; a caller that hits it once should stop calling this per point and call
 # `host_spacings(Ωₕ)` once instead, as `stencil_matrix.jl` now does.
-@inline function spacing(Ωₕ::_Mesh1DLike, i::Int)
-    _check_point_bounds(Ωₕ, i)
-    return @inbounds spacings(Ωₕ)[i]
+@inline function spacing(Ωₕ::_Mesh1DLike, i::Union{Int, CartesianIndex{1}})
+    idx = _extract_linear_index(i)
+    _check_point_bounds(Ωₕ, idx)
+    return @inbounds spacings(Ωₕ)[idx]
 end
-
-@inline spacing(Ωₕ::_Mesh1DLike, i::CartesianIndex{1}) = spacing(Ωₕ, _extract_linear_index(i))
 
 # D == 1, so dim is always 1: a plain passthrough matching the MeshnD 3-arg accessor
 # (gpena/Bramble.jl#111), so mesh-generic callers can use one signature regardless of D.
-@inline spacing(Ωₕ::_Mesh1DLike, i, dim::Int) = spacing(Ωₕ, i)
+@inline spacing(Ωₕ::_Mesh1DLike, i, ::Int) = spacing(Ωₕ, i)
 """
     spacing_for_derivative(Ωₕ::Mesh1D, idx) -> eltype(Ωₕ)
 
@@ -655,12 +654,8 @@ no stencil and this is zero.
 See also: [`forward_spacing_for_derivative`](@ref), [`spacings`](@ref).
 """
 @inline function spacing_for_derivative(Ωₕ::_Mesh1DLike, idx)
-    i = idx isa CartesianIndex{1} ? _extract_linear_index(idx) : idx
-    if i == 1
-        zero(eltype(Ωₕ))
-    else
-        spacing(Ωₕ, i)
-    end
+    i = _extract_linear_index(idx)
+    return i == 1 ? zero(eltype(Ωₕ)) : spacing(Ωₕ, i)
 end
 
 """
@@ -687,17 +682,16 @@ end
 # Same device-mesh tradeoff as `spacing` above, and the same choice: this scalar-indexes
 # `spacings(Ωₕ)` and is left to throw the array type's own raw scalar-indexing error rather
 # than a redirect added here. Use `host_spacings(Ωₕ)` for a per-point loop instead.
-@inline function forward_spacing(Ωₕ::_Mesh1DLike, i::Int)
-    _check_point_bounds(Ωₕ, i)
+@inline function forward_spacing(Ωₕ::_Mesh1DLike, i::Union{Int, CartesianIndex{1}})
+    idx = _extract_linear_index(i)
+    _check_point_bounds(Ωₕ, idx)
     # forward_spacing(i) is spacing(i + 1) away from the last point, and repeats the
     # final interval at it, which is exactly what the cached vector already holds.
     n = npoints(Ωₕ)
-    return @inbounds spacings(Ωₕ)[i == n ? n : i + 1]
+    return @inbounds spacings(Ωₕ)[idx == n ? n : idx + 1]
 end
 
-@inline forward_spacing(Ωₕ::_Mesh1DLike, i::CartesianIndex{1}) = forward_spacing(Ωₕ, _extract_linear_index(i))
-
-@inline forward_spacing(Ωₕ::_Mesh1DLike, i, dim::Int) = forward_spacing(Ωₕ, i)
+@inline forward_spacing(Ωₕ::_Mesh1DLike, i, ::Int) = forward_spacing(Ωₕ, i)
 """
     forward_spacing_for_derivative(Ωₕ::Mesh1D, idx) -> eltype(Ωₕ)
 
@@ -708,13 +702,8 @@ difference has no stencil and this is zero.
 See also: [`spacing_for_derivative`](@ref), [`spacings`](@ref).
 """
 @inline function forward_spacing_for_derivative(Ωₕ::_Mesh1DLike, idx)
-    i = idx isa CartesianIndex{1} ? _extract_linear_index(idx) : idx
-
-    if i == npoints(Ωₕ)
-        zero(eltype(Ωₕ))
-    else
-        forward_spacing(Ωₕ, i)
-    end
+    i = _extract_linear_index(idx)
+    return i == npoints(Ωₕ) ? zero(eltype(Ωₕ)) : forward_spacing(Ωₕ, i)
 end
 
 @inline function half_point(Ωₕ::_Mesh1DLike, i::Int)
@@ -722,12 +711,11 @@ end
     return _st(Ωₕ).half_pts[i]
 end
 
-@inline function half_spacing(Ωₕ::_Mesh1DLike, i::Int)
-    _check_point_bounds(Ωₕ, i)
-    return _st(Ωₕ).half_spacings[i]
+@inline function half_spacing(Ωₕ::_Mesh1DLike, i::Union{Int, CartesianIndex{1}})
+    idx = _extract_linear_index(i)
+    _check_point_bounds(Ωₕ, idx)
+    return _st(Ωₕ).half_spacings[idx]
 end
-
-@inline half_spacing(Ωₕ::_Mesh1DLike, idx::CartesianIndex{1}) = half_spacing(Ωₕ, _extract_linear_index(idx))
 
 @inline function cell_measure(Ωₕ::_Mesh1DLike, i)
     idx = _extract_linear_index(i)
