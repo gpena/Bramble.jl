@@ -62,7 +62,8 @@ end
     (length(u) == n == length(v) == _mask_length(mask)) ||
         _throw_dot_dim_error(length(u), n, length(v), _mask_length(mask))
     T = promote_type(eltype(u), eltype(w), eltype(v))
-    return _masked_line_dot(zero(T), u, w, v, mask, 1:_mask_nwords(mask), T)
+    form = _serial_masked_form(T, eltype(w), Val(D))
+    return _masked_line_dot(zero(T), u, w, v, mask, 1:_mask_nwords(mask), T, form)
 end
 
 # What crosses `@batch` in place of the weight and the mask, for the `CpuPolyester` hooks
@@ -200,9 +201,9 @@ end
 # Each weight is still `prod((f₁[i₁], g...))`, the `(f₁ f₂) f₃` that `w`'s `getindex` forms,
 # so the bits match `w[CartesianIndices(w.dims)[i]]`; hoisting `f₂ f₃` would change them in
 # 3D. `BramblePolyesterExt` keeps a copy in `_separable_masked_band`: change both together
-# (gpena/Bramble.jl#473). Bounds checks stay off inside, or a complex `muladd` loses a bit.
+# (gpena/Bramble.jl#473). `form` picks how a complex term rounds (`_masked_madd` below).
 @inline function _masked_line_dot(
-        s, u, w::SeparableWeights{D, <:Any, VT}, v, mask, rng, ::Type{T}
+        s, u, w::SeparableWeights{D, <:Any, VT}, v, mask, rng, ::Type{T}, form
 ) where {D, VT, T}
     # The factors are indexed directly below, so repeat `getindex`'s device guard (#310).
     locality(VT) isa DeviceLocality && _throw_device_scalar_weights()
@@ -223,12 +224,38 @@ end
                 J = tail[q + 1]
                 g = ntuple(d -> @inbounds(w.factors[d + 1][J[d]]), Val(D - 1))
             end
-            s = muladd(conj(T(u[i])) * T(v[i]), T(prod((f₁[i - lo], g...))), s)
+            s = _masked_madd(form, s, conj(T(u[i])) * T(v[i]), real(T)(prod((f₁[i - lo], g...))))
             word &= word - 1
         end
     end
     return s
 end
+
+# One masked term `s + z w`, `w` real. A real `s` takes `muladd`. A complex one is Base's
+# `muladd(z, Complex(w), s)` written out, since the compiler contracted that `muladd`
+# differently per kernel, and the masked dots keep the bits each policy had before #872:
+# `_FusedMadd` rounds as if every inner `muladd` were an `fma` (`CpuThreaded`, and every
+# `ComplexF32` sum), `_SplitMadd` as if none were (`CpuPolyester`'s `ComplexF64` sums, and
+# `CpuSerial`'s, except 3D ones over `Float64` weights). Spelled out, each form rounds the
+# same at every optimisation level.
+struct _FusedMadd end
+struct _SplitMadd end
+@inline _masked_madd(_, s::Real, z::Real, w::Real) = muladd(z, w, s)
+@inline function _masked_madd(::_FusedMadd, s::Complex, z::Complex, w::Real)
+    return Complex(fma(real(z), w, -fma(imag(z), zero(w), -real(s))),
+        fma(real(z), zero(w), fma(imag(z), w, imag(s))))
+end
+@inline function _masked_madd(::_SplitMadd, s::Complex, z::Complex, w::Real)
+    return Complex(real(z) * w - (imag(z) * zero(w) - real(s)),
+        real(z) * zero(w) + (imag(z) * w + imag(s)))
+end
+
+# The forms the serial and `CpuPolyester` masked dots had before #872 (see above).
+@inline _split_complex(::Type{T}) where {T} = T <: Complex{Float64}
+@inline function _serial_masked_form(::Type{T}, ::Type{TW}, ::Val{D}) where {T, TW, D}
+    return _split_complex(T) && !(D == 3 && TW === Float64) ? _SplitMadd() : _FusedMadd()
+end
+@inline _batch_masked_form(::Type{T}) where {T} = _split_complex(T) ? _SplitMadd() : _FusedMadd()
 
 # Device counterparts of the specializations above (gpena/Bramble.jl#94, #174).
 # A device-backed space's `SeparableWeights.factors` are themselves device arrays, so the
@@ -450,7 +477,7 @@ change here must be made there too
 @noinline function _dot_masked_band(
         u, w, v, mask::Union{BitVector, MarkedIndicesUnion}, ax, nchunks::Int, k::Int)
     T = promote_type(eltype(u), eltype(w), eltype(v))
-    return _masked_line_dot(zero(T), u, w, v, mask, _band_range(ax, nchunks, k), T)
+    return _masked_line_dot(zero(T), u, w, v, mask, _band_range(ax, nchunks, k), T, _FusedMadd())
 end
 
 """

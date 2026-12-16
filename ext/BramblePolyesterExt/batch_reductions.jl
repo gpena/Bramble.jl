@@ -54,15 +54,19 @@ end
 
 # The masked band body: `_dot_masked_band` for a `SeparableWeights` weight
 # (src/space/dot_kernels.jl) over the mask's words rather than the mask, the same line walk
-# as `_masked_line_dot` and the same `muladd`s in the same order.
-# The sums agree when both copies fuse alike, as from `-O1` up, the gate's level. On
-# aarch64 a `muladd` does not fuse at `-O0`, so an `-O0` extension image loaded beside an
-# `-O2` Bramble image sums a mask differently; that gap is known and no gate exercises it.
-# The `muladd` stays spelled out here: calling a shared term helper from this `@batch` body
-# ran the boundary-mask reduction about 6% slower (2 threads, 401²).
+# as `_masked_line_dot` and its terms in the same order, rounded as `CpuPolyester`'s were
+# before gpena/Bramble.jl#872 (`_batch_masked_form`).
+# Real sums agree with `CpuThreaded`'s when both copies fuse alike, as from `-O1` up, the
+# gate's level. On aarch64 a `muladd` does not fuse at `-O0`, so an `-O0` extension image
+# loaded beside an `-O2` Bramble image sums a mask differently; that gap is known and no gate
+# exercises it. `ComplexF64` sums differ from `CpuThreaded`'s by design (`_masked_madd`).
+# The loop stays spelled out here: calling the whole term helper of an earlier version from
+# this `@batch` body ran the boundary-mask reduction about 6% slower (2 threads, 401²).
+# `_masked_madd` is only the `@inline` multiply-add.
 @noinline function _separable_masked_band(u, w::SeparableWeights{D}, v, chunks::Tuple,
         ax, nb::Int, b::Int) where {D}
     T = promote_type(eltype(u), eltype(w), eltype(v))
+    form = Bramble._batch_masked_form(T)
     f₁ = first(w.factors)
     n₁ = first(w.dims)
     tail = CartesianIndices(Base.tail(w.dims))
@@ -81,7 +85,8 @@ end
                 J = tail[q + 1]
                 g = ntuple(d -> @inbounds(w.factors[d + 1][J[d]]), Val(D - 1))
             end
-            s = muladd(conj(T(u[i])) * T(v[i]), T(prod((f₁[i - lo], g...))), s)
+            s = Bramble._masked_madd(
+                form, s, conj(T(u[i])) * T(v[i]), real(T)(prod((f₁[i - lo], g...))))
             word &= word - 1
         end
     end
