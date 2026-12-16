@@ -468,6 +468,11 @@ end
                 :_batch_scatter_for!,
                 :_batch_dot,
                 :_batch_dot_masked,
+                # `_batch_masked_form`, `_masked_madd` (src/space/dot_kernels.jl): the masked
+                # line walk's form selector and per-point accumulate, shared with the
+                # `CpuSerial`/`CpuThreaded` masked dots (#872). Not public.
+                :_batch_masked_form,
+                :_masked_madd,
                 :_batch_linear_colour_sweep!,
                 :_batch_linear_band_sweep!,
                 # `_batch_bilinear_band_replay!`, `_batch_bilinear_colour_replay!`: the

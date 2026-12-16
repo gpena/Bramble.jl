@@ -721,10 +721,24 @@ _mf_mat(a, dl) = dl === nothing ? assemble(a) : assemble(a; dirichlet = dl)
             x = randn(size(op, 2))
             @test same(op * x, live(op, x))
             @test _mf_agree(op * x, assemble(a) * x)
+            # Built once: the products above kept the tables the operator was built with.
+            @test op.geom === c && op.geom.trial.cells === c.trial.cells
+            # A table recorded at another source version is rebuilt before the product
+            # reads it; its cells here are all the first point's, so a product reading
+            # them would differ from the live walk.
+            t = c.trial
+            bad = Bramble._MFInterpTable(fill(first(t.cells), length(t.cells)), t.src_uid,
+                t.src_version - 1, t.uid, t.version)
+            op.geom = Bramble._MFInterpCache(c.geom, bad, c.test)
+            @test same(op * x, live(op, x))
+            @test op.geom.trial.src_version == t.src_version
+            @test isequal(op.geom.trial.cells, t.cells)
             cp = deepcopy(op)
             @test same(cp * x, live(cp, x))
-            @test cp.geom.trial.uid == Bramble._walk_mesh(mesh(trial_space(cp.form))).uid
-            @test cp.geom.trial.uid != c.trial.uid
+            # The trial side's source is the trial mesh, read on the test mesh.
+            uid(W) = Bramble._walk_mesh(mesh(W)).uid
+            @test cp.geom.trial.src_uid == uid(trial_space(cp.form)) != c.trial.src_uid
+            @test cp.geom.trial.uid == uid(test_space(cp.form)) != c.trial.uid
         end
         # Fine points past the coarse domain's right end take cell `0` and the search.
         Wo = gridspace(mesh(domain(box((0.0, 0.0), (1.25, 1.0))), (11, 7), (false, false)))

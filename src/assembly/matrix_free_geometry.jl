@@ -170,8 +170,10 @@ end
 # alone: once a mesh has moved, the product throws there, as `assemble!` does, before any
 # table is rebuilt. A table naming a mesh that moved without failing that check, or the
 # original's meshes after a `deepcopy`, is rebuilt into `op` first.
-function _mf_stamped_ast(op::MatrixFreeOperator, c::_MFInterpCache)
-    Wu, Wv = trial_space(op.form), test_space(op.form)
+@inline _mf_stamped_ast(op::MatrixFreeOperator, c::_MFInterpCache) = _mf_stamped_ast(
+    op, c, trial_space(op.form), test_space(op.form))
+function _mf_stamped_ast(op::MatrixFreeOperator, c::_MFInterpCache, Wu::ScalarGridSpace,
+        Wv::ScalarGridSpace)
     weights(Wu)
     weights(Wv)
     Ωu, Ωv = mesh(host_weights(Wu)), mesh(host_weights(Wv))
