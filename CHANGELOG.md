@@ -10,6 +10,8 @@ refactors that keep behaviour do not.
 
 ## [Unreleased]
 
+## [4.4.0] - 2026-12-16
+
 ### Added
 
 - `export_vtk(filename, Wₕ, sol, fields...; name, times)` writes an ODE solution as a ParaView
@@ -177,5 +179,6 @@ refactors that keep behaviour do not.
   1.3.3, Sparspak 0.3.10, MUMPS 1.7.
 - An in-place operator that throws an `ArgumentError` leaves its destination unchanged (#1430).
 
-[Unreleased]: https://github.com/gpena/Bramble.jl/compare/v4.3.3...HEAD
+[Unreleased]: https://github.com/gpena/Bramble.jl/compare/v4.4.0...HEAD
+[4.4.0]: https://github.com/gpena/Bramble.jl/compare/v4.3.3...v4.4.0
 [4.3.3]: https://github.com/gpena/Bramble.jl/compare/v4.3.0...v4.3.3
