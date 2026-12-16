@@ -182,6 +182,62 @@ end
     end
 end
 
+# Every entry a product hands its sink, as `(row, col, weight, slot)`; `Coords{false}` asks
+# for no coordinates, as a replay does.
+struct Coords{C}
+    got::Vector{Tuple{Int, Int, Float64, Int}}
+end
+Bramble._sink_needs_coordinates(::Coords{C}) where {C} = C
+Bramble._sink_entry!(s::Coords, row, col, w, slot) = push!(s.got, (row, col, w, slot))
+
+# The products of a unit, under its scales and sums.
+products(t::Bramble._Scale) = products(t.inner_op)
+products(t::Bramble.OperatorAdd) = [products(t.left_op); products(t.right_op)]
+products(t) = Any[t]
+
+# A product's factors and volume weight at `I`.
+function factors(term, sp, I, lin)
+    l = local_stencil(term.left_op, sp, I, nothing, lin[I])
+    r = local_stencil(term.right_op, sp, I, nothing, lin[I])
+    return l, r, Bramble.compute_weight(term.inner, sp, I, lin[I])
+end
+
+# The unrolled double loop against the unguarded loop it replaces (#874), entry for entry
+# and slot for slot, at every interior point of a non-uniform 3D mesh, for sinks with and
+# without coordinates. A scale tuple stands in for the scales above a product.
+WITH_3D_TESTS && @testset "Small products unrolled (#874)" begin
+    W = gridspace(rmesh((6, 5, 4)))
+    V = W^Val(3)
+    grid = Bramble.indices(Bramble.mesh(W))
+    lin = LinearIndices(grid)
+    us = units(form(V, V, elasticity))
+    append!(us, units(form(V, V, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))))
+    lens = Set{Tuple{Int, Int}}()
+    for (u, sp) in us, t in products(u), I in grid
+        l, r, vol = factors(t, sp, I, lin)
+        push!(lens, (length(l), length(r)))
+        @test Bramble._unrolls_product(l, r)
+        inner = all(d -> 1 < I[d] < size(grid, d), 1:3)
+        inner || continue
+        for C in (true, false), sc in ((), (2.5, -0.75))
+            a, b = Coords{C}([]), Coords{C}([])
+            args = (vol, sc, lin, I, 3, 7, 11)
+            ka = Bramble._product_entries_unrolled(a, l, r, args...)
+            kb = Bramble._product_entries(b, l, r, args..., Val(false))
+            @test ka == kb
+            @test isequal(a.got, b.got)
+        end
+    end
+    @test (8, 8) in lens && (2, 2) in lens
+    # Δₕ² on both sides is past the cap and keeps the loop.
+    W2 = gridspace(rmesh((9, 8)))
+    t = only(products(form(W2, W2, (u, v) -> innerₕ(Δₕ(Δₕ(u)), Δₕ(Δₕ(v)))).ast))
+    I = CartesianIndex(5, 4)
+    l, r, _ = factors(t, W2, I, LinearIndices(Bramble.indices(Bramble.mesh(W2))))
+    @test (length(l), length(r)) == (36, 36)
+    @test !Bramble._unrolls_product(l, r)
+end
+
 # The 3D form of the PROBE: 9x8x7 points, every unit at a boundary on some side.
 WITH_3D_TESTS && @testset "3D elasticity matrix pinned (#765)" begin
     Vc = gridspace(rmesh((9, 8, 7)))^Val(3)
