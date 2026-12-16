@@ -282,6 +282,7 @@ end
                 :SparseCleanup,
                 :SparseNumericFactorOptions,
                 :SparseStatusOk,
+                :SparseOrderUser,
                 :SparseSymbolicFactorOptions,
                 :_libsparse_throw,
                 :SparseFactorizationCholesky,

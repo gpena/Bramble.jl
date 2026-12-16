@@ -36,9 +36,11 @@ Accelerate's native `libSparse` on macOS.
 - `sym = :auto` (default) detects symmetry. A Hermitian `A` (for a real `A`, a symmetric
   one) with a positive real diagonal is tried with Cholesky (`SparseFactorizationCholesky`),
   and when that fails (`A` is not positive definite) it is refactored as ``LDL^T``
-  (`SparseFactorizationLDLT`) on the same object. A Hermitian `A` with a non-positive
-  diagonal uses ``LDL^T`` directly. Any other `A`, a complex symmetric one that is not
-  Hermitian included, uses threshold partial pivoting LU (`SparseFactorizationLUTPP`).
+  (`SparseFactorizationLDLT`) on the same object, in the fill-reducing ordering the
+  Cholesky computed (the one ``LDL^T`` would compute). A Hermitian `A` with a
+  non-positive diagonal uses ``LDL^T`` directly. Any other `A`, a complex symmetric one
+  that is not Hermitian included, uses threshold partial pivoting LU
+  (`SparseFactorizationLUTPP`).
   None of these reports a singular matrix itself, so `:auto` (and `nothing`) solves once
   against a fixed vector and throws a `SingularException` when the backward error is
   large. A singular `A` with a zero pivot throws, whatever the right-hand side. A nearly
@@ -201,7 +203,8 @@ throws the exception the refactor threw, until a refactor succeeds: a `SingularE
 a zero pivot under `sym = :auto` or a structurally singular one, libSparse's error for an `A` that
 is not positive definite under an explicit `sym = :spd`. When `:auto` chose Cholesky and
 `A` is not positive definite, `A` is factored afresh as ``LDL^T``, as
-`accelerate_factorize` would, without the symbolic reuse. A Cholesky or ``LDL^T``
+`accelerate_factorize` would, reusing the Cholesky's fill-reducing ordering but not the
+rest of its symbolic factorization. A Cholesky or ``LDL^T``
 factorization, from `:auto` or chosen, refuses an `A` that is not
 Hermitian with an `ArgumentError` and keeps its old factors, as every kind does for an
 `A` with another number of stored entries.
