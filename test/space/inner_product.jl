@@ -569,7 +569,7 @@ end
     end
     @test pin[:serial] === 0xeeda69fd085b693a
     @test pin[:threaded] === 0x21bacb682cdab8f6
-    batch && @test pin[:polyester] === PIN_POLYESTER
+    batch && @test pin[:polyester] === 0xcd2bc7e2fd8dd814
 end
 
 # `snorm₁ₕ` walks axis-1 lines too: for d = 1 each line runs over i₁ ≥ 2, for d ≥ 2 it
