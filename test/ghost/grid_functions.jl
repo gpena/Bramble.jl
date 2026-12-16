@@ -394,9 +394,11 @@ end
             end
         end
 
-        # A ComplexF64 `snorm₁ₕ` is `norm₊(∇ₕ(u))` bit for bit, and the ghost one is the
-        # plain one. Both add their terms with `_dot_fma`. Only 2D and 3D: on the 1D mesh
-        # the two sums are grouped differently, so they differ in the last bit.
+        # The ghost ComplexF64 `snorm₁ₕ` is the plain one bit for bit. Under `CpuSerial` it
+        # is also `norm₊(∇ₕ(u))` bit for bit: both add their terms with `_dot_fma`. A
+        # threaded policy splits the two sums at different places once there are 3 threads,
+        # so there they agree only to rounding. Only 2D and 3D: on the 1D mesh the two sums
+        # are grouped differently, so they differ in the last bit.
         for (dims, rngseed) in (((12, 11), 3), ((7, 6, 5), 4)), pol in (Bramble.CpuSerial(), CpuThreaded())
 
             length(dims) == 3 && !WITH_3D_TESTS && continue
@@ -409,8 +411,12 @@ end
             ug .= SENTINEL
             ug[1:npoints(Ωₕ)] .= v
             up .= v
-            @test snorm₁ₕ(up) === norm₊(∇ₕ(up))
-            @test snorm₁ₕ(ug) === norm₊(∇ₕ(up))
+            @test snorm₁ₕ(ug) === snorm₁ₕ(up)
+            if pol isa Bramble.CpuSerial
+                @test snorm₁ₕ(up) === norm₊(∇ₕ(up))
+            else
+                @test snorm₁ₕ(up) ≈ norm₊(∇ₕ(up))
+            end
         end
     end
 
