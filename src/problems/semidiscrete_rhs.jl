@@ -264,14 +264,11 @@ reaches the twin through an untyped cache, so it allocates.
 """
 function (rhs::SemidiscretizeRHS)(du::AbstractVector, u::AbstractVector, p, t)
     sd = rhs.sd
-    _sd_check_plain(sd.jacobian_form, u)
     # Folded at compile time: a `u` the state holds takes the path below, unchanged.
-    if !_state_holds(sd.state, u)
+    if !_step_prelude!(sd, u, p, t)
         _rhs_twin(rhs, eltype(u))(du, u, p, t)
         return du
     end
-    _sync_state!(sd.state, u)
-    _update_coefficients!(sd.update_coefficients, p, t)
     _sd_refill_coefficients!(sd.jacobian_form, u)
 
     # The operator before the source, as in the `Semidiscretization` residual: a `build`

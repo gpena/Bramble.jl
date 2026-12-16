@@ -673,23 +673,33 @@ end
 @inline _slab_on_axis(ranges::Tuple, band, ::Val{1}) = (_clip_to_band(ranges[1], band), Base.tail(ranges)...)
 @inline _slab_on_axis(ranges::NTuple{1, Any}, band, ::Val{1}) = _band_slab(ranges, band)
 
-@inline function _avg_backward_inplace!(
-        out::AbstractVector, dims::NTuple{D, Int}, ::Val{DIM}, nbands::Int, b::Int
+# The average along `DIM`, in place: `out[I] = (out[I] + out[I ∓ eᵢ]) / 2` (`Backward()` reads
+# `I - eᵢ`, `Forward()` reads `I + eᵢ`), zero on the one boundary slice. The loop walks away
+# from the neighbour it reads (`Backward()` in reverse, `Forward()` in order), so that
+# neighbour still holds its pre-averaged value when `I` is visited. Not `@simd`, for the
+# same carried-dependency reason.
+@inline _avg_visit(::Backward, r) = Iterators.reverse(r)
+@inline _avg_visit(::Forward, r) = r
+@inline _avg_neighbour(::Backward, I, step) = I - step
+@inline _avg_neighbour(::Forward, I, step) = I + step
+
+@inline function _avg_inplace!(
+        out::AbstractVector, dims::NTuple{D, Int}, dir::Union{Backward, Forward}, ::Val{DIM}, nbands::Int, b::Int
 ) where {D, DIM}
     li = LinearIndices(dims)
     step = _stencil_step(Val(DIM), Val(D))
-    interior, boundary = _stencil_ranges(axes(li), Val(DIM), Backward())
+    interior, boundary = _stencil_ranges(axes(li), Val(DIM), dir)
     A = _inplace_band_axis(Val(DIM), Val(D))
     band = _band_range(axes(li, A), nbands, b)
     interior, boundary = _slab_on_axis(interior, band, Val(A)), _slab_on_axis(boundary, band, Val(A))
 
-    # The interior's first slice (`I[DIM] == 2`) reads the boundary slice
-    # (`I[DIM] == 1`) as its neighbour, so the boundary is zeroed *after* the interior
-    # pass has read it, not before -- zeroing it first would feed the interior loop's
-    # last read a value the average operator itself put there, not the field's own.
-    @inbounds for I in Iterators.reverse(CartesianIndices(interior))
+    # The interior's slice next to the boundary (`I[DIM] == 2` backward, `I[DIM] == n - 1`
+    # forward) reads the boundary slice as its neighbour, so the boundary is zeroed *after*
+    # the interior pass has read it, not before -- zeroing it first would feed the interior
+    # loop's last read a value the average operator itself put there, not the field's own.
+    @inbounds for I in _avg_visit(dir, CartesianIndices(interior))
         idx = li[I]
-        out[idx] = (out[idx] + out[li[I - step]]) / 2
+        out[idx] = (out[idx] + out[li[_avg_neighbour(dir, I, step)]]) / 2
     end
 
     @inbounds for I in CartesianIndices(boundary)
@@ -763,10 +773,10 @@ end
     hj = backward_spacings_for_derivative(Ωₕ(j))
     hi = backward_spacings_for_derivative(Ωₕ(i))
     _difference_engine!(pol, out_ij, parent(comps[i]), hj, dims, Backward(), Val(j))
-    _run_bands!(pol, _avg_backward_inplace!, out_ij, dims, Val(i))
+    _run_bands!(pol, _avg_inplace!, out_ij, dims, Backward(), Val(i))
 
     _difference_engine!(pol, parent(dji), parent(comps[j]), hi, dims, Backward(), Val(i))
-    _run_bands!(pol, _avg_backward_inplace!, parent(dji), dims, Val(j))
+    _run_bands!(pol, _avg_inplace!, parent(dji), dims, Backward(), Val(j))
 
     dij .= (dij .+ dji) ./ 2
     dji .= dij

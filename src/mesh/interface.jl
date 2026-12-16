@@ -151,10 +151,10 @@ end
 # per-stage residual of a semidiscretisation walks its labels through here and allocates
 # nothing on any branch.
 @inline function _each_marker_point(f::F, Ωₕ::AbstractMeshType{D}, label::Symbol, offset::Int) where {F, D}
-    bits = _stored_marker(Ωₕ, label)
-    bits === nothing || return _each_marked(f, bits, offset)
-    lin = LinearIndices(indices(Ωₕ))
-    for I in _face_indices(Ωₕ, label)
+    m = _marker_points(Ωₕ, label)
+    m.bits === nothing || return _each_marked(f, m.bits, offset)
+    lin = LinearIndices(m.cis)
+    for I in m.face
         f(offset + @inbounds lin[I])
     end
     return nothing
@@ -171,8 +171,8 @@ end
 
 @inline function _marker_points(Ωₕ::AbstractMeshType{D}, label::Symbol) where {D}
     bits = _stored_marker(Ωₕ, label)
-    bits === nothing || return _MarkerPoints(bits, indices(Ωₕ), first(boundary_indices(Ωₕ)))
-    return _MarkerPoints(nothing, indices(Ωₕ), _face_indices(Ωₕ, label))
+    face = bits === nothing ? _face_indices(Ωₕ, label) : first(boundary_indices(Ωₕ))
+    return _MarkerPoints(bits, indices(Ωₕ), face)
 end
 
 @inline function Base.getindex(m::_MarkerPoints, k::Int)

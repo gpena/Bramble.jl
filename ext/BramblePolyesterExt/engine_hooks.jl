@@ -5,7 +5,7 @@
 #
 # `CpuPolyester`'s `_run_bands!`: `f` is whichever band engine (`_difference_band!`, with its
 # `_AddScaled` writer for the divergences and curls or without one for the difference
-# engine, `_average_band!`, `_avg_backward_inplace!`, ...) the caller passed to
+# engine, `_average_band!`, `_avg_inplace!`, ...) the caller passed to
 # `_run_bands!` itself, so this stays generic over `f` rather than naming one. The writer is
 # isbits and crosses `@batch` by value. `out::AbstractVector` is always the first of
 # `args...` at every `_run_bands!` call site (difference_engine.jl, average.jl, kronecker_kernels.jl,

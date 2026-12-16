@@ -452,11 +452,8 @@ end
 
 for f in (:point, :half_point, :spacing, :forward_spacing, :half_spacing, :cell_measure,
     :spacing_for_derivative, :forward_spacing_for_derivative)
-    @eval @inline $f(G::_GhostMeshLike, i) = $f(_padded(G), i)
+    @eval @inline $f(G::_GhostMeshLike, i, dim...) = $f(_padded(G), i, dim...)
 end
-
-@inline spacing(G::_GhostMeshLike, i, dim::Int) = spacing(_padded(G), i, dim)
-@inline forward_spacing(G::_GhostMeshLike, i, dim::Int) = forward_spacing(_padded(G), i, dim)
 
 @inline npoints(G::_GhostMeshLike) = prod(size(G.indices))
 @inline npoints(G::_GhostMeshLike, ::Type{Tuple}) = size(G.indices)

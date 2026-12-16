@@ -498,6 +498,7 @@ end
     end
     shapes = ((150,), (37, 29), (1, 70), (70, 1), (9, 8, 7), (5, 1, 33))
     for (Tw, Tu) in ((Float64, Float64), (Float32, Float32), (Float32, Float64)), dims in shapes
+
         D = length(dims)
         n = prod(dims)
         w = Bramble.SeparableWeights{D, Tw, Vector{Tw}}(
