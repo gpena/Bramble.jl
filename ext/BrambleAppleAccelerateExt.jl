@@ -26,7 +26,10 @@ using PrecompileTools: @setup_workload, @compile_workload
                            AppleAccelerate,
                            AAFactorization,
                            AASparseMatrix,
+                           ATT_HERMITIAN,
+                           ATT_LOWER_TRIANGLE,
                            ATT_ORDINARY,
+                           ATT_SYMMETRIC,
                            LIBSPARSE,
                            SparseFactorizationCholesky,
                            SparseFactorizationLDLT,
@@ -138,16 +141,19 @@ using PrecompileTools: @setup_workload, @compile_workload
         )
     end
 
-    # AppleAccelerate 0.7.0's `AASparseMatrix(A)` stores a Hermitian `A` as its tagged
-    # lower triangle. Cholesky and LDLᵀ read a triangle; LU and QR read the matrix, and
-    # factor that triangle alone, so they get the full storage, untagged.
-    # `AASparseMatrix(A)` takes `Int64` indices only, so an `Int32` triangle is widened
-    # first (`convert` returns an `Int64` `A` as it is).
+    # Cholesky and LDLᵀ read a Hermitian `A` stored as its tagged lower triangle; LU and QR
+    # read the matrix, and factor that triangle alone, so they get the full storage,
+    # untagged. AppleAccelerate 0.7 and 0.8 tagged a Hermitian `A` in `AASparseMatrix(A)`;
+    # 0.9 stores it as it is, so the triangle is built here for every version.
     function _aa_matrix(A::SparseMatrixCSC, sym_flag::Symbol)
-        sym_flag === :unsymmetric || sym_flag === :qr ||
-            return AASparseMatrix(convert(SparseMatrixCSC{eltype(A), Int64}, A))
+        attributes = ATT_ORDINARY
+        if !(sym_flag === :unsymmetric || sym_flag === :qr)
+            A = LinearAlgebra.tril(A)
+            attributes = (eltype(A) <: Complex ? ATT_HERMITIAN : ATT_SYMMETRIC) |
+                         ATT_LOWER_TRIANGLE
+        end
         return AASparseMatrix(
-            size(A)..., Clong.(A.colptr .- 1), Cint.(A.rowval .- 1), copy(A.nzval), ATT_ORDINARY
+            size(A)..., Clong.(A.colptr .- 1), Cint.(A.rowval .- 1), copy(A.nzval), attributes
         )
     end
 
