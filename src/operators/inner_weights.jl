@@ -264,6 +264,20 @@ end
     return _transverse_measure(G.physical, J - CartesianIndex(G.lo), Val(d), Val(D))
 end
 
+# `compute_weight`'s test as `ifelse`, for the matrix-free sweep, as `InnerGamma`'s
+# `_stencil_weight` above: the `min` face is tested before the `max` one, so a mesh of one
+# point along `DIM` keeps `compute_weight`'s sign and the bits are the same.
+@inline function _stencil_weight(
+        w::InnerGammaNormal{M, DIM}, space, I::CartesianIndex{D}, lin_idx
+) where {M, DIM, D}
+    Ωₕ = mesh(space)
+    Ωₕ isa _GhostMeshLike && return compute_weight(w, space, I, lin_idx)
+    m = _facet_measure(Ωₕ, I, Val(DIM))
+    on_min = w.mask[DIM][1] & (I[DIM] == 1)
+    on_max = w.mask[DIM][2] & (I[DIM] == npoints(Ωₕ, Tuple)[DIM])
+    return ifelse(on_min, -m, ifelse(on_max, m, zero(m)))
+end
+
 """
     InnerGammaFacet{M, DIM, SIDE, G} <: AbstractInnerGamma{M}
 
@@ -293,4 +307,15 @@ end
     w.mask[DIM][SIDE] && _on_facet(Ωₕ, I, DIM, SIDE) &&
         return _facet_measure(Ωₕ, I, Val(DIM))
     return zero(eltype(Ωₕ))
+end
+
+# `compute_weight`'s test as `ifelse`, as `InnerGammaNormal`'s `_stencil_weight` above.
+@inline function _stencil_weight(
+        w::InnerGammaFacet{M, DIM, SIDE}, space, I::CartesianIndex{D}, lin_idx
+) where {M, DIM, SIDE, D}
+    Ωₕ = mesh(space)
+    Ωₕ isa _GhostMeshLike && return compute_weight(w, space, I, lin_idx)
+    m = _facet_measure(Ωₕ, I, Val(DIM))
+    side = SIDE == 1 ? 1 : npoints(Ωₕ, Tuple)[DIM]
+    return ifelse(w.mask[DIM][SIDE] & (I[DIM] == side), m, zero(m))
 end
