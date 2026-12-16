@@ -446,7 +446,7 @@ v_cycle!(x, P, b)
 See also: [`w_cycle!`](@ref), [`fmg!`](@ref), [`gmg_preconditioner`](@ref).
 """
 function v_cycle!(x::AbstractVector, P::GMGPreconditioner, b::AbstractVector)
-    xd, bd = _gmg_cycle_data(:v_cycle!, P, x, b)
+    xd, bd = _checked_data(:v_cycle!, P, x, b, true)
     _gmg_run!("v_cycle!", P, xd, bd, 1)
     return x
 end
@@ -496,7 +496,7 @@ true
 See also: [`v_cycle!`](@ref), [`fmg!`](@ref), [`gmg_preconditioner`](@ref).
 """
 function w_cycle!(x::AbstractVector, P::GMGPreconditioner, b::AbstractVector)
-    xd, bd = _gmg_cycle_data(:w_cycle!, P, x, b)
+    xd, bd = _checked_data(:w_cycle!, P, x, b, true)
     _gmg_run!("w_cycle!", P, xd, bd, 2)
     return x
 end
@@ -552,18 +552,14 @@ true
 See also: [`v_cycle!`](@ref), [`w_cycle!`](@ref), [`gmg_preconditioner`](@ref).
 """
 function fmg!(x::AbstractVector, P::GMGPreconditioner, b::AbstractVector)
-    xd, bd = _gmg_cycle_data(:fmg!, P, x, b)
+    xd, bd = _checked_data(:fmg!, P, x, b, true)
     _run_by_parts!((xr, br) -> _gmg_fmg!(P, xr, br), eltype(P), "fmg!", xd, bd)
     return x
 end
 
 function ldiv!(y::AbstractVector, P::GMGPreconditioner, x::AbstractVector)
-    n = first(size(P))
-    (length(x) == n && length(y) == n) ||
-        _throw_dimmismatch(P, y, x, "got vectors of length", "and", "ldiv!: ")
+    yd, xd = _checked_data(:ldiv!, P, y, x)
     _ldiv_by_parts(P, y, x) && return _ldiv_by_parts!(y, P, x)
-    yd, xd = _mf_data(y), _mf_data(x)
-    Base.require_one_based_indexing(yd, xd)
     if _dual_by_parts(eltype(P), eltype(xd)) || _dual_by_parts(eltype(P), eltype(yd))
         return _apply_by_parts!((yr, w) -> _gmg_ldiv!(yr, P, w), eltype(P), "ldiv!",
             ("`y`", "`x`"), y, x)
@@ -585,18 +581,9 @@ function _gmg_ldiv!(yd, P::GMGPreconditioner, xd)
     return yd
 end
 
-ldiv!(P::GMGPreconditioner, x::AbstractVector) = ldiv!(x, P, x)
-
-# The raw storage of the finest iterate and right-hand side, once their lengths, indexing
-# and aliasing are checked.
-@inline function _gmg_cycle_data(fname, P, x, b)
-    n = first(size(P))
-    (length(x) == n && length(b) == n) ||
-        _throw_dimmismatch(P, x, b, "got vectors of length", "and", "$fname: ")
-    xd, bd = _mf_data(x), _mf_data(b)
-    Base.require_one_based_indexing(xd, bd)
-    Base.mightalias(xd, bd) && throw(ArgumentError("$fname: x and b must not alias"))
-    return xd, bd
+# The length message of `_checked_data` on the finest iterate and right-hand side.
+@noinline function _throw_checked_mismatch(fname, P::GMGPreconditioner, y, x)
+    return _throw_dimmismatch(P, y, x, "got vectors of length", "and", "$fname: ")
 end
 
 # `γ` coarse cycles per level on the finest level's iterate and right-hand side. A complex
