@@ -33,6 +33,22 @@ end
     @test dot(parent(w), A*parent(u))≈innerₕ(Δₕ(Δₕ(u)), Δₕ(Δₕ(w))) rtol=1e-10 atol=1e-12
 end
 
+# Setup used to keep a coordinate, a value and two `sparse!` work slots for each of the
+# 1296 product entries a point names, though they name 169 pairs: about 60 KB per point at
+# any size (gpena/Bramble.jl#1542). A point's coordinates are now written once per pair,
+# leaving the per-entry replay positions (~10.4 KB) as the bulk. `@allocated` sits in a
+# function so it measures the call alone; a small form compiles the walk first.
+_setup_bytes(a) = @allocated assemble(a)
+
+@testset "Δₕ² both sides setup bytes (#1542)" begin
+    bih(u, v) = innerₕ(Δₕ(Δₕ(u)), Δₕ(Δₕ(v)))
+    W₀ = gridspace(seeded_mesh((9, 8); seed = 774))
+    assemble(form(W₀, W₀, bih))
+    Wₕ = gridspace(seeded_mesh((65, 65); seed = 774))
+    a = form(Wₕ, Wₕ, bih)
+    @test _setup_bytes(a) / ndofs(Wₕ) <= 25_000
+end
+
 @testset "linear form of 40 products in 2D (#853)" begin
     Wₕ = gridspace(seeded_mesh((9, 11); seed = 774))
     f = x -> 1.0 + x[1]
