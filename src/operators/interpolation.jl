@@ -248,9 +248,12 @@ end
     all(t -> zero(t) <= t <= one(t), ts) ||
         return _interp_fold(u, li, idx, ts, 0, Val(D), T)
     acc = zero(T)
-    # No far corner along a collapsed axis: it has a single point.
-    for corner in CartesianIndices(ntuple(d -> 0:min(1, size(li, d) - 1), Val(D)))
-        acc += _interp_corner_weight(ts, corner, Val(D)) * u[li[idx + corner]]
+    # No far corner along a collapsed axis: it has a single point. Its slot reads the near
+    # node and adds nothing, so the sum keeps the bits (and NaNs) of the corners it has.
+    for corner in _interp_corners(Val(D))
+        w = _interp_corner_weight(ts, corner, Val(D))
+        term = acc + w * u[li[idx + _interp_slot(corner, li)]]
+        acc = ifelse(_interp_collapsed(corner, li), acc, term)
     end
     return acc
 end
@@ -388,6 +391,19 @@ end
 # The multilinear weight of one corner: `tᵈ` where the corner is on the far side of
 # direction `d`, `1 - tᵈ` where it is on the near side. Over all `2ᴰ` corners these sum to
 # one, which is what keeps the interpolant from overshooting.
+# The `2ᴰ` cell corners as a static tuple, in `CartesianIndices` order (axis 1 fastest).
+@inline function _interp_corners(::Val{D}) where {D}
+    return ntuple(k -> CartesianIndex(ntuple(d -> ((k - 1) >> (d - 1)) & 1, Val(D))), Val(1 << D))
+end
+
+# Whether `corner` steps past the last node of some axis of `li`, and its slot clamped there.
+@inline function _interp_collapsed(corner::CartesianIndex{D}, li) where {D}
+    return any(ntuple(d -> corner[d] > size(li, d) - 1, Val(D)))
+end
+@inline function _interp_slot(corner::CartesianIndex{D}, li) where {D}
+    return CartesianIndex(ntuple(d -> min(corner[d], size(li, d) - 1), Val(D)))
+end
+
 @inline function _interp_corner_weight(ts::NTuple{D}, corner, ::Val{D}) where {D}
     w = one(eltype(ts))
     for d in 1:D
@@ -564,14 +580,14 @@ function _interpolation_triplets!(
     li_src = LinearIndices(indices(Ωsrc))
     pts_dest = host_points(Ωdest)
     pts_src = host_points(Ωsrc)
-    # No far corner along a collapsed source axis: it has a single point.
-    corners = CartesianIndices(ntuple(d -> 0:min(1, length(pts_src[d]) - 1), Val(D)))
     for I in indices(Ωdest)
         row = li_dest[I]
         x = ntuple(d -> pts_dest[d][I[d]], Val(D))
         idx, ts = _interp_cell_frac(Ωsrc, pts_src, x, outside)
 
-        for corner in corners
+        # No far corner along a collapsed source axis: it has a single point.
+        for corner in _interp_corners(Val(D))
+            _interp_collapsed(corner, li_src) && continue
             push!(rows, row)
             push!(cols, li_src[idx + corner])
             push!(vals, _interp_corner_weight(ts, corner, Val(D)))
