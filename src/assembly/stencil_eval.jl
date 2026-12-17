@@ -372,6 +372,92 @@ end
     return ((zero_offset(Val(D)), acc),)
 end
 
+# --- Dirac terms scattered after the walk (gpena/Bramble.jl#993) -------------------- #
+#
+# Walked, a Dirac term asks every grid point whether one of its K points sits in a cell
+# touching it: O(N·K). A summand `⟨δ, v⟩` against the bare test function, under any
+# scales, is taken out of the walk instead (`_split_point_terms`) and each point added to
+# the 2ᴰ corners of its cell (`_scatter_dirac!`), with the weight the walk gives a corner
+# it alone touches. A single-term form keeps its bits. Beside other terms, or with two
+# points in one cell under a scale or an `α`, only the order of the additions changes.
+
+# Whether a summand of type `T` is a Dirac source against the bare test function, under
+# any scales. Read from the type alone, by the generator below.
+const _PointProduct = LinearProduct{
+    D, W, <:DiracSource, <:Union{TestFunction, IndexedTestFunction}} where {D, W}
+_is_point_term(::Type{<:_PointProduct}) = true
+_is_point_term(::Type{T}) where {T <: _Scale} = _is_point_term(fieldtype(T, :inner_op))
+_is_point_term(::Type) = false
+
+# `(rest, points)`: the term with its Dirac summands taken out (`nothing` if none is left,
+# the term itself if it holds none) and those summands in a tuple, in `_summands` order.
+@inline _split_point_terms(term) = _partition_points(term, (term,))
+@inline _split_point_terms(term::OperatorAdd) = _partition_points(term, _summands(term))
+
+@generated function _partition_points(term, ts::Tuple)
+    flags = Bool[_is_point_term(T) for T in fieldtypes(ts)]
+    any(flags) || return :((term, ()))
+    points = Expr(:tuple, (:(ts[$i]) for i in findall(flags))...)
+    rest = findall(!, flags)
+    isempty(rest) && return :((nothing, $points))
+    ex = :(ts[$(rest[1])])
+    for i in rest[2:end]
+        ex = :(OperatorAdd($ex, ts[$i]))
+    end
+    return :(($ex, $points))
+end
+
+@inline _point_source(op::LinearProduct) = op.left_op
+@inline _point_source(op::_Scale) = _point_source(op.inner_op)
+
+# The corner weight `w` under the term's scales, as `local_stencil` scales its one entry.
+@inline _point_weight(::LinearProduct, w, ::Int) = w
+@inline _point_weight(op::_Scale, w, lin::Int) = only(
+    scale_stencil(((_point_weight(op.inner_op, w, lin),),), _scale_value(op, lin)))[1]
+
+# Each Dirac summand of `ts` added into `b` at the corners of its points' cells.
+@inline function _scatter_point_terms!(b::AbstractVector, sp, ts::Tuple, offset::Int, α)
+    _foldl_summands(ts, nothing) do term, _
+        _scatter_dirac!(b, sp, term, _point_source(term), offset, α)
+        return nothing
+    end
+    return b
+end
+
+function _scatter_dirac!(b::AbstractVector, sp, term, op::DiracSource{D, <:NTuple{D, Float64}},
+        offset::Int, α) where {D}
+    lin_indices = LinearIndices(indices(mesh(sp)))
+    _scatter_dirac_point!(b, mesh(sp), lin_indices, term, op.points,
+        _point_strength_val(op.strengths), offset, α)
+    return b
+end
+
+function _scatter_dirac!(b::AbstractVector, sp, term, op::DiracSource{D, <:AbstractVector},
+        offset::Int, α) where {D}
+    lin_indices = LinearIndices(indices(mesh(sp)))
+    for k in eachindex(op.points)
+        _scatter_dirac_point!(b, mesh(sp), lin_indices, term, op.points[k],
+            _point_strength_val(op.strengths[k]), offset, α)
+    end
+    return b
+end
+
+# One point of strength `s`: each corner of its cell inside the grid, in `CartesianIndices`
+# order, gets `s` times the corner's multilinear weight, as `local_stencil` above gives it.
+@inline function _scatter_dirac_point!(b::AbstractVector, Ωₕ::AbstractMeshType{D}, lin_indices,
+        term, pt, s, offset::Int, α) where {D}
+    idx, ts = _interp_cell_frac_pt(Ωₕ, pt, Val(D))
+    T = _dirac_weight_type(Ωₕ, s)
+    for c in _interp_corners(Val(D))
+        I = idx + c
+        checkbounds(Bool, lin_indices, I) || continue
+        lin = lin_indices[I]
+        w = convert(T, s * _interp_corner_weight(ts, Tuple(c), Val(D)))
+        @inbounds b[lin + offset] += α * _point_weight(term, w, lin)
+    end
+    return nothing
+end
+
 # Every summand's stencil, concatenated in `_summands` order -- entry for entry what
 # pairwise `concatenate_stencils` down the tree gives, walking the flat summand tuple rather
 # than the left-deep tree, so no intermediate type carries a whole subtree.

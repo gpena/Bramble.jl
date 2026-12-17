@@ -146,9 +146,19 @@ end
 # forced-threaded path (`_assemble_linear_parallel_core!`, entered from a non-`CpuSerial`
 # branch, or from `assemble_parallel!`'s own "regardless of policy" contract);
 # `CpuPolyester` and `CpuThreadTeams` pass through unchanged so the colour/band sweeps reach
-# their own runners instead of `Threads.@threads`.
+# their own runners instead of `Threads.@threads`. Dirac summands are scattered after the
+# sweep, serially, at their points' cells (`_scatter_term!`, linear.jl).
 function _sweep_parallel!(
         b::AbstractVector, sp, term::TERM, grid_inds, strides, offset::Int, α = true
+) where {TERM}
+    rest, points = _split_point_terms(term)
+    _sweep_rest!(b, sp, rest, grid_inds, strides, offset, α)
+    return _scatter_point_terms!(b, sp, points, offset, α)
+end
+
+@inline _sweep_rest!(b::AbstractVector, sp, ::Nothing, grid_inds, strides, offset::Int, α) = b
+function _sweep_rest!(
+        b::AbstractVector, sp, term::TERM, grid_inds, strides, offset::Int, α
 ) where {TERM}
     lin_indices = LinearIndices(indices(mesh(sp)))
     bound, mesh_markers = _bind_walk(term, sp)

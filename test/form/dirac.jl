@@ -13,6 +13,7 @@ using Bramble:
                form,
                assemble,
                assemble!,
+               assemble_parallel!,
                test_space,
                mesh,
                domain,
@@ -448,6 +449,67 @@ _bytes(f, args...) = @allocated f(args...)
         @test_throws "innerₕ(dirac(x0, s), v)" form(Gₕ, v -> inner_Γ(δ, ∂ₙ(v); markers = :xmin))
         @test_throws ArgumentError form(Gₕ, v -> inner_Γ(δ, ∂ₙ(v)))
         @test_throws "innerₕ(dirac(x0, s), v)" form(Gₕ, v -> inner_Γ(δ, ∂ₙ(v)))
+    end
+
+    # A Dirac term skips the walk and adds each point at its cell's corners (#993). The
+    # reference is the walk itself: every node's `local_stencil`, which asks all K points.
+    @testset "dirac: scattered at its points (#993)" begin
+        Random.seed!(993)
+        Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (13, 11), (false, false))
+        Wₕ = gridspace(Ωₕ)
+        function walked(l)
+            W = test_space(l)
+            li = LinearIndices(Bramble.indices(mesh(W)))
+            bound, mk = Bramble._bind_walk(l.ast, W)
+            b = zeros(ndofs(W))
+            for I in Bramble.indices(mesh(W))
+                for (off, w) in Bramble.local_stencil(bound, W, I, mk, li[I])
+                    b[li[I + CartesianIndex(off)]] += w
+                end
+            end
+            return b
+        end
+        # two points in one cell, one on the boundary, one outside (extrapolated)
+        pts = [(0.31, 0.47), (0.312, 0.471), (1.0, 0.25), (0.6, 1.07), (0.05, 0.93)]
+        s = [1.0, -2.5, 0.75, 3.0, 0.1]
+        for src in (dirac(pts[1], 1.5), dirac(pts, s), dirac(pts[3], Ref(2.25)), dirac(pts[4], 0.5))
+            l = form(Wₕ, v -> innerₕ(src, v))
+            @test assemble(l) == walked(l)
+            @test assemble_parallel!(zeros(ndofs(Wₕ)), l) == walked(l)
+        end
+        l2 = form(Wₕ, v -> 2.0 * innerₕ(dirac(pts[1], 1.5), v))
+        @test assemble(l2) == walked(l2)
+
+        # A strength thunk is read once per point per assembly, not once per node
+        calls = Ref(0)
+        thunk = () -> (calls[] += 1; 2.0)
+        for (k, src) in ((1, dirac(pts[1], thunk)), (2, dirac(pts[1:2], [thunk, thunk])))
+            l = form(Wₕ, v -> innerₕ(src, v))
+            b = assemble(l)
+            calls[] = 0
+            assemble!(b, l)
+            @test calls[] == k
+            calls[] = 0
+            assemble_parallel!(b, l)
+            @test calls[] == k
+        end
+
+        # Beside a walked term only the order of the additions changes
+        fₕ = Rₕ(Wₕ, x -> 1 + x[1])
+        lm = form(Wₕ, v -> innerₕ(fₕ, v) + innerₕ(dirac(pts, s), v))
+        parts = assemble(form(Wₕ, v -> innerₕ(fₕ, v))) .+ assemble(form(Wₕ, v -> innerₕ(dirac(pts, s), v)))
+        @test assemble(lm) ≈ parts rtol = 1e-14
+        @test assemble_parallel!(zeros(ndofs(Wₕ)), lm) ≈ parts rtol = 1e-14
+        b = assemble(lm)
+        @test _bytes(assemble!, b, lm) == 0
+        @test lm(fₕ) ≈ dot(parts, parent(fₕ)) rtol = 1e-14
+
+        # A composite space adds the points to their component's block alone
+        lc = form(Wₕ × Wₕ, v -> innerₕ(dirac(pts, s), v(2)))
+        bc = assemble(lc)
+        n = ndofs(Wₕ)
+        @test all(iszero, bc[1:n])
+        @test bc[(n + 1):end] == assemble(form(Wₕ, v -> innerₕ(dirac(pts, s), v)))
     end
 end
 

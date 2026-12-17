@@ -617,8 +617,16 @@ end
     return _fold_point_summands(f, rest, _fold_point_summands(f, head, acc))
 end
 
-# Function barrier for term scattering.
+# Function barrier for term scattering. Dirac summands skip the walk and are scattered
+# after it, at their points' cells (`_split_point_terms`, stencil_eval.jl, #993).
 function _scatter_term!(b::AbstractVector, sp, term::TERM, offset::Int, α = true) where {TERM}
+    rest, points = _split_point_terms(term)
+    _walk_term!(b, sp, rest, offset, α)
+    return _scatter_point_terms!(b, sp, points, offset, α)
+end
+
+@inline _walk_term!(b::AbstractVector, sp, ::Nothing, offset::Int, α) = b
+function _walk_term!(b::AbstractVector, sp, term::TERM, offset::Int, α) where {TERM}
     Ωsp = mesh(sp)
     lin_indices = LinearIndices(indices(Ωsp))
     bound, mesh_markers = _bind_walk(term, sp)
