@@ -82,8 +82,8 @@ end
 _twin_matrix(sd, ::Val{true}, a::GhostBilinearForm) = assemble(a)
 
 # The residual sends a non-plain `u` the state cannot hold to a twin (`_state_holds`), so
-# a time, relation data `D` wider than the state, or a wider plain `u` reaches this;
-# `jacobian!` lifts any `u` into the state.
+# a time, relation data `D` wider than the state, or a wider plain `u` reaches this.
+# `jacobian!` refuses such a `u` before it gets here (`_throw_jacobian_state`).
 @noinline function _throw_ghost_state_eltype(v, u, ::Type{D}, S::Type) where {D}
     if !_holds(eltype(v), eltype(u))
         by = "a u of element type $(nameof(eltype(u))): pass u at the state's type, " *

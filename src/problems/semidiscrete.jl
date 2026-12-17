@@ -666,8 +666,8 @@ end
 @noinline function _throw_jacobian_state(u)
     throw(
         ArgumentError(
-        "jacobian!: the state cannot hold u of element type $(nameof(eltype(u))); " *
-        "differentiate the residual instead.",
+        "jacobian!: the state cannot hold a u of element type $(nameof(eltype(u))); " *
+        "pass u at the state's type, or differentiate the residual instead.",
     ),
     )
 end
