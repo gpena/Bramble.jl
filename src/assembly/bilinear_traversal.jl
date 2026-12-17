@@ -352,29 +352,17 @@ Base.@propagate_inbounds function _factored_product!(
     vol = compute_weight(op.inner, sp, I, lin_idx)
     left = local_stencil(op.left_op, sp, I, markers, lin_idx)
     if _same_operator_shape(op.left_op, op.right_op, _SameStencil())
-        _loops_symmetric(left) && return _product_entries_walk(
+        _loops_symmetric(left) && return _product_entries(
             sink, left, left, vol, scales, lin_indices, I, row_offset, col_offset, slot, g)
         return _stencil_entries(sink, multiply_stencils_bilinear_symmetric(left, vol),
             scales, lin_indices, I, row_offset, col_offset, slot, g)
     end
     right = local_stencil(op.right_op, sp, I, markers, lin_idx)
     _uniform_weights(left) && _uniform_weights(right) &&
-        return _product_entries_walk(
+        return _product_entries(
             sink, left, right, vol, scales, lin_indices, I, row_offset, col_offset, slot, g)
     return _stencil_entries(sink, multiply_stencils_bilinear(left, right, vol), scales,
         lin_indices, I, row_offset, col_offset, slot, g)
-end
-
-# The double loop over two factors, unrolled in the interior core below the cap
-# (`_unrolls_product`, #874).
-Base.@propagate_inbounds function _product_entries_walk(
-        sink, left, right, vol, scales::Tuple, lin_indices, I, row_offset::Int,
-        col_offset::Int, slot::Int, g::Val
-)
-    g isa Val{false} && _unrolls_product(left, right) && return _product_entries_unrolled(
-        sink, left, right, vol, scales, lin_indices, I, row_offset, col_offset, slot)
-    return _product_entries(
-        sink, left, right, vol, scales, lin_indices, I, row_offset, col_offset, slot, g)
 end
 
 # Whether a symmetric product walks its factor in the double loop. It forms all `N²`
@@ -490,40 +478,6 @@ Base.@propagate_inbounds function _product_entries(
         end
     end
     return slot
-end
-
-# Whether an interior product of factors `left` and `right` walks unrolled
-# (`_product_entries_unrolled`): at most `_MAX_UNROLLED_PRODUCT` entries, so the 3D
-# elasticity blocks (8 x 8) do, while Δₕ² on both sides (36 x 36, 1296 entries) keeps the
-# loop, as unrolling it would multiply the compiled body by its entry count (#874). The
-# lengths are in the types, so the choice folds.
-@inline _unrolls_product(left::Tuple, right::Tuple) = length(left) * length(right) <=
-                                                     _MAX_UNROLLED_PRODUCT
-const _MAX_UNROLLED_PRODUCT = 64
-
-# `_product_entries` unguarded, its double loop unrolled (#874): entry `k` is left entry `i`
-# times right entry `j`, left-major, at slot `slot + k - 1`, under the same arithmetic, so
-# the matrix keeps its bits. One `ntuple` over the `N₁N₂` entries, which Base expands in a
-# single method; a fold threading the slot through recursion compiled about 180 more
-# instances on the elasticity assemble (compile_scaling.jl). The guarded shell keeps the
-# loop: there a dropped entry holds the slot back, so the slots are not known up front.
-# The core already guarantees every entry lands, so the unguarded step runs `@inbounds`.
-Base.@propagate_inbounds function _product_entries_unrolled(
-        sink, left, right, vol, scales::Tuple, lin_indices, I, row_offset::Int,
-        col_offset::Int, slot::Int
-)
-    loffs = entry_offsets(left)
-    lwts = entry_weights(left)
-    roffs = entry_offsets(right)
-    rwts = entry_weights(right)
-    n = length(rwts)
-    ntuple(Val(length(lwts) * n)) do k
-        i, j = divrem(k - 1, n) .+ 1
-        w = _apply_scales(lwts[i] * rwts[j] * vol, scales)
-        @inbounds _step_entry_unguarded!(sink, lin_indices, I, loffs[i][1], roffs[j][1], w,
-            row_offset, col_offset, slot + k - 1)
-    end
-    return slot + length(lwts) * n
 end
 
 # --- interior/boundary geometry (gpena/Bramble.jl#160) ----------------------------- #
