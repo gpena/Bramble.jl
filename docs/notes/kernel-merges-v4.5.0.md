@@ -13,9 +13,10 @@ abandoned. None was.
 - 2 threads, default `-O`, one row per kernel. Arms run in alternating child launches: 5
   launches, and 9 for the rows the 5 did not settle.
 - Output bits equal across arms on every row. Allocations equal, 0 B where noted.
-- Verdict rule, as in v4.4.0: neutral means the branch median lies inside the base's own
-  launch spread (`none` in the plan's evidence, `keeps` when it also sits at or under the
-  base's slowest launch). Faster means outside the spread and below it.
+- Verdict rule, as in v4.4.0: neutral means every branch launch median lies inside the base's
+  launch spread, faster means every one lies below it. A mixed row is `none` in the plan's
+  evidence; a merge keeps it when the branch median sits at or under the base's slowest
+  launch, and the table counts it as neutral.
 - Figures are medians in ms, base then branch, with the ratio branch/base. Single-machine
   figures: re-measure before relying on them.
 
@@ -23,7 +24,7 @@ abandoned. None was.
 
 | Step | Function | Merge | Verdict | Figures (base, branch, ratio) |
 |---|---|---|---|---|
-| S7.1 | `_difference_engine!` | Serial one-sided and centered bodies call the band kernel with one band; 867 to 817 lines | neutral, one row faster | `m_diff_onesided_2d` 0.3328, 0.3331; `m_diff_centered_2d` 0.941 (5 launches, faster); `m_diff_onesided_3d` 0.7562, 0.7496; `m_diff_centered_3d` 1.1838, 1.1273 (0.952, inside spread) |
+| S7.1 | `_difference_engine!` | Serial one-sided and centered bodies call the band kernel with one band; 867 to 817 lines | neutral, one row faster | `m_diff_onesided_2d` 0.3328, 0.3331; `m_diff_centered_2d` 0.941 (5 launches, faster); `m_diff_onesided_3d` 0.7562, 0.7496; `m_diff_centered_3d` 1.1838, 1.1273 (0.952, none, keeps) |
 | S7.2 | `_shift_band!` | Gone; shifts run on `_average_band!` with a type-level select, so `1*x + 0*y` never meets Inf or NaN | neutral | `m_average_2d` 0.2983, 0.2970; `m_average_2d_threaded` 1.003; `m_shift_2d` 0.2745, 0.2775 (1.011); `m_shift_2d_threaded` 0.2548, 0.2546 |
 | S7.3 | `_avg_backward_inplace!`, `_avg_forward_inplace!` | One `_avg_inplace!` takes the direction; serves `εₕ!` and `ε₊ₕ!` | neutral | `m_strain_2d` 1.009 (branch 0.7222 at or under base slowest 0.7271); `m_strain_plus_2d` 1.003 (0.3842, 0.3879); 0 B |
 | S7.4 | `_csc_columns_band!` | One `_csc_column_contract` serves the lift and the three ghost-update bands, which keep their names | neutral | `m_ghost_lift` 0.0629, 0.0631 (540 768 B both); `m_ghost_update` 0.0023, 0.0023 (0.982); `m_ghost_update_time` 0.0051, 0.0051 |

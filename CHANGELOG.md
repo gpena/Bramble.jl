@@ -13,17 +13,21 @@ refactors that keep behaviour do not.
 ### Changed
 
 - The AppleAccelerate extension supports AppleAccelerate 0.9 (#1573).
-- Dirac sources assemble in time linear in their count, about 5000× faster at 100 sources.
-  Where several sources share a node, their sum may differ from before in the last bit (#993).
+- 100 Dirac sources at 257² points assemble in 6 µs, down from 198 ms; a node several sources
+  share may round differently in the last bit (#993).
 - `innerₕ(Δₕ(Δₕ(u)), Δₕ(Δₕ(v)))` assembles in 1.7 GB at 257² points, down from 4.2 GB (#1542).
 - Matrix-free products through `πₕ` run about 10× faster from the second call (#999).
-- Host `inner_Γ` products are about 35% faster, and masked separable dot products 4–12% (#1002, #872).
-- Kronecker operators whose axis-1 factor has at most two off-diagonals multiply 1.4–5× faster (#871).
+- Host `inner_Γ` products are 30–36% faster, and masked separable dot products 4–12% faster
+  on most mask shapes (#1002, #872).
+- Kronecker operators whose axis-1 factor has bandwidth at most two on each side multiply
+  1.4–5× faster (#871).
 - `semidiscretize_rhs` checks a CSR mass matrix for a diagonal in O(nnz) (#1008).
 - On AppleAccelerate, `:auto` factorizes an indefinite matrix in about 1.7× the time of `:ldlt`,
   down from about 1.95× (#1191).
 - Linear forms whose restricted summands have different stencil shapes, and 40-term composite
   linear forms, refill without allocating (#1289, #1329).
+- `jacobian!` refuses a `u` its state cannot hold (a `ForwardDiff.Dual`) with an
+  `ArgumentError` naming the element type, instead of failing inside `copyto!`.
 
 ## [4.4.0] - 2026-12-16
 

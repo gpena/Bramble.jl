@@ -15,8 +15,8 @@
     AbstractMatrixFreePreconditioner{T}
 
 A preconditioner `P ≈ A` for the matrix `A` of a [`BilinearForm`](@ref), applied as `P⁻¹`
-without storing `A`. A subtype supplies `ldiv!(y, P, x)` (`y = P⁻¹ x`) and `ldiv!(P, x)` (in
-place); `P \\ x` returns `P⁻¹ x` in a new vector. That is the interface `LinearSolve`'s `Pl`
+without storing `A`. A subtype supplies `ldiv!(y, P, x)` (`y = P⁻¹ x`); `ldiv!(P, x)` (in place)
+follows from it, and `P \\ x` returns `P⁻¹ x` in a new vector. That is the interface `LinearSolve`'s `Pl`
 and `Pr` keywords take, so any subtype preconditions a Krylov solve of
 [`assemble`](@ref)`(a)` or of [`matrix_free_operator`](@ref)`(a)`.
 
@@ -317,8 +317,8 @@ struct FDMPreconditioner{T, F} <: AbstractMatrixFreePreconditioner{T}
     factorization::F
 end
 
-# The factorisation's `size` and both `ldiv!` methods come from `BrambleKroneckerExt`, the
-# only place a three-argument `ldiv!` exists for `ldiv!(P, x)` to forward to.
+# The three-argument `ldiv!` comes from `BrambleKroneckerExt`; `ldiv!(P, x)` is the generic
+# method above, which forwards to it.
 Base.size(P::FDMPreconditioner) = size(P.factorization)
 
 # --- The diagonal walk ------------------------------------------------------------------ #

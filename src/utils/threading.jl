@@ -662,7 +662,7 @@ end
 """
     _batch_scatter_for!(mats::Tuple, idxs, g::Function) -> Nothing
 
-[`CpuPolyester`](@ref)'s counterpart of `_threaded_scatter_for!`, filled by
+[`CpuPolyester`](@ref)'s counterpart of [`_sweep_scatter_for!`](@ref)'s threaded route, filled by
 `BramblePolyesterExt`. Its `src/` method only throws, naming Polyester;
 `BramblePolyesterExt` defines the one that runs.
 """

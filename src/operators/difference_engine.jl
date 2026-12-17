@@ -444,7 +444,7 @@ end
 """
     _difference_band!(out, in_ref, h, dims::NTuple{D, Int}, dir::GridDirection, dim_val::Val, [w,] nbands::Int, b::Int) -> Nothing
 
-Runs `_difference_engine!`'s loops for `dir` on the `b`-th of `nbands` slabs of the grid
+Runs the difference loops for `dir` on the `b`-th of `nbands` slabs of the grid
 cut along its last axis ([`_band_range`](@ref)). The slabs partition the grid, so running
 every band, in any order or concurrently, writes every point of `out` exactly once with the
 value the serial engine gives it.
