@@ -378,8 +378,10 @@ end
 # touching it: O(N·K). A summand `⟨δ, v⟩` against the bare test function, under any
 # scales, is taken out of the walk instead (`_split_point_terms`) and each point added to
 # the 2ᴰ corners of its cell (`_scatter_dirac!`), with the weight the walk gives a corner
-# it alone touches. A single-term form keeps its bits. Beside other terms, or with two
-# points in one cell under a scale or an `α`, only the order of the additions changes.
+# it alone touches. A single-term form keeps its bits where no two points share a node.
+# Where they do, the walk sums their weights before it scales and adds them, and here each
+# is added in turn: rounding may move there, by up to 1 ulp in Float32 or about 4e-16 in
+# Float64. Beside other terms only the order of the additions changes.
 
 # Whether a summand of type `T` is a Dirac source against the bare test function, under
 # any scales. Read from the type alone, by the generator below.
@@ -389,10 +391,22 @@ _is_point_term(::Type{<:_PointProduct}) = true
 _is_point_term(::Type{T}) where {T <: _Scale} = _is_point_term(fieldtype(T, :inner_op))
 _is_point_term(::Type) = false
 
+# Whether a term of type `T` holds such a summand, under sums and scales.
+function _holds_point_term(@nospecialize(T))
+    _is_point_term(T) && return true
+    T <: OperatorAdd && return any(f -> _holds_point_term(fieldtype(T, f)), (:left_op, :right_op))
+    T <: _Scale && return _holds_point_term(fieldtype(T, :inner_op))
+    return false
+end
+
 # `(rest, points)`: the term with its Dirac summands taken out (`nothing` if none is left,
-# the term itself if it holds none) and those summands in a tuple, in `_summands` order.
-@inline _split_point_terms(term) = _partition_points(term, (term,))
-@inline _split_point_terms(term::OperatorAdd) = _partition_points(term, _summands(term))
+# the term itself if it holds none) and those summands in a tuple, in order. A scale over a
+# sum is looked through, as the walk units are (`_walk_summands`, linear.jl), each summand
+# under its own copy of the scale.
+@generated function _split_point_terms(term)
+    _holds_point_term(term) || return :((term, ()))
+    return :(_partition_points(term, _walk_summands(term)))
+end
 
 @generated function _partition_points(term, ts::Tuple)
     flags = Bool[_is_point_term(T) for T in fieldtypes(ts)]

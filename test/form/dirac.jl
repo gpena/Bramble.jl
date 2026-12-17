@@ -457,11 +457,11 @@ _bytes(f, args...) = @allocated f(args...)
         Random.seed!(993)
         Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (13, 11), (false, false))
         Wₕ = gridspace(Ωₕ)
-        function walked(l)
+        function walked(l, T = Float64)
             W = test_space(l)
             li = LinearIndices(Bramble.indices(mesh(W)))
             bound, mk = Bramble._bind_walk(l.ast, W)
-            b = zeros(ndofs(W))
+            b = zeros(T, ndofs(W))
             for I in Bramble.indices(mesh(W))
                 for (off, w) in Bramble.local_stencil(bound, W, I, mk, li[I])
                     b[li[I + CartesianIndex(off)]] += w
@@ -469,16 +469,47 @@ _bytes(f, args...) = @allocated f(args...)
             end
             return b
         end
-        # two points in one cell, one on the boundary, one outside (extrapolated)
+        # two points in one cell, one on the boundary, one outside (extrapolated), and 200
+        # more, so that many nodes sum several points
         pts = [(0.31, 0.47), (0.312, 0.471), (1.0, 0.25), (0.6, 1.07), (0.05, 0.93)]
         s = [1.0, -2.5, 0.75, 3.0, 0.1]
-        for src in (dirac(pts[1], 1.5), dirac(pts, s), dirac(pts[3], Ref(2.25)), dirac(pts[4], 0.5))
-            l = form(Wₕ, v -> innerₕ(src, v))
-            @test assemble(l) == walked(l)
-            @test assemble_parallel!(zeros(ndofs(Wₕ)), l) == walked(l)
+        apart = pts[[1, 3, 4, 5]]   # no two share a node
+        many = vcat(pts, [(rand(), rand()) for _ in 1:200])
+        sm = vcat(s, randn(200))
+        δm = dirac(many, sm)
+        fₕ = Rₕ(Wₕ, x -> 1 + x[1])
+        α = Ref(0.3)
+        # Where no node is shared, the walk's bits; where several points share one, the walk
+        # sums them before scaling and adding, so only rounding may differ
+        for (exact, f) in ((true, v -> innerₕ(dirac(pts[1], 1.5), v)),
+            (true, v -> innerₕ(dirac(apart, s[[1, 3, 4, 5]]), v)),
+            (true, v -> innerₕ(dirac(pts[3], Ref(2.25)), v)), (true, v -> innerₕ(dirac(pts[4], 0.5), v)),
+            (true, v -> 2.0 * innerₕ(dirac(pts[1], 1.5), v)), (true, v -> 0.1 * innerₕ(dirac(apart, 1.0), v)),
+            (false, v -> innerₕ(dirac(pts, s), v)), (false, v -> innerₕ(δm, v)),
+            (false, v -> 0.1 * innerₕ(δm, v)), (false, v -> α * (0.7 * innerₕ(δm, v))),
+            (false, v -> fₕ * innerₕ(δm, v)), (false, v -> innerₕ(0.1 * δm, v)),
+            (false, v -> innerₕ(δm, 0.1 * v)))
+            l = form(Wₕ, f)
+            ref = walked(l)
+            b0 = randn(ndofs(Wₕ))
+            got = (assemble(l), assemble_parallel!(zeros(ndofs(Wₕ)), l),
+                Bramble.assemble_add!(copy(b0), l) .- b0, (Bramble.assemble_add!(copy(b0), l, 0.3) .- b0) ./ 0.3)
+            if exact
+                @test got[1] == ref
+                @test got[2] == ref
+                @test Bramble.assemble_add!(copy(b0), l) == b0 .+ ref
+            else
+                @test all(g -> isapprox(g, ref; rtol = 1e-14), got)
+            end
         end
-        l2 = form(Wₕ, v -> 2.0 * innerₕ(dirac(pts[1], 1.5), v))
-        @test assemble(l2) == walked(l2)
+
+        # Float64 strengths on a Float32 space
+        Ω32 = mesh(domain(interval(0.0f0, 1.0f0) × interval(0.0f0, 1.0f0)), (13, 11), (false, false);
+            backend = backend(Float32))
+        W32 = gridspace(Ω32)
+        l32 = form(W32, v -> innerₕ(δm, v))
+        @test assemble(l32) ≈ walked(l32) rtol = 1e-14
+        @test assemble!(zeros(Float32, ndofs(W32)), l32) ≈ Float32.(assemble(l32)) rtol = eps(Float32)
 
         # A strength thunk is read once per point per assembly, not once per node
         calls = Ref(0)
@@ -493,9 +524,21 @@ _bytes(f, args...) = @allocated f(args...)
             assemble_parallel!(b, l)
             @test calls[] == k
         end
+        # also under a scale over a sum, which the walk distributes
+        δt = dirac(pts[1], thunk)
+        bt = assemble(form(Wₕ, v -> innerₕ(δt, v)))
+        bf = assemble(form(Wₕ, v -> innerₕ(fₕ, v)))
+        for (c, f) in ((2.0, v -> 2.0 * (innerₕ(δt, v) + innerₕ(fₕ, v))),
+            (-1, v -> -(innerₕ(δt, v) + innerₕ(fₕ, v))))
+            l = form(Wₕ, f)
+            b = assemble(l)
+            calls[] = 0
+            assemble!(b, l)
+            @test calls[] == 1
+            @test b ≈ c .* (bt .+ bf) rtol = 1e-14
+        end
 
         # Beside a walked term only the order of the additions changes
-        fₕ = Rₕ(Wₕ, x -> 1 + x[1])
         lm = form(Wₕ, v -> innerₕ(fₕ, v) + innerₕ(dirac(pts, s), v))
         parts = assemble(form(Wₕ, v -> innerₕ(fₕ, v))) .+ assemble(form(Wₕ, v -> innerₕ(dirac(pts, s), v)))
         @test assemble(lm) ≈ parts rtol = 1e-14
