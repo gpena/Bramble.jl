@@ -405,7 +405,8 @@ function _mf_walked_mul!(y, op::MatrixFreeOperator, x, walk::Union{_WalkRows, _C
     ast = _mf_stamped_ast(op)
     if op.policy isa CpuSerial
         _mf_apply_parts!(op.policy, ActionSink(y, x, α, mask,
-                _mf_sink_geom(op.policy, op.geom)), trial_space(a), test_space(a), ast, walk)
+                _mf_sink_geom(op.policy, op.geom)),
+            trial_space(a), test_space(a), ast, walk)
     else
         _mf_product!(op.plan, op.policy,
             ActionSink(y, x, α, mask, _mf_sink_geom(op.policy, op.geom)), a, ast, walk)

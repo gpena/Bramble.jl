@@ -101,8 +101,10 @@ end
 # `g` named after the mesh of `b` when it names the mesh of `a`; otherwise `g` as it is. A
 # cell table keeps naming the original's meshes, so the copy's first product rebuilds it.
 _mf_rekey(g, _, _) = g
-_mf_rekey(c::_MFInterpCache, a::BilinearForm, b::BilinearForm) = _MFInterpCache(
-    _mf_rekey(c.geom, a, b), c.trial, c.test)
+function _mf_rekey(c::_MFInterpCache, a::BilinearForm, b::BilinearForm)
+    _MFInterpCache(
+        _mf_rekey(c.geom, a, b), c.trial, c.test)
+end
 function _mf_rekey(g::_MFGeometry, a::BilinearForm, b::BilinearForm)
     uid = _mf_mesh_uid(trial_space(b))
     (uid isa UInt64 && _mf_mesh_uid(trial_space(a)) == g.uid) || return g

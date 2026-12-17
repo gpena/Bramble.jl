@@ -248,10 +248,12 @@ end
 # keeps apart; linear.jl's point scatter and contraction then walk the summands one at a
 # time (gpena/Bramble.jl#1289). Every other sum keeps the one concatenated pass, which is
 # 3x faster on `innerₕ(f, v) + innerₕ(g, D₋ₓ(v))`.
-_type_restricted_summands(T) = T isa DataType && T <: OperatorAdd ?
-                               _type_restricted_summands(T.parameters[2]) +
-                               _type_restricted_summands(T.parameters[3]) :
-                               Int(_may_restrict(T))
+function _type_restricted_summands(T)
+    T isa DataType && T <: OperatorAdd ?
+    _type_restricted_summands(T.parameters[2]) +
+    _type_restricted_summands(T.parameters[3]) :
+    Int(_may_restrict(T))
+end
 precompile(_type_restricted_summands, (Any,))
 @generated _scatters_apart(::T) where {T} = _type_restricted_summands(T) > 1
 
