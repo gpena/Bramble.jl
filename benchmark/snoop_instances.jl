@@ -50,8 +50,9 @@
 # and counting `Base.specializations` (no inference time, and it sees instances compiled
 # before the snoop).
 #
-# Plain Julia, Base and TOML only. The children run against `<tree>/test`, which holds
-# SnoopCompile and SnoopCompileCore, with Bramble the tree's own, at the default `-O`.
+# Plain Julia, Base and TOML only. The children run against `<tree>/test/snoop` (`<tree>/test`
+# before #1574), which holds SnoopCompile and SnoopCompileCore, with Bramble the tree's own,
+# at the default `-O`. Instantiate it first; the `quality` group does.
 #
 #     julia --startup-file=no benchmark/snoop_instances.jl [--tree DIR] [--rows a,b]
 #         [--launches 3] [--threads 1] [--out FILE]
@@ -254,7 +255,9 @@ end
 
 # The lines the child printed that start with `tag`, split into words.
 function launch(tree, threads, args)
-    cmd = `$(Base.julia_cmd()) --project=$(joinpath(tree, "test")) --threads=$threads
+    project = joinpath(tree, "test", "snoop")
+    isdir(project) || (project = joinpath(tree, "test"))
+    cmd = `$(Base.julia_cmd()) --project=$project --threads=$threads
         --startup-file=no $(abspath(@__FILE__)) --child $args`
     out = read(cmd, String)
     return [split(line)

@@ -193,7 +193,7 @@ end
 # hides `f` behind `Base.inferencebarrier`, so no edge is recorded; for concrete ones it emits
 # the plain call, keeping static dispatch and zero allocation. A small Union is split before it
 # gets here, so its concrete arms record edges unprotected; the Polyester invalidation snoop
-# (test/quality/invalidations_polyester_snoop.jl) is what catches such a caller.
+# (test/snoop/invalidations_polyester_snoop.jl) is what catches such a caller.
 @generated function _late(f, args...)
     Base.isdispatchtuple(Tuple{f, args...}) && return :(f(args...))
     return :(Base.inferencebarrier(f)(args...))
