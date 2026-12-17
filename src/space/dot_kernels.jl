@@ -62,7 +62,7 @@ end
     (length(u) == n == length(v) == _mask_length(mask)) ||
         _throw_dot_dim_error(length(u), n, length(v), _mask_length(mask))
     T = promote_type(eltype(u), eltype(w), eltype(v))
-    form = _serial_masked_form(T, eltype(w), Val(D))
+    form = _serial_masked_form(T, eltype(u), eltype(v), eltype(w), Val(D))
     return _masked_line_dot(zero(T), u, w, v, mask, 1:_mask_nwords(mask), T, form)
 end
 
@@ -236,8 +236,9 @@ end
 # differently per kernel, and the masked dots keep the bits each policy had before #872:
 # `_FusedMadd` rounds as if every inner `muladd` were an `fma` (`CpuThreaded`, and every
 # `ComplexF32` sum), `_SplitMadd` as if none were (`CpuPolyester`'s `ComplexF64` sums, and
-# `CpuSerial`'s, except 3D ones over `Float64` weights). Spelled out, each form rounds the
-# same at every optimisation level.
+# `CpuSerial`'s, except 3D ones over `Float64` weights, which split only when both data
+# vectors are complex and neither is `ComplexF64`). Spelled out, each form rounds the same
+# at every optimisation level.
 struct _FusedMadd end
 struct _SplitMadd end
 @inline _masked_madd(_, s::Real, z::Real, w::Real) = muladd(z, w, s)
@@ -252,8 +253,11 @@ end
 
 # The forms the serial and `CpuPolyester` masked dots had before #872 (see above).
 @inline _split_complex(::Type{T}) where {T} = T <: Complex{Float64}
-@inline function _serial_masked_form(::Type{T}, ::Type{TW}, ::Val{D}) where {T, TW, D}
-    return _split_complex(T) && !(D == 3 && TW === Float64) ? _SplitMadd() : _FusedMadd()
+@inline function _serial_masked_form(
+        ::Type{T}, ::Type{TU}, ::Type{TV}, ::Type{TW}, ::Val{D}) where {T, TU, TV, TW, D}
+    narrow = TU <: Complex && TV <: Complex && real(TU) !== Float64 && real(TV) !== Float64
+    fused3 = D == 3 && TW === Float64 && !narrow
+    return _split_complex(T) && !fused3 ? _SplitMadd() : _FusedMadd()
 end
 @inline _batch_masked_form(::Type{T}) where {T} = _split_complex(T) ? _SplitMadd() : _FusedMadd()
 

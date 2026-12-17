@@ -531,9 +531,10 @@ end
 # a hash of every sum's bits: the serial `_dot_masked`, the threaded bands and, with
 # Polyester loaded at 2 threads, the `CpuPolyester` sum, whose bands run on `@batch`'s
 # `PtrArray`s, as no direct call does. The pins come from the kernels before #872,
-# which read each weight as `w[CartesianIndices(w.dims)[i]]`. `ComplexF64` data rounds each
-# policy its own way there (unfused under `CpuPolyester`, and serially outside 3D over
-# `Float64` weights), so a single complex `muladd` cannot match all three.
+# which read each weight as `w[CartesianIndices(w.dims)[i]]`. `ComplexF64` sums round each
+# policy its own way there (unfused under `CpuPolyester`; serially, fused only in 3D over
+# `Float64` weights and even there unfused when both data vectors are complex and neither
+# is `ComplexF64`), so a single complex `muladd` cannot match all three.
 @testset "Complex masked dots keep bits" begin
     fnv(h::UInt64, x::Float64) = (h ⊻ reinterpret(UInt64, x)) * 0x00000100000001b3
     fnv(h::UInt64, x::Float32) = (h ⊻ UInt64(reinterpret(UInt32, x))) * 0x00000100000001b3
@@ -543,16 +544,19 @@ end
             Threads.nthreads() == 2
     pin = Dict(:serial => 0xcbf29ce484222325, :threaded => 0xcbf29ce484222325,
         :polyester => 0xcbf29ce484222325)
-    cases = ((Float64, ComplexF64, (150,)), (Float64, ComplexF64, (37, 29)),
-        (Float64, ComplexF64, (9, 8, 7)), (Float32, ComplexF64, (9, 8, 7)),
-        (Float32, ComplexF32, (37, 29)))
-    for (Tw, Tu, dims) in cases
+    C64, C32, C16 = ComplexF64, ComplexF32, ComplexF16
+    cases = ((Float64, C64, C64, (150,)), (Float64, C64, C64, (37, 29)),
+        (Float64, C64, C64, (9, 8, 7)), (Float32, C64, C64, (9, 8, 7)),
+        (Float32, C32, C32, (37, 29)), (Float64, C32, C32, (9, 8, 7)),
+        (Float64, C16, C16, (9, 8, 7)), (Float64, C64, C32, (9, 8, 7)),
+        (Float64, Float32, C32, (9, 8, 7)))
+    for (Tw, Tu, Tv, dims) in cases
         D = length(dims)
         n = prod(dims)
         w = Bramble.SeparableWeights{D, Tw, Vector{Tw}}(
             ntuple(d -> [Tw(fr(11k + d) + 0.5) for k in 1:dims[d]], D), dims)
-        u = [Tu(Complex(fr(i), fr(3i + 1))) for i in 1:n]
-        v = [Tu(Complex(fr(5i + 2), fr(7i + 3))) for i in 1:n]
+        u = [Tu <: Complex ? Tu(Complex(fr(i), fr(3i + 1))) : Tu(fr(i)) for i in 1:n]
+        v = [Tv(Complex(fr(5i + 2), fr(7i + 3))) for i in 1:n]
         m1 = BitVector([(i % 3 == 0) | (i % 7 == 1) for i in 1:n])
         m2 = falses(n)
         m2[(n - dims[1] + 1):n] .= true
@@ -568,9 +572,9 @@ end
                 Bramble._dot_masked(Bramble.CpuPolyester(), u, w, v, mask))
         end
     end
-    @test pin[:serial] === 0xeeda69fd085b693a
-    @test pin[:threaded] === 0x21bacb682cdab8f6
-    batch && @test pin[:polyester] === 0xcd2bc7e2fd8dd814
+    @test pin[:serial] === 0x62a3a2439f739ef1
+    @test pin[:threaded] === 0xd0cab97172792c91
+    batch && @test pin[:polyester] === 0x5750f231a9e51610
 end
 
 # `snorm₁ₕ` walks axis-1 lines too: for d = 1 each line runs over i₁ ≥ 2, for d ≥ 2 it
