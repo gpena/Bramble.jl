@@ -772,8 +772,8 @@ end
             err, ran = _reverse_error(wrapped, p, "_batch_run_bands!")
             @test ran
             # Float32 padding bug: gpena/Bramble.jl#1280, upstream EnzymeAD/Enzyme.jl#3849.
-            # Fixed in Enzyme 0.13.223; the workaround stays while the floor is 0.13.221.
-            @test err <= 1e-4 broken = pkgversion(Enzyme) < v"0.13.223"
+            # Fixed in Enzyme 0.13.223.
+            @test err <= 1e-4
             byref = (q, pol) -> _f32_bands_case(q, pol, Val(:ref))
             @test byref(p, CpuPolyester()) ≈ byref(p, CpuSerial())
             for q in (p, [0.7, -0.4])
@@ -785,8 +785,8 @@ end
             err, ran = _reverse_error(padded, p, "_batch_run_bands!")
             @test ran
             # Float32 padding bug: gpena/Bramble.jl#1280, upstream EnzymeAD/Enzyme.jl#3849.
-            # Fixed in Enzyme 0.13.223; the workaround stays while the floor is 0.13.221.
-            @test err <= 1e-4 broken = pkgversion(Enzyme) < v"0.13.223"
+            # Fixed in Enzyme 0.13.223.
+            @test err <= 1e-4
         end
 
         @testset "Data overwritten after the call" begin
