@@ -333,10 +333,9 @@ jobs:
         env:
           BRAMBLE_TEST_GROUP: quality
 
-  # JETLS on every PR, as nightly.yml's `jetls` job. The steps are those of
-  # aviatesk/JETLS.jl's check action, written out because its julia-actions/cache step would
-  # save a 0.8 GB entry per PR; this restores nightly's instead. Bump `rev` with the tag and
-  # `version` in nightly.yml.
+  # JETLS on every PR, as nightly.yml's `jetls` job but without its julia-actions/cache step,
+  # which would save a 0.8 GB entry per PR; this restores nightly's instead. Bump `rev` with
+  # nightly.yml's.
   jetls:
     name: JETLS check
     runs-on: ubuntu-latest
@@ -348,8 +347,8 @@ jobs:
       - uses: julia-actions/setup-julia@v3
         with:
           version: "1.13"
-      # As in `quality`, for the entry nightly.yml's `jetls` job saves (the action's default
-      # cache-name, no matrix).
+      # As in `quality`, for the entry nightly.yml's `jetls` job saves (julia-actions/cache's
+      # default cache-name, no matrix).
       - id: depot
         run: |
           mkdir -p "$HOME/.julia"
@@ -381,12 +380,12 @@ jobs:
           restore-keys: julia-cache;workflow=Nightly;job=jetls;os=${{ runner.os }};
       - name: Install jetls
         run: |
-          julia --startup-file=no -e '
+          julia --startup-file=no --color=yes -e '
             using Pkg
-            Pkg.Apps.add(; url="https://github.com/aviatesk/JETLS.jl", rev="2026-11-23")'
+            Pkg.Apps.add(; url="https://github.com/aviatesk/JETLS.jl", rev="2026-12-16")'
           echo "$HOME/.julia/bin" >> "$GITHUB_PATH"
       - name: Run jetls check
-        run: jetls check --quiet --progress=none src/Bramble.jl
+        run: jetls --color=yes -- check --quiet --progress=none src/Bramble.jl
 
   # The check branch protection requires, for the reason release-gate.yml's `result` job
   # gives: `test` is a matrix job skipped by its `if:` when no code changed, and a skipped

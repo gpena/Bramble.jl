@@ -147,7 +147,7 @@ end
 
 # The physical nodes of each facet, as masks over the physical mesh's linear order.
 function _facet_masks(Ωₕ::AbstractMeshType, ::Val{D}) where {D}
-    n = npoints(Ωₕ, Tuple)
+    n = npoints(Ωₕ, Tuple)::NTuple{D, Int}
     lin = LinearIndices(n)
     masks = BitVector[]
     for d in 1:D, s in 1:2
