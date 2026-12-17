@@ -356,6 +356,33 @@ function _negate_csr_into_csc!(J::SparseMatrixCSC, A::SparseMatrixCSR{Bi}) where
     return true
 end
 
+# The diagonal of a CSR mass matrix for `semidiscretize_rhs`, O(nnz): the generic method reads
+# all n² entries. Like the CSC method, any stored off-diagonal entry throws, naming the first
+# column holding one, so both backends report the same message for the same matrix. `o`
+# shifts either index base to one-based.
+function Bramble._diagonal_or_throw(M::SparseMatrixCSR{Bi}) where {Bi}
+    n = size(M, 1)
+    d = zeros(eltype(M), n)
+    o = 1 - Bi
+    bad = n + 1
+    @inbounds for i in 1:n, k in (Int(M.rowptr[i]) + o):(Int(M.rowptr[i + 1]) + o - 1)
+
+        j = Int(M.colval[k]) + o
+        if j == i
+            d[i] = M.nzval[k]
+        else
+            bad = min(bad, j)
+        end
+    end
+    bad <= n && throw(
+        ArgumentError(
+        "semidiscretize_rhs requires a diagonal mass matrix; column $bad of the " *
+        "assembled `mass` form has an off-diagonal entry.",
+    ),
+    )
+    return d
+end
+
 # `-A` into a CSR `J`, the `jacobian!(jacobian_prototype(sd), sd, ...)` case. The prototype
 # is a `copy` of `A`, so the patterns match and `nzval` is negated entry for entry, O(nnz).
 # Another pattern is filled within its own entries: `J`'s stored values are zeroed and each

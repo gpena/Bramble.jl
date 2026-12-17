@@ -313,6 +313,55 @@ using ..TestUtils: _Const, _x1, _x1_plus_x2, _x1_squared, _x1_times_x2
         @test interpolate_at(u1, 1.0; outside = :extrapolate) == parent(u1)[end]
     end
 
+    # The 3D corner sum is the same bits as the eight weighted terms written out in
+    # `CartesianIndices` order (#873). A collapsed axis (one point) has no far corner and
+    # adds nothing, so its sum is the four terms of the other two axes. Built in `slow` and
+    # by the nightly run (gpena/Bramble.jl#650).
+    WITH_3D_TESTS && @testset "Inside unchanged bitwise, 3D (#873)" begin
+        f(x) = sin(3x[1]) + x[2]^2 - exp(x[3])
+        frac(p, i, x) = (x - p[i]) / (p[i + 1] - p[i])
+        for unif in ((true, true, true), (false, false, false))
+            Ωₕ = mesh(domain(box((0.0, 0.0, 0.0), (1.0, 1.0, 1.0))), (5, 7, 4), unif)
+            u = Rₕ(gridspace(Ωₕ), f)
+            v = reshape(parent(u), 5, 7, 4)
+            p1, p2, p3 = points(Ωₕ(1)), points(Ωₕ(2)), points(Ωₕ(3))
+            for x in ((0.3, 0.6, 0.2), (0.71, 0.13, 0.94), (0.5, 0.999, 0.41))
+                i, j, k = Tuple(locate_cell(Ωₕ, x))
+                t1, t2, t3 = frac(p1, i, x[1]), frac(p2, j, x[2]), frac(p3, k, x[3])
+                s1, s2, s3 = 1 - t1, 1 - t2, 1 - t3
+                ref = 0.0
+                ref += s1 * s2 * s3 * v[i, j, k]
+                ref += t1 * s2 * s3 * v[i + 1, j, k]
+                ref += s1 * t2 * s3 * v[i, j + 1, k]
+                ref += t1 * t2 * s3 * v[i + 1, j + 1, k]
+                ref += s1 * s2 * t3 * v[i, j, k + 1]
+                ref += t1 * s2 * t3 * v[i + 1, j, k + 1]
+                ref += s1 * t2 * t3 * v[i, j + 1, k + 1]
+                ref += t1 * t2 * t3 * v[i + 1, j + 1, k + 1]
+                for pol in (:error, :clamp, :extrapolate, NaN)
+                    @test interpolate_at(u, x; outside = pol) === ref
+                end
+            end
+            @test interpolate_at(u, (1.0, 1.0, 1.0)) === v[5, 7, 4]
+        end
+
+        # Axis 2 collapsed to the single point y = 0.5.
+        Ωc = mesh(domain(interval(0.0, 1.0) × interval(0.5, 0.5) × interval(0.0, 1.0)),
+            (5, 1, 4), (false, true, false))
+        u = Rₕ(gridspace(Ωc), f)
+        v = reshape(parent(u), 5, 1, 4)
+        p1, p3 = points(Ωc(1)), points(Ωc(3))
+        x = (0.37, 0.5, 0.62)
+        i, _, k = Tuple(locate_cell(Ωc, x))
+        t1, t3 = frac(p1, i, x[1]), frac(p3, k, x[3])
+        ref = 0.0
+        ref += (1 - t1) * 1 * (1 - t3) * v[i, 1, k]
+        ref += t1 * 1 * (1 - t3) * v[i + 1, 1, k]
+        ref += (1 - t1) * 1 * t3 * v[i, 1, k + 1]
+        ref += t1 * 1 * t3 * v[i + 1, 1, k + 1]
+        @test interpolate_at(u, x) === ref
+    end
+
     @testset "In-domain path allocates nothing, infers" begin
         Ωₕ = mesh(domain(interval(0.0, 1.0)), 101, true)
         uₕ = Rₕ(gridspace(Ωₕ), _x1_squared)

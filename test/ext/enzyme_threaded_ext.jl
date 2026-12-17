@@ -9,8 +9,8 @@ module ExtEnzymeThreadedExtTests
 # 0.13.221 differentiates the `Threads.@threads :static` loops of `_run_bands!` and
 # `_static_partials!` itself (docs/notes/internals/ad_reductions/1281_threaded_rules.md),
 # so those cases are judged on the gradient alone. The other entries keep a `CpuThreaded`
-# rule (`_static_bands!`, `_mf_run_bands!`, `_static_for!`, `_static_scatter_for!`, the
-# colour runners, `_kron_fused!`): without one a batch reverse or a closure capture aborts
+# rule (`_static_bands!`, `_mf_run_bands!`, `_static_for!`, the colour runners,
+# `_kron_fused!`): without one a batch reverse or a closure capture aborts
 # Enzyme's LLVM verification, and the cases that reach them must have entered it. The small
 # cases run here, against ForwardDiff through the `CpuSerial` path; the cases of
 # test/ext/enzyme_policy_cases.jl run in child processes (`run_isolated`), against
@@ -260,9 +260,9 @@ end
                 n = _entries(:_static_for!)
                 @test all(<=(TOL), _gradients((q, pol) -> _closure_case(q, pol, kind), p))
                 @test _entries(:_static_for!) > n
-                n = _entries(:_static_scatter_for!)
+                n = _entries(:_static_for!)
                 @test all(<=(TOL), _gradients((q, pol) -> _scatter_case(q, pol, kind), p))
-                @test _entries(:_static_scatter_for!) > n
+                @test _entries(:_static_for!) > n
             end
         end
 

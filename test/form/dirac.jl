@@ -13,6 +13,7 @@ using Bramble:
                form,
                assemble,
                assemble!,
+               assemble_parallel!,
                test_space,
                mesh,
                domain,
@@ -448,6 +449,141 @@ _bytes(f, args...) = @allocated f(args...)
         @test_throws "innerₕ(dirac(x0, s), v)" form(Gₕ, v -> inner_Γ(δ, ∂ₙ(v); markers = :xmin))
         @test_throws ArgumentError form(Gₕ, v -> inner_Γ(δ, ∂ₙ(v)))
         @test_throws "innerₕ(dirac(x0, s), v)" form(Gₕ, v -> inner_Γ(δ, ∂ₙ(v)))
+    end
+
+    # A Dirac term skips the walk and adds each point at its cell's corners (#993). The
+    # reference is the walk itself: every node's `local_stencil`, which asks all K points.
+    @testset "dirac: scattered at its points (#993)" begin
+        Random.seed!(993)
+        Ωₕ = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (13, 11), (false, false))
+        Wₕ = gridspace(Ωₕ)
+        function walked(l, T = Float64)
+            W = test_space(l)
+            li = LinearIndices(Bramble.indices(mesh(W)))
+            bound, mk = Bramble._bind_walk(l.ast, W)
+            b = zeros(T, ndofs(W))
+            for I in Bramble.indices(mesh(W))
+                for (off, w) in Bramble.local_stencil(bound, W, I, mk, li[I])
+                    b[li[I + CartesianIndex(off)]] += w
+                end
+            end
+            return b
+        end
+        # two points in one cell, one on the boundary, one outside (extrapolated), and 200
+        # more, so that many nodes sum several points
+        pts = [(0.31, 0.47), (0.312, 0.471), (1.0, 0.25), (0.6, 1.07), (0.05, 0.93)]
+        s = [1.0, -2.5, 0.75, 3.0, 0.1]
+        apart = pts[[1, 3, 4, 5]]   # no two share a node
+        many = vcat(pts, [(rand(), rand()) for _ in 1:200])
+        sm = vcat(s, randn(200))
+        δm = dirac(many, sm)
+        fₕ = Rₕ(Wₕ, x -> 1 + x[1])
+        α = Ref(0.3)
+        # Where no node is shared, the walk's bits; where several points share one, the walk
+        # sums them before scaling and adding, so only rounding may differ
+        for (exact, f) in ((true, v -> innerₕ(dirac(pts[1], 1.5), v)),
+            (true, v -> innerₕ(dirac(apart, s[[1, 3, 4, 5]]), v)),
+            (true, v -> innerₕ(dirac(pts[3], Ref(2.25)), v)), (true, v -> innerₕ(dirac(pts[4], 0.5), v)),
+            (true, v -> 2.0 * innerₕ(dirac(pts[1], 1.5), v)), (true, v -> 0.1 * innerₕ(dirac(apart, 1.0), v)),
+            (false, v -> innerₕ(dirac(pts, s), v)), (false, v -> innerₕ(δm, v)),
+            (false, v -> 0.1 * innerₕ(δm, v)), (false, v -> α * (0.7 * innerₕ(δm, v))),
+            (false, v -> fₕ * innerₕ(δm, v)), (false, v -> innerₕ(0.1 * δm, v)),
+            (false, v -> innerₕ(δm, 0.1 * v)))
+            l = form(Wₕ, f)
+            ref = walked(l)
+            b0 = randn(ndofs(Wₕ))
+            got = (assemble(l), assemble_parallel!(zeros(ndofs(Wₕ)), l),
+                Bramble.assemble_add!(copy(b0), l) .- b0, (Bramble.assemble_add!(copy(b0), l, 0.3) .- b0) ./ 0.3)
+            if exact
+                @test got[1] == ref
+                @test got[2] == ref
+                @test Bramble.assemble_add!(copy(b0), l) == b0 .+ ref
+            else
+                @test all(g -> isapprox(g, ref; rtol = 1e-14), got)
+            end
+        end
+
+        # Float64 strengths on a Float32 space
+        Ω32 = mesh(domain(interval(0.0f0, 1.0f0) × interval(0.0f0, 1.0f0)), (13, 11), (false, false);
+            backend = backend(Float32))
+        W32 = gridspace(Ω32)
+        l32 = form(W32, v -> innerₕ(δm, v))
+        @test assemble(l32) ≈ walked(l32) rtol = 1e-14
+        @test assemble!(zeros(Float32, ndofs(W32)), l32) ≈ Float32.(assemble(l32)) rtol = eps(Float32)
+
+        # A strength thunk is read once per point per assembly, not once per node
+        calls = Ref(0)
+        thunk = () -> (calls[] += 1; 2.0)
+        for (k, src) in ((1, dirac(pts[1], thunk)), (2, dirac(pts[1:2], [thunk, thunk])))
+            l = form(Wₕ, v -> innerₕ(src, v))
+            b = assemble(l)
+            calls[] = 0
+            assemble!(b, l)
+            @test calls[] == k
+            calls[] = 0
+            assemble_parallel!(b, l)
+            @test calls[] == k
+        end
+        # also under a scale over a sum, which the walk distributes
+        δt = dirac(pts[1], thunk)
+        bt = assemble(form(Wₕ, v -> innerₕ(δt, v)))
+        bf = assemble(form(Wₕ, v -> innerₕ(fₕ, v)))
+        for (c, f) in ((2.0, v -> 2.0 * (innerₕ(δt, v) + innerₕ(fₕ, v))),
+            (-1, v -> -(innerₕ(δt, v) + innerₕ(fₕ, v))))
+            l = form(Wₕ, f)
+            b = assemble(l)
+            calls[] = 0
+            assemble!(b, l)
+            @test calls[] == 1
+            @test b ≈ c .* (bt .+ bf) rtol = 1e-14
+        end
+        # a grid function weighting either factor, and an untargeted term on a composite
+        # space, which reaches both leaves
+        δ3 = dirac(apart[1:3], [thunk, thunk, thunk])
+        for f in (v -> innerₕ(fₕ * δ3, v), v -> innerₕ(δ3, fₕ * v), v -> fₕ * innerₕ(δ3, v))
+            l = form(Wₕ, f)
+            b = assemble(l)
+            calls[] = 0
+            assemble!(b, l)
+            @test calls[] == 3
+            @test b == walked(l)
+        end
+        lc2 = form(Wₕ × Wₕ, v -> innerₕ(δ3, v))
+        bc2 = assemble(lc2)
+        calls[] = 0
+        assemble!(bc2, lc2)
+        @test calls[] == 3
+        b1 = assemble(form(Wₕ, v -> innerₕ(δ3, v)))
+        @test bc2 == vcat(b1, b1)
+
+        # A form of Dirac terms alone still refuses a space whose mesh has moved
+        Ω1 = mesh(domain(interval(0.0, 1.0)), 8, false)
+        l1 = form(gridspace(Ω1), v -> innerₕ(dirac(0.33, 1.0), v))
+        Bramble.set_points!(Ω1, [0.0, 0.05, 0.2, 0.3, 0.55, 0.6, 0.85, 1.0])
+        Ω2 = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (6, 7), (true, true))
+        l2 = form(gridspace(Ω2), v -> innerₕ(dirac(pts, s), v))
+        Bramble.change_points!(Ω2, (range(0, 1; length = 6) .^ 1.25, range(0, 1; length = 7) .^ 1.5))
+        for l in (l1, l2)
+            @test_throws ArgumentError assemble(l)
+            @test_throws "no longer exists" assemble(l)
+            @test_throws "no longer exists" assemble_parallel!(zeros(ndofs(test_space(l))), l)
+        end
+
+        # Beside a walked term only the order of the additions changes
+        lm = form(Wₕ, v -> innerₕ(fₕ, v) + innerₕ(dirac(pts, s), v))
+        parts = assemble(form(Wₕ, v -> innerₕ(fₕ, v))) .+ assemble(form(Wₕ, v -> innerₕ(dirac(pts, s), v)))
+        @test assemble(lm) ≈ parts rtol = 1e-14
+        @test assemble_parallel!(zeros(ndofs(Wₕ)), lm) ≈ parts rtol = 1e-14
+        b = assemble(lm)
+        @test _bytes(assemble!, b, lm) == 0
+        @test lm(fₕ) ≈ dot(parts, parent(fₕ)) rtol = 1e-14
+
+        # A composite space adds the points to their component's block alone
+        lc = form(Wₕ × Wₕ, v -> innerₕ(dirac(pts, s), v(2)))
+        bc = assemble(lc)
+        n = ndofs(Wₕ)
+        @test all(iszero, bc[1:n])
+        @test bc[(n + 1):end] == assemble(form(Wₕ, v -> innerₕ(dirac(pts, s), v)))
     end
 end
 

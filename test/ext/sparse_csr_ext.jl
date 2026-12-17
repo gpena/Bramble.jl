@@ -759,6 +759,70 @@ end
         end
     end
 
+    # `semidiscretize_rhs` checks the mass matrix is diagonal. A CSR mass matrix took the
+    # generic n² method; the extension's walks the stored entries (gpena/Bramble.jl#1008).
+    @testset "CSR mass diagonal check (#1008)" begin
+        function rhs_sd(be, n; mass = nothing)
+            Ω = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (n, n), (true, true); backend = be)
+            W = gridspace(Ω)
+            a = form(W, W, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
+            l = form(W, v -> innerₕ(Bramble.Rₕ(W, x -> 1 + x[1] * x[2]), v))
+            return mass === nothing ? semidiscretize(a, l) : semidiscretize(a, l; mass = mass(W))
+        end
+        csc, csr = Bramble.backend(), csr_backend()
+        sd_csr = rhs_sd(csr, 9)
+        @test mass_matrix(sd_csr) isa SparseMatrixCSR
+        @test parentmodule(which(Bramble._diagonal_or_throw, Tuple{typeof(mass_matrix(sd_csr))})) !== Bramble
+
+        # same right-hand side as the CSC backend
+        u = sin.(1.0:81.0)
+        du = map((csc, csr)) do be
+            f = Bramble.semidiscretize_rhs(rhs_sd(be, 9))
+            out = zeros(81)
+            f(out, u, nothing, 0.3)
+            out
+        end
+        @test du[1] ≈ du[2] rtol = 1.0e-13
+
+        # the diagonal read off both index bases, and the inverse is built from it
+        M = sparse(Diagonal([2.0, 3.0, 5.0]))
+        for Bi in (0, 1), Ti in (Int32, Int)
+
+            @test Bramble._diagonal_or_throw(_csr_of(M, Val(Bi), Ti)) == [2.0, 3.0, 5.0]
+        end
+
+        # a coupled mass matrix: same error and message as the CSC backend, naming the first
+        # column holding an off-diagonal entry
+        coupled(W) = form(W, W, (u, v) -> innerₕ(Bramble.D₋ₓ(u), Bramble.Mₓ(v)))
+        errs = map(be -> try
+                Bramble.semidiscretize_rhs(rhs_sd(be, 9; mass = coupled))
+                nothing
+            catch e
+                e
+            end, (csc, csr))
+        @test errs[1] isa ArgumentError
+        @test errs[2] isa ArgumentError
+        @test errs[1].msg == errs[2].msg
+
+        S = sparse([1, 3, 2, 3, 3], [1, 1, 2, 2, 3], [1.0, 4.0, 2.0, 5.0, 3.0], 3, 3)
+        for Bi in (0, 1)
+            err = try
+                Bramble._diagonal_or_throw(_csr_of(S, Val(Bi), Int))
+            catch e
+                e
+            end
+            @test err isa ArgumentError
+            @test err.msg ==
+                  "semidiscretize_rhs requires a diagonal mass matrix; column 1 of " *
+                  "the assembled `mass` form has an off-diagonal entry."
+            @test err.msg == try
+                Bramble._diagonal_or_throw(S)
+            catch e
+                e.msg
+            end
+        end
+    end
+
     # sparse_factorize still rejects non-CSR, non-CSC types.
     @testset "other matrix types rejected" begin
         # A dense `Matrix` has no `sparse_factorize` or `pde_solve` method, with this

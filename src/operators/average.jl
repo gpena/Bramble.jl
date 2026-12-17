@@ -158,17 +158,35 @@ end
 # `BramblePolyesterExt` fills, and `CpuThreadTeams` runs `CpuThreaded`'s bands on the team.
 #------------------------------------------------------------------------------------------#
 
+# The weight pair of `_average_band!`'s point `cur` and its neighbour `other`: `(1/2, 1/2)`
+# for the average, `(0, 1)` for the index shifts `S₊`/`S₋` (`shift.jl`). The pair is a type,
+# so it folds away. A shift selects `other` rather than weigh it: `0 * cur + other` is NaN
+# when `cur` is ±Inf or NaN, where the shift must still read `other` unchanged.
+struct _AverageWeights{SHIFT} end
+const _MEAN_WEIGHTS = _AverageWeights{false}()
+const _SHIFT_WEIGHTS = _AverageWeights{true}()
+
+@inline function _weigh(::_AverageWeights{SHIFT}, dir::GridDirection, cur, other) where {SHIFT}
+    return ifelse(SHIFT, other, _compute_average(dir, Val(false), cur, other))
+end
+
 """
-    _average_band!(out, in_ref, dims::NTuple{D, Int}, dir::GridDirection, dim_val::Val, nbands::Int, b::Int) -> Nothing
+    _average_band!(out, in_ref, dims::NTuple{D, Int}, dir::GridDirection, dim_val::Val, [w::_AverageWeights,] nbands::Int, b::Int) -> Nothing
 
 Fills the `b`-th of `nbands` slabs of the grid cut along its last axis with the two-point
 average of `in_ref` along `dim_val` in direction `dir`, zero on the one boundary slice with no
 neighbour, as [`_difference_band!`](@ref) does for the difference; `1, 1` is the whole grid,
-the serial `_average_engine!`. The traversal is shared with the difference engine; see
+the serial `_average_engine!`. With `w` the `_SHIFT_WEIGHTS`, the band writes the neighbour
+instead, the index shift. The traversal is shared with the difference engine; see
 `_stencil_ranges` in operators/stencil.jl.
 """
+@inline _average_band!(out, in_ref, dims::NTuple{D, Int}, dir::GridDirection, dim_val::Val,
+    nbands::Int, b::Int) where {D} = _average_band!(
+    out, in_ref, dims, dir, dim_val, _MEAN_WEIGHTS, nbands, b)
+
 @inline function _average_band!(
-        out, in_ref, dims::NTuple{D, Int}, dir::GridDirection, ::Val{DIM}, nbands::Int, b::Int
+        out, in_ref, dims::NTuple{D, Int}, dir::GridDirection, ::Val{DIM}, w::_AverageWeights,
+        nbands::Int, b::Int
 ) where {D, DIM}
     li = LinearIndices(dims)
     step = _stencil_step(Val(DIM), Val(D))
@@ -178,9 +196,7 @@ the serial `_average_engine!`. The traversal is shared with the difference engin
 
     @inbounds @simd for I in CartesianIndices(interior)
         idx = li[I]
-        out[idx] = _compute_average(
-            dir, Val(false), in_ref[idx], in_ref[li[_neighbour(dir, I, step)]]
-        )
+        out[idx] = _weigh(w, dir, in_ref[idx], in_ref[li[_neighbour(dir, I, step)]])
     end
 
     _average_boundary!(out, in_ref, li, boundary, dir)
@@ -236,18 +252,23 @@ along its last axis, as [`_difference_band!`](@ref) does for the difference.
 end
 
 """
-    _average_band_adjoint!(d_in, d_out, dims::NTuple{D, Int}, dir::Union{Forward, Backward}, dim_val::Val, nbands::Int, b::Int) -> Nothing
+    _average_band_adjoint!(d_in, d_out, dims::NTuple{D, Int}, dir::Union{Forward, Backward}, dim_val::Val, [w::_AverageWeights,] nbands::Int, b::Int) -> Nothing
 
 The transpose of [`_average_band!`](@ref), in gather form. For every point `j` of the `b`-th
 of `nbands` slabs, adds to `d_in[j]` half of `d_out` at each output that reads `in_ref[j]`:
 `j` itself and its neighbour along `DIM`, where that output is not the zeroed boundary slice.
+Under the `_SHIFT_WEIGHTS` only the output that reads `j` as its neighbour counts, in full.
 Only the band owning `j` writes `d_in[j]`, so every band may run concurrently. `d_out` is
 read, never cleared.
 """
+@inline _average_band_adjoint!(d_in, d_out, dims::NTuple{D, Int}, dir::Union{Forward, Backward},
+    dim_val::Val, nbands::Int, b::Int) where {D} = _average_band_adjoint!(
+    d_in, d_out, dims, dir, dim_val, _MEAN_WEIGHTS, nbands, b)
+
 @inline function _average_band_adjoint!(
         d_in, d_out, dims::NTuple{D, Int}, dir::Union{Forward, Backward}, ::Val{DIM},
-        nbands::Int, b::Int
-) where {D, DIM}
+        ::_AverageWeights{SHIFT}, nbands::Int, b::Int
+) where {D, DIM, SHIFT}
     li = LinearIndices(dims)
     step = _stencil_step(Val(DIM), Val(D))
     n = dims[DIM]
@@ -258,10 +279,11 @@ read, never cleared.
         acc = zero(eltype(d_out))
         for t in _difference_taps(dir)
             i = k - t
+            SHIFT && t == 0 && continue
             1 <= i <= n && _has_neighbour(dir, i, n) || continue
             acc += d_out[li[J - t * step]]
         end
-        d_in[li[J]] += acc / 2
+        d_in[li[J]] += SHIFT ? acc : acc / 2
     end
 
     return nothing

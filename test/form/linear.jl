@@ -1886,11 +1886,10 @@ end
     b = assemble(lf)
     @test eltype(b) === Float64
     @test b ≈ sum(k -> assemble(form(V, v -> _linear40(fc, v, k, κ))), 1:N)
-    # Not 0 B, before #1054 too: `_scatter_term!` dispatches at run time inside
-    # `_visit_operator_add2`'s 40-entry walk (`_route_terms!`). A 40-term sum of one kind
-    # of term assembles with 0 B. Warm bytes are 3376 when this file runs alone and 0 after
-    # some earlier files warm the same code, so this bounds them; 0 B is the goal (#1054).
-    @test warm_bytes(b, lf) <= 3376
+    # 0 B whatever compiled first: `_route_terms!` folds the 40 summands with
+    # `_foldl_summands`. Through `_map_entries` it took 3376 B when this file ran alone
+    # and 0 B after earlier files had warmed the same code (#1329).
+    @test warm_bytes(b, lf) == 0
     @test lf(w) ≈ dot(b, parent(w))
 
     # The 37th term, past `_INLINED_ENTRIES`, is mesh-checked: a coefficient on another

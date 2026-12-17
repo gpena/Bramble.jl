@@ -689,7 +689,7 @@ end
 # on a real smoother goes by parts (`_run_by_parts!`): a sweep is affine in the pair
 # `(x, b)` with real coefficients.
 @inline function _smooth!(sweep!::F, s::AbstractSmoother, x, b, extra...) where {F}
-    xd, bd = _smoother_data(s, x, b)
+    xd, bd = _checked_data(:smooth!, s, x, b, true)
     _run_by_parts!((xr, br) -> sweep!(s, xr, br, extra...), eltype(s), "smooth!", xd, bd)
     return x
 end
@@ -718,14 +718,9 @@ end
     return nothing
 end
 
-# The raw storage of `x` and `b`, once their lengths, indexing and aliasing are checked.
-@inline function _smoother_data(s::AbstractSmoother, x, b)
-    n = length(s.r)
-    (length(x) == n && length(b) == n) || _throw_dimmismatch(
-        s, x, b, "cannot smooth an iterate of length", "against a right-hand side of length"
+# The length message of `_checked_data` on the iterate and right-hand side.
+@noinline function _throw_checked_mismatch(_, s::AbstractSmoother, y, x)
+    return _throw_dimmismatch(
+        s, y, x, "cannot smooth an iterate of length", "against a right-hand side of length"
     )
-    xd, bd = _mf_data(x), _mf_data(b)
-    Base.require_one_based_indexing(xd, bd)
-    Base.mightalias(xd, bd) && throw(ArgumentError("smooth!: x and b must not alias"))
-    return xd, bd
 end

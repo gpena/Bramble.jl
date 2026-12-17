@@ -288,6 +288,7 @@ end
                 :SparseCleanup,
                 :SparseNumericFactorOptions,
                 :SparseStatusOk,
+                :SparseOrderUser,
                 :SparseSymbolicFactorOptions,
                 :_libsparse_throw,
                 :SparseFactorizationCholesky,
@@ -423,6 +424,10 @@ end
                 # system-matrix allocation hook a storage backend specialises on its own sparse
                 # type, same shape as `_csr_backend` above.
                 :_allocate_from_pattern,
+                # `_diagonal_or_throw` (BrambleSparseMatricesCSRExt): the diagonal-mass check
+                # `semidiscretize_rhs` runs, specialised to walk CSR rows in O(nnz)
+                # (gpena/Bramble.jl#1008). Not a user call.
+                :_diagonal_or_throw,
                 # `ka_device`, `_launch_spmv_csr!`, `_launch_spmm_csr!` (BrambleMetalExt): the
                 # device-kernel substrate seam and the device SpMV/SpMM launch hooks it
                 # specialises, each also reached as `Bramble.name(...)` alongside the
@@ -469,6 +474,15 @@ end
                 :_batch_scatter_for!,
                 :_batch_dot,
                 :_batch_dot_masked,
+                # `_batch_masked_form`, `_masked_madd` (src/space/dot_kernels.jl): the masked
+                # line walk's form selector and per-point accumulate, shared with the
+                # `CpuSerial`/`CpuThreaded` masked dots (#872). Not public.
+                :_batch_masked_form,
+                :_masked_madd,
+                # `_separable_dot_driver` (src/space/dot_kernels.jl): the band split and
+                # fixed-order combine the threaded, team and Polyester dense dots share (#949).
+                # Not public.
+                :_separable_dot_driver,
                 :_batch_linear_colour_sweep!,
                 :_batch_linear_band_sweep!,
                 # `_batch_bilinear_band_replay!`, `_batch_bilinear_colour_replay!`: the

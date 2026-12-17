@@ -313,8 +313,9 @@ The one way to build a host [`KroneckerTerm`](@ref): `scales` times the Kronecke
 of `factors` (axis 1 first). Each factor is checked for exact symmetry once; a non-diagonal
 factor that is not symmetric gets its rows stored as the CSC of its transpose, so the host
 kernel gathers row `i` without assuming symmetry. A non-diagonal axis-1 factor always gets a
-`_KronTridiag` line: its bands when the factor is symmetric and tridiagonal, empty bands
-(the row gather) otherwise. Any number of factors may be non-diagonal.
+`_KronTridiag` line: its tridiagonal bands when the factor is symmetric and tridiagonal,
+its five bands when every stored entry lies within two places of the diagonal, and empty
+bands (the row gather) otherwise. Any number of factors may be non-diagonal.
 """
 function _kron_term(scales::Tuple, factors::NTuple{D, AbstractMatrix}) where {D}
     # A `map`, each factor at a literal index: a loop reading `factors[d]` at a runtime `d`

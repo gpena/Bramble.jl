@@ -98,8 +98,13 @@ function Base.deepcopy_internal(op::MatrixFreeOperator, dict::IdDict)
     return c
 end
 
-# `g` named after the mesh of `b` when it names the mesh of `a`; otherwise `g` as it is.
+# `g` named after the mesh of `b` when it names the mesh of `a`; otherwise `g` as it is. A
+# cell table keeps naming the original's meshes, so the copy's first product rebuilds it.
 _mf_rekey(g, _, _) = g
+function _mf_rekey(c::_MFInterpCache, a::BilinearForm, b::BilinearForm)
+    _MFInterpCache(
+        _mf_rekey(c.geom, a, b), c.trial, c.test)
+end
 function _mf_rekey(g::_MFGeometry, a::BilinearForm, b::BilinearForm)
     uid = _mf_mesh_uid(trial_space(b))
     (uid isa UInt64 && _mf_mesh_uid(trial_space(a)) == g.uid) || return g
@@ -389,20 +394,21 @@ end
 
 # One product. Without a plan, the unit walk under the operator's own policy: serial, or the
 # per-unit threaded sweep. A plan built for another form (an operator rebuilt around
-# another form) walks per unit too, since its band cut need not fit `a`. `walk` cuts
+# another form) walks per unit too, since its band cut need not fit `a`. `ast` is the AST
+# the units walk, `a`'s with the operator's cell tables (`_mf_stamped_ast`). `walk` cuts
 # every unit to its points (`_mf_walked_mul!`), or is `nothing`.
-@inline function _mf_product!(::Nothing, policy, s, a::BilinearForm, walk = nothing)
-    return _mf_apply_parts!(policy, s, trial_space(a), test_space(a), a.ast, walk)
+@inline function _mf_product!(::Nothing, policy, s, a::BilinearForm, ast, walk = nothing)
+    return _mf_apply_parts!(policy, s, trial_space(a), test_space(a), ast, walk)
 end
 
-function _mf_product!(plan::_MFFusedPlan, policy, s::ActionSink, a::BilinearForm,
+function _mf_product!(plan::_MFFusedPlan, policy, s::ActionSink, a::BilinearForm, ast,
         walk = nothing)
-    _mf_plan_for(plan, a) ||
-        return _mf_apply_parts!(policy, s, trial_space(a), test_space(a), a.ast, walk)
+    Wu, Wv = trial_space(a), test_space(a)
+    _mf_plan_for(plan, a) || return _mf_apply_parts!(policy, s, Wu, Wv, ast, walk)
     nbands = _mf_nbands(plan)
-    _mf_run_bands!(plan.policy, s, a, plan, nbands, walk)
+    _mf_run_bands!(plan.policy, s, (Wu, Wv, ast), plan, nbands, walk)
     plan.interp && _mf_apply_parts!(_MFPass(_MF_SERIAL, 1:0, 0, 0, _MF_NO_COLLECT), s,
-        trial_space(a), test_space(a), a.ast, walk)
+        Wu, Wv, ast, walk)
     return nothing
 end
 
@@ -426,8 +432,10 @@ end
     return nothing
 end
 
-# The parts of `a` a band walks: its spaces and AST.
+# The parts of `a` a band walks: its spaces and AST. A product passes them as a tuple, its
+# AST carrying the operator's cell tables (`_mf_stamped_ast`).
 @inline _mf_form_parts(a::BilinearForm) = (trial_space(a), test_space(a), a.ast)
+@inline _mf_form_parts(parts::Tuple) = parts
 
 # The AST a `CpuPolyester` band task walks (`_batch_mf_bands!`): `a`'s, with each summand's
 # regions bound on the host to the marker ids of the leaf that summand walks (`_bind_walk`,
@@ -503,8 +511,8 @@ end
 # `_mf_product!`'s guards (a plan for another form, a serial `interp` unit after the bands):
 # `_rb_sink_unit` checked `_rb_plan_takes_sink` when the smoother was built, and gives no
 # updating unit to an operator whose plan fails it.
-@inline _mf_rb_units!(plan::_MFFusedPlan, _, s::ActionSink, a, w::_RBWalk) = _mf_run_bands!(
-    plan.policy, s, a, plan, _mf_nbands(plan), w)
+@inline _mf_rb_units!(plan::_MFFusedPlan, _, s::ActionSink, a, ast, w::_RBWalk) = _mf_run_bands!(
+    plan.policy, s, (trial_space(a), test_space(a), ast), plan, _mf_nbands(plan), w)
 @inline _walk_cut(w::_RBWalk) = w
 
 # The updating unit over the band's own slices, as `_mf_rb_walk!` walks the whole grid. As

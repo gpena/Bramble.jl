@@ -178,7 +178,9 @@ one product per entry.
   the terms' reach), fixed when the operator is built.
 - `Geom`: `Nothing`, or the type of the per-axis mesh geometry cached when the operator is
   built (`_MFGeometry`, a scalar form's only). It holds no coefficient, and a product on a
-  mesh moved since reads the mesh afresh, as it would without it.
+  mesh moved since reads the mesh afresh, as it would without it. A scalar form with a `πₕ`
+  between two meshes caches the cell each point falls in as well (`_MFInterpCache`),
+  rebuilt before the first product on a mesh moved since.
 
 See also: [`matrix_free_operator`](@ref), [`assemble`](@ref), [`KroneckerLinearOperator`](@ref).
 """
@@ -286,7 +288,8 @@ function matrix_free_operator(
     geom = _mf_geometry(a)
     plan = _mf_plan(policy, a, geom)
     ncols = ndofs(trial_space(a))
-    return _mf_operator(T, a, labels, mask, policy, plan, nrows, ncols, geom)
+    return _mf_operator(T, a, labels, mask, policy, plan, nrows, ncols,
+        _mf_interp_cache(a, geom))
 end
 
 # The operator from its parts, each type parameter read off the value passed. Whether
@@ -354,11 +357,17 @@ function mul!(
 end
 
 function _mf_sink_product!(yd, op::MatrixFreeOperator, xd, α, mask)
+    ast = _mf_stamped_ast(op)
     _mf_product!(
         op.plan, op.policy, ActionSink(yd, xd, α, mask, _mf_sink_geom(op.policy, op.geom)),
-        op.form)
+        op.form, ast)
     return nothing
 end
+
+# The AST a product of `op` walks: the form's, with the operator's cell tables stamped into
+# its interpolations when it caches some (`_MFInterpCache`, matrix_free_geometry.jl).
+@inline _mf_stamped_ast(op::MatrixFreeOperator) = _mf_stamped_ast(op, op.geom)
+@inline _mf_stamped_ast(op::MatrixFreeOperator, _) = op.form.ast
 
 # The `α` a product's sink carries: an `Integer` or `true` in the operator's element
 # type `T`, so `mul!(y, op, x, -1, 1)` and the `true` of the three-argument `mul!` walk
@@ -393,12 +402,14 @@ function _mf_walked_mul!(y, op::MatrixFreeOperator, x, walk::Union{_WalkRows, _C
     mask = _mf_mask(op)
     a = op.form
     α = _mf_alpha(eltype(op), true)
+    ast = _mf_stamped_ast(op)
     if op.policy isa CpuSerial
-        _mf_apply_parts!(op.policy, ActionSink(y, x, α, mask, op.geom), trial_space(a),
-            test_space(a), a.ast, walk)
+        _mf_apply_parts!(op.policy, ActionSink(y, x, α, mask,
+                _mf_sink_geom(op.policy, op.geom)),
+            trial_space(a), test_space(a), ast, walk)
     else
         _mf_product!(op.plan, op.policy,
-            ActionSink(y, x, α, mask, _mf_sink_geom(op.policy, op.geom)), a, walk)
+            ActionSink(y, x, α, mask, _mf_sink_geom(op.policy, op.geom)), a, ast, walk)
     end
     _mf_identity_rows!(y, x, true, mask)
     return y
@@ -485,16 +496,17 @@ end
 # race, and each row takes the same sum as serially.
 function _mf_colour_update!(r, op::MatrixFreeOperator, x, b, dinv, colour::Int, unit::Int)
     fill!(r, zero(eltype(r)))
+    ast = _mf_stamped_ast(op)
     s = ActionSink(r, x, _mf_alpha(eltype(op), true), _mf_mask(op),
         _mf_sink_geom(op.policy, op.geom))
-    _mf_rb_units!(op.plan, op.policy, s, op.form, _RBWalk(colour, unit, b, dinv))
+    _mf_rb_units!(op.plan, op.policy, s, op.form, ast, _RBWalk(colour, unit, b, dinv))
     return nothing
 end
 
 # Serially, or with no plan, the units in turn; the plan's bands are in
 # matrix_free_threaded.jl.
-@inline _mf_rb_units!(::Nothing, policy, s::ActionSink, a, w::_RBWalk) = _mf_apply_parts!(
-    policy, s, trial_space(a), test_space(a), a.ast, w)
+@inline _mf_rb_units!(::Nothing, policy, s::ActionSink, a, ast, w::_RBWalk) = _mf_apply_parts!(
+    policy, s, trial_space(a), test_space(a), ast, w)
 
 # A Dirichlet row of `α * A * x + β * y` is `α * x[i] + β * y[i]`; `β * y[i]` is already in
 # place, since the walk skipped the row. A row past the last column (a rectangular form, say

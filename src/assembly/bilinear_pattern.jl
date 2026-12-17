@@ -1,7 +1,7 @@
 # bilinear_pattern.jl: matrix allocation and sparsity pattern discovery for a
-# `BilinearForm`. Each (term, block) unit is walked once for the `(row, col)` of every entry
-# it writes (`_form_coordinates`); the coordinates build the pattern (`sparse!`) and, searched
-# in the new matrix, the replay cache's positions (`bilinear_execution.jl`).
+# `BilinearForm`. Each (term, block) unit is walked once for the `(row, col)` its entries
+# write at each point (`_form_coordinates`); the coordinates build the pattern (`sparse!`)
+# and, searched in the new matrix, the replay cache's positions (`bilinear_execution.jl`).
 
 # Dispatches on `::Type{T}` to ensure concrete vector return type.
 @inline _zeros_of(::Type{T}, n::Int) where {T} = zeros(T, n)
@@ -121,40 +121,55 @@ end
 # --- One setup walk per term: coordinates for the pattern and the replay cache ----- #
 #
 # Every (term, block) unit is walked by `_coord_walk!` twice: a counting pass sizes the
-# coordinate vectors and fills the unit's `point_ptr`, a filling pass writes each entry's
-# `(row, col)`. The same coordinates build the sparsity pattern (`sparse!`) and, searched in
-# the new matrix, the replay cache's positions, so a term's stencil is compiled for this one
-# walk and for the replay walk, and the first values come from the replay.
+# coordinate vectors and fills the unit's `point_ptr`, a filling pass writes the coordinates.
+# The same coordinates build the sparsity pattern (`sparse!`) and, searched in the new
+# matrix, the replay cache's positions, so a term's stencil is compiled for this one walk and
+# for the replay walk, and the first values come from the replay.
+#
+# A point's entries name each `(row, col)` once in `I`/`J` (`_CoordSink`): a long product
+# names a pair many times over, and `I`, `J`, `V` and `sparse!`'s two work vectors per
+# coordinate were 40 B per entry, 1296 entries per point for Δₕ² on both sides
+# (gpena/Bramble.jl#1542). A recording pass (`record`) keeps, per entry and in walk order,
+# the index of its coordinate (`positions`), which `_coordinates_to_positions!` turns into the
+# entry's position in the matrix; a pass building the pattern alone keeps none.
 #
 # A transposed pair's unit (`_foreach_unit`, `half >= 0`) also writes, after its own
 # coordinates, the transposed coordinate `(col + dr, row + dc)` of every entry: the entry the
-# pair's second term writes (`_PairReplaySink`). `half` is `0` for both halves, `1` for the
-# first term's only and `2` for the transposed only, as on a pair whose blocks sit on two
-# leaf objects; a half that is skipped is neither in the pattern nor searched.
+# pair's second term writes (`_PairReplaySink`), indexed in `positions_t`. `half` is `0` for
+# both halves, `1` for the first term's only and `2` for the transposed only, as on a pair
+# whose blocks sit on two leaf objects; a half that is skipped is neither in the pattern nor
+# searched.
 
-# Unit `u`'s share of the coordinate vectors: `n` direct entries unless only the transposed
-# half is written, and `n` transposed entries for a pair writing that half.
+# Unit `u`'s share of the positions: `n` direct entries unless only the transposed half is
+# written, and `n` transposed entries for a pair writing that half.
 @inline _direct_count(n::Int, half::Int) = half == 2 ? 0 : n
 @inline _transposed_count(n::Int, half::Int) = (half == 0 || half == 2) ? n : 0
 
 # Per-unit state for the two coordinate passes. `walk` is the walk each unit is cut to
-# (`_WalkRows`), or `nothing` for the whole grid.
+# (`_WalkRows`), or `nothing` for the whole grid. `counts` holds each unit's entries and
+# `dcounts` its coordinates in `I`/`J`.
 mutable struct _CoordPass{W}
     const I::Vector{Int}
     const J::Vector{Int}
     const ptrs::Vector{Vector{Int}}
     const counts::Vector{Int}
+    const dcounts::Vector{Int}
+    const positions::Vector{Vector{Int}}
+    const positions_t::Vector{Vector{Int}}
     const margins::Vector{NTuple{2, Int}}
     const halves::Vector{Int}
+    const table::_PairTable
     const context::String
     const walk::W
+    const record::Bool
     fill::Bool
     unit::Int
     base::Int
 end
-function _CoordPass(context::String, walk = nothing)
-    return _CoordPass(Int[], Int[], Vector{Int}[], Int[], NTuple{2, Int}[], Int[], context,
-        walk, false, 0, 0)
+function _CoordPass(context::String, walk = nothing, record::Bool = true)
+    return _CoordPass(Int[], Int[], Vector{Int}[], Int[], Int[], Vector{Int}[],
+        Vector{Int}[], NTuple{2, Int}[], Int[], _PairTable(64), context, walk, record, false,
+        0, 0)
 end
 
 # One unit, in whichever pass `p` is in. `half` is `-1` for a term walked alone.
@@ -166,10 +181,14 @@ function (p::_CoordPass)(
         p.unit += 1
         u = p.unit
         n = p.counts[u]
-        nd = _direct_count(n, half)
-        sink = _CoordSink(p.ptrs[u], p.I, p.J, p.base, p.base + nd, dr, dc, half, true, 0)
+        pos = p.record ? Vector{Int}(undef, _direct_count(n, half)) : Int[]
+        tpos = p.record ? Vector{Int}(undef, _transposed_count(n, half)) : Int[]
+        push!(p.positions, pos)
+        push!(p.positions_t, tpos)
+        sink = _CoordSink(p.ptrs[u], p.I, p.J, pos, tpos, p.table, p.base, dr, dc, half,
+            true, p.record, 0, 0, 0)
         _coord_walk!(sink, term, hp, row_offset, col_offset)
-        p.base += nd + _transposed_count(n, half)
+        p.base += p.dcounts[u]
     else
         # Guarded here, not only inside: a term restricting nothing compiles no instance.
         _may_restrict(typeof(term)) &&
@@ -177,11 +196,20 @@ function (p::_CoordPass)(
         npts = length(indices(mesh(sp)))
         # Zero at a point the walk skips, which no diagonal segment then takes.
         ptr = zeros(Int, npts + 1)
-        sink = _CoordSink(ptr, p.I, p.J, 0, 0, dr, dc, half, false, 0)
+        sink = _CoordSink(ptr, p.I, p.J, Int[], Int[], p.table, 0, dr, dc, half, false,
+            false, 0, 0, 0)
         _coord_walk!(sink, term, hp, row_offset, col_offset)
+        # A point overflowed the table: walked again in one that holds every point.
+        if p.table.overflow
+            _grow!(p.table)
+            sink = _CoordSink(ptr, p.I, p.J, Int[], Int[], p.table, 0, dr, dc, half, false,
+                false, 0, 0, 0)
+            _coord_walk!(sink, term, hp, row_offset, col_offset)
+        end
         @inbounds ptr[npts + 1] = sink.n + 1
         push!(p.ptrs, ptr)
         push!(p.counts, sink.n)
+        push!(p.dcounts, sink.d)
         # The first axis's face margins: only a 1D unit reads them (`_unit_segment`). An
         # unmarked term skips the facet walk, decided by type (`_has_marks`, #763).
         m = _stencil_margin(term)
@@ -209,19 +237,16 @@ Base.@nospecializeinfer @inline _read_space(::_CoordSink, sp, @nospecialize(T::T
 
 # Count, size, fill: every unit's coordinates in one pair of vectors, in the order
 # `_replay_bilinear_core!` consumes segments. A walk `walk` cuts a scalar form's units only,
-# as the replay cuts them.
-function _form_coordinates(trial_space, test_space, ast, walk = nothing)
+# as the replay cuts them. `record = false` keeps no positions: the pattern alone.
+function _form_coordinates(trial_space, test_space, ast, walk = nothing, record::Bool = true)
     block = _is_block_pair(trial_space, test_space)
     p = _CoordPass(
         block ? "one of the composite space's leaves" : "the form's space",
-        block ? nothing : walk
+        block ? nothing : walk,
+        record
     )
     _foreach_unit(p, trial_space, test_space, ast)
-    total = 0
-    for u in eachindex(p.counts)
-        n = p.counts[u]
-        total += _direct_count(n, p.halves[u]) + _transposed_count(n, p.halves[u])
-    end
+    total = sum(p.dcounts; init = 0)
     resize!(p.I, total)
     resize!(p.J, total)
     p.fill = true
@@ -229,8 +254,8 @@ function _form_coordinates(trial_space, test_space, ast, walk = nothing)
     return p
 end
 
-# Coordinates become positions in `A`, in place in `p.I`. `ast` only names the form in the
-# error.
+# Coordinates become positions in `A`, in place in `p.I`, and each entry's coordinate index
+# becomes its coordinate's position. `ast` only names the form in the error.
 function _coordinates_to_positions!(A::AbstractMatrix, p::_CoordPass, ast)
     I = p.I
     J = p.J
@@ -239,31 +264,29 @@ function _coordinates_to_positions!(A::AbstractMatrix, p::_CoordPass, ast)
         pos == 0 && _throw_missing_pattern_entry(ast)
         I[k] = pos
     end
+    for v in Iterators.flatten((p.positions, p.positions_t))
+        @inbounds for e in eachindex(v)
+            v[e] = I[v[e]]
+        end
+    end
     return nothing
 end
 
-# One `Segment{D}` per unit, cut from the positions.
+# One `Segment{D}` per unit, on its positions.
 function _segments_from_positions(::Val{D}, p::_CoordPass) where {D}
     segments = Segment{D}[]
-    base = 0
     for u in eachindex(p.counts)
-        n = p.counts[u]
-        half = p.halves[u]
-        if half < 0
-            positions = p.I[(base + 1):(base + n)]
-            push!(segments, _unit_segment(Val(D), p.margins[u], p.ptrs[u], positions))
-            base += n
+        if p.halves[u] < 0
+            push!(segments,
+                _unit_segment(Val(D), p.margins[u], p.ptrs[u], p.positions[u]))
         else
-            nd = _direct_count(n, half)
-            nt = _transposed_count(n, half)
             push!(
                 segments,
                 Segment{D}(
-                    false, p.ptrs[u], p.I[(base + 1):(base + nd)], Int[], Int[], 0,
-                    _empty_interior(Val(D)), p.I[(base + nd + 1):(base + nd + nt)]
+                    false, p.ptrs[u], p.positions[u], Int[], Int[], 0,
+                    _empty_interior(Val(D)), p.positions_t[u]
                 )
             )
-            base += nd + nt
         end
     end
     return segments
@@ -323,19 +346,19 @@ allocate_system_matrix(form::BilinearForm, ast = form.ast) = _allocate_walked(
 # refilled by the replay of the walk's points alone, serial or banded
 # (`_assemble_padded!`, ghost_assembly_bilinear.jl).
 function _allocate_walked(form::BilinearForm{D}, ast, walk) where {D}
-    p = _form_coordinates(form.trial_space, form.test_space, ast, walk)
     MT = matrix_type(backend(form.test_space))
-    V = _zeros_of(_matrix_eltype(form, ast), length(p.I))
-    nrows = ndofs(form.test_space)
-    ncols = ndofs(form.trial_space)
     # The walk's coordinates are the replay cache's positions too, once searched in the new
-    # matrix, so a serial sparse form keeps them: its first fill is then a replay. The policy
-    # test comes before `ast === form.ast`: off `CpuSerial`, Enzyme reverse of a form with
-    # three summands fails ("Illegal replace ficticious phi") when the identity test runs
-    # first.
+    # matrix, so a serial sparse form records them: its first fill is then a replay. Any
+    # other walk builds the pattern alone. The policy test comes before `ast === form.ast`:
+    # off `CpuSerial`, Enzyme reverse of a form with three summands fails ("Illegal replace
+    # ficticious phi") when the identity test runs first.
     keep = MT <: SparseMatrixCSC &&
            (walk !== nothing || execution_policy(form.trial_space) isa CpuSerial) &&
            ast === form.ast
+    p = _form_coordinates(form.trial_space, form.test_space, ast, walk, keep)
+    V = _zeros_of(_matrix_eltype(form, ast), length(p.I))
+    nrows = ndofs(form.test_space)
+    ncols = ndofs(form.trial_space)
     keep || return _allocate_from_pattern(MT, nrows, ncols, p.I, p.J, V)
     A = _allocate_keeping(MT, nrows, ncols, p.I, p.J, V)
     _coordinates_to_positions!(A, p, ast)

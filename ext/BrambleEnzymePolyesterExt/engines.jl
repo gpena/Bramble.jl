@@ -14,9 +14,10 @@
 # edge when the averaged axis is the banded one. `A` reads no data, so the tape is empty.
 #
 # `_batch_run_bands!` takes `sweeps.jl`'s closure route: its kernel `f` is whichever banded
-# engine the caller passes (`_shift_band!`, the `_accumulate_*!` engines, the in-place
-# averages, the ghost, multigrid and matrix-free bands), most of them outside this file's
-# reach, so no fixed adjoint covers it. Each `@batch` task runs an Enzyme derivative of
+# engine the caller passes (the `_accumulate_*!` engines, the in-place averages, the ghost,
+# multigrid and matrix-free bands, and the shifts, `_average_band!` with the weight pair
+# the average rule above does not take), most of them outside this file's reach, so no
+# fixed adjoint covers it. Each `@batch` task runs an Enzyme derivative of
 # its own band, `f(out, rest..., nbands, b)`, through a thunk built on the host and handed
 # to the task whole (`_handed`, read back with `_take`), as `sweeps.jl` does.
 #

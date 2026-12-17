@@ -361,16 +361,23 @@ end
             expected = Bramble._dot(u, w, v)
             @test Bramble._dot(Bramble.CpuSerial(), u, w, v) == expected
             @test Bramble._dot(Bramble.CpuThreaded(), u, w, v) == expected
-            err = thrown(() -> Bramble._dot(Bramble.CpuPolyester(), u, w, v))
-            @test err isa ArgumentError
-            @test occursin("Polyester", err.msg)
-
             expected_m = Bramble._dot_masked(u, w, v, mask)
             @test Bramble._dot_masked(Bramble.CpuSerial(), u, w, v, mask) == expected_m
             @test Bramble._dot_masked(Bramble.CpuThreaded(), u, w, v, mask) == expected_m
-            err_m = thrown(() -> Bramble._dot_masked(Bramble.CpuPolyester(), u, w, v, mask))
-            @test err_m isa ArgumentError
-            @test occursin("Polyester", err_m.msg)
+
+            # A process that loaded Polyester earlier (a probe, `polyester_parity.jl`) has
+            # the extension's hooks, which then must return the plain sums instead.
+            if Base.get_extension(Bramble, :BramblePolyesterExt) === nothing
+                err = thrown(() -> Bramble._dot(Bramble.CpuPolyester(), u, w, v))
+                @test err isa ArgumentError
+                @test occursin("Polyester", err.msg)
+                err_m = thrown(() -> Bramble._dot_masked(Bramble.CpuPolyester(), u, w, v, mask))
+                @test err_m isa ArgumentError
+                @test occursin("Polyester", err_m.msg)
+            else
+                @test Bramble._dot(Bramble.CpuPolyester(), u, w, v) == expected
+                @test Bramble._dot_masked(Bramble.CpuPolyester(), u, w, v, mask) == expected_m
+            end
         end
     end
 end
@@ -465,6 +472,109 @@ end
             @test inner₊ₓ(u, v) === inner₊ₓ(u, v)
         end
     end
+end
+
+# The masked separable dots walk axis-1 lines (`_masked_line_dot`): each marked index reads
+# `factors[1]` by its offset in the line, with the line's transverse factors looked up once.
+# For real data the sum must match, bit for bit, a walk that rebuilds every weight through
+# `CartesianIndices`, over the whole mask (serial) and over each band of words (threaded),
+# with random factors, so every axis is non-uniform. Masks: random, sparse with zero words,
+# a whole axis-1 line, a union of two, and an empty one. Axes of length 1 are included.
+# Complex data rounds per policy (`_masked_madd`); the next testset pins it.
+@testset "SeparableWeights masked line walk" begin
+    rng = Random.Xoshiro(872)
+    function cart_walk(u, w, v, mask, words, ::Type{T}) where {T}
+        cart = CartesianIndices(w.dims)
+        s = zero(T)
+        for widx in words
+            word = Bramble._mask_word(mask, widx)
+            while word != zero(UInt64)
+                i = (widx - 1) * 64 + trailing_zeros(word) + 1
+                s = muladd(conj(T(u[i])) * T(v[i]), T(w[cart[i]]), s)
+                word &= word - 1
+            end
+        end
+        return s
+    end
+    shapes = ((150,), (37, 29), (1, 70), (70, 1), (9, 8, 7), (5, 1, 33))
+    for (Tw, Tu) in ((Float64, Float64), (Float32, Float32), (Float32, Float64)), dims in shapes
+
+        D = length(dims)
+        n = prod(dims)
+        w = Bramble.SeparableWeights{D, Tw, Vector{Tw}}(
+            ntuple(d -> rand(rng, Tw, dims[d]) .+ Tw(1 // 2), D), dims)
+        u = rand(rng, Tu, n)
+        v = rand(rng, Tu, n)
+        T = promote_type(Tu, Tw)
+        sparse = falses(n)
+        sparse[1:min(n, 3)] .= true
+        sparse[n] = true
+        line = falses(n)
+        line[(n - dims[1] + 1):n] .= true
+        a = Random.bitrand(rng, n)
+        masks = (a, sparse, line, Bramble.MarkedIndicesUnion((a, sparse)), falses(n))
+        for mask in masks
+            words = 1:Bramble._mask_nwords(mask)
+            @test Bramble._dot_masked(u, w, v, mask) === cart_walk(u, w, v, mask, words, T)
+            for nchunks in (2, 3)
+                for k in 1:nchunks
+                    band = Bramble._band_range(words, nchunks, k)
+                    @test Bramble._dot_masked_band(u, w, v, mask, words, nchunks, k) ===
+                          cart_walk(u, w, v, mask, band, T)
+                end
+            end
+        end
+    end
+end
+
+# Complex masked sums keep the bits each policy had before the line walk (#872), pinned as
+# a hash of every sum's bits: the serial `_dot_masked`, the threaded bands and, with
+# Polyester loaded at 2 threads, the `CpuPolyester` sum, whose bands run on `@batch`'s
+# `PtrArray`s, as no direct call does. The pins come from the kernels before #872,
+# which read each weight as `w[CartesianIndices(w.dims)[i]]`. `ComplexF64` sums round each
+# policy its own way there (unfused under `CpuPolyester`; serially, fused only in 3D over
+# `Float64` weights and even there unfused when both data vectors are complex and neither
+# is `ComplexF64`), so a single complex `muladd` cannot match all three.
+@testset "Complex masked dots keep bits" begin
+    fnv(h::UInt64, x::Float64) = (h ⊻ reinterpret(UInt64, x)) * 0x00000100000001b3
+    fnv(h::UInt64, x::Float32) = (h ⊻ UInt64(reinterpret(UInt32, x))) * 0x00000100000001b3
+    fnv(h::UInt64, z::Complex) = fnv(fnv(h, real(z)), imag(z))
+    fr(i) = (i * 0.6180339887498949) % 1.0 + 0.25
+    batch = Base.get_extension(Bramble, :BramblePolyesterExt) !== nothing &&
+            Threads.nthreads() == 2
+    pin = Dict(:serial => 0xcbf29ce484222325, :threaded => 0xcbf29ce484222325,
+        :polyester => 0xcbf29ce484222325)
+    C64, C32, C16 = ComplexF64, ComplexF32, ComplexF16
+    cases = ((Float64, C64, C64, (150,)), (Float64, C64, C64, (37, 29)),
+        (Float64, C64, C64, (9, 8, 7)), (Float32, C64, C64, (9, 8, 7)),
+        (Float32, C32, C32, (37, 29)), (Float64, C32, C32, (9, 8, 7)),
+        (Float64, C16, C16, (9, 8, 7)), (Float64, C64, C32, (9, 8, 7)),
+        (Float64, Float32, C32, (9, 8, 7)))
+    for (Tw, Tu, Tv, dims) in cases
+        D = length(dims)
+        n = prod(dims)
+        w = Bramble.SeparableWeights{D, Tw, Vector{Tw}}(
+            ntuple(d -> [Tw(fr(11k + d) + 0.5) for k in 1:dims[d]], D), dims)
+        u = [Tu <: Complex ? Tu(Complex(fr(i), fr(3i + 1))) : Tu(fr(i)) for i in 1:n]
+        v = [Tv(Complex(fr(5i + 2), fr(7i + 3))) for i in 1:n]
+        m1 = BitVector([(i % 3 == 0) | (i % 7 == 1) for i in 1:n])
+        m2 = falses(n)
+        m2[(n - dims[1] + 1):n] .= true
+        for mask in (m1, m2, Bramble.MarkedIndicesUnion((m1, m2)))
+            ax = 1:Bramble._mask_nwords(mask)
+            pin[:serial] = fnv(pin[:serial], Bramble._dot_masked(u, w, v, mask))
+            for k in 1:2
+                pin[:threaded] = fnv(pin[:threaded],
+                    Bramble._dot_masked_band(u, w, v, mask, ax, 2, k))
+            end
+            batch || continue
+            pin[:polyester] = fnv(pin[:polyester],
+                Bramble._dot_masked(Bramble.CpuPolyester(), u, w, v, mask))
+        end
+    end
+    @test pin[:serial] === 0x62a3a2439f739ef1
+    @test pin[:threaded] === 0xd0cab97172792c91
+    batch && @test pin[:polyester] === 0x5750f231a9e51610
 end
 
 # `snorm₁ₕ` walks axis-1 lines too: for d = 1 each line runs over i₁ ≥ 2, for d ≥ 2 it

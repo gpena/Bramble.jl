@@ -36,9 +36,8 @@ caller actually uses, deriving `loc` from the destination array itself
 @inline _sweep_for!(::HostLocality, ::CpuPolyester, v, idxs, f::F) where {F} = _late(
     _batch_for!, v, idxs, Ref(f))
 # The team's kernels cross the runner behind a `Ref`, as `CpuThreaded`'s `_static_for_ref!`
-# and `_static_scatter_ref!` do: by value, a closure that captures an array and a plain value
-# fails Enzyme's calling convention at the widened rule. `_team_for!` and `_team_scatter_for!`
-# unwrap it before the region.
+# does: by value, a closure that captures an array and a plain value fails Enzyme's calling
+# convention at the widened rule. `_team_for!` unwraps it before the region.
 @inline _sweep_for!(::HostLocality, ::CpuThreadTeams, v, idxs, f::F) where {F} = _team_for!(
     v, idxs, Ref(f))
 @noinline _sweep_for!(::DeviceLocality, policy::GpuPolicy, v, idxs, f::F) where {F} = _gpu_for!(policy, v, idxs, f)
@@ -161,7 +160,7 @@ GPU execution.
 """
     _gpu_scatter_for!(policy::GpuPolicy, mats::Tuple, idxs, g::Function) -> Nothing
 
-The [`GpuPolicy`](@ref) counterpart of [`_threaded_scatter_for!`](@ref): evaluates
+The [`GpuPolicy`](@ref) counterpart of [`_sweep_scatter_for!`](@ref)'s host sweeps: evaluates
 tuple-valued `g` across `idxs` and scatters the results into `mats` with a
 `KernelAbstractions.@kernel` launch, filled by `ext/BrambleKernelAbstractionsExt.jl`. Same
 GPU-compilability requirement on `g` as [`_gpu_for!`](@ref).
@@ -609,6 +608,16 @@ Recursion on tuples unrolls at compile time with zero heap allocations.
     return _write_components!(Base.tail(mats), Base.tail(vals), idx)
 end
 
+# A destination whose store `d[i] = vals` is `_write_components!`: the host scatter sweeps hand
+# it to `_sweep_for!`, so they ride the fill's runners and their Enzyme rules.
+struct _ScatterTo{M <: Tuple}
+    mats::M
+end
+@inline function Base.setindex!(d::_ScatterTo, vals::Tuple, idx)
+    _write_components!(d.mats, vals, idx)
+    return nothing
+end
+
 """
     _sweep_scatter_for!(loc::Locality, policy::ExecutionPolicy, mats::Tuple, idxs, g::Function) -> Nothing
     _sweep_scatter_for!(policy::ExecutionPolicy, mats::Tuple, idxs, g::Function) -> Nothing
@@ -618,7 +627,8 @@ Evaluate tuple-valued kernel `g` across `idxs` and scatter results into destinat
 Legality first, strategy second (gpena/Bramble.jl#298), the same shape as [`_sweep_for!`](@ref):
 a [`HostLocality`](@ref) destination paired with a [`CpuPolicy`](@ref) dispatches to sequential
 execution for [`CpuSerial`](@ref) or static multithreaded execution for [`CpuThreaded`](@ref)
-(on the ThreadTeams team for [`CpuThreadTeams`](@ref));
+(on the ThreadTeams team for [`CpuThreadTeams`](@ref)), both through [`_sweep_for!`](@ref) with
+the tuple of destinations as one destination (`_ScatterTo`);
 a [`DeviceLocality`](@ref) destination paired with a [`GpuPolicy`](@ref) reaches
 [`_gpu_scatter_for!`](@ref). Any other pairing throws via [`_throw_locality_mismatch`](@ref).
 
@@ -634,18 +644,12 @@ so callers pass a policy alone and never compute a locality.
 - `idxs`: Iterable collection of indices.
 - `g`: Kernel mapping each index to a tuple of values matching `length(mats)`.
 """
-@inline function _sweep_scatter_for!(::HostLocality, ::CpuSerial, mats::Tuple, idxs, g::G) where {G}
-    @inbounds for idx in idxs
-        _write_components!(mats, g(idx), idx)
-    end
-    return nothing
+@inline function _sweep_scatter_for!(loc::HostLocality, policy::Union{CpuSerial, CpuThreaded, CpuThreadTeams},
+        mats::Tuple, idxs, g::G) where {G}
+    return _sweep_for!(loc, policy, _ScatterTo(mats), idxs, g)
 end
-@inline _sweep_scatter_for!(::HostLocality, ::CpuThreaded, mats::Tuple, idxs, g::G) where {G} = _threaded_scatter_for!(
-    mats, idxs, g)
 @inline _sweep_scatter_for!(::HostLocality, ::CpuPolyester, mats::Tuple, idxs, g::G) where {G} = _late(
     _batch_scatter_for!, mats, idxs, Ref(g))
-@inline _sweep_scatter_for!(::HostLocality, ::CpuThreadTeams, mats::Tuple, idxs, g::G) where {G} = _team_scatter_for!(
-    mats, idxs, Ref(g))
 @noinline _sweep_scatter_for!(
     ::DeviceLocality, policy::GpuPolicy, mats::Tuple, idxs, g::G) where {G} = _gpu_scatter_for!(
     policy, mats, idxs, g)
@@ -656,41 +660,9 @@ end
     locality(typeof(mats[1])), policy, mats, idxs, g)
 
 """
-    _threaded_scatter_for!(mats::Tuple, idxs, g::Function) -> Nothing
-
-Evaluate tuple-valued `g` across `idxs` and scatter the results into `mats`, statically
-partitioning `idxs` across threads.
-
-Kept in an isolated function to prevent `Threads.@threads` closure boxing allocations on
-paths that execute serially. The threaded branch hands the kernel to `_static_scatter_for!`
-behind a `Ref`, as [`_threaded_for!`](@ref) does.
-"""
-@noinline _threaded_scatter_for!(mats::Tuple, idxs, g::G) where {G} = _static_or_serial(
-    _static_scatter_ref!, _serial_scatter_for!, mats, idxs, g)
-
-@inline _static_scatter_ref!(mats::Tuple, idxs, g::G) where {G} = _static_scatter_for!(
-    mats, idxs, Ref(g))
-@inline _static_scatter_for!(mats::Tuple, idxs, r::Base.RefValue) = _static_scatter_for!(
-    mats, idxs, r[])
-
-@noinline function _static_scatter_for!(mats::Tuple, idxs, g::G) where {G}
-    Threads.@threads :static for idx in idxs
-        @inbounds _write_components!(mats, g(idx), idx)
-    end
-    return nothing
-end
-
-@noinline function _serial_scatter_for!(mats::Tuple, idxs, g)
-    @inbounds for idx in idxs
-        _write_components!(mats, g(idx), idx)
-    end
-    return nothing
-end
-
-"""
     _batch_scatter_for!(mats::Tuple, idxs, g::Function) -> Nothing
 
-[`CpuPolyester`](@ref)'s counterpart of `_threaded_scatter_for!`, filled by
+[`CpuPolyester`](@ref)'s counterpart of [`_sweep_scatter_for!`](@ref)'s threaded route, filled by
 `BramblePolyesterExt`. Its `src/` method only throws, naming Polyester;
 `BramblePolyesterExt` defines the one that runs.
 """

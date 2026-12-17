@@ -36,6 +36,25 @@ function _walk(f)
     return p, Set(zip(p.I, p.J))
 end
 
+# A unit's slices of entries, one per grid point that writes some: `ptr` opens them in
+# visit order, so a slice ends where the next one opens.
+function _slices(ptr, n)
+    starts = sort!(unique(filter(>(0), ptr[1:(end - 1)])))
+    return [a:b for (a, b) in zip(starts, [starts[2:end] .- 1; n]) if a <= b]
+end
+
+# A half a unit does not write keeps no positions.
+_slice(v, r) = isempty(v) ? Int[] : v[r]
+
+# The slice of each grid point, by linear index. A point writing nothing opens at its
+# successor's start, so only a point whose start is its own is kept.
+function _point_slices(ptr, n)
+    byfirst = Dict(first(r) => r for r in _slices(ptr, n))
+    pts = filter(l -> ptr[l] > 0, 1:(length(ptr) - 1))
+    return Dict(l => byfirst[ptr[l]] for l in pts
+    if haskey(byfirst, ptr[l]) && count(m -> ptr[m] == ptr[l], pts) == 1)
+end
+
 _stored(A::SparseMatrixCSC) = Set(zip(findnz(A)[1], findnz(A)[2]))
 
 function _check_form(f)
@@ -53,8 +72,22 @@ function _check_form(f)
         n = p.counts[u]
         h = p.halves[u]
         total += h == -1 ? n : (h == 0 ? 2n : n)
+        @test length(p.positions[u]) + length(p.positions_t[u]) == (h == -1 ? n : (h == 0 ? 2n : n))
     end
-    @test total == length(p.I)
+    # A point writes each `(row, col)` once (#1542): the coordinates its entries index are
+    # its own, distinct, and every coordinate is some entry's.
+    used = falses(length(p.I))
+    distinct = true
+    for u in eachindex(p.counts)
+        for r in _slices(p.ptrs[u], p.counts[u])
+            ks = unique([_slice(p.positions[u], r); _slice(p.positions_t[u], r)])
+            distinct &= !any(used[ks]) && allunique(zip(p.I[ks], p.J[ks]))
+            used[ks] .= true
+        end
+    end
+    @test distinct
+    @test all(used)
+    @test length(p.I) <= total
 
     # The threaded sweep searches every entry itself, sharing no positions with the replay.
     C = copy(A)
@@ -115,9 +148,24 @@ end
         f = form(Wₕ, Wₕ, (u, v) -> innerₕ(D₋ₓ(u), D₊ᵧ(v)) + innerₕ(D₊ᵧ(u), D₋ₓ(v)))
         p = _check_form(f)
         @test p.halves == [0]
-        # The two halves are each other's transposes.
-        n = p.counts[1]
-        @test Set(zip(p.I[1:n], p.J[1:n])) == Set(zip(p.J[(n + 1):2n], p.I[(n + 1):2n]))
+        # Entry by entry, the direct coordinate is a pair the point's stencil names (test
+        # rows `l`, `l + 9` from `D₊ᵧ(v)`, trial columns `l`, `l - 1` from `D₋ₓ(u)`, all four
+        # off the boundary) and the transposed one is its swap. Their shared `(l, l)` is
+        # written once, so the coordinates are fewer than the entries.
+        pos, tpos = p.positions[1], p.positions_t[1]
+        cart = CartesianIndices((9, 8))
+        pairs_ok = true
+        for (l, r) in _point_slices(p.ptrs[1], p.counts[1])
+            i, j = Tuple(cart[l])
+            rows = j < 8 ? (l, l + 9) : (l,)
+            cols = i > 1 ? (l, l - 1) : (l,)
+            want = Set(Iterators.product(rows, cols))
+            got = Set((p.I[pos[e]], p.J[pos[e]]) for e in r)
+            pairs_ok &= got ⊆ want && (i == 1 || j == 8 || got == want)
+            pairs_ok &= all(e -> (p.I[tpos[e]], p.J[tpos[e]]) == (p.J[pos[e]], p.I[pos[e]]), r)
+        end
+        @test pairs_ok
+        @test length(p.I) < 2 * p.counts[1]
 
         # Composite, one leaf object: the transposed half lands in the second term's block.
         g = form(Vₕ, Vₕ, (u, v) -> innerₕ(Dcᵧ(u(1)), Dcₓ(v(2))) + innerₕ(Dcₓ(u(2)), Dcᵧ(v(1))))

@@ -242,6 +242,21 @@ end
 @generated _holds_restriction(::T) where {T} = _may_restrict(T)
 @generated _scale_in_node(::T) where {T} = _type_scale_in_node(T)
 
+# Whether two or more of the sum `T`'s summands (`_summands` order, the `OperatorAdd` tree
+# flattened) hold a restriction. Each such summand's stencil is `()` or a full tuple by the
+# point's marker, so two concatenated give up to four stencil types, more than inference
+# keeps apart; linear.jl's point scatter and contraction then walk the summands one at a
+# time (gpena/Bramble.jl#1289). Every other sum keeps the one concatenated pass, which is
+# 3x faster on `innerₕ(f, v) + innerₕ(g, D₋ₓ(v))`.
+function _type_restricted_summands(T)
+    T isa DataType && T <: OperatorAdd ?
+    _type_restricted_summands(T.parameters[2]) +
+    _type_restricted_summands(T.parameters[3]) :
+    Int(_may_restrict(T))
+end
+precompile(_type_restricted_summands, (Any,))
+@generated _scatters_apart(::T) where {T} = _type_restricted_summands(T) > 1
+
 # Whether a product in the form type `T`, reached as `_split_restricted_products` descends,
 # has an operand whose summands' weights differ in type once multiplied by a weight of the
 # spaces' element type `E` (`_type_scales_differ`, read off the types): `0.1 * v +

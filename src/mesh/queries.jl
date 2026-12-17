@@ -527,6 +527,10 @@ needs no fourth family and the staleness question does not arise here.
 @inline function _surface_weight(
         Ωₕ::AbstractMeshType{D}, mask, I::CartesianIndex{D}
 ) where {D}
+    # An interior point weighs zero whatever the mask: return before any measure, since the
+    # host `_surface_sum` walks every point (gpena/Bramble.jl#1002). Boundary points keep the
+    # branch-free sum, so the bits match. `_on_grid_boundary` is in operators/inner_weights.jl.
+    _on_grid_boundary(Ωₕ, I) || return zero(eltype(Ωₕ))
     return _surface_weight_dir(Ωₕ, mask, I, npoints(Ωₕ, Tuple), Val(D), Val(D))
 end
 

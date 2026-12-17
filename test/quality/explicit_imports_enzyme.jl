@@ -110,7 +110,7 @@ const ENZYME_EXT_IGNORE = (
     :_kron_check_terms,
     :_ghost_kron_axis_space,
     # `_run_bands!`, `_spawn_bands!`, `_threaded_bands_ref!`, `_static_bands!`,
-    # `_static_for!`, `_static_scatter_for!`, `_static_band_colour!`, `_static_colour!`,
+    # `_static_for!`, `_static_band_colour!`, `_static_colour!`,
     # `_static_cut_band_colour!`, `_in_threaded_region`, `_mf_run_bands!`: the band,
     # colour and static runners of the threaded policies, whose types the rules in
     # `ext/BrambleEnzymeExt/threaded.jl` dispatch on. Not public.
@@ -119,13 +119,12 @@ const ENZYME_EXT_IGNORE = (
     :_threaded_bands_ref!,
     :_static_bands!,
     :_static_for!,
-    :_static_scatter_for!,
     :_static_band_colour!,
     :_static_colour!,
     :_static_cut_band_colour!,
     :_in_threaded_region,
     :_mf_run_bands!,
-    # `_team_bands!`, `_team_for!`, `_team_scatter_for!`, `_team_partials!`,
+    # `_team_bands!`, `_team_for!`, `_team_partials!`,
     # `_team_band_colour!`, `_team_colour!`, `_team_cut_band_colour!` are the
     # `CpuThreadTeams` namesakes of the `_static_*` runners, which the same rules cover
     # (gpena/Bramble.jl#1293). `_team_chunks!` is the hook the team's chunks go through,
@@ -133,7 +132,6 @@ const ENZYME_EXT_IGNORE = (
     # pairs with a zeroed shadow.
     :_team_bands!,
     :_team_for!,
-    :_team_scatter_for!,
     :_team_partials!,
     :_team_band_colour!,
     :_team_colour!,
@@ -198,14 +196,15 @@ const ENZYME_EXT_IGNORE = (
     :SeparableWeights,
     :_BandArg,
     :MarkedIndicesUnion,
-    # `_AssemblyCache`, `_BilinearPoint`, `_LinearPoint`, `_FillBlock`, `BilinearForm`,
-    # `GhostMatrixFreeOperator`, `AbstractMeshType` (BrambleEnzymeExt): the assembly types
+    # `_AssemblyCache`, `_BilinearPoint`, `_LinearPoint`, `_FillBlock`, `_ScatterTo`,
+    # `BilinearForm`, `GhostMatrixFreeOperator`, `AbstractMeshType` (BrambleEnzymeExt): the assembly types
     # the rules name in method signatures or read the fields of. None is exported or
     # public.
     :_AssemblyCache,
     :_BilinearPoint,
     :_LinearPoint,
     :_FillBlock,
+    :_ScatterTo,
     :BilinearForm,
     :GhostMatrixFreeOperator,
     :AbstractMeshType,

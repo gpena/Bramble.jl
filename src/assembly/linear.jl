@@ -448,9 +448,11 @@ goes to every leaf; a term naming one goes to that leaf alone.** It is written o
 the three consumers (scatter into `b`, contract into an accumulator, sweep threaded) differ
 only in what they do per leaf.
 
-Recursing the tree rather than flattening it into a vector of terms first avoids allocation
-(see `_summands` and `_visit_operator_add2` in ast/traits.jl, and
-`_foldl_summands` there).
+Folding over the summands rather than collecting them into a vector first avoids allocation
+(see `_summands` and `_foldl_summands` in ast/traits.jl). The three consumers all fold with
+`_foldl_summands`: through `_map_entries`, a sum of 32 terms or more went to an outlined
+`ntuple` closure, and the 40-term scatter then allocated or not depending on what had
+compiled first (gpena/Bramble.jl#1329).
 =#
 
 # Which leaves a term goes to. Resolved once per term, not once per (term, leaf).
@@ -492,12 +494,31 @@ end
 # --- the three consumers ---------------------------------------------------------- #
 
 function _route_terms!(b::AbstractVector, op::OperatorAdd, leaves, α = true)
-    return _visit_operator_add2(_route_terms!, b, op, leaves, α)
+    _foldl_summands(_summands(op), nothing) do term, _
+        _route_terms!(b, term, leaves, α)
+        return nothing
+    end
+    return b
 end
 
 function _route_terms!(b::AbstractVector, term::TERM, leaves, α = true) where {TERM}
+    _is_point(term) && return _route_point_term!(b, term, leaves, α)
     each_routed_leaf(term, leaves) do sp, offset
         return _scatter_term!(b, sp, term, offset, α)
+    end
+    return b
+end
+
+# A Dirac term reaching several leaves: each point's strength is read once and the point
+# added to every leaf the term goes to, rather than the term scattered leaf by leaf, which
+# reads every strength once per leaf. Each leaf is written as `_scatter_term!` writes it.
+function _route_point_term!(b::AbstractVector, term, leaves, α)
+    each_routed_leaf((sp, _) -> weights(sp), term, leaves)
+    _each_dirac_point(_point_source(term)) do pt, s
+        each_routed_leaf(term, leaves) do sp, offset
+            Ωsp = mesh(sp)
+            _scatter_dirac_point!(b, Ωsp, LinearIndices(indices(Ωsp)), term, pt, s, offset, α)
+        end
     end
     return b
 end
@@ -529,15 +550,31 @@ function _contract_term(
     lin_indices = LinearIndices(indices(Ωsp))
     bound, mesh_markers = _bind_walk(term, sp)
     for I in indices(Ωsp)
-        lin_idx = lin_indices[I]
-        stencil = local_stencil(bound, sp, I, mesh_markers, lin_idx)
+        acc = _contract_point(bound, sp, I, lin_indices, mesh_markers, offset, v, acc)
+    end
+    return acc
+end
 
-        for (off_v, weight) in stencil
-            Iv = I + CartesianIndex(off_v)
+# `acc` plus one point's stencil against `v`. A sum with two or more restricted summands
+# (`_scatters_apart`) is contracted summand by summand, as `_scatter_linear_point!` scatters
+# one, the same products added in the same order (gpena/Bramble.jl#1289).
+@inline _contract_point(term, sp, I, lin_indices, mesh_markers, offset::Int,
+    v::AbstractVector, acc) = _contract_stencil(
+    local_stencil(term, sp, I, mesh_markers, lin_indices[I]), I, lin_indices, offset, v, acc)
+@inline function _contract_point(term::OperatorAdd, sp, I, lin_indices, mesh_markers,
+        offset::Int, v::AbstractVector, acc)
+    _scatters_apart(term) || return _contract_stencil(
+        local_stencil(term, sp, I, mesh_markers, lin_indices[I]), I, lin_indices, offset, v, acc)
+    return _fold_point_summands(_summands(term), acc) do t, a
+        return _contract_point(t, sp, I, lin_indices, mesh_markers, offset, v, a)
+    end
+end
+@inline function _contract_stencil(stencil, I, lin_indices, offset::Int, v::AbstractVector, acc)
+    for (off_v, weight) in stencil
+        Iv = I + CartesianIndex(off_v)
 
-            if checkbounds(Bool, lin_indices, Iv)
-                @inbounds acc += weight * v[lin_indices[Iv] + offset]
-            end
+        if checkbounds(Bool, lin_indices, Iv)
+            @inbounds acc += weight * v[lin_indices[Iv] + offset]
         end
     end
     return acc
@@ -557,10 +594,15 @@ end
 
 # Threaded routing by term: hoists component resolution outside the inner loop.
 function _route_terms_parallel!(b::AbstractVector, op::OperatorAdd, leaves, α = true)
-    return _visit_operator_add2(_route_terms_parallel!, b, op, leaves, α)
+    _foldl_summands(_summands(op), nothing) do term, _
+        _route_terms_parallel!(b, term, leaves, α)
+        return nothing
+    end
+    return b
 end
 
 function _route_terms_parallel!(b::AbstractVector, term::TERM, leaves, α = true) where {TERM}
+    _is_point(term) && return _route_point_term!(b, term, leaves, α)
     # Hoisted out of the per-leaf call, as before: the colouring depends on the term's
     # stencil, not on which leaf it lands in.
     strides = _term_colour_strides(term)
@@ -570,8 +612,56 @@ function _route_terms_parallel!(b::AbstractVector, term::TERM, leaves, α = true
     return b
 end
 
-# Function barrier for term scattering.
+# A sum's point. With two or more restricted summands (`_scatters_apart`) it goes summand
+# by summand in `_summands` order: the same writes to `b`, in the same order, as the sum's
+# concatenated stencil (`local_stencil(::OperatorAdd)`), but each summand's stencil
+# scattered at its own call. A restricted summand's stencil is `()` or a full tuple by the
+# point's marker, and that `Union` is split at its own call, never multiplied by another's:
+# concatenated, `Rₕ(:b, D₋ₓ(v))` and `Rₕ(:b, v)` in one sum gave four stencil types, more
+# than inference keeps apart, and every point boxed (87744 B on 9x11,
+# gpena/Bramble.jl#1289). Any other sum scatters its concatenated stencil in one pass, as
+# the generic method in linear_sweeps.jl does, since summand by summand ran 3x slower on
+# `innerₕ(f, v) + innerₕ(g, D₋ₓ(v))`. The serial, threaded and Polyester sweeps all reach
+# here.
+@inline function _scatter_linear_point!(
+        b::AbstractVector, sp, term::OperatorAdd, I::CartesianIndex, lin_indices,
+        mesh_markers, offset::Int, α = true)
+    if !_scatters_apart(term)
+        stencil = local_stencil(term, sp, I, mesh_markers, lin_indices[I])
+        for (off_v, weight) in stencil
+            Iv = I + CartesianIndex(off_v)
+            if checkbounds(Bool, lin_indices, Iv)
+                @inbounds b[lin_indices[Iv] + offset] += α * weight
+            end
+        end
+        return nothing
+    end
+    return _fold_point_summands(_summands(term), nothing) do t, _
+        return _scatter_linear_point!(b, sp, t, I, lin_indices, mesh_markers, offset, α)
+    end
+end
+
+# `acc = f(t, acc)` for each summand `t` of `ts` at one point, left to right. Inlined, as
+# `_concat_summand_stencils` (stencil_eval.jl) is, so the per-point body is the summands'
+# own, and split past `_INLINED_ENTRIES` the same way, where `Base.tail` stops unrolling.
+@inline _fold_point_summands(f::F, ::Tuple{}, acc) where {F} = acc
+@inline _fold_point_summands(f::F, ts::Tuple, acc) where {F} = _fold_point_summands(
+    f, Base.tail(ts), f(first(ts), acc))
+@inline function _fold_point_summands(f::F, ts::_LongStencil, acc) where {F}
+    head, rest = _split_long_summands(ts)
+    return _fold_point_summands(f, rest, _fold_point_summands(f, head, acc))
+end
+
+# Function barrier for term scattering. Dirac summands skip the walk and are scattered
+# after it, at their points' cells (`_split_point_terms`, stencil_eval.jl, #993).
 function _scatter_term!(b::AbstractVector, sp, term::TERM, offset::Int, α = true) where {TERM}
+    rest, points = _split_point_terms(term)
+    _walk_term!(b, sp, rest, offset, α)
+    return _scatter_point_terms!(b, sp, points, offset, α)
+end
+
+@inline _walk_term!(b::AbstractVector, sp, ::Nothing, offset::Int, α) = b
+function _walk_term!(b::AbstractVector, sp, term::TERM, offset::Int, α) where {TERM}
     Ωsp = mesh(sp)
     lin_indices = LinearIndices(indices(Ωsp))
     bound, mesh_markers = _bind_walk(term, sp)
@@ -675,10 +765,9 @@ function _assemble_linear!(
     hspace = _host_mirror_space(form.test_space)
     hast = _host_sources(ast)
     hform = LinearForm{D, typeof(hspace), typeof(hast)}(hspace, hast)
-    hb = Vector{eltype(b)}(undef, length(b))
-    _assemble_linear!(HostLocality(), hb, hform, hast, dirichlet, dirichlet_components)
-    copyto!(_vector_storage(b), hb)
-    return b
+    return _via_host_mirror(b) do hb
+        _assemble_linear!(HostLocality(), hb, hform, hast, dirichlet, dirichlet_components)
+    end
 end
 
 # The sweep writes `b` with `@inbounds`, so a vector of the wrong length would be written out
@@ -703,6 +792,17 @@ end
 # Not `parent` in general: a view's parent is the whole array, not the vector.
 @inline _vector_storage(b::AbstractVector) = b
 @inline _vector_storage(b::VectorElement) = parent(b)
+
+# Every device-vector path (`assemble!`, `assemble_parallel!`, `assemble_add!`): `f` fills
+# the host buffer `hb`, which then goes to `b` in one `copyto!`. `hb` defaults to a fresh
+# uninitialised buffer; `assemble_add!` passes a download of `b` so the sum accumulates.
+@inline function _via_host_mirror(
+        f::F, b::AbstractVector, hb::AbstractVector = Vector{eltype(b)}(undef, length(b))
+) where {F}
+    f(hb)
+    copyto!(_vector_storage(b), hb)
+    return b
+end
 
 # Leaf by leaf, so a composite mirror keeps the leaf order (and so the offsets) the lowered
 # sources were sampled against.
@@ -782,9 +882,8 @@ function _assemble_linear_parallel!(::HostLocality, b::AbstractVector, space, as
 end
 
 function _assemble_linear_parallel!(::DeviceLocality, b::AbstractVector, space, ast)
-    hb = Vector{eltype(b)}(undef, length(b))
-    _assemble_linear_parallel!(
-        HostLocality(), hb, _host_mirror_space(space), _host_sources(ast))
-    copyto!(_vector_storage(b), hb)
-    return b
+    return _via_host_mirror(b) do hb
+        _assemble_linear_parallel!(
+            HostLocality(), hb, _host_mirror_space(space), _host_sources(ast))
+    end
 end

@@ -21,9 +21,8 @@
 # For D = 1 there is one line and `c = one(T)`. Nothing is allocated and the weight tensor
 # is never formed.
 #
-# The masked methods only visit marked indices, so they convert each linear index to a
-# `CartesianIndex` and read `w` through its `CartesianIndex` `getindex`, which multiplies
-# the per-axis factors directly instead of dividing by each axis length in turn.
+# The masked methods only visit marked indices, through `_masked_line_dot` below: it finds
+# the axis-1 line of a marked index once per line and reads `factors[1]` by offset inside it.
 #
 # `CpuSerial` and `CpuThreaded` reach these methods by dispatch on the weight type;
 # `CpuPolyester` goes to `_batch_dot`/`_batch_dot_masked` before the weight is consulted, and
@@ -63,12 +62,8 @@ end
     (length(u) == n == length(v) == _mask_length(mask)) ||
         _throw_dot_dim_error(length(u), n, length(v), _mask_length(mask))
     T = promote_type(eltype(u), eltype(w), eltype(v))
-    s = zero(T)
-    cart = CartesianIndices(w.dims)
-    @inbounds for i in _mask_indices(mask)
-        s = muladd(conj(T(u[i])) * T(v[i]), T(w[cart[i]]), s)
-    end
-    return s
+    form = _serial_masked_form(T, eltype(u), eltype(v), eltype(w), Val(D))
+    return _masked_line_dot(zero(T), u, w, v, mask, 1:_mask_nwords(mask), T, form)
 end
 
 # What crosses `@batch` in place of the weight and the mask, for the `CpuPolyester` hooks
@@ -102,8 +97,8 @@ end
 # `_dot` above, as the vector-weight method does.
 #
 # The masked reduction is `_threaded_dot_masked` (below, in `dot_kernels.jl`) itself: its
-# band reads `w` through a `CartesianIndex` (`w[cart[i]]`), never the linear `Int` `getindex`
-# this specialization exists to avoid.
+# band reads `w` line by line (`_masked_line_dot`), never through the linear `Int`
+# `getindex` this specialization exists to avoid.
 @noinline function _threaded_dot(
         u::AbstractVector, w::SeparableWeights{D, <:Any, VT}, v::AbstractVector
 ) where {D, VT}
@@ -112,20 +107,35 @@ end
     n = length(w)
     (length(u) == n == length(v)) || _throw_dot_dim_error(length(u), n, length(v))
     T = promote_type(eltype(u), eltype(w), eltype(v))
-    n₁ = first(w.dims)
-    nchunks = Threads.nthreads()
-    nchunks == 1 && return _dot(u, w, v)
-    partials = zeros(T, nchunks)
+    Threads.nthreads() == 1 && return _dot(u, w, v)
+    return _separable_dot_driver(_static_band_partials!, zeros(T, Threads.nthreads()), u, w, v)
+end
 
+# `CpuThreaded`'s band runner for `_separable_dot_driver`: static tasks, or the serial loop
+# `_static_or_serial` (src/utils/threading.jl) falls back to.
+@inline function _static_band_partials!(partials, nbands, band, args...)
+    return _static_or_serial(_static_partials!, _serial_partials!, partials, nbands, band, args...)
+end
+
+# The split shared by the three policies' dense `SeparableWeights` reductions (`_threaded_dot`
+# above, `CpuThreadTeams`' `_dot` below and `BramblePolyesterExt`'s `_batch_dot`): cut the
+# weight into `Threads.nthreads()` bands (one block of lines each, or the single line itself
+# when `D == 1`), have `spawn(partials, nbands, band, args...)` run
+# `partials[b] = band(args..., b)` for each, and sum `partials` serially in index order.
+# `_last_axis_chunks` can return fewer blocks than threads, so the surplus sums are zeroed
+# first. Only `spawn` and the `partials` buffer differ per policy, so the three agree bitwise
+# (gpena/Bramble.jl#473). The serial `_dot` stays apart: its fma tree rounds differently
+# (gpena/Bramble.jl#1486).
+@inline function _separable_dot_driver(spawn, partials, u, w::SeparableWeights{D}, v) where {D}
+    nchunks = Threads.nthreads()
     if D == 1
-        _static_or_serial(_static_partials!, _serial_partials!, partials, nchunks,
-            _separable_line_band, u, w, v, 1:n₁, nchunks)
+        spawn(partials, nchunks, _separable_line_band, u, w, v, 1:first(w.dims), nchunks)
     else
         tail_dims = Base.tail(w.dims)
         lin = LinearIndices(tail_dims)
         blocks = _last_axis_chunks(CartesianIndices(tail_dims), nchunks)
-        _static_or_serial(_static_partials!, _serial_partials!, partials, length(blocks),
-            _separable_block_band, u, w, v, lin, blocks)
+        fill!(partials, zero(eltype(partials)))
+        spawn(partials, length(blocks), _separable_block_band, u, w, v, lin, blocks)
     end
     return sum(partials)
 end
@@ -172,8 +182,6 @@ end
 
 # `CpuThreadTeams`' dense `SeparableWeights` reduction: `_threaded_dot` above with its bands
 # on the team (`_team_partials!`) and its sums in `_partials(T)` (`dot_kernels.jl`).
-# `_last_axis_chunks` can return fewer blocks than threads, so the surplus sums are zeroed
-# first, as `CpuThreaded`'s fresh buffer has them.
 @noinline function _dot(
         ::CpuThreadTeams, u::AbstractVector, w::SeparableWeights{D, <:Any, VT},
         v::AbstractVector
@@ -182,33 +190,76 @@ end
     n = length(w)
     (length(u) == n == length(v)) || _throw_dot_dim_error(length(u), n, length(v))
     T = promote_type(eltype(u), eltype(w), eltype(v))
+    Threads.nthreads() == 1 && return _dot(u, w, v)
+    return _separable_dot_driver(_team_partials!, _partials(T), u, w, v)
+end
+
+# Adds to `s`, in increasing `i`, the masked terms `conj(u[i]) v[i] w[i]` of the mask words
+# in `rng`, skipping zero words (gpena/Bramble.jl#872). Serial `_dot_masked` passes every
+# word; the threaded `_dot_masked_band` passes its band. On reaching a new axis-1 line, the
+# walk finds its offset `lo` and transverse factors `g` once, then reads `factors[1][i - lo]`.
+# Each weight is still `prod((f₁[i₁], g...))`, the `(f₁ f₂) f₃` that `w`'s `getindex` forms,
+# so the bits match `w[CartesianIndices(w.dims)[i]]`; hoisting `f₂ f₃` would change them in
+# 3D. `BramblePolyesterExt` keeps a copy in `_separable_masked_band`: change both together
+# (gpena/Bramble.jl#473). `form` picks how a complex term rounds (`_masked_madd` below).
+@inline function _masked_line_dot(
+        s, u, w::SeparableWeights{D, <:Any, VT}, v, mask, rng, ::Type{T}, form
+) where {D, VT, T}
+    # The factors are indexed directly below, so repeat `getindex`'s device guard (#310).
+    locality(VT) isa DeviceLocality && _throw_device_scalar_weights()
+    f₁ = first(w.factors)
     n₁ = first(w.dims)
-    nchunks = Threads.nthreads()
-    nchunks == 1 && return _dot(u, w, v)
-    partials = _partials(T)
-
-    if D == 1
-        _team_partials!(partials, nchunks, _separable_line_band, u, w, v, 1:n₁, nchunks)
-    else
-        tail_dims = Base.tail(w.dims)
-        lin = LinearIndices(tail_dims)
-        blocks = _last_axis_chunks(CartesianIndices(tail_dims), nchunks)
-        fill!(partials, zero(T))
-        _team_partials!(partials, length(blocks), _separable_block_band, u, w, v, lin, blocks)
+    tail = CartesianIndices(Base.tail(w.dims))
+    lo = hi = 0
+    g = ntuple(_ -> zero(eltype(w)), Val(D - 1))
+    @inbounds for widx in rng
+        word = _mask_word(mask, widx)
+        base = (widx - 1) * 64
+        while word != zero(UInt64)
+            i = base + trailing_zeros(word) + 1
+            if i > hi
+                q = (i - 1) ÷ n₁
+                lo = q * n₁
+                hi = lo + n₁
+                J = tail[q + 1]
+                g = ntuple(d -> @inbounds(w.factors[d + 1][J[d]]), Val(D - 1))
+            end
+            s = _masked_madd(form, s, conj(T(u[i])) * T(v[i]), real(T)(prod((f₁[i - lo], g...))))
+            word &= word - 1
+        end
     end
-    return sum(partials)
+    return s
 end
 
-# One masked term, `conj(u[i]) v[i] w[i]` added to `s`, with `w` read through its
-# `CartesianIndices`. The threaded `_dot_masked_band` calls it, and `_separable_masked_band`
-# in `BramblePolyesterExt` keeps a copy of it, so a change here must be made there too
-# (gpena/Bramble.jl#473). The serial `_dot_masked` writes the term out inline on purpose:
-# through `_masked_term` the bounds checks stay in (it is not `@propagate_inbounds`), and
-# the complex `muladd` then differs in the last bit. Do not route the serial loop through
-# it.
-@inline function _masked_term(s, u, w, v, i, ::Type{T}, cart::CartesianIndices) where {T}
-    return muladd(conj(T(u[i])) * T(v[i]), T(w[cart[i]]), s)
+# One masked term `s + z w`, `w` real. A real `s` takes `muladd`. A complex one is Base's
+# `muladd(z, Complex(w), s)` written out, since the compiler contracted that `muladd`
+# differently per kernel, and the masked dots keep the bits each policy had before #872:
+# `_FusedMadd` rounds as if every inner `muladd` were an `fma` (`CpuThreaded`, and every
+# `ComplexF32` sum), `_SplitMadd` as if none were (`CpuPolyester`'s `ComplexF64` sums, and
+# `CpuSerial`'s, except 3D ones over `Float64` weights, which split only when both data
+# vectors are complex and neither is `ComplexF64`). Spelled out, each form rounds the same
+# at every optimisation level.
+struct _FusedMadd end
+struct _SplitMadd end
+@inline _masked_madd(_, s::Real, z::Real, w::Real) = muladd(z, w, s)
+@inline function _masked_madd(::_FusedMadd, s::Complex, z::Complex, w::Real)
+    return Complex(fma(real(z), w, -fma(imag(z), zero(w), -real(s))),
+        fma(real(z), zero(w), fma(imag(z), w, imag(s))))
 end
+@inline function _masked_madd(::_SplitMadd, s::Complex, z::Complex, w::Real)
+    return Complex(real(z) * w - (imag(z) * zero(w) - real(s)),
+        real(z) * zero(w) + (imag(z) * w + imag(s)))
+end
+
+# The forms the serial and `CpuPolyester` masked dots had before #872 (see above).
+@inline _split_complex(::Type{T}) where {T} = T <: Complex{Float64}
+@inline function _serial_masked_form(
+        ::Type{T}, ::Type{TU}, ::Type{TV}, ::Type{TW}, ::Val{D}) where {T, TU, TV, TW, D}
+    narrow = TU <: Complex && TV <: Complex && real(TU) !== Float64 && real(TV) !== Float64
+    fused3 = D == 3 && TW === Float64 && !narrow
+    return _split_complex(T) && !fused3 ? _SplitMadd() : _FusedMadd()
+end
+@inline _batch_masked_form(::Type{T}) where {T} = _split_complex(T) ? _SplitMadd() : _FusedMadd()
 
 # Device counterparts of the specializations above (gpena/Bramble.jl#94, #174).
 # A device-backed space's `SeparableWeights.factors` are themselves device arrays, so the
@@ -421,8 +472,8 @@ end
 The `k`-th of `nchunks` partial sums of [`_threaded_dot_masked`](@ref), over the mask words
 [`_band_range`](@ref)`(ax, nchunks, k)`. One compiled body serves the threaded loop and the
 serial one [`_static_or_serial`](@ref) falls back to. The weight is a `SeparableWeights`
-(`src/space/dot_kernels.jl`). The band reads it through its `CartesianIndices`
-(`_masked_term`), never through the linear `getindex`. `BramblePolyesterExt`
+(`src/space/dot_kernels.jl`). The band reads it one axis-1 line at a time
+(`_masked_line_dot`), never through the linear `getindex`. `BramblePolyesterExt`
 keeps a copy of `_dot_masked_band` over the mask's words (`_separable_masked_band`), so a
 change here must be made there too
 (gpena/Bramble.jl#473).
@@ -430,19 +481,7 @@ change here must be made there too
 @noinline function _dot_masked_band(
         u, w, v, mask::Union{BitVector, MarkedIndicesUnion}, ax, nchunks::Int, k::Int)
     T = promote_type(eltype(u), eltype(w), eltype(v))
-    rng = _band_range(ax, nchunks, k)
-    cart = CartesianIndices(w.dims)
-    s = zero(T)
-    @inbounds for widx in rng
-        word = _mask_word(mask, widx)
-        base = (widx - 1) * 64
-        while word != zero(UInt64)
-            i = base + trailing_zeros(word) + 1
-            s = _masked_term(s, u, w, v, i, T, cart)
-            word &= word - 1
-        end
-    end
-    return s
+    return _masked_line_dot(zero(T), u, w, v, mask, _band_range(ax, nchunks, k), T, _FusedMadd())
 end
 
 """

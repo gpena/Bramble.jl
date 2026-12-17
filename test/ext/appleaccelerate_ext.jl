@@ -322,6 +322,17 @@ Core.eval(@__MODULE__, REFACTOR_ROUNDS)
             # `symmetrize = true` no longer forces Cholesky
             u_form = accelerate_solve(a_helm, l_helm; dirichlet = ZERO_BC, symmetrize = true)
             @test isapprox(parent(u_form), u_ref; atol = 1.0e-10)
+            # The LDLᵀ fallback keeps the failed Cholesky's ordering, a 0-based permutation
+            # (#1191), and solves as an explicit LDLᵀ does
+            f_h = accelerate_factorize(A_h)
+            @test f_h.sym === :symmetric
+            @test sort(f_h.order) == 0:(size(A_h, 1) - 1)
+            @test isapprox(f_h \ F_h, accelerate_factorize(A_h; kind = :ldlt) \ F_h; rtol = 1.0e-12)
+            # Beside a singular block with the load in its range, the probe still throws
+            # on that route
+            B_s = blockdiag(A_h, sparse([1.0 1; 1 1]))
+            F_s1 = vcat(A_h * sin.(1:size(A_h, 1)), [1.0, 1.0])
+            @test_throws SingularException accelerate_factorize(B_s) \ F_s1
 
             # Symmetric with a positive diagonal, a zero pivot in the LDLᵀ order: solvable
             M = sparse([1.0 1 0; 1 1 1; 0 1 1])
@@ -370,6 +381,16 @@ Core.eval(@__MODULE__, REFACTOR_ROUNDS)
             A_s, F_s = assemble(a_spd, l_spd; dirichlet = ZERO_BC, symmetrize = true)
             @test accelerate_factorize(A_s).sym === :spd
             @test isapprox(accelerate_factorize(A_s) \ F_s, Matrix(A_s) \ F_s; atol = 1.0e-12)
+            # Refactored onto the indefinite matrix of the same pattern, it falls back to
+            # LDLᵀ in the ordering its Cholesky kept
+            a_ind = form(Wn, Wn, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)) - 50.0 * innerₕ(u, v))
+            A_i, _ = assemble(a_ind, l_spd; dirichlet = ZERO_BC, symmetrize = true)
+            @test minimum(eigvals(Symmetric(Matrix(A_i)))) < 0
+            f_s = accelerate_factorize(A_s)
+            @test sort(f_s.order) == 0:(size(A_s, 1) - 1)
+            @test accelerate_refactor!(f_s, A_i) === f_s
+            @test f_s.sym === :symmetric
+            @test isapprox(f_s \ F_s, Matrix(A_i) \ F_s; rtol = 1.0e-10)
         end
 
         @testset "LU and QR on a Hermitian matrix (#653)" begin

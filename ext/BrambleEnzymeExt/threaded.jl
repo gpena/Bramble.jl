@@ -3,13 +3,13 @@
 # Enzyme 0.13.221 differentiates the loops of two `CpuThreaded` entries itself,
 # `_run_bands!` and `_static_partials!`, which have no `CpuThreaded` rule here
 # (docs/notes/internals/ad_reductions/1281_threaded_rules.md). On the others' loops it fails
-# in some mode: an LLVM verifier abort for the closure captures of `_static_for!` and
-# `_static_scatter_for!` and for a batch reverse through the colour runners
+# in some mode: an LLVM verifier abort for the closure captures of `_static_for!` and for a
+# batch reverse through the colour runners
 # (docs/notes/internals/enzyme_threaded.md), and for the reverse of `_kron_fused!` an
 # `UndefVarError` in the closure route's `_active_sum`. Each of those entries, the function
-# whose only work is that loop (`_static_bands!`, `_static_for!`, `_static_scatter_for!`,
-# the three bilinear and linear colour runners, `_kron_fused!`, and the `Threads.@spawn`
-# runners `_mf_run_bands!` and `_spawn_bands!`), gets rules here whose own derivative loops
+# whose only work is that loop (`_static_bands!`, `_static_for!`, the three bilinear and
+# linear colour runners, `_kron_fused!`, and the `Threads.@spawn` runners `_mf_run_bands!`
+# and `_spawn_bands!`), gets rules here whose own derivative loops
 # run under `Threads.@threads :static`. No derivative loop calls a `_serial_*` engine or
 # `_static_or_serial`; a rule's primal is the entry's own call.
 # Upstream: the `Threads.@spawn` runners' abort has a draft in
@@ -85,8 +85,6 @@
 const _StaticBands = Union{typeof(Bramble._static_bands!), typeof(Bramble._team_bands!),
     typeof(Bramble._spawn_bands!)}
 const _StaticFor = Union{typeof(Bramble._static_for!), typeof(Bramble._team_for!)}
-const _StaticScatter = Union{typeof(Bramble._static_scatter_for!),
-    typeof(Bramble._team_scatter_for!)}
 const _StaticPartials = typeof(Bramble._team_partials!)
 const _StaticBandColour = Union{typeof(Bramble._static_band_colour!),
     typeof(Bramble._team_band_colour!)}
@@ -249,3 +247,7 @@ end
 
 @inline _unref(x) = x
 @inline _unref(r::Base.RefValue) = r[]
+
+# A scatter sweep reaches `_static_for!` with its destinations as one `_ScatterTo`
+# (`_sweep_scatter_for!`); the arrays it writes are the tuple inside.
+@inline _written(::Val{:for}, h::Bramble._ScatterTo) = h.mats

@@ -385,6 +385,11 @@ end
     return idx + CartesianIndex(G.lo), ts
 end
 
+# The `2ᴰ` cell corners as a static tuple, in `CartesianIndices` order (axis 1 fastest).
+@inline function _interp_corners(::Val{D}) where {D}
+    return ntuple(k -> CartesianIndex(ntuple(d -> ((k - 1) >> (d - 1)) & 1, Val(D))), Val(1 << D))
+end
+
 # The multilinear weight of one corner: `tᵈ` where the corner is on the far side of
 # direction `d`, `1 - tᵈ` where it is on the near side. Over all `2ᴰ` corners these sum to
 # one, which is what keeps the interpolant from overshooting.

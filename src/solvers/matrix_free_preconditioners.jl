@@ -15,8 +15,8 @@
     AbstractMatrixFreePreconditioner{T}
 
 A preconditioner `P ≈ A` for the matrix `A` of a [`BilinearForm`](@ref), applied as `P⁻¹`
-without storing `A`. A subtype supplies `ldiv!(y, P, x)` (`y = P⁻¹ x`) and `ldiv!(P, x)` (in
-place); `P \\ x` returns `P⁻¹ x` in a new vector. That is the interface `LinearSolve`'s `Pl`
+without storing `A`. A subtype supplies `ldiv!(y, P, x)` (`y = P⁻¹ x`); `ldiv!(P, x)` (in place)
+follows from it, and `P \\ x` returns `P⁻¹ x` in a new vector. That is the interface `LinearSolve`'s `Pl`
 and `Pr` keywords take, so any subtype preconditions a Krylov solve of
 [`assemble`](@ref)`(a)` or of [`matrix_free_operator`](@ref)`(a)`.
 
@@ -270,20 +270,32 @@ end
     )
 end
 
+# The raw storage of `y` and `x` for a `P` (or smoother) of square size, once their lengths
+# and indexing are checked, and their aliasing when `noalias`. `fname` names the caller in
+# the messages; `_throw_checked_mismatch` words the length one for each kind of `P`.
+@inline function _checked_data(fname, P, y, x, noalias::Bool = false)
+    n = first(size(P))
+    (length(y) == n && length(x) == n) || _throw_checked_mismatch(fname, P, y, x)
+    yd, xd = _mf_data(y), _mf_data(x)
+    Base.require_one_based_indexing(yd, xd)
+    noalias && Base.mightalias(yd, xd) && throw(ArgumentError("$fname: x and b must not alias"))
+    return yd, xd
+end
+
+@noinline function _throw_checked_mismatch(_, P::AbstractMatrixFreePreconditioner, y, x)
+    return _throw_dimmismatch(P, x, y, "cannot divide a vector of length", "into one of length")
+end
+
 function ldiv!(y::AbstractVector, P::JacobiPreconditioner, x::AbstractVector)
     d = P.inv_diagonal
-    (length(x) == length(d) && length(y) == length(d)) ||
-        _throw_dimmismatch(P, x, y, "cannot divide a vector of length", "into one of length")
-    yd = _mf_data(y)
-    xd = _mf_data(x)
-    Base.require_one_based_indexing(yd, xd)
+    yd, xd = _checked_data(:ldiv!, P, y, x)
     @inbounds for i in eachindex(d)
         yd[i] = d[i] * xd[i]
     end
     return y
 end
 
-ldiv!(P::JacobiPreconditioner, x::AbstractVector) = ldiv!(x, P, x)
+ldiv!(P::AbstractMatrixFreePreconditioner, x::AbstractVector) = ldiv!(x, P, x)
 
 """
     FDMPreconditioner{T, F} <: AbstractMatrixFreePreconditioner{T}
@@ -305,8 +317,8 @@ struct FDMPreconditioner{T, F} <: AbstractMatrixFreePreconditioner{T}
     factorization::F
 end
 
-# The factorisation's `size` and both `ldiv!` methods come from `BrambleKroneckerExt`, the
-# only place a three-argument `ldiv!` exists for `ldiv!(P, x)` to forward to.
+# The three-argument `ldiv!` comes from `BrambleKroneckerExt`; `ldiv!(P, x)` is the generic
+# method above, which forwards to it.
 Base.size(P::FDMPreconditioner) = size(P.factorization)
 
 # --- The diagonal walk ------------------------------------------------------------------ #

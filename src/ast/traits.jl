@@ -69,19 +69,19 @@ _is_source_only(::LazyOp) = false
 # `_route_terms!`, `_route_terms_parallel!`, `_pattern_blocks_jacobian!`) walk a form's
 # `OperatorAdd` tree to send each summand where it belongs. All visit the summands flat,
 # through `_summands`, rather than recursing left and right (see the walks below for why).
+# `_route_terms!` and `_route_terms_parallel!` fold with `_foldl_summands` (linear.jl);
+# the other two use the walks below.
 #
-# They differ only in how many arguments sit before `op` and what (if anything) the caller
-# reads back; nothing does: every call site above these six is a bare statement, the
-# return value always discarded. The three shapes below return whatever the six already
-# return unread today. Three separate names rather than one overloaded on argument count:
-# with `rest...`/untyped leading arguments, overloads sharing a name are genuinely ambiguous
-# to the compiler (a call whose second and third arguments both happen to be `OperatorAdd`
-# matches two of the three signatures at once). Aqua's ambiguity check catches this even
-# though no real call here ever hits it, and three names sidesteps the question rather than
-# resolving it with a disambiguating method nothing calls. Each is still picked at its call
-# site by hand; what moves out is only the recursion body, and
-# `@code_warntype` still sees ordinary calls to `f`, specialized on `F = typeof(f)` like any
-# other higher-order call in Julia.
+# The walks differ only in how many arguments sit before `op`. Nobody reads what they
+# return. Why two names and not one overloaded on argument count? With `rest...` and
+# untyped leading arguments, overloads sharing a name are genuinely ambiguous to the
+# compiler (a call whose second and third arguments both happen to be `OperatorAdd`
+# matches two signatures at once). Aqua's ambiguity check catches this even though no
+# real call here ever hits it, and two names sidestep the question rather than resolving
+# it with a disambiguating method nothing calls. Each is still picked at its call site by
+# hand; what moves out is only the recursion body, and `@code_warntype` still sees
+# ordinary calls to `f`, specialized on `F = typeof(f)` like any other higher-order call
+# in Julia.
 
 # The summands of a sum, left to right, in one flat tuple. A splat `(left..., right...)`
 # past `_INLINED_ENTRIES` entries stops unrolling and allocates: 17504 B per warm
@@ -107,7 +107,7 @@ _is_source_only(::LazyOp) = false
     return body
 end
 
-# The three walks below visit `_summands(op)` with `_map_entries`, not by recursing
+# The two walks below visit `_summands(op)` with `_map_entries`, not by recursing
 # left and right. Recursing, every `OperatorAdd` node is its own method instance whose
 # type carries its whole subtree, so a left-deep `a + b + c + ...` (what `foldl(+, terms)`
 # and a hand-written sum build) is inferred over types of total size quadratic in the term
@@ -119,13 +119,6 @@ end
 @inline function _visit_operator_add1(f::F, op::OperatorAdd, rest...) where {F}
     _map_entries(t -> f(t, rest...), _summands(op))
     return nothing
-end
-
-# `op` second, one mutated argument returned unchanged: `_route_terms!`,
-# `_route_terms_parallel!`.
-@inline function _visit_operator_add2(f::F, first_arg, op::OperatorAdd, rest...) where {F}
-    _map_entries(t -> f(first_arg, t, rest...), _summands(op))
-    return first_arg
 end
 
 # `op` third, two mutated arguments, nothing returned: `_pattern_blocks_jacobian!`.

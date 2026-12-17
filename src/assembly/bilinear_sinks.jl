@@ -30,14 +30,58 @@ function _sink_entry! end
     )
 end
 
-"""
-    _CoordSink(point_ptr, I, J, base, tbase, dr, dc, half, fill, n)
+# A point's distinct coordinates (`_CoordSink`): an open-addressing table over `(row, col)`
+# whose slots belong to the current point while their stamp equals `gen`, so a new point
+# clears nothing, it bumps `gen`. At most half its slots take a key; a point with more
+# distinct coordinates than that sets `overflow` and writes the rest undeduplicated, and the
+# counting pass walks that unit again in a table of `2 * peak` slots, `peak` the most
+# coordinates a point opened. One table, reused by every unit of the walk.
+mutable struct _PairTable
+    stamp::Vector{Int}
+    row::Vector{Int}
+    col::Vector{Int}
+    idx::Vector{Int}
+    gen::Int
+    peak::Int
+    overflow::Bool
+end
+function _PairTable(cap::Int)
+    return _PairTable(zeros(Int, cap), zeros(Int, cap), zeros(Int, cap), zeros(Int, cap), 1,
+        0, false)
+end
 
-The coordinate walk's sink (`_coord_walk!`, bilinear_pattern.jl): opens each grid point's
-slice of the unit's entries in `point_ptr` (counting pass) or writes each entry's `(row,
-col)` into `I[base + n]`/`J[base + n]` (filling pass, `fill = true`), `n` counting the unit's
-entries. For a transposed pair's unit (`half >= 0`) the filling pass also writes the
-transposed coordinate `(col + dr, row + dc)` at `tbase + n`; `half = 1` writes the direct
+# A table of at least `2 * t.peak` slots, a power of two, its stamps clear.
+function _grow!(t::_PairTable)
+    cap = nextpow(2, 2 * t.peak)
+    t.stamp = zeros(Int, cap)
+    t.row = zeros(Int, cap)
+    t.col = zeros(Int, cap)
+    t.idx = zeros(Int, cap)
+    t.overflow = false
+    return t
+end
+
+# The table slot `(row, col)` starts probing from, `mask` one less than the table's length.
+@inline function _pair_slot(row::Int, col::Int, mask::Int)
+    h = ((row % UInt) * 0x9e3779b97f4a7c15 ⊻ (col % UInt)) * 0xbf58476d1ce4e5b9
+    return Int((h >> 32) & (mask % UInt)) + 1
+end
+
+"""
+    _CoordSink(point_ptr, I, J, pos, tpos, table, cbase, dr, dc, half, fill, record, n, d, pd)
+
+The coordinate walk's sink (`_coord_walk!`, bilinear_pattern.jl). `n` counts the unit's
+entries and `point_ptr` opens each grid point's slice of them (counting pass). The `(row,
+col)` an entry names is written once per grid point, however many of the point's entries
+name it: `table` (`_PairTable`) finds the point's earlier copy, so the unit's `d` distinct
+coordinates of a point land at `I[cbase + d]`/`J[cbase + d]` (filling pass, `fill = true`).
+With `record`, entry `n` also keeps the index of its coordinate in `pos[n]`, searched later in
+the new matrix for the entry's replay position: one position per entry, in walk order, while
+`I`/`J` hold one coordinate per distinct pair of a point. A Δₕ² form on both sides names
+1296 entries per point and 169 pairs (gpena/Bramble.jl#1542).
+
+For a transposed pair's unit (`half >= 0`) the entry's transposed coordinate `(col + dr,
+row + dc)` goes through the same table into `tpos[n]`; `half = 1` keeps the direct
 coordinate only and `half = 2` the transposed only, as `_PairReplaySink` scatters them.
 
 One concrete type for both passes and every unit, so a term's walk compiles once. Entries
@@ -51,34 +95,69 @@ mutable struct _CoordSink
     const point_ptr::Vector{Int}
     const I::Vector{Int}
     const J::Vector{Int}
-    const base::Int
-    const tbase::Int
+    const pos::Vector{Int}
+    const tpos::Vector{Int}
+    const table::_PairTable
+    const cbase::Int
     const dr::Int
     const dc::Int
     const half::Int
     const fill::Bool
+    const record::Bool
     n::Int
+    d::Int
+    pd::Int
 end
 # Not `@inline`: `@inline` on a recording sink's methods is what made `Enzyme` unable to
 # compile the recording pass (`EnzymeNoTypeError`, gpena/Bramble.jl#240).
 function _sink_point!(s::_CoordSink, lin_idx::Int, ::CartesianIndex)
     s.fill || (@inbounds s.point_ptr[lin_idx] = s.n + 1)
+    s.table.gen += 1
+    s.pd = 0
     return 0
 end
 function _sink_entry!(s::_CoordSink, row::Int, col::Int, _, ::Int)
     s.n += 1
-    if s.fill
-        n = s.n
-        if s.half != 2
-            @inbounds s.I[s.base + n] = row
-            @inbounds s.J[s.base + n] = col
-        end
-        if s.half == 0 || s.half == 2
-            @inbounds s.I[s.tbase + n] = col + s.dr
-            @inbounds s.J[s.tbase + n] = row + s.dc
-        end
+    n = s.n
+    if s.half != 2
+        k = _coordinate!(s, row, col)
+        s.record && (@inbounds s.pos[n] = k)
+    end
+    if s.half == 0 || s.half == 2
+        k = _coordinate!(s, col + s.dr, row + s.dc)
+        s.record && (@inbounds s.tpos[n] = k)
     end
     return nothing
+end
+
+# The index in `I`/`J` of `(row, col)` at the current point: its earlier copy's, or a new
+# one, written in the filling pass.
+function _coordinate!(s::_CoordSink, row::Int, col::Int)
+    t = s.table
+    stamp = t.stamp
+    mask = length(stamp) - 1
+    i = _pair_slot(row, col, mask)
+    @inbounds while stamp[i] == t.gen
+        t.row[i] == row && t.col[i] == col && return s.cbase + t.idx[i]
+        i = (i & mask) + 1
+    end
+    s.d += 1
+    if s.pd < (mask + 1) >> 1
+        @inbounds stamp[i] = t.gen
+        @inbounds t.row[i] = row
+        @inbounds t.col[i] = col
+        @inbounds t.idx[i] = s.d
+    else
+        t.overflow = true
+    end
+    s.pd += 1
+    s.pd > t.peak && (t.peak = s.pd)
+    k = s.cbase + s.d
+    if s.fill
+        @inbounds s.I[k] = row
+        @inbounds s.J[k] = col
+    end
+    return k
 end
 
 """

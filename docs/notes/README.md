@@ -28,6 +28,8 @@ docstring blocks. Everything else lives here:
   worked page for it, `poisson_circle`, is in `docs/src/examples/`.
 - **CI run time**: `ci-run-time.md` profiles the `Forms` testset per file in a warm CI run,
   gives the cause, the shard boundary and the OpenEXR cache finding (gpena/Bramble.jl#480).
+- **Kernel merges** (gpena/Bramble.jl#949): `kernel-merges-v4.5.0.md` records every duplicated
+  kernel the issue listed, with its verdict, commits and A/B figures, and the two kept apart.
 - **Mesh layout** (gpena/Bramble.jl#787): `one-mesh-struct.md` is the design note for one `Mesh{D}`
   in place of `Mesh1D` and `MeshnD`, `one-mesh-struct.census.md` the verdict for every function on
   the old families, and `one-mesh-struct.measurements.md` the timed comparison (added after the

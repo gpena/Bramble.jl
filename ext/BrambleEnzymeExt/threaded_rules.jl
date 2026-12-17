@@ -83,35 +83,32 @@ function EnzymeRules.reverse(config::RevConfig, func::Const{_RunBands}, ::Type{R
     end
 end
 
-# `_static_for!(v, idxs, f)` and `_static_scatter_for!(mats, idxs, g)`: one slab of `idxs`
-# per thread.
-for (F, task, shape) in ((_StaticFor, _for_task, Val(:for)),
-    (_StaticScatter, _scatter_task, Val(:scatter)))
-    @eval begin
-        function EnzymeRules.forward(config::FwdConfig, func::Const{<:$F}, ::Type{RT},
-                v::Annotation, idxs::Annotation, f::Annotation) where {RT}
-            @with _ON_TEAM => _on_team(func.val) begin
-                _entered!(nameof(func.val))
-                _closure_forward(config, () -> func.val(v.val, idxs.val, f.val), $task,
-                    Threads.nthreads(), $shape, (v, idxs, f))
-                return nothing
-            end
-        end
+# `_static_for!(v, idxs, f)`: one slab of `idxs` per thread. A scatter sweep takes it with
+# its destinations as one `_ScatterTo` for `v`.
+const _FOR = Val(:for)
 
-        function EnzymeRules.augmented_primal(config::RevConfig, func::Const{<:$F},
-                ::Type{RT}, v::Annotation, idxs::Annotation, f::Annotation) where {RT}
-            _entered!(nameof(func.val))
-            return _closure_augmented(config, () -> func.val(v.val, idxs.val, f.val),
-                $shape, (v, idxs, f))
-        end
+function EnzymeRules.forward(config::FwdConfig, func::Const{<:_StaticFor}, ::Type{RT},
+        v::Annotation, idxs::Annotation, f::Annotation) where {RT}
+    @with _ON_TEAM => _on_team(func.val) begin
+        _entered!(nameof(func.val))
+        _closure_forward(config, () -> func.val(v.val, idxs.val, f.val), _for_task,
+            Threads.nthreads(), _FOR, (v, idxs, f))
+        return nothing
+    end
+end
 
-        function EnzymeRules.reverse(config::RevConfig, func::Const{<:$F}, ::Type{RT}, tape,
-                v::Annotation, idxs::Annotation, f::Annotation) where {RT}
-            @with _ON_TEAM => _on_team(func.val) begin
-                return _closure_reverse(config, $task, Threads.nthreads(), $shape,
-                    (v, idxs, f), tape)
-            end
-        end
+function EnzymeRules.augmented_primal(config::RevConfig, func::Const{<:_StaticFor},
+        ::Type{RT}, v::Annotation, idxs::Annotation, f::Annotation) where {RT}
+    _entered!(nameof(func.val))
+    return _closure_augmented(config, () -> func.val(v.val, idxs.val, f.val), _FOR,
+        (v, idxs, f))
+end
+
+function EnzymeRules.reverse(config::RevConfig, func::Const{<:_StaticFor}, ::Type{RT}, tape,
+        v::Annotation, idxs::Annotation, f::Annotation) where {RT}
+    @with _ON_TEAM => _on_team(func.val) begin
+        return _closure_reverse(config, _for_task, Threads.nthreads(), _FOR,
+            (v, idxs, f), tape)
     end
 end
 
