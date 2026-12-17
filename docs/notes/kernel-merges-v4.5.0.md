@@ -61,12 +61,12 @@ Notes on single rows:
 
 ## Kept apart on purpose
 
-- **`shift_stencil`, `Val` against `Int` delta** (`src/ast/common.jl`). Not merged. The `Val`
-  form is reached from the leaf stencil at one site and the `Int` form from two others; the
-  `Int` form was chosen so those callers share one compiled instance. Three lines, per
-  entry, never timed: low value.
-- **Polyester masked-words bands** (`_separable_masked_band` in
-  `ext/BramblePolyesterExt/batch_reductions.jl`, against `_dot_masked_band` in
-  `src/space/dot_kernels.jl`). Rejected: calling the shared term helper from the `@batch` body
-  ran the boundary-mask reduction about 6% slower at 2 threads, 401². The loop stays spelled
-  out, with that comment above it.
+- `shift_stencil`'s `Val` and `Int` delta forms (`src/ast/common.jl`) stay separate. The leaf
+  stencil reaches the `Val` form at one site and two other callers reach the `Int` form, which
+  was chosen so those two share one compiled instance. Each form is three lines; the pair was
+  never timed, since merging them gains little.
+- The Polyester masked-words band (`_separable_masked_band` in
+  `ext/BramblePolyesterExt/batch_reductions.jl`) stays apart from `_dot_masked_band` in
+  `src/space/dot_kernels.jl`. Calling the shared term helper from the `@batch` body ran the
+  boundary-mask reduction about 6% slower at 2 threads on 401², so the loop stays spelled out,
+  with a comment above it saying why.
