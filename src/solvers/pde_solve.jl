@@ -432,19 +432,19 @@ function _bordered_promoted(::Type{S}, ::Type{T}, A, F, r, w, Z, solver, kwargs)
     k = size(B, 1) - n
     b = zeros(S, n + k)::Vector{S}  # dense: the factorisations take no sparse `F`
     b[1:n] .= F
-    if solver === :default
+    x = if solver === :default
         _reject_unknown_kwargs(:pde_solve, "solver = :default", kwargs, (:kind,))
-        x = if bsym === :symmetric && Sys.isapple() &&
-               _ext_loaded(:BrambleAppleAccelerateExt) &&
-               _default_accelerate_eltypes(T, S)
+        if bsym === :symmetric && Sys.isapple() &&
+           _ext_loaded(:BrambleAppleAccelerateExt) &&
+           _default_accelerate_eltypes(T, S)
             accelerate_solve(B, b; sym = bsym, kwargs...)
         else
             lu(B) \ b
         end
     elseif solver === :accelerate
-        x = accelerate_solve(B, b; sym = bsym, kwargs...)
+        accelerate_solve(B, b; sym = bsym, kwargs...)
     elseif solver === :mumps
-        x = mumps_solve(B, b; sym = bsym, kwargs...)
+        mumps_solve(B, b; sym = bsym, kwargs...)
     else
         _throw_unknown_solver(solver)
     end

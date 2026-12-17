@@ -451,6 +451,7 @@ jobs:
       # Bump `rev` here, in `jetls-prerelease` and in CI.yml's `jetls` job to update JETLS.
       - name: Install jetls
         run: |
+          export PATH="$HOME/.julia/bin:$PATH"  # else Pkg warns the app is not on PATH
           julia --startup-file=no --color=yes -e '
             using Pkg
             Pkg.Apps.add(; url="https://github.com/aviatesk/JETLS.jl", rev="2026-12-16")'
@@ -479,6 +480,7 @@ jobs:
       # Keep `rev` with `jetls` above.
       - name: Install jetls
         run: |
+          export PATH="$HOME/.julia/bin:$PATH"  # else Pkg warns the app is not on PATH
           julia --startup-file=no --color=yes -e '
             using Pkg
             Pkg.Apps.add(; url="https://github.com/aviatesk/JETLS.jl", rev="2026-12-16")'
