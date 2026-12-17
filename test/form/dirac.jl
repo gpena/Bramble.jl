@@ -537,6 +537,37 @@ _bytes(f, args...) = @allocated f(args...)
             @test calls[] == 1
             @test b ≈ c .* (bt .+ bf) rtol = 1e-14
         end
+        # a grid function weighting either factor, and an untargeted term on a composite
+        # space, which reaches both leaves
+        δ3 = dirac(apart[1:3], [thunk, thunk, thunk])
+        for f in (v -> innerₕ(fₕ * δ3, v), v -> innerₕ(δ3, fₕ * v), v -> fₕ * innerₕ(δ3, v))
+            l = form(Wₕ, f)
+            b = assemble(l)
+            calls[] = 0
+            assemble!(b, l)
+            @test calls[] == 3
+            @test b == walked(l)
+        end
+        lc2 = form(Wₕ × Wₕ, v -> innerₕ(δ3, v))
+        bc2 = assemble(lc2)
+        calls[] = 0
+        assemble!(bc2, lc2)
+        @test calls[] == 3
+        b1 = assemble(form(Wₕ, v -> innerₕ(δ3, v)))
+        @test bc2 == vcat(b1, b1)
+
+        # A form of Dirac terms alone still refuses a space whose mesh has moved
+        Ω1 = mesh(domain(interval(0.0, 1.0)), 8, false)
+        l1 = form(gridspace(Ω1), v -> innerₕ(dirac(0.33, 1.0), v))
+        Bramble.set_points!(Ω1, [0.0, 0.05, 0.2, 0.3, 0.55, 0.6, 0.85, 1.0])
+        Ω2 = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), (6, 7), (true, true))
+        l2 = form(gridspace(Ω2), v -> innerₕ(dirac(pts, s), v))
+        Bramble.change_points!(Ω2, (range(0, 1; length = 6) .^ 1.25, range(0, 1; length = 7) .^ 1.5))
+        for l in (l1, l2)
+            @test_throws ArgumentError assemble(l)
+            @test_throws "no longer exists" assemble(l)
+            @test_throws "no longer exists" assemble_parallel!(zeros(ndofs(test_space(l))), l)
+        end
 
         # Beside a walked term only the order of the additions changes
         lm = form(Wₕ, v -> innerₕ(fₕ, v) + innerₕ(dirac(pts, s), v))

@@ -502,8 +502,23 @@ function _route_terms!(b::AbstractVector, op::OperatorAdd, leaves, α = true)
 end
 
 function _route_terms!(b::AbstractVector, term::TERM, leaves, α = true) where {TERM}
+    _is_point(term) && return _route_point_term!(b, term, leaves, α)
     each_routed_leaf(term, leaves) do sp, offset
         return _scatter_term!(b, sp, term, offset, α)
+    end
+    return b
+end
+
+# A Dirac term reaching several leaves: each point's strength is read once and the point
+# added to every leaf the term goes to, rather than the term scattered leaf by leaf, which
+# reads every strength once per leaf. Each leaf is written as `_scatter_term!` writes it.
+function _route_point_term!(b::AbstractVector, term, leaves, α)
+    each_routed_leaf((sp, _) -> weights(sp), term, leaves)
+    _each_dirac_point(_point_source(term)) do pt, s
+        each_routed_leaf(term, leaves) do sp, offset
+            Ωsp = mesh(sp)
+            _scatter_dirac_point!(b, Ωsp, LinearIndices(indices(Ωsp)), term, pt, s, offset, α)
+        end
     end
     return b
 end
@@ -582,6 +597,7 @@ function _route_terms_parallel!(b::AbstractVector, op::OperatorAdd, leaves, α =
 end
 
 function _route_terms_parallel!(b::AbstractVector, term::TERM, leaves, α = true) where {TERM}
+    _is_point(term) && return _route_point_term!(b, term, leaves, α)
     # Hoisted out of the per-leaf call, as before: the colouring depends on the term's
     # stencil, not on which leaf it lands in.
     strides = _term_colour_strides(term)

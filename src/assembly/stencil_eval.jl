@@ -383,75 +383,111 @@ end
 # is added in turn: rounding may move there, by up to 1 ulp in Float32 or about 4e-16 in
 # Float64. Beside other terms only the order of the additions changes.
 
-# Whether a summand of type `T` is a Dirac source against the bare test function, under
-# any scales. Read from the type alone, by the generator below.
-const _PointProduct = LinearProduct{
-    D, W, <:DiracSource, <:Union{TestFunction, IndexedTestFunction}} where {D, W}
-_is_point_term(::Type{<:_PointProduct}) = true
+# Whether a summand of type `T` is a Dirac source against the test function, each under
+# any scales, the product under any scales too. Read from the type alone, by the
+# generators below.
+function _is_point_term(::Type{<:LinearProduct{D, W, L, R}}) where {D, W, L, R}
+    return _is_dirac_side(L) && _is_test_side(R)
+end
 _is_point_term(::Type{T}) where {T <: _Scale} = _is_point_term(fieldtype(T, :inner_op))
 _is_point_term(::Type) = false
+_is_dirac_side(::Type{<:DiracSource}) = true
+_is_dirac_side(::Type{T}) where {T <: _Scale} = _is_dirac_side(fieldtype(T, :inner_op))
+_is_dirac_side(::Type) = false
+_is_test_side(::Type{<:Union{TestFunction, IndexedTestFunction}}) = true
+_is_test_side(::Type{T}) where {T <: _Scale} = _is_test_side(fieldtype(T, :inner_op))
+_is_test_side(::Type) = false
+@generated _is_point(term) = _is_point_term(term)
 
-# Whether a term of type `T` holds such a summand, under sums and scales.
+# Whether a term of type `T` holds such a summand, under sums and scales, and whether it
+# is made of them alone.
 function _holds_point_term(@nospecialize(T))
     _is_point_term(T) && return true
     T <: OperatorAdd && return any(f -> _holds_point_term(fieldtype(T, f)), (:left_op, :right_op))
     T <: _Scale && return _holds_point_term(fieldtype(T, :inner_op))
     return false
 end
+function _all_point_terms(@nospecialize(T))
+    _is_point_term(T) && return true
+    T <: OperatorAdd && return all(f -> _all_point_terms(fieldtype(T, f)), (:left_op, :right_op))
+    T <: _Scale && return _all_point_terms(fieldtype(T, :inner_op))
+    return false
+end
 
 # `(rest, points)`: the term with its Dirac summands taken out (`nothing` if none is left,
 # the term itself if it holds none) and those summands in a tuple, in order. A scale over a
-# sum is looked through, as the walk units are (`_walk_summands`, linear.jl), each summand
-# under its own copy of the scale.
+# sum holding one stays a scale over the sum of the rest, and each Dirac summand gets its
+# own copy of the scale.
 @generated function _split_point_terms(term)
     _holds_point_term(term) || return :((term, ()))
-    return :(_partition_points(term, _walk_summands(term)))
+    _is_point_term(term) && return :((nothing, (term,)))
+    term <: _Scale && return :(_rescale_split(term, _split_point_terms(term.inner_op)))
+    return :(_partition_points(_summands(term)))
 end
 
-@generated function _partition_points(term, ts::Tuple)
-    flags = Bool[_is_point_term(T) for T in fieldtypes(ts)]
-    any(flags) || return :((term, ()))
-    points = Expr(:tuple, (:(ts[$i]) for i in findall(flags))...)
-    rest = findall(!, flags)
-    isempty(rest) && return :((nothing, $points))
-    ex = :(ts[$(rest[1])])
-    for i in rest[2:end]
-        ex = :(OperatorAdd($ex, ts[$i]))
+@inline function _rescale_split(op, (rest, points))
+    return (rest === nothing ? nothing : _rewrap_inner(op, rest),
+        _each_entry(p -> _rewrap_inner(op, p), points))
+end
+
+# The summands `ts` of a sum split: a Dirac summand goes to the points, a summand holding
+# one (a scale over a sum) is split in turn, and the rest are summed left to right.
+@generated function _partition_points(ts::Tuple)
+    rest, points, body = Any[], Any[], Expr[]
+    for (i, T) in enumerate(fieldtypes(ts))
+        if _is_point_term(T)
+            push!(points, :((ts[$i],)))
+        elseif _holds_point_term(T)
+            r, p = Symbol(:r, i), Symbol(:p, i)
+            push!(body, :(($r, $p) = _split_point_terms(ts[$i])))
+            _all_point_terms(T) || push!(rest, r)
+            push!(points, p)
+        else
+            push!(rest, :(ts[$i]))
+        end
     end
-    return :(($ex, $points))
+    rest_ex = isempty(rest) ? :nothing : foldl((l, r) -> :(OperatorAdd($l, $r)), rest)
+    points_ex = foldl((l, r) -> :(concatenate_stencils($l, $r)), points)
+    return Expr(:block, body..., :(($rest_ex, $points_ex)))
 end
 
-@inline _point_source(op::LinearProduct) = op.left_op
+@inline _point_source(op::LinearProduct) = _point_source(op.left_op)
 @inline _point_source(op::_Scale) = _point_source(op.inner_op)
+@inline _point_source(op::DiracSource) = op
 
-# The corner weight `w` under the term's scales, as `local_stencil` scales its one entry.
-@inline _point_weight(::LinearProduct, w, ::Int) = w
-@inline _point_weight(op::_Scale, w, lin::Int) = only(
-    scale_stencil(((_point_weight(op.inner_op, w, lin),),), _scale_value(op, lin)))[1]
+# The corner weight `w` as `local_stencil` gives the product's one entry: each side's
+# scales applied to its own stencil (`w` on the Dirac side, `1` on the test side), the
+# sides multiplied with a unit measure (`multiply_stencils_linear`), then the product's
+# own scales.
+@inline _point_weight(op::LinearProduct, w, lin::Int) = _side_value(op.left_op, w, lin) *
+                                                        _side_value(op.right_op, 1, lin) * 1
+@inline _point_weight(op::_Scale, w, lin::Int) = _scaled(op, _point_weight(op.inner_op, w, lin), lin)
+@inline _side_value(::Union{DiracSource, TestFunction, IndexedTestFunction}, w, ::Int) = w
+@inline _side_value(op::_Scale, w, lin::Int) = _scaled(op, _side_value(op.inner_op, w, lin), lin)
+@inline _scaled(op, w, lin::Int) = only(scale_stencil(((w,),), _scale_value(op, lin)))[1]
 
-# Each Dirac summand of `ts` added into `b` at the corners of its points' cells.
-@inline function _scatter_point_terms!(b::AbstractVector, sp, ts::Tuple, offset::Int, α)
-    _foldl_summands(ts, nothing) do term, _
-        _scatter_dirac!(b, sp, term, _point_source(term), offset, α)
-        return nothing
-    end
-    return b
-end
-
-function _scatter_dirac!(b::AbstractVector, sp, term, op::DiracSource{D, <:NTuple{D, Float64}},
-        offset::Int, α) where {D}
-    lin_indices = LinearIndices(indices(mesh(sp)))
-    _scatter_dirac_point!(b, mesh(sp), lin_indices, term, op.points,
-        _point_strength_val(op.strengths), offset, α)
-    return b
-end
-
-function _scatter_dirac!(b::AbstractVector, sp, term, op::DiracSource{D, <:AbstractVector},
-        offset::Int, α) where {D}
-    lin_indices = LinearIndices(indices(mesh(sp)))
+# `f(point, strength)` for each point of a Dirac source, each strength read once.
+@inline _each_dirac_point(f::F, op::DiracSource{D, <:NTuple{D, Float64}}) where {F, D} = f(
+    op.points, _point_strength_val(op.strengths))
+@inline function _each_dirac_point(f::F, op::DiracSource{D, <:AbstractVector}) where {F, D}
     for k in eachindex(op.points)
-        _scatter_dirac_point!(b, mesh(sp), lin_indices, term, op.points[k],
-            _point_strength_val(op.strengths[k]), offset, α)
+        f(op.points[k], _point_strength_val(op.strengths[k]))
+    end
+    return nothing
+end
+
+# Each Dirac summand of `ts` added into `b` at the corners of its points' cells. The walk
+# it replaces checks `sp`'s weights against its mesh (`_bind_walk`), and so does this.
+@inline _scatter_point_terms!(b::AbstractVector, sp, ::Tuple{}, offset::Int, α) = b
+@inline function _scatter_point_terms!(b::AbstractVector, sp, ts::Tuple, offset::Int, α)
+    weights(sp)
+    Ωₕ = mesh(sp)
+    lin_indices = LinearIndices(indices(Ωₕ))
+    _foldl_summands(ts, nothing) do term, _
+        _each_dirac_point(_point_source(term)) do pt, s
+            _scatter_dirac_point!(b, Ωₕ, lin_indices, term, pt, s, offset, α)
+        end
+        return nothing
     end
     return b
 end
