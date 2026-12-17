@@ -555,12 +555,21 @@ function _contract_term(
     return acc
 end
 
-# `acc` plus one point's stencil against `v`. A sum is contracted summand by summand, as
-# `_scatter_linear_point!` scatters one, the same products added in the same order
-# (gpena/Bramble.jl#1289).
-@inline function _contract_point(term, sp, I, lin_indices, mesh_markers, offset::Int,
-        v::AbstractVector, acc)
-    stencil = local_stencil(term, sp, I, mesh_markers, lin_indices[I])
+# `acc` plus one point's stencil against `v`. A sum with two or more restricted summands
+# (`_scatters_apart`) is contracted summand by summand, as `_scatter_linear_point!` scatters
+# one, the same products added in the same order (gpena/Bramble.jl#1289).
+@inline _contract_point(term, sp, I, lin_indices, mesh_markers, offset::Int,
+    v::AbstractVector, acc) = _contract_stencil(
+    local_stencil(term, sp, I, mesh_markers, lin_indices[I]), I, lin_indices, offset, v, acc)
+@inline function _contract_point(term::OperatorAdd, sp, I, lin_indices, mesh_markers,
+        offset::Int, v::AbstractVector, acc)
+    _scatters_apart(term) || return _contract_stencil(
+        local_stencil(term, sp, I, mesh_markers, lin_indices[I]), I, lin_indices, offset, v, acc)
+    return _fold_point_summands(_summands(term), acc) do t, a
+        return _contract_point(t, sp, I, lin_indices, mesh_markers, offset, v, a)
+    end
+end
+@inline function _contract_stencil(stencil, I, lin_indices, offset::Int, v::AbstractVector, acc)
     for (off_v, weight) in stencil
         Iv = I + CartesianIndex(off_v)
 
@@ -569,10 +578,6 @@ end
         end
     end
     return acc
-end
-@inline _contract_point(term::OperatorAdd, sp, I, lin_indices, mesh_markers, offset::Int,
-    v::AbstractVector, acc) = _fold_point_summands(_summands(term), acc) do t, a
-    return _contract_point(t, sp, I, lin_indices, mesh_markers, offset, v, a)
 end
 
 function _route_terms_contract(op::OperatorAdd, acc, leaves, v)
@@ -607,16 +612,30 @@ function _route_terms_parallel!(b::AbstractVector, term::TERM, leaves, α = true
     return b
 end
 
-# A sum's point, summand by summand in `_summands` order: the same writes to `b`, in the
-# same order, as the sum's concatenated stencil (`local_stencil(::OperatorAdd)`), but each
-# summand's stencil scattered at its own call. A restricted summand's stencil is `()` or a
-# full tuple by the point's marker, and that `Union` is split at its own call, never
-# multiplied by another's: concatenated, `Rₕ(:b, D₋ₓ(v))` and `Rₕ(:b, v)` in one sum gave
-# four stencil types, more than inference keeps apart, and every point boxed (87744 B on
-# 9x11, gpena/Bramble.jl#1289). The serial, threaded and Polyester sweeps all reach here.
+# A sum's point. With two or more restricted summands (`_scatters_apart`) it goes summand
+# by summand in `_summands` order: the same writes to `b`, in the same order, as the sum's
+# concatenated stencil (`local_stencil(::OperatorAdd)`), but each summand's stencil
+# scattered at its own call. A restricted summand's stencil is `()` or a full tuple by the
+# point's marker, and that `Union` is split at its own call, never multiplied by another's:
+# concatenated, `Rₕ(:b, D₋ₓ(v))` and `Rₕ(:b, v)` in one sum gave four stencil types, more
+# than inference keeps apart, and every point boxed (87744 B on 9x11,
+# gpena/Bramble.jl#1289). Any other sum scatters its concatenated stencil in one pass, as
+# the generic method in linear_sweeps.jl does, since summand by summand ran 3x slower on
+# `innerₕ(f, v) + innerₕ(g, D₋ₓ(v))`. The serial, threaded and Polyester sweeps all reach
+# here.
 @inline function _scatter_linear_point!(
         b::AbstractVector, sp, term::OperatorAdd, I::CartesianIndex, lin_indices,
         mesh_markers, offset::Int, α = true)
+    if !_scatters_apart(term)
+        stencil = local_stencil(term, sp, I, mesh_markers, lin_indices[I])
+        for (off_v, weight) in stencil
+            Iv = I + CartesianIndex(off_v)
+            if checkbounds(Bool, lin_indices, Iv)
+                @inbounds b[lin_indices[Iv] + offset] += α * weight
+            end
+        end
+        return nothing
+    end
     return _fold_point_summands(_summands(term), nothing) do t, _
         return _scatter_linear_point!(b, sp, t, I, lin_indices, mesh_markers, offset, α)
     end
