@@ -438,22 +438,29 @@ jobs:
     timeout-minutes: 20  # a cold-cache run took 9 min on 2026-12-01
     permissions:
       contents: read
-      actions: write  # lets the action's julia-actions/cache delete the superseded entry
+      actions: write  # lets julia-actions/cache delete the superseded entry
+    # The steps of aviatesk/JETLS.jl's check action, written out so Julia runs with
+    # --color=yes: the action has no input for it, and on a pipe the log is otherwise plain.
     steps:
       - uses: actions/checkout@v7
-
-      # Bump the action's tag and `version` together to update JETLS, here, in
-      # `jetls-prerelease` and in CI.yml's `jetls` job (their `rev`); CI.yml's cache key and
-      # paths follow this job's.
-      - uses: aviatesk/JETLS.jl/.github/actions/check@2026-12-16
+      - uses: julia-actions/setup-julia@v3
         with:
-          files: src/Bramble.jl
-          version: "2026-12-16"
+          version: "1.13"
+      # CI.yml's `jetls` job restores this entry: its key and paths follow this step's defaults.
+      - uses: julia-actions/cache@v3
+      # Bump `rev` here, in `jetls-prerelease` and in CI.yml's `jetls` job to update JETLS.
+      - name: Install jetls
+        run: |
+          julia --startup-file=no --color=yes -e '
+            using Pkg
+            Pkg.Apps.add(; url="https://github.com/aviatesk/JETLS.jl", rev="2026-12-16")'
+          echo "$HOME/.julia/bin" >> "$GITHUB_PATH"
+      - name: Run jetls check
+        run: jetls --color=yes -- check --quiet --progress=none src/Bramble.jl
 
-  # `jetls` on the 1.14 prerelease series. The action's steps are written out, as in CI.yml's
-  # `jetls` job: the action's setup-julia cannot install a prerelease, and its cache step
-  # would save a 1.14 entry under the key prefix CI.yml restores for 1.13. Reports rather
-  # than gates, and uses no cache, as the other 1.14 legs.
+  # `jetls` on the 1.14 prerelease series, with no cache step: julia-actions/cache would save
+  # a 1.14 entry under the key prefix CI.yml restores for 1.13. Reports rather than gates, as
+  # the other 1.14 legs.
   jetls-prerelease:
     name: JETLS check (Julia ${{ inputs.julia || '1.14' }})
     needs: changed
@@ -469,15 +476,15 @@ jobs:
         with:
           version: ${{ inputs.julia || '1.14' }}
           include-all-prereleases: true
-      # Keep `rev` with the tag and `version` of `jetls` above.
+      # Keep `rev` with `jetls` above.
       - name: Install jetls
         run: |
-          julia --startup-file=no -e '
+          julia --startup-file=no --color=yes -e '
             using Pkg
             Pkg.Apps.add(; url="https://github.com/aviatesk/JETLS.jl", rev="2026-12-16")'
           echo "$HOME/.julia/bin" >> "$GITHUB_PATH"
       - name: Run jetls check
-        run: jetls check --quiet --progress=none src/Bramble.jl
+        run: jetls --color=yes -- check --quiet --progress=none src/Bramble.jl
 
   # Keeps the repository under its 10 GB Actions cache quota. julia-actions/cache never
   # deletes old entries on the default branch (it leaves them to GitHub's eviction). The
