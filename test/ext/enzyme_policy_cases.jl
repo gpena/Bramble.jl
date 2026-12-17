@@ -354,7 +354,7 @@ const THREADED = (
         team = "_run_bands_fixed"),
     (hook = "_static_for!", kind = "closure", build = _build_for, team = "_team_for!"),
     (hook = "_static_scatter_for!", kind = "closure", build = _build_scatter_for,
-        team = "_team_scatter_for!"),
+        rule = "_static_for!", team = "_team_for!"),
     (hook = "_static_partials!", kind = "fixed", build = _build_dot, rule = nothing,
         team = "_team_partials!"),
     (hook = "_static_band_colour!", kind = "closure", build = _build_diffusion,
@@ -673,7 +673,7 @@ const THREADED_CASES = (
     (hook = "_team_for_mixed_capture", kind = "closure", build = _build_mixed_capture,
         rule = "_static_for!", team = "_team_for!"),
     (hook = "_team_scatter_capture", kind = "closure", build = _build_scatter_capture,
-        rule = "_static_scatter_for!", team = "_team_scatter_for!"),
+        rule = "_static_for!", team = "_team_for!"),
     # The rows of `semidiscretize_rhs`'s CSR product, a closure of the same shape, called
     # directly: the nested modes would share one `SemidiscretizeRHS`'s buffers between
     # threads. Team only: `CpuThreaded` keeps that product serial (`_rhs_csr`).

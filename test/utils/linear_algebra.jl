@@ -334,10 +334,8 @@ _sw(w) = Bramble.SeparableWeights((w,), (length(w),))
         end
 
         helpers = (_sweep_for!, _sweep_scatter_for!, Bramble._threaded_for!,
-            Bramble._static_for!, _serial_for!, Bramble._threaded_scatter_for!,
-            Bramble._static_scatter_for!, Bramble._serial_scatter_for!,
-            Bramble._threaded_axis_for!, Bramble._static_bands!, Bramble._serial_bands!,
-            Bramble._static_or_serial, Bramble._static_or_serial_out)
+            Bramble._static_for!, _serial_for!, Bramble._threaded_axis_for!, Bramble._static_bands!,
+            Bramble._serial_bands!, Bramble._static_or_serial, Bramble._static_or_serial_out)
         widened = [mi.specTypes for fn in helpers for m in methods(fn)
                    for mi in Base.specializations(m)
                    if mi !== nothing && isdefined(mi, :cache) &&
@@ -388,7 +386,7 @@ _sw(w) = Bramble.SeparableWeights((w,), (length(w),))
 
     # Invariants tested:
     # 1. A `CpuThreaded` scatter called from inside a user's `Threads.@threads` loop takes
-    #    the serial fallback (`_serial_scatter_for!`) and writes what a hand loop writes, on a
+    #    the serial fallback (`_serial_for!`) and writes what a hand loop writes, on a
     #    strided index set, leaving the other entries untouched.
     @testset "Scatter inside a threaded region" begin
         idxs = 2:3:20

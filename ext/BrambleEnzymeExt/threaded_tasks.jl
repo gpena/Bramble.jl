@@ -27,14 +27,6 @@ end
     return nothing
 end
 
-@inline function _scatter_task(n::Int, b::Int, mats::Tuple, idxs, g::G) where {G}
-    k = _unref(g)
-    for i in _slab(idxs, n, b)
-        @inbounds Bramble._write_components!(mats, k(i), i)
-    end
-    return nothing
-end
-
 @inline function _partials_task(n::Int, k::Int, partials, nn::Int, band::F,
         args::Vararg{Any, N}) where {F, N}
     @inbounds partials[k] = band(args..., k)
@@ -124,7 +116,6 @@ end
 @inline _holder(::Val, vals) = 1
 
 @inline _written(::Val{:bands}, h::Bramble._FillBlock) = (h.v,)
-@inline _written(::Val{:scatter}, h::Tuple) = h
 @inline _written(::Val{:point}, h) = _point_out(h)
 @inline _written(::Val{:mfparts}, h::Bramble.ActionSink) = (h.y,)
 @inline _written(::Val, h) = (h,)
