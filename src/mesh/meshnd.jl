@@ -268,11 +268,12 @@ end
 @inline eltype(::Union{MeshnD{D, BT}, MeshnDState{D, BT}}) where {D, BT} = eltype(BT)
 @inline eltype(::Type{<:Union{MeshnD{D, BT}, MeshnDState{D, BT}}}) where {D, BT} = eltype(BT)
 
-@doc """
+"""
     (Ωₕ::MeshnD)(i::Integer) -> Mesh1D
 
 Return the `i`-th 1D submesh of `Ωₕ` along coordinate axis `i`.
-""" (Ωₕ::MeshnD)(i::Integer)
+"""
+(Ωₕ::MeshnD)(i::Integer)
 
 @inline function (Ωₕ::_MeshnDLike{D})(i) where {D}
     @boundscheck 1 <= i <= D || throw(BoundsError(Ωₕ.submeshes, i))

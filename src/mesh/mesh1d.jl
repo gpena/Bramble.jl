@@ -613,12 +613,13 @@ end
 @inline eltype(::Type{<:Mesh1D{BT}}) where {BT} = eltype(BT)
 @inline eltype(::Type{<:Mesh1DState{BT}}) where {BT} = eltype(BT)
 
-@doc """
+"""
     (Ωₕ::Mesh1D)(i::Integer) -> Mesh1D
 
 Return the `i`-th submesh of `Ωₕ`. A 1D mesh is its own only submesh, returning
 `Ωₕ` itself; provided for uniform indexing in multi-dimensional generic algorithms.
-""" (Ωₕ::Mesh1D)(i::Integer)
+"""
+(Ωₕ::Mesh1D)(i::Integer)
 
 @inline (Ωₕ::_Mesh1DLike)(::Integer) = Ωₕ
 
