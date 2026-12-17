@@ -36,7 +36,7 @@ using Aqua
         # reproduce on 1.13 itself: it passes with the same Aqua 0.8.16, both on a warm
         # depot and on a cold one that had to compile Bramble from source. The guard is
         # gone rather than widened to 1.14, since it would otherwise silence the check on
-        # the version CI now gates on. Its `tmax` defaults to 30 s from Aqua 0.8.17 on.
+        # the version CI now gates on. The check's `tmax` defaults to 30 s from Aqua 0.8.17 on.
         persistent_tasks = true
     )
 
