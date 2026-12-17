@@ -473,6 +473,10 @@ end
                 # `CpuSerial`/`CpuThreaded` masked dots (#872). Not public.
                 :_batch_masked_form,
                 :_masked_madd,
+                # `_separable_dot_driver` (src/space/dot_kernels.jl): the band split and
+                # fixed-order combine the threaded, team and Polyester dense dots share (#949).
+                # Not public.
+                :_separable_dot_driver,
                 :_batch_linear_colour_sweep!,
                 :_batch_linear_band_sweep!,
                 # `_batch_bilinear_band_replay!`, `_batch_bilinear_colour_replay!`: the

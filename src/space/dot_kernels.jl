@@ -107,20 +107,35 @@ end
     n = length(w)
     (length(u) == n == length(v)) || _throw_dot_dim_error(length(u), n, length(v))
     T = promote_type(eltype(u), eltype(w), eltype(v))
-    n₁ = first(w.dims)
-    nchunks = Threads.nthreads()
-    nchunks == 1 && return _dot(u, w, v)
-    partials = zeros(T, nchunks)
+    Threads.nthreads() == 1 && return _dot(u, w, v)
+    return _separable_dot_driver(_static_band_partials!, zeros(T, Threads.nthreads()), u, w, v)
+end
 
+# `CpuThreaded`'s band runner for `_separable_dot_driver`: static tasks, or the serial loop
+# `_static_or_serial` (src/utils/threading.jl) falls back to.
+@inline function _static_band_partials!(partials, nbands, band, args...)
+    return _static_or_serial(_static_partials!, _serial_partials!, partials, nbands, band, args...)
+end
+
+# The split shared by the three policies' dense `SeparableWeights` reductions (`_threaded_dot`
+# above, `CpuThreadTeams`' `_dot` below and `BramblePolyesterExt`'s `_batch_dot`): cut the
+# weight into `Threads.nthreads()` bands (one block of lines each, or the single line itself
+# when `D == 1`), have `spawn(partials, nbands, band, args...)` run
+# `partials[b] = band(args..., b)` for each, and sum `partials` serially in index order.
+# `_last_axis_chunks` can return fewer blocks than threads, so the surplus sums are zeroed
+# first. Only `spawn` and the `partials` buffer differ per policy, so the three agree bitwise
+# (gpena/Bramble.jl#473). The serial `_dot` stays apart: its fma tree rounds differently
+# (gpena/Bramble.jl#1486).
+@inline function _separable_dot_driver(spawn, partials, u, w::SeparableWeights{D}, v) where {D}
+    nchunks = Threads.nthreads()
     if D == 1
-        _static_or_serial(_static_partials!, _serial_partials!, partials, nchunks,
-            _separable_line_band, u, w, v, 1:n₁, nchunks)
+        spawn(partials, nchunks, _separable_line_band, u, w, v, 1:first(w.dims), nchunks)
     else
         tail_dims = Base.tail(w.dims)
         lin = LinearIndices(tail_dims)
         blocks = _last_axis_chunks(CartesianIndices(tail_dims), nchunks)
-        _static_or_serial(_static_partials!, _serial_partials!, partials, length(blocks),
-            _separable_block_band, u, w, v, lin, blocks)
+        fill!(partials, zero(eltype(partials)))
+        spawn(partials, length(blocks), _separable_block_band, u, w, v, lin, blocks)
     end
     return sum(partials)
 end
@@ -167,8 +182,6 @@ end
 
 # `CpuThreadTeams`' dense `SeparableWeights` reduction: `_threaded_dot` above with its bands
 # on the team (`_team_partials!`) and its sums in `_partials(T)` (`dot_kernels.jl`).
-# `_last_axis_chunks` can return fewer blocks than threads, so the surplus sums are zeroed
-# first, as `CpuThreaded`'s fresh buffer has them.
 @noinline function _dot(
         ::CpuThreadTeams, u::AbstractVector, w::SeparableWeights{D, <:Any, VT},
         v::AbstractVector
@@ -177,21 +190,8 @@ end
     n = length(w)
     (length(u) == n == length(v)) || _throw_dot_dim_error(length(u), n, length(v))
     T = promote_type(eltype(u), eltype(w), eltype(v))
-    n₁ = first(w.dims)
-    nchunks = Threads.nthreads()
-    nchunks == 1 && return _dot(u, w, v)
-    partials = _partials(T)
-
-    if D == 1
-        _team_partials!(partials, nchunks, _separable_line_band, u, w, v, 1:n₁, nchunks)
-    else
-        tail_dims = Base.tail(w.dims)
-        lin = LinearIndices(tail_dims)
-        blocks = _last_axis_chunks(CartesianIndices(tail_dims), nchunks)
-        fill!(partials, zero(T))
-        _team_partials!(partials, length(blocks), _separable_block_band, u, w, v, lin, blocks)
-    end
-    return sum(partials)
+    Threads.nthreads() == 1 && return _dot(u, w, v)
+    return _separable_dot_driver(_team_partials!, _partials(T), u, w, v)
 end
 
 # Adds to `s`, in increasing `i`, the masked terms `conj(u[i]) v[i] w[i]` of the mask words

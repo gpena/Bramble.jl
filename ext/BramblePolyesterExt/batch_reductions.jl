@@ -101,38 +101,27 @@ end
 # factor vectors and `dims`, not as the struct, for the reason the masks do above, and each
 # band rebuilds it from them (`_factor_weights`).
 
-function Bramble._batch_dot(u::AbstractVector, w::SeparableWeights{D}, v::AbstractVector) where {D}
+function Bramble._batch_dot(u::AbstractVector, w::SeparableWeights, v::AbstractVector)
     n = length(w)
     (length(u) == n == length(v)) || _throw_dot_dim_error(length(u), n, length(v))
     T = promote_type(eltype(u), eltype(w), eltype(v))
-    nb = Threads.nthreads()
-    nb == 1 && return _threaded_dot(u, w, v)
-    partials = _partials(T)
+    Threads.nthreads() == 1 && return _threaded_dot(u, w, v)
+    return Bramble._separable_dot_driver(_batch_bands!, _partials(T), u, w, v)
+end
+
+# `_separable_dot_driver`'s band runner here: one `@batch` iteration per band, `partials[b] =
+# band(u, w, v, args..., b)`. `u`, the factors and `v` cross as `_hand_arrays` makes them,
+# and each band rebuilds `w` from its factors and `dims`.
+function _batch_bands!(partials, nb::Int, band, u, w::SeparableWeights, v, args...)
     dims = w.dims
     hu, hf, hv = _hand_arrays((u, w.factors, v))
-    if D == 1
-        ax = 1:first(dims)
-        Base.disable_sigint() do
-            @batch for b in 1:nb
-                @inbounds partials[b] = _separable_line_band(
-                    _take(hu), _factor_weights(_take(hf), dims), _take(hv), ax, nb, b)
-            end
-        end
-    else
-        # `_last_axis_chunks` clamps the block count to the last axis, as in `CpuThreaded`,
-        # whose surplus partial sums stay zero.
-        tail = Base.tail(dims)
-        lin = LinearIndices(tail)
-        blocks = _last_axis_chunks(CartesianIndices(tail), nb)
-        fill!(partials, zero(T))
-        Base.disable_sigint() do
-            @batch for b in 1:length(blocks)
-                @inbounds partials[b] = _separable_block_band(
-                    _take(hu), _factor_weights(_take(hf), dims), _take(hv), lin, blocks, b)
-            end
+    Base.disable_sigint() do
+        @batch for b in 1:nb
+            @inbounds partials[b] = band(
+                _take(hu), _factor_weights(_take(hf), dims), _take(hv), args..., b)
         end
     end
-    return sum(partials)
+    return nothing
 end
 
 function Bramble._batch_dot_masked(
