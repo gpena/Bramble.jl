@@ -512,6 +512,7 @@ end
     return _tuple_sum(map(e -> K[d, _val(e)] * Dc(u, e), ntuple(Val, Val(D))))
 end
 @inline _tuple_sum(t::Tuple{Any}) = only(t)
+# jetls: disable-next=call/no-method -- 1.14 infers `t` empty; every caller passes D ≥ 1 terms
 @inline _tuple_sum(t::Tuple) = +(t...)
 
 @inline _check_conormal(::Nothing, ::Val{D}) where {D} = nothing

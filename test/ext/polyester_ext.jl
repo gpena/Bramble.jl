@@ -518,10 +518,8 @@ end
 # Polyester boxes its argument tuple on every `@batch` call (`ManualMemory.Reference`); a
 # `Base.RefValue` carrying the arguments is the other box Bramble passes across `@batch`, at
 # most one per launch.
-# Profile is loaded by package id because it reaches the test environment through
-# SnoopCompile, not as a direct dependency.
-const _PA_PROFILE = Base.require(Base.PkgId(
-    Base.UUID("9abbd945-dff8-562f-b5e8-e1ebf5ef1b79"), "Profile"))
+import Profile
+const _PA_PROFILE = Profile
 const _PA_REFERENCE = Base.loaded_modules[Base.PkgId(
     Base.UUID("d125e4d3-2237-4719-b19c-fa641b8a4667"), "ManualMemory")].Reference
 _pa_isbox(T) = T <: _PA_REFERENCE || T <: Base.RefValue

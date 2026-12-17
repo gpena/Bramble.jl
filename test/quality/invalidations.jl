@@ -10,8 +10,10 @@ using Logging: NullLogger, with_logger
 # (test/runtests.jl does it at the top, for everything else in the suite), so
 # `@snoop_invalidations using Bramble` here would see nothing: Julia does not
 # re-run a module's method definitions on a second `using`. The check instead
-# runs test/quality/invalidations_snoop.jl in a fresh subprocess, on the same
-# project this test run resolved, and reads back the count it prints.
+# runs test/snoop/invalidations_snoop.jl in a fresh subprocess and reads back
+# the count it prints. The snoops run on test/snoop's own project, not this test
+# run's: SnoopCompile caps its JET extension at 0.12 (#1574), so it stays out of
+# test/Project.toml. The first testset below instantiates that project.
 #===========================================================================#
 
 # A subprocess that fails is a failed gate, not a skip: an error inside the script (a renamed
@@ -49,11 +51,29 @@ Test.finish(ts::_Recorded) = ts
     @test !any(r -> r isa Test.Broken, ts.results)
 end
 
+const _SNOOP = normpath(joinpath(@__DIR__, "..", "snoop"))
+
+# Resolve, not only instantiate: the Manifest is gitignored, and one left by another Julia
+# version or an older checkout must follow test/snoop/Project.toml. `Pkg.test` leaves
+# `@stdlib` off the load path it hands down, and Pkg is a stdlib.
+@testset "snoop environment" begin
+    if isempty(VERSION.prerelease)
+        cmd = `$(Base.julia_cmd()) --project=$_SNOOP --startup-file=no -e "using Pkg; Pkg.resolve(); Pkg.instantiate()"`
+        out = _subprocess_output(
+            addenv(cmd, "JULIA_LOAD_PATH" => "@:@stdlib"),
+            "Snoop environment instantiation"
+        )
+        @test out !== nothing
+    else
+        @test_skip "Snoop environment skipped on prerelease Julia"
+    end
+end
+
 @testset "Invalidations" begin
     if isempty(VERSION.prerelease)
-        script = joinpath(@__DIR__, "invalidations_snoop.jl")
+        script = joinpath(_SNOOP, "invalidations_snoop.jl")
         jl = Base.julia_cmd()
-        project = Base.active_project()
+        project = _SNOOP
 
         out = _subprocess_output(
             `$jl --project=$project --startup-file=no $script`, "Invalidation snoop"
@@ -83,9 +103,9 @@ const _SCIML_INVALIDATION_BOUND = 10
 
 @testset "SciMLBase-loaded invalidations" begin
     if isempty(VERSION.prerelease)
-        script = joinpath(@__DIR__, "invalidations_sciml_snoop.jl")
+        script = joinpath(_SNOOP, "invalidations_sciml_snoop.jl")
         jl = Base.julia_cmd()
-        project = Base.active_project()
+        project = _SNOOP
 
         out = _subprocess_output(
             `$jl --project=$project --startup-file=no $script`, "SciMLBase invalidation snoop"
@@ -112,9 +132,9 @@ end
 # on a function type (`eltype`) was an invalidation root when one of these loaded (#1416).
 @testset "Loading $pkg after Bramble" for pkg in ("SciMLBase", "AlgebraicMultigrid")
     if isempty(VERSION.prerelease)
-        script = joinpath(@__DIR__, "invalidations_trigger_snoop.jl")
+        script = joinpath(_SNOOP, "invalidations_trigger_snoop.jl")
         jl = Base.julia_cmd()
-        project = Base.active_project()
+        project = _SNOOP
 
         out = _subprocess_output(
             `$jl --project=$project --startup-file=no $script $pkg`, "$pkg trigger snoop"
@@ -138,9 +158,9 @@ end
 @testset "Polyester load invalidations" begin
     if isempty(VERSION.prerelease)
         jl = Base.julia_cmd()
-        project = Base.active_project()
-        snoop = joinpath(@__DIR__, "invalidations_polyester_snoop.jl")
-        reinfer = joinpath(@__DIR__, "invalidations_polyester_reinfer.jl")
+        project = _SNOOP
+        snoop = joinpath(_SNOOP, "invalidations_polyester_snoop.jl")
+        reinfer = joinpath(_SNOOP, "invalidations_polyester_reinfer.jl")
 
         out = _subprocess_output(
             `$jl --project=$project --startup-file=no $snoop`, "Polyester invalidation snoop"

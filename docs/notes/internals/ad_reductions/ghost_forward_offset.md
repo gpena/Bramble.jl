@@ -1,4 +1,4 @@
-# Forward-mode segfault on a ghost space, Enzyme past 0.13.221
+# Forward-mode segfault on a ghost space, Enzyme 0.13.222 and 0.13.223
 
 Reduction of Weekly C2 (2026-12-15). The reproducer is `ghost_forward_offset.jl`, next to
 this note. It needs Bramble and Enzyme and nothing else from the repository.
@@ -7,6 +7,9 @@ Reproduces: signal 11 on Julia 1.13.4, Enzyme 0.13.223, macOS arm64, 1 thread,
 `--optimize=1`, `--check-bounds=auto`, `CpuSerial`, forward mode with runtime activity. The
 same file gives a relative error of 3.5e-16 against ForwardDiff on Enzyme 0.13.221 and, on
 0.13.223, with `MAXTO=4096`. Reverse mode passes on both.
+
+Fixed in Enzyme 0.13.224: on Julia 1.13.5 the reproducer gives 3.5e-16 under `serial`
+(1 thread) and `threaded` (2 threads), and the compat floor is 0.13.224.
 
 ## What crashes
 
@@ -35,6 +38,7 @@ and the offset of `C` in it were not measured.
 | Enzyme 0.13.221 | exact, 3.5e-16 |
 | Enzyme 0.13.223 | signal 11 |
 | Enzyme 0.13.223, `maxtypeoffset!(4096)` | exact, 3.5e-16 |
+| Enzyme 0.13.224 | exact, 3.5e-16 |
 | `Rₕ` specialised on `f` | crash moves into `_padded`, reached from `Rₕ!` and `project!` |
 
 Specialising `Rₕ` removed the dynamic call the trace first showed and left the same read of

@@ -13,6 +13,8 @@ refactors that keep behaviour do not.
 ### Changed
 
 - The AppleAccelerate extension supports AppleAccelerate 0.9 (#1573).
+- Compat floors raised: Enzyme 0.13.224, whose forward mode no longer segfaults on ghost
+  spaces, and AppleAccelerate 0.8.2, which works on Julia 1.14.
 - 100 Dirac sources at 257² points assemble in 6 µs, down from 198 ms; a node several sources
   share may round differently in the last bit (#993).
 - `innerₕ(Δₕ(Δₕ(u)), Δₕ(Δₕ(v)))` assembles in 1.7 GB at 257² points, down from 4.2 GB (#1542).

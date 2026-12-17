@@ -49,7 +49,7 @@
 #
 # ## Gate mode
 #
-# The package-owned invalidation count of test/quality/invalidations_snoop.jl (the gate of
+# The package-owned invalidation count of test/snoop/invalidations_snoop.jl (the gate of
 # test/quality/invalidations.jl), run for each `--tree` in a temporary project that has the
 # tree as `Bramble` and SnoopCompile. The counts are printed, the tree's own script is used.
 #===========================================================================#
@@ -497,7 +497,9 @@ function gate_mode(o)
     o[:dry_run] && return nothing
     for rep in 1:o[:repeats], t in trees
 
-        script = joinpath(t, "test", "quality", "invalidations_snoop.jl")
+        # test/snoop from #1574 on, test/quality before it.
+        script = joinpath(t, "test", "snoop", "invalidations_snoop.jl")
+        isfile(script) || (script = joinpath(t, "test", "quality", "invalidations_snoop.jl"))
         out = read(setenv(`$jl --project=$(projects[t]) --threads=$(o[:threads])
             --startup-file=no $script`, env), String)
         owned = match(r"OWNED_COUNT=(\d+)", out)

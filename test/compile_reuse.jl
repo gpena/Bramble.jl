@@ -3,9 +3,10 @@
 # `CompileReuse.measure(files)` includes test files cold into `Main` under
 # SnoopCompileCore's `@snoop_inference` and counts the Bramble method instances inferred.
 # Run as a script it measures one rewrite group and writes its rows to
-# docs/notes/test-closure-reuse.tsv:
+# docs/notes/test-closure-reuse.tsv. SnoopCompile is in test/snoop, not the test environment
+# (#1574), so stack that project after it:
 #
-#     julia --startup-file=no --project=test test/compile_reuse.jl S3.1
+#     JULIA_LOAD_PATH="@:$PWD/test/snoop:@stdlib" julia --startup-file=no --project=test test/compile_reuse.jl S3.1
 #
 # Included as a file it only defines the module `CompileReuse`.
 

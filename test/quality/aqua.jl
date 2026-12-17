@@ -36,15 +36,8 @@ using Aqua
         # reproduce on 1.13 itself: it passes with the same Aqua 0.8.16, both on a warm
         # depot and on a cold one that had to compile Bramble from source. The guard is
         # gone rather than widened to 1.14, since it would otherwise silence the check on
-        # the version CI now gates on.
-        #
-        # `tmax = 30` rather than 0.8.16's default of 10. That budget covers only the
-        # wrapper process exiting *after* Bramble has finished loading, and 10 s of it is
-        # thin enough on a loaded runner that a run of downstream packages have papered
-        # over spurious failures with retries (JuliaTesting/Aqua.jl#315). Upstream raised
-        # the default to 30 in Aqua.jl#389, merged but unreleased as of 0.8.16. Drop this
-        # argument once a release carries it.
-        persistent_tasks = (tmax = 30,)
+        # the version CI now gates on. The check's `tmax` defaults to 30 s from Aqua 0.8.17 on.
+        persistent_tasks = true
     )
 
     # `Aqua.test_all` above inspects the methods of `Bramble` only, and a
