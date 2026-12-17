@@ -163,7 +163,7 @@ _same_closure(::_GhostSide, ::_GhostSide) = false   # a scalar side and a compos
 # Static closures only: a space with data in time stores `d(0)`, which a static space with
 # zero data matches.
 @noinline function _equal_closure(W, V)
-    return !_is_time_dependent(W) && !_is_time_dependent(V) && W.E == V.E && W.d == V.d
+    return !_is_time_dependent(W) && !_is_time_dependent(V) && (W.E == V.E)::Bool && (W.d == V.d)::Bool
 end
 
 @noinline function _throw_pair_spaces(a::_AnyGhostBilinearForm, l::_AnyGhostLinearForm)

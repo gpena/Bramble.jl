@@ -586,7 +586,7 @@ end
 # cache's (a `Dual` one from a grid-function coefficient under ForwardDiff) is not shared.
 function _kron_cached!(seen::Vector{M}, F::M) where {M}
     for G in seen
-        G == F && return G
+        (G == F)::Bool && return G
     end
     push!(seen, F)
     return F
