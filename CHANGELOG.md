@@ -10,6 +10,10 @@ refactors that keep behaviour do not.
 
 ## [Unreleased]
 
+### Changed
+
+- The AppleAccelerate extension supports AppleAccelerate 0.9 (#1573).
+
 ## [4.4.0] - 2026-12-16
 
 ### Added

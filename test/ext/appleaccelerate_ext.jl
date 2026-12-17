@@ -1012,14 +1012,17 @@ Core.eval(@__MODULE__, REFACTOR_ROUNDS)
                     end
                 end
                 code = """
-                using AppleAccelerate, SparseArrays
+                using AppleAccelerate, SparseArrays, LinearAlgebra
                 l = readlines(ARGS[1])
                 m, n = parse.(Int, split(l[1]))
                 B = SparseMatrixCSC(m, n, parse.(Int, split(l[2])), parse.(Int, split(l[3])),
                                     parse.(Float64, split(l[4])))
+                # LDLᵀ reads one tagged triangle, which 0.9's `AASparseMatrix(B)` no longer builds
+                L = AppleAccelerate.AASparseMatrix(tril(B),
+                    AppleAccelerate.ATT_SYMMETRIC | AppleAccelerate.ATT_LOWER_TRIANGLE)
                 n0 = Threads.maxthreadid()
                 for _ in 1:300
-                    aa = AppleAccelerate.AAFactorization(AppleAccelerate.AASparseMatrix(B))
+                    aa = AppleAccelerate.AAFactorization(L)
                     AppleAccelerate.factor!(aa, AppleAccelerate.SparseFactorizationLDLT)
                     Threads.maxthreadid() > n0 && break
                 end

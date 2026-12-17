@@ -131,6 +131,8 @@ end
     #   with libc's `malloc` and `free` in the options so no Julia callback runs on a
     #   libSparse thread (gpena/Bramble.jl#1201).
     #   `AASparseMatrix`, `ATT_ORDINARY`: build LU's and QR's untagged full storage (#653).
+    #   `ATT_HERMITIAN`, `ATT_SYMMETRIC`, `ATT_LOWER_TRIANGLE`: tag Cholesky's and LDLᵀ's
+    #   lower triangle, which AppleAccelerate 0.9's `AASparseMatrix(A)` no longer does.
     #   `LIBSPARSE`, `SparseMatrix`, `SparseOpaqueFactorization`,
     #   `_refactor_family`: the extension's own `refactor!`, which gives a complex matrix
     #   the doubled workspace `Sparse/Solve.h` asks for (gpena/Bramble.jl#1230).
@@ -270,6 +272,10 @@ end
                 # `AASparseMatrix`, `ATT_ORDINARY`: LU/QR's untagged full storage (#653)
                 :AASparseMatrix,
                 :ATT_ORDINARY,
+                # Cholesky/LDLᵀ's tagged lower triangle (AppleAccelerate 0.9)
+                :ATT_HERMITIAN,
+                :ATT_SYMMETRIC,
+                :ATT_LOWER_TRIANGLE,
                 # `LIBSPARSE` and the names after it: the extension's `refactor!` with the
                 # workspace a complex matrix needs (#1230)
                 :LIBSPARSE,
