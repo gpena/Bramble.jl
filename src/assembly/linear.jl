@@ -746,10 +746,9 @@ function _assemble_linear!(
     hspace = _host_mirror_space(form.test_space)
     hast = _host_sources(ast)
     hform = LinearForm{D, typeof(hspace), typeof(hast)}(hspace, hast)
-    hb = Vector{eltype(b)}(undef, length(b))
-    _assemble_linear!(HostLocality(), hb, hform, hast, dirichlet, dirichlet_components)
-    copyto!(_vector_storage(b), hb)
-    return b
+    return _via_host_mirror(b) do hb
+        _assemble_linear!(HostLocality(), hb, hform, hast, dirichlet, dirichlet_components)
+    end
 end
 
 # The sweep writes `b` with `@inbounds`, so a vector of the wrong length would be written out
@@ -774,6 +773,17 @@ end
 # Not `parent` in general: a view's parent is the whole array, not the vector.
 @inline _vector_storage(b::AbstractVector) = b
 @inline _vector_storage(b::VectorElement) = parent(b)
+
+# Every device-vector path (`assemble!`, `assemble_parallel!`, `assemble_add!`): `f` fills
+# the host buffer `hb`, which then goes to `b` in one `copyto!`. `hb` defaults to a fresh
+# uninitialised buffer; `assemble_add!` passes a download of `b` so the sum accumulates.
+@inline function _via_host_mirror(
+        f::F, b::AbstractVector, hb::AbstractVector = Vector{eltype(b)}(undef, length(b))
+) where {F}
+    f(hb)
+    copyto!(_vector_storage(b), hb)
+    return b
+end
 
 # Leaf by leaf, so a composite mirror keeps the leaf order (and so the offsets) the lowered
 # sources were sampled against.
@@ -853,9 +863,8 @@ function _assemble_linear_parallel!(::HostLocality, b::AbstractVector, space, as
 end
 
 function _assemble_linear_parallel!(::DeviceLocality, b::AbstractVector, space, ast)
-    hb = Vector{eltype(b)}(undef, length(b))
-    _assemble_linear_parallel!(
-        HostLocality(), hb, _host_mirror_space(space), _host_sources(ast))
-    copyto!(_vector_storage(b), hb)
-    return b
+    return _via_host_mirror(b) do hb
+        _assemble_linear_parallel!(
+            HostLocality(), hb, _host_mirror_space(space), _host_sources(ast))
+    end
 end

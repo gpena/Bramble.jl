@@ -141,10 +141,8 @@ assemble_add!(F, l_source, θ)   # F += θ[] * l_source's contribution
 
 See also: [`assemble!`](@ref), [`assemble`](@ref).
 """
-function assemble_add!(F::AbstractVector, l::LinearForm)
-    _check_linear_length(F, test_space(l))
-    return _assemble_add_linear!(locality(backend(test_space(l))), F, test_space(l), l.ast)
-end
+assemble_add!(F::AbstractVector, l::LinearForm) = assemble_add!(F, l, true)
+# The unscaled add is the scaled one with `α = true`, the cores' own default `α`.
 
 function assemble_add!(F::AbstractVector, l::LinearForm, α)
     αv = _coefficient_value(α)
@@ -152,8 +150,8 @@ function assemble_add!(F::AbstractVector, l::LinearForm, α)
     return _assemble_add_linear!(locality(backend(test_space(l))), F, test_space(l), l.ast, αv)
 end
 
-# `αv...` is empty for the unscaled call, so the host cores see exactly the arguments they
-# did before the locality split. `assemble!` sweeps through here too, after its `fill!`.
+# `αv...` is empty when `assemble!` sweeps through here, after its `fill!`, so the host
+# cores take their default `α = true`, as `assemble_add!(F, l)` passes explicitly.
 # Two branches, not three: `CpuSerial` runs the serial core, and everything else goes
 # to `_assemble_linear_parallel_core!`, whose own `_sweep_parallel!` computes the
 # effective policy and dispatches to `Threads.@threads` for `CpuThreaded` or to the
@@ -176,9 +174,8 @@ end
 # added there on a host mirror of the space (as `assemble!` does in linear.jl), and
 # the sum goes back in one `copyto!`, so the accumulation holds without a device scatter.
 function _assemble_add_linear!(::DeviceLocality, F::AbstractVector, space, ast, αv...)
-    hF = Array(_vector_storage(F))
-    _assemble_add_linear!(
-        HostLocality(), hF, _host_mirror_space(space), _host_sources(ast), αv...)
-    copyto!(_vector_storage(F), hF)
-    return F
+    return _via_host_mirror(F, Array(_vector_storage(F))) do hF
+        _assemble_add_linear!(
+            HostLocality(), hF, _host_mirror_space(space), _host_sources(ast), αv...)
+    end
 end
