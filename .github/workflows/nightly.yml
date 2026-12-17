@@ -445,10 +445,10 @@ jobs:
       # Bump the action's tag and `version` together to update JETLS, here, in
       # `jetls-prerelease` and in CI.yml's `jetls` job (their `rev`); CI.yml's cache key and
       # paths follow this job's.
-      - uses: aviatesk/JETLS.jl/.github/actions/check@2026-11-23
+      - uses: aviatesk/JETLS.jl/.github/actions/check@2026-12-16
         with:
           files: src/Bramble.jl
-          version: "2026-11-23"
+          version: "2026-12-16"
 
   # `jetls` on the 1.14 prerelease series. The action's steps are written out, as in CI.yml's
   # `jetls` job: the action's setup-julia cannot install a prerelease, and its cache step
@@ -474,7 +474,7 @@ jobs:
         run: |
           julia --startup-file=no -e '
             using Pkg
-            Pkg.Apps.add(; url="https://github.com/aviatesk/JETLS.jl", rev="2026-11-23")'
+            Pkg.Apps.add(; url="https://github.com/aviatesk/JETLS.jl", rev="2026-12-16")'
           echo "$HOME/.julia/bin" >> "$GITHUB_PATH"
       - name: Run jetls check
         run: jetls check --quiet --progress=none src/Bramble.jl

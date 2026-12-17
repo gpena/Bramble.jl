@@ -129,6 +129,7 @@ X = interval(0, 1) × interval(4, 5)
 ) where {D} = _mesh(
     Ω, npts, _expand_uniform(uniform, Val(D)), _coordinate_backend(backend, eltype(Ω)); warn_marker_mismatch)
 
+# jetls: disable-next=call/no-method -- 1.14 pairs a 1D `Ω` with a 2-tuple `unif`; `D` ties them
 @inline mesh(
     Ω::Domain{<:CartesianProduct{D}},
     npts::Int,

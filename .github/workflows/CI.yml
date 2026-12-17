@@ -383,7 +383,7 @@ jobs:
         run: |
           julia --startup-file=no -e '
             using Pkg
-            Pkg.Apps.add(; url="https://github.com/aviatesk/JETLS.jl", rev="2026-11-23")'
+            Pkg.Apps.add(; url="https://github.com/aviatesk/JETLS.jl", rev="2026-12-16")'
           echo "$HOME/.julia/bin" >> "$GITHUB_PATH"
       - name: Run jetls check
         run: jetls check --quiet --progress=none src/Bramble.jl
