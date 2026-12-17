@@ -13,6 +13,8 @@ refactors that keep behaviour do not.
 ### Changed
 
 - The AppleAccelerate extension supports AppleAccelerate 0.9 (#1573).
+- Compat floors raised: Enzyme 0.13.224, whose forward mode no longer segfaults on ghost
+  spaces, and AppleAccelerate 0.8.2, which works on Julia 1.14.
 
 ## [4.4.0] - 2026-12-16
 
