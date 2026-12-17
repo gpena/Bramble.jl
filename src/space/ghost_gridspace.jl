@@ -694,7 +694,7 @@ end
 # of `Eᵀ`, in the order of `j`.
 @noinline function _lift_band!(U, d, colptr, rowval, nz, u, nbands::Int, b::Int)
     @inbounds for i in _band_range(1:length(U), nbands, b)
-        U[i] = _csc_column_contract(convert(eltype(U), d[i]), colptr, rowval, nz, 0,
+        U[i] = _csc_column_contract(eltype(U), convert(eltype(U), d[i]), colptr, rowval, nz, 0,
             j -> @inbounds(u[j]), i)
     end
     return nothing
@@ -704,16 +704,16 @@ end
 # of `M` holds the terms of `y[r]`.
 @noinline function _csc_columns_band!(y, colptr, rowval, nz, x, nbands::Int, b::Int)
     @inbounds for r in _band_range(1:length(y), nbands, b)
-        y[r] = _csc_column_contract(zero(eltype(y)), colptr, rowval, nz, 0,
+        y[r] = _csc_column_contract(eltype(y), zero(eltype(y)), colptr, rowval, nz, 0,
             j -> @inbounds(x[j]), r)
     end
     return nothing
 end
 
-# `s` plus `nz[k_offset + k] * read(rowval[k])` down CSC column `r`, in order, in `s`'s type.
-@inline function _csc_column_contract(s, colptr, rowval, nz, k_offset, read, r)
+# `s` plus `nz[k_offset + k] * read(rowval[k])` down CSC column `r`, in order, in type `T`.
+@inline function _csc_column_contract(::Type{T}, s, colptr, rowval, nz, k_offset, read, r) where {T}
     @inbounds for k in colptr[r]:(colptr[r + 1] - 1)
-        s = convert(typeof(s), s + nz[k_offset + k] * read(rowval[k]))
+        s = convert(T, s + nz[k_offset + k] * read(rowval[k]))
     end
     return s
 end

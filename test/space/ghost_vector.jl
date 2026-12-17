@@ -179,6 +179,14 @@ end
         _, gs = split_padded(mesh(C), parent(Bramble.lift(C, zeros(T, Bramble.ndofs(C)))))
         @test Bramble.ghost_values(v) == gs
     end
+    # An abstract buffer eltype keeps its values: the column sums convert to the buffer's
+    # eltype, not to the start value's type (#949 S7.4 narrowed them and threw InexactError).
+    C = neu(1.0)
+    x = Number[complex(cos(k), sin(k)) for k in 1:np]
+    v = update_ghosts!(GhostVector(C, x), C)
+    @test Bramble.ghost_values(v) ≈ Bramble.ghost_values(update_ghosts!(GhostVector(C, ComplexF64.(x)), C))
+    u = Number[complex(sin(k), 1.0) for k in 1:Bramble.ndofs(C)]
+    @test parent(Bramble.lift(C, u)) ≈ parent(Bramble.lift(C, ComplexF64.(u)))
 end
 
 @testset "update_ghosts! equals lift (#776)" begin

@@ -278,11 +278,11 @@ end
 # plus the terms of column `r` (coefficients from `nz[m + 1]`), each a physical value (index
 # up to `np`) or a kept ghost of the buffer itself, which no band writes.
 @noinline function _ghost_update_band!(gb, x, slot, colptr, rowval, nz, nbands::Int, b::Int)
-    np, m = length(x), length(slot)
+    T, np, m = eltype(gb), length(x), length(slot)
     # `ifelse` on values, not addresses, for Enzyme; `gb` is non-empty once `slot` is.
     val = j -> @inbounds ifelse(j <= np, x[min(j, np)], gb[max(j - np, 1)])
     @inbounds for r in _band_range(1:m, nbands, b)
-        gb[slot[r]] = _csc_column_contract(convert(eltype(gb), nz[r]), colptr, rowval, nz, m, val, r)
+        gb[slot[r]] = _csc_column_contract(T, convert(T, nz[r]), colptr, rowval, nz, m, val, r)
     end
     return nothing
 end
@@ -291,11 +291,11 @@ end
 # column `prow[r]` of `Lᵀ` (`lcolptr`, `lrowval`, `lnz`), in place of the static one.
 @noinline function _ghost_update_time_band!(gb, x, slot, colptr, rowval, nz, prow, lcolptr,
         lrowval, lnz, g, nbands::Int, b::Int)
-    np, m = length(x), length(slot)
+    T, np, m = eltype(gb), length(x), length(slot)
     val = j -> @inbounds ifelse(j <= np, x[min(j, np)], gb[max(j - np, 1)])
     @inbounds for r in _band_range(1:m, nbands, b)
-        s = _csc_column_contract(zero(eltype(gb)), lcolptr, lrowval, lnz, 0, j -> @inbounds(g[j]), prow[r])
-        gb[slot[r]] = _csc_column_contract(s, colptr, rowval, nz, m, val, r)
+        s = _csc_column_contract(T, zero(T), lcolptr, lrowval, lnz, 0, j -> @inbounds(g[j]), prow[r])
+        gb[slot[r]] = _csc_column_contract(T, s, colptr, rowval, nz, m, val, r)
     end
     return nothing
 end
