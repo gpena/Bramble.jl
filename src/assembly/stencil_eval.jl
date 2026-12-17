@@ -377,7 +377,7 @@ end
 # Walked, a Dirac term asks every grid point whether one of its K points sits in a cell
 # touching it: O(N·K). A summand `⟨δ, v⟩` against the bare test function, under any
 # scales, is taken out of the walk instead (`_split_point_terms`) and each point added to
-# the 2ᴰ corners of its cell (`_scatter_dirac!`), with the weight the walk gives a corner
+# the 2ᴰ corners of its cell (`_scatter_dirac_point!`), with the weight the walk gives a corner
 # it alone touches. A single-term form keeps its bits where no two points share a node.
 # Where they do, the walk sums their weights before it scales and adds them, and here each
 # is added in turn: rounding may move there, by up to 1 ulp in Float32 or about 4e-16 in

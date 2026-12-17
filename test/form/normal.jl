@@ -508,8 +508,8 @@ using ..TestUtils: @test_allocs, WITH_SLOW_TESTS, WITH_3D_TESTS, TEST_DIMS, _Con
         @test l((:xmax, :xmax)) == l((:xmax,))
     end
 
-    # The matrix-free gather reads the normal and facet weights through their own
-    # `_stencil_weight`, the assembly through `compute_weight`: both must give the same
+    # The matrix-free gather reads the normal and facet weights through `_stencil_weight`,
+    # the assembly through `compute_weight`: both must give the same
     # operator, on a non-uniform mesh, for one face, two opposite faces and the whole
     # boundary (gpena/Bramble.jl#1000).
     @testset "η and facet weights: matrix-free (#1000)" begin

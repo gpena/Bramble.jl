@@ -237,11 +237,11 @@ println(sum(nspec, kron_fns) - c, " ", length(K.terms), " ",
 end
 
 # The host `mul!` hands `_kron_lines!` the terms with each `_KronTridiag` line resolved to a
-# sweep or a gather only when the operator holds one such line (`_kron_line_kinds`). Every
+# sweep, a band or a gather only when the operator holds one such line (`_kron_line_kinds`). Every
 # kind is a separate term-tuple type and so a separate compile of the whole line kernel.
 # Resolving all of them on an operator with several lines compiled three kernels, and the
 # first `mul!` on 70 terms took 37.6 s at 1 thread against 7.7 s on main. The operator below
-# holds swept and gathered lines; its first `mul!` must compile one `_kron_lines!`.
+# holds swept and banded lines; its first `mul!` must compile one `_kron_lines!`.
 const KRON_FIRST_MUL_COUNT = raw"""
 using Bramble, LinearAlgebra, SparseArrays, Random
 using Bramble: D₋ₓ, D₋ᵧ
