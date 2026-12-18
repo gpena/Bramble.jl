@@ -326,16 +326,20 @@ function _build_kronecker_band(policy, kind, a, check, what)
 end
 
 # The operator's only banded line, run as a `_KronBand`.
-build_kronecker_band(policy, kind) = _build_kronecker_band(policy, kind,
-    W -> form(W, W, (U, V) -> innerₕ(D₋ₓ(U), V) + innerₕ(U, V)),
-    lines -> any(L -> L isa Bramble._KronBand, lines), "no `_KronBand` line")
+function build_kronecker_band(policy, kind)
+    _build_kronecker_band(policy, kind,
+        W -> form(W, W, (U, V) -> innerₕ(D₋ₓ(U), V) + innerₕ(U, V)),
+        lines -> any(L -> L isa Bramble._KronBand, lines), "no `_KronBand` line")
+end
 
 # Two `_KronTridiag` lines, one holding five bands: the three-branch `_kron_line_apply!`.
-build_kronecker_band_poisson(policy, kind) = _build_kronecker_band(policy, kind,
-    W -> form(W, W, (U, V) -> innerₕ(D₋ₓ(U), V) + inner₊(∇ₕ(U), ∇ₕ(V))),
-    lines -> count(L -> L isa Bramble._KronTridiag, lines) == 2 &&
-             any(L -> L isa Bramble._KronTridiag && Bramble._kron_has_band(L), lines),
-    "not two `_KronTridiag` lines with a five-band one")
+function build_kronecker_band_poisson(policy, kind)
+    _build_kronecker_band(policy, kind,
+        W -> form(W, W, (U, V) -> innerₕ(D₋ₓ(U), V) + inner₊(∇ₕ(U), ∇ₕ(V))),
+        lines -> count(L -> L isa Bramble._KronTridiag, lines) == 2 &&
+                 any(L -> L isa Bramble._KronTridiag && Bramble._kron_has_band(L), lines),
+        "not two `_KronTridiag` lines with a five-band one")
+end
 
 # The `SparseMatrixCSC` of a Kronecker operator whose entries depend on the parameters.
 # Enzyme differentiates the triplets that the three sites `push!` or `append!` (#1509). The
