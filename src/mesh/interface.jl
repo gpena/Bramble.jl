@@ -152,7 +152,10 @@ end
 # nothing on any branch.
 @inline function _each_marker_point(f::F, Ωₕ::AbstractMeshType{D}, label::Symbol, offset::Int) where {F, D}
     m = _marker_points(Ωₕ, label)
-    m.bits === nothing || return _each_marked(f, m.bits, offset)
+    # Read `m.bits` once: the check does not narrow a second read, which on Julia 1.14 with
+    # `--check-bounds=yes` reaches `MarkedIndices` as a `Union` and calls `getfield`.
+    bits = m.bits
+    bits === nothing || return _each_marked(f, bits, offset)
     lin = LinearIndices(m.cis)
     for I in m.face
         f(offset + @inbounds lin[I])
