@@ -310,7 +310,7 @@ end
 # `mul!` through a Kronecker operator with a banded axis-1 line, `K` built outside `f` so the
 # parameter is the vector `x` (gpena/Bramble.jl#1585). `_kron_line_kinds` is what `mul!`
 # calls to pick each line's kernel; `check` reads its result and the builder throws when the
-# band is gone, so a fall back to the gather fails the ForwardDiff and Enzyme cells alike.
+# band is gone, so a fallback to the gather fails the ForwardDiff and Enzyme cells alike.
 function _build_kronecker_band(policy, kind, a, check, what)
     W = gridspace(_mesh(policy, kind))
     B = _basis(ndofs(W))
