@@ -18,8 +18,10 @@ inlinable function call in a function with debug info must have a !dbg location
 ```
 
 The `threadid` calls come from the task scheduler that `yield` and `wait` reach, not from
-Bramble or user code. EnzymeAD/Enzyme.jl#3834 (`Threads.nthreads` with no debug location)
-was the same kind of failure; it is closed.
+Bramble or user code. This is EnzymeAD/Enzyme.jl#3834: Julia's LLVM drops the `!dbg`
+location on `threadid` and `nthreads` calls. JuliaLang/julia#65588 fixes it on
+`release-1.14`, after beta2; EnzymeAD/Enzyme.jl#4308 tracks it. On 1.14.0-beta2.148
+(`1.14-nightly`) the reproducer returns 2.0 for both `yield` and `wait`.
 
 ## Reduction
 

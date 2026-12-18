@@ -5,8 +5,9 @@
 #       %45 = call i64 @julia_threadid_1()
 #
 # Both calls below fail on 1.14.0-beta2 and give 2.0 on 1.13.5, with Enzyme 0.13.225 on
-# each, at 1 thread and at 2. `wait` on a task fails the same way, since it yields. The
-# `.md` beside this file gives the Bramble case and how it led here.
+# each, at 1 thread and at 2. `wait` on a task fails the same way, since it yields. Both
+# give 2.0 on 1.14.0-beta2.148 (EnzymeAD/Enzyme.jl#3834, fixed by JuliaLang/julia#65588).
+# The `.md` beside this file gives the Bramble case and how it led here.
 #
 # Run with Enzyme in an environment on the load path:
 #
