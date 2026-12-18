@@ -358,11 +358,23 @@ end
 
 function _mf_sink_product!(yd, op::MatrixFreeOperator, xd, α, mask)
     ast = _mf_stamped_ast(op)
-    _mf_product!(
-        op.plan, op.policy, ActionSink(yd, xd, α, mask, _mf_sink_geom(op.policy, op.geom)),
-        op.form, ast)
+    if _mf_serial(op.policy)
+        _mf_product!(nothing, CpuSerial(),
+            ActionSink(yd, xd, α, mask, _mf_sink_geom(CpuSerial(), op.geom)), op.form, ast)
+    else
+        _mf_product!(
+            op.plan, op.policy, ActionSink(yd, xd, α, mask, _mf_sink_geom(op.policy, op.geom)),
+            op.form, ast)
+    end
     return nothing
 end
+
+# Whether a product walks the form serially: under `CpuSerial`, and under `CpuThreadTeams`
+# at one thread (`_team_serial`), where the fused plan's bands would sum in another order.
+# Decided at the call, in a branch of its own, so each side stays concretely typed.
+@inline _mf_serial(::CpuSerial) = true
+@inline _mf_serial(::CpuThreadTeams) = _team_serial()
+@inline _mf_serial(::CpuPolicy) = false
 
 # The AST a product of `op` walks: the form's, with the operator's cell tables stamped into
 # its interpolations when it caches some (`_MFInterpCache`, matrix_free_geometry.jl).
@@ -403,9 +415,9 @@ function _mf_walked_mul!(y, op::MatrixFreeOperator, x, walk::Union{_WalkRows, _C
     a = op.form
     α = _mf_alpha(eltype(op), true)
     ast = _mf_stamped_ast(op)
-    if op.policy isa CpuSerial
-        _mf_apply_parts!(op.policy, ActionSink(y, x, α, mask,
-                _mf_sink_geom(op.policy, op.geom)),
+    if _mf_serial(op.policy)
+        _mf_apply_parts!(CpuSerial(), ActionSink(y, x, α, mask,
+                _mf_sink_geom(CpuSerial(), op.geom)),
             trial_space(a), test_space(a), ast, walk)
     else
         _mf_product!(op.plan, op.policy,
@@ -497,9 +509,14 @@ end
 function _mf_colour_update!(r, op::MatrixFreeOperator, x, b, dinv, colour::Int, unit::Int)
     fill!(r, zero(eltype(r)))
     ast = _mf_stamped_ast(op)
-    s = ActionSink(r, x, _mf_alpha(eltype(op), true), _mf_mask(op),
-        _mf_sink_geom(op.policy, op.geom))
-    _mf_rb_units!(op.plan, op.policy, s, op.form, ast, _RBWalk(colour, unit, b, dinv))
+    α = _mf_alpha(eltype(op), true)
+    if _mf_serial(op.policy)
+        s = ActionSink(r, x, α, _mf_mask(op), _mf_sink_geom(CpuSerial(), op.geom))
+        _mf_rb_units!(nothing, CpuSerial(), s, op.form, ast, _RBWalk(colour, unit, b, dinv))
+    else
+        s = ActionSink(r, x, α, _mf_mask(op), _mf_sink_geom(op.policy, op.geom))
+        _mf_rb_units!(op.plan, op.policy, s, op.form, ast, _RBWalk(colour, unit, b, dinv))
+    end
     return nothing
 end
 

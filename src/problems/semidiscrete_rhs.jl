@@ -114,16 +114,17 @@ When the space's execution policy is [`CpuPolyester`](@ref) (`using Polyester` r
 runs one row per `Polyester.@batch` iteration, each row writing its own entry of `du`.
 Under [`CpuThreadTeams`](@ref) (`using ThreadTeams` required) the same rows run on the team
 in `Threads.nthreads()` slabs, each summed in the same order, so `du` equals
-`CpuPolyester`'s bit for bit. That needs `A`'s pattern in compressed-row order, which is
-built here once. It takes two `Int` arrays of length `nnz(A)` (the column of each entry,
-and its position in `nonzeros(A)`) and one of length `size(A, 1) + 1`, and costs about
-three products to build. The values are not copied. They are read from `A` itself at every
-call, so editing `nonzeros(operator_matrix(sd))` afterwards is seen. A change to `A`'s
-stored pattern is not seen, and if it changes `nnz(A)` the call falls back to the serial
-product. The row sums run in a different order than the serial column product, so the
-result agrees with [`CpuSerial`](@ref)'s to rounding, not bit for bit. With `reassemble =
-true`, `A` changes at every step and a fresh copy would cost more than the threads save.
-That case, like every other policy, keeps the serial product.
+`CpuPolyester`'s bit for bit; at one thread the team runs the serial column product. That
+needs `A`'s pattern in compressed-row order, which is built here once. It takes two `Int`
+arrays of length `nnz(A)` (the column of each entry, and its position in `nonzeros(A)`) and
+one of length `size(A, 1) + 1`, and costs about three products to build. The values are not
+copied. They are read from `A` itself at every call, so editing
+`nonzeros(operator_matrix(sd))` afterwards is seen. A change to `A`'s stored pattern is not
+seen, and if it changes `nnz(A)` the call falls back to the serial product. The row sums run
+in a different order than the serial column product, so the result agrees with
+[`CpuSerial`](@ref)'s to rounding, not bit for bit. With `reassemble = true`, `A` changes
+at every step and a fresh copy would cost more than the threads save. That case, like every
+other policy, keeps the serial product.
 
 It writes into `sd`'s buffers, so it serves one task at a time, and a `semidiscretize_rhs`
 of a shared `sd` is not enough: call [`semidiscretize`](@ref) once per task and build the
@@ -193,11 +194,13 @@ end
 
 # `du .-= A u`: the serial column product, or the row-parallel one over the pattern. A
 # pattern whose entry count no longer matches `A`'s (an entry inserted or dropped since
-# `semidiscretize_rhs`) would index past `nonzeros(A)`, so that case runs serially.
+# `semidiscretize_rhs`) would index past `nonzeros(A)`, so that case runs serially, as does a
+# team at one thread. That is decided here, at the call, so `_rhs_csr` keeps one return type.
 _rhs_spmv!(du, A, ::Nothing, u) = mul!(du, A, u, -1, 1)
 # The row loop runs under `@inbounds`, so the lengths `mul!` would check are checked here.
 function _rhs_spmv!(du, A::SparseMatrixCSC, csr::_CSRPattern, u)
     length(csr.perm) == SparseArrays.nnz(A) || return mul!(du, A, u, -1, 1)
+    csr.policy isa CpuThreadTeams && _team_serial() && return mul!(du, A, u, -1, 1)
     (length(du) == size(A, 1) && length(u) == size(A, 2)) || _throw_rhs_dims(du, A, u)
     _csr_spmv!(csr.policy, du, csr.rowptr, csr.colval, csr.perm, nonzeros(A), u)
     return du

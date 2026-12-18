@@ -29,10 +29,11 @@ abstract type _ReplayMode end
 struct _SerialReplay <: _ReplayMode end
 struct _ThreadedReplay <: _ReplayMode end
 
-# The replay mode of a policy: serial for `CpuSerial`, threaded for every other one. The
-# mode carries no policy; each unit's sweep reads its own from the walked leaf
-# (`_effective_parallel_policy`).
+# The replay mode of a policy: serial for `CpuSerial`, and for `CpuThreadTeams` at one
+# thread (`_team_serial`), threaded for every other one. The mode carries no policy; each
+# unit's sweep reads its own from the walked leaf (`_effective_parallel_policy`).
 @inline _replay_mode(::CpuSerial) = _SerialReplay()
+@inline _replay_mode(::CpuThreadTeams) = _team_serial() ? _SerialReplay() : _ThreadedReplay()
 @inline _replay_mode(::ExecutionPolicy) = _ThreadedReplay()
 
 # Whether a `D`-dimensional form records diagonal segments at all. Only in 1D: from 2D up a

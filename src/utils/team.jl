@@ -26,6 +26,12 @@ ThreadTeams; `BrambleThreadTeamsExt` defines the one that runs.
     return _throw_team_without_threadteams(:_team_chunks!)
 end
 
+# At one thread the team runs the serial algorithm: each runner below, and the replay mode
+# and the linear and product branches that read this, call the work inline as `CpuSerial`
+# does. `run_chunks` already runs one worker's chunks in order, so the cost saved is the
+# threaded algorithm's (guarded entries, two colour passes, the row-gather product).
+@inline _team_serial() = Threads.nthreads() == 1
+
 # Run `f(args..., nbands, b)` for every band `b in 1:nbands`: `_static_bands!` on the team.
 @inline function _team_bands!(f::F, nbands::Int, args::Vararg{Any, N}) where {F, N}
     _late(_team_chunks!, b -> (f(args..., nbands, b); nothing), nbands)
@@ -33,13 +39,19 @@ end
 end
 
 # `CpuThreadTeams`'s `_run_bands!` (the others are in utils/threading.jl) runs
-# `CpuThreaded`'s bands on the team, one per chunk (`_team_bands!`).
+# `CpuThreaded`'s bands on the team, one per chunk (`_team_bands!`); the single band inline
+# at one thread, as `_run_bands!(::CpuPolicy)` does.
 @noinline function _run_bands!(::CpuThreadTeams, f::F, args::Vararg{Any, N}) where {F, N}
+    if _team_serial()
+        f(args..., 1, 1)
+        return nothing
+    end
     return _team_bands!(f, Threads.nthreads(), args...)
 end
 
 # Fill `partials[k] = band(args..., k)` for `k in 1:n`: `_static_partials!` on the team.
 @inline function _team_partials!(partials, n::Int, band::F, args::Vararg{Any, N}) where {F, N}
+    _team_serial() && return _serial_partials!(partials, n, band, args...)
     _late(_team_chunks!, k -> (@inbounds partials[k] = band(args..., k); nothing), n)
     return nothing
 end
@@ -60,7 +72,7 @@ end
         end
         return nothing
     end
-    _late(_team_chunks!, slab, nb)
+    _team_serial() ? slab(1) : _late(_team_chunks!, slab, nb)
     return nothing
 end
 @inline _team_for!(v, idxs, r::Base.RefValue) = _team_for!(v, idxs, r[])
