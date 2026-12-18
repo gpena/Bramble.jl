@@ -37,9 +37,9 @@ end
 # those with a stored entry in `E_v` (on `polygon_spaces`, the interior nodes), the points
 # whose stencil writes one of them, each such row moved back by every test offset of the
 # form (`_row_bounds`, the reach the threaded assembly colours by), and the columns those
-# points read, within the form's margin of one. A row of `A_pad` that no column of `E_v`
-# reads drops out of the reduction, so `A_pad` stores these rows only, and the rows the
-# walked points reach beyond them.
+# points read, within the form's margin of one (on another trial mesh, every trial padded
+# point, #1576). A row of `A_pad` that no column of `E_v` reads drops out of the reduction,
+# so `A_pad` stores these rows only, and the rows the walked points reach beyond them.
 #
 # The whole grid is walked (`whole`) by a form naming its rows by interpolation, and one
 # whose walk would keep more than 7/8 of the points: cut into pieces, a walk costs 5 to 9%
@@ -59,8 +59,16 @@ function _ghost_walk(Vₕ::GhostGridSpace, a::BilinearForm)
     lo, hi = _row_bounds(a.ast)
     pts = _moved_mask(live, grid, CartesianIndices(map((l, h) -> (-h):(-l), lo, hi)))
     8 * count(pts) > 7 * length(grid) && return whole
-    m = _stencil_margin(a.ast)
-    cols = _moved_mask(pts, grid, CartesianIndices(ntuple(_ -> (-m):m, length(lo))))
+    # The columns are trial padded points, read by the trial closure. On another mesh than
+    # the test one, a stencil's reach is not a box of offsets on the test grid (#1576): it
+    # reads any trial padded point.
+    tgrid = indices(mesh(a.trial_space))
+    if _same_mesh(mesh(a.trial_space), mesh(padded_space(Vₕ)))
+        m = _stencil_margin(a.ast)
+        cols = _moved_mask(pts, grid, CartesianIndices(ntuple(_ -> (-m):m, length(lo))))
+    else
+        cols = trues(length(tgrid))
+    end
     rows = _GridLines(live, grid)
     walked = pts == live ? rows : _GridLines(pts, grid)
     salt = UInt64(objectid(rows.ptr))
@@ -72,7 +80,7 @@ function _ghost_walk(Vₕ::GhostGridSpace, a::BilinearForm)
         nb = _band_count(len, span, Threads.nthreads())
         return nb == 0 ? Int[] : _balanced_starts(cum, nb, span)
     end
-    return _WalkRows(false, walked, rows, _GridLines(cols, grid), salt, starts, bands)
+    return _WalkRows(false, walked, rows, _GridLines(cols, tgrid), salt, starts, bands)
 end
 
 # The band starts `_walk_own` reads: `starts[a]`, for `a` the first slice of band `b` of the
