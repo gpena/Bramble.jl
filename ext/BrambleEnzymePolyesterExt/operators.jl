@@ -306,15 +306,14 @@ end
 _kron_live(d, p) = d === p ? zero(p) : d
 
 # A factor's shadow as a host factor of its primal's kind, the pattern the primal's.
-_kron_tangent(q::Diagonal, p::Diagonal) =
-    Diagonal(_kron_live(Bramble._kron_diag(q), Bramble._kron_diag(p)))
+_kron_tangent(q::Diagonal, p::Diagonal) = Diagonal(_kron_live(Bramble._kron_diag(q), Bramble._kron_diag(p)))
 function _kron_tangent(q::SparseMatrixCSC, p::SparseMatrixCSC)
     return SparseMatrixCSC(size(p)..., p.colptr, p.rowval, _kron_live(nonzeros(q), nonzeros(p)))
 end
-_kron_tangent(q::Bramble._KronSweep, p::Bramble._KronSweep) =
+function _kron_tangent(q::Bramble._KronSweep, p::Bramble._KronSweep)
     Bramble._KronSweep(_kron_live(q.dg, p.dg), _kron_live(q.sub, p.sub))
-_kron_tangent(q::Bramble._KronBand, p::Bramble._KronBand) =
-    Bramble._KronBand(map(_kron_live, q.band, p.band), p.mask)
+end
+_kron_tangent(q::Bramble._KronBand, p::Bramble._KronBand) = Bramble._KronBand(map(_kron_live, q.band, p.band), p.mask)
 
 # A term the kernels read with its `rows` and `line` (scales and factors unread).
 function _kron_bare(rows::Tuple, line)
@@ -372,6 +371,7 @@ end
     acc = zero(promote_type(eltype(dy), eltype(z)))
     oi, oj = (i - 1) * s, (j - 1) * s
     @inbounds for h in 0:(nhi - 1), l in 1:s
+
         b = h * s * n + l
         acc += dy[b + oi] * conj(z[b + oj])
     end
@@ -413,7 +413,7 @@ function _kron_factor_cotangent!(q::Bramble._KronSweep, p::Bramble._KronSweep, c
         @inbounds gd[i] += c * _kron_pair(dy, z, ax, i, i)
         if i < ax[2]
             @inbounds gs[i] += c * (_kron_pair(dy, z, ax, i, i + 1) +
-                                _kron_pair(dy, z, ax, i + 1, i))
+                                    _kron_pair(dy, z, ax, i + 1, i))
         end
     end
     return nothing
