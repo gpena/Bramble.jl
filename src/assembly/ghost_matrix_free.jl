@@ -184,28 +184,71 @@ end
 # `CpuPolyester` region costs about 1 µs. `CpuThreadTeams` runs the same region on the team,
 # or else threads the closure as `CpuPolyester` does.
 function _ghost_mf_apply!(y, op::GhostMatrixFreeOperator, x, α, β, xpad, ypad)
-    Et = op.trial_space.Et
-    E = op.test_space.E
     # `outcut` is nonempty only with a fused plan (`_out_cuts`); the type test folds, so an
     # operator without one compiles no band.
     if op.padded.plan isa _MFFusedPlan && !isempty(op.outcut) && xpad === op.xpad
         _ghost_mf_bands!(y, op, x, α, β)
     elseif op.walk.whole
-        _run_bands!(op.policy, _csc_columns_band!, xpad, SparseArrays.getcolptr(Et),
-            rowvals(Et), nonzeros(Et), x)
-        _mf_walked_mul!(ypad, op.padded, xpad, op.walk)
-        _run_bands!(op.policy, _ghost_mf_out_band!, y, SparseArrays.getcolptr(E),
-            rowvals(E), nonzeros(E), ypad, op.mask.chunks, α, β)
+        _ghost_mf_whole!(y, op, x, α, β, xpad, ypad)
     else
-        cols = op.walk.cols
-        policy = _cut_closure_policy(op.policy)
-        _run_bands!(policy, _closure_columns_band!, xpad, SparseArrays.getcolptr(Et),
-            rowvals(Et), nonzeros(Et), x, cols.ptr, cols.lo, cols.hi, cols.grid, cols.lines)
-        _mf_walked_mul!(ypad, op.padded, xpad, op.walk)
-        _run_bands!(policy, _ghost_mf_out_band!, y, SparseArrays.getcolptr(E),
-            rowvals(E), nonzeros(E), ypad, op.mask.chunks, α, β)
+        _ghost_mf_cut!(y, op, x, α, β, xpad, ypad)
     end
     _mf_identity_rows!(y, x, α, isempty(op.mask) ? nothing : op.mask)
+    return nothing
+end
+
+# A product on a whole walk: the closure over every padded column, in the policy's bands.
+@inline function _ghost_mf_whole!(y, op::GhostMatrixFreeOperator, x, α, β, xpad, ypad)
+    Et = op.trial_space.Et
+    E = op.test_space.E
+    _run_bands!(op.policy, _csc_columns_band!, xpad, SparseArrays.getcolptr(Et),
+        rowvals(Et), nonzeros(Et), x)
+    _mf_walked_mul!(ypad, op.padded, xpad, op.walk)
+    _run_bands!(op.policy, _ghost_mf_out_band!, y, SparseArrays.getcolptr(E),
+        rowvals(E), nonzeros(E), ypad, op.mask.chunks, α, β)
+    return nothing
+end
+
+# A product on a cut walk outside the fused bands: the closure over the walk's columns.
+@inline function _ghost_mf_cut!(y, op::GhostMatrixFreeOperator, x, α, β, xpad, ypad)
+    Et = op.trial_space.Et
+    E = op.test_space.E
+    cols = op.walk.cols
+    policy = _cut_closure_policy(op.policy)
+    _run_bands!(policy, _closure_columns_band!, xpad, SparseArrays.getcolptr(Et),
+        rowvals(Et), nonzeros(Et), x, cols.ptr, cols.lo, cols.hi, cols.grid, cols.lines)
+    _mf_walked_mul!(ypad, op.padded, xpad, op.walk)
+    _run_bands!(policy, _ghost_mf_out_band!, y, SparseArrays.getcolptr(E),
+        rowvals(E), nonzeros(E), ypad, op.mask.chunks, α, β)
+    return nothing
+end
+
+# Which branch of `_ghost_mf_mul!` a product of `op` on `xd` takes: 0 the promoted pair, 1
+# the fused bands, 2 a whole walk, 3 a cut walk. BrambleEnzymeExt's reverse rule for `mul!`
+# differentiates `_ghost_mf_route_mul!` of that branch alone, reached through a `Val` built
+# at run time, so a gradient compiles one branch and not all four (gpena/Bramble.jl#1543).
+function _ghost_mf_route(op::GhostMatrixFreeOperator{T}, xd) where {T}
+    promote_type(T, eltype(xd)) === T || return 0
+    op.padded.plan isa _MFFusedPlan && !isempty(op.outcut) && return 1
+    return op.walk.whole ? 2 : 3
+end
+
+# `_ghost_mf_mul!` restricted to branch `k` of `_ghost_mf_route`, which the caller has
+# checked; the promoted pair (0) keeps the whole body.
+_ghost_mf_route_mul!(::Val{0}, yd, op, xd, α, β) = _ghost_mf_mul!(yd, op, xd, α, β)
+function _ghost_mf_route_mul!(::Val{1}, yd, op, xd, α, β)
+    _ghost_mf_bands!(yd, op, xd, α, β)
+    _mf_identity_rows!(yd, xd, α, isempty(op.mask) ? nothing : op.mask)
+    return nothing
+end
+function _ghost_mf_route_mul!(::Val{2}, yd, op, xd, α, β)
+    _ghost_mf_whole!(yd, op, xd, α, β, op.xpad, op.ypad)
+    _mf_identity_rows!(yd, xd, α, isempty(op.mask) ? nothing : op.mask)
+    return nothing
+end
+function _ghost_mf_route_mul!(::Val{3}, yd, op, xd, α, β)
+    _ghost_mf_cut!(yd, op, xd, α, β, op.xpad, op.ypad)
+    _mf_identity_rows!(yd, xd, α, isempty(op.mask) ? nothing : op.mask)
     return nothing
 end
 
