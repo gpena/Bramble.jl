@@ -170,4 +170,5 @@ check_*_check_*
 !benchmark/policy_parity_workloads.jl
 !benchmark/policy_parity_load.jl
 !benchmark/policy_parity_launch.jl
+!benchmark/ad_backends_team.jl
 !benchmark/policy_parity_report.jl
