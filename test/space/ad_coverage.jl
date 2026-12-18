@@ -307,6 +307,40 @@ function build_kronecker(policy, kind)
     return f, _start()
 end
 
+# `mul!` through a Kronecker operator with a banded axis-1 line, `K` built outside `f` so the
+# parameter is the vector `x` (gpena/Bramble.jl#1585). `_kron_line_kinds` is what `mul!`
+# calls to pick each line's kernel; `check` reads its result and the builder throws when the
+# band is gone, so a fallback to the gather fails the ForwardDiff and Enzyme cells alike.
+function _build_kronecker_band(policy, kind, a, check, what)
+    W = gridspace(_mesh(policy, kind))
+    B = _basis(ndofs(W))
+    K = kronecker_operator(a(W))
+    check(Bramble._kron_line_kinds(terms -> map(t -> t.line, terms), K.terms)) ||
+        error("kronecker_band: ", what)
+    function f(p)
+        y = zeros(eltype(p), size(K, 1))
+        mul!(y, K, B * p)
+        return sum(abs2, y)
+    end
+    return f, _start()
+end
+
+# The operator's only banded line, run as a `_KronBand`.
+function build_kronecker_band(policy, kind)
+    _build_kronecker_band(policy, kind,
+        W -> form(W, W, (U, V) -> innerₕ(D₋ₓ(U), V) + innerₕ(U, V)),
+        lines -> any(L -> L isa Bramble._KronBand, lines), "no `_KronBand` line")
+end
+
+# Two `_KronTridiag` lines, one holding five bands: the three-branch `_kron_line_apply!`.
+function build_kronecker_band_poisson(policy, kind)
+    _build_kronecker_band(policy, kind,
+        W -> form(W, W, (U, V) -> innerₕ(D₋ₓ(U), V) + inner₊(∇ₕ(U), ∇ₕ(V))),
+        lines -> count(L -> L isa Bramble._KronTridiag, lines) == 2 &&
+                 any(L -> L isa Bramble._KronTridiag && Bramble._kron_has_band(L), lines),
+        "not two `_KronTridiag` lines with a five-band one")
+end
+
 # The `SparseMatrixCSC` of a Kronecker operator whose entries depend on the parameters.
 # Enzyme differentiates the triplets that the three sites `push!` or `append!` (#1509). The
 # operator is built once, outside `f`; `f(p)` rebuilds it with each term's scales replaced
@@ -1022,6 +1056,9 @@ const CELLS = (
     cell(:ghost_residual, "semidiscretize", :solve, build_ghost_residual, kinds = (:nonuniform,)),
     cell(:matrix_free, "matrix_free", :operators, build_matrix_free),
     cell(:kronecker, "kronecker", :operators, build_kronecker),
+    # `mul!` through a banded Kronecker line (gpena/Bramble.jl#1585).
+    cell(:kronecker_band, "kronecker", :operators, build_kronecker_band),
+    cell(:kronecker_band_poisson, "kronecker", :operators, build_kronecker_band_poisson),
     # The `SparseMatrixCSC` of a Kronecker operator and the ghost closures, the three sites
     # that `push!` or `append!` triplets (gpena/Bramble.jl#1509).
     cell(:kronecker_ghost_closures, "kronecker", :operators, build_kronecker_ghost_closures,

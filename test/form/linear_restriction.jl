@@ -533,6 +533,24 @@ using ..TestUtils: alloc_test, WITH_3D_TESTS, WITH_SLOW_TESTS, TEST_DIMS, _Const
         @test isapprox(l(w), sum(want .* parent(w)); rtol = 1.0e-12)
         @test (assemble!(y, l); assemble!(y, l); @allocated assemble!(y, l)) == 0
         @test (l(w); l(w); @allocated l(w)) == 0
+
+        # A scale over the restricted pair, or a sign, held the pair as one summand of four
+        # stencil types: 96672 B for `assemble!` and 57760 B for `l(w)` (#1577). `form`
+        # distributes it, so each vector must be `x` plus the coefficient times the pair.
+        x = assemble(form(W, parts[1]))
+        pair = assemble(form(W, parts[2])) .+ assemble(form(W, parts[3]))
+        @test count(!iszero, pair) > 0
+        for (c, h) in ((2.0, v -> parts[1](v) + 2.0 * (parts[2](v) + parts[3](v))),
+            (-1.0, v -> parts[1](v) - (parts[2](v) + parts[3](v))))
+            l = form(W, h)
+            y = fill!(assemble(l), NaN)
+            assemble!(y, l)
+            want = x .+ c .* pair
+            @test isapprox(y, want; rtol = 1.0e-12)
+            @test isapprox(l(w), sum(want .* parent(w)); rtol = 1.0e-12)
+            @test (assemble!(y, l); assemble!(y, l); @allocated assemble!(y, l)) == 0
+            @test (l(w); l(w); @allocated l(w)) == 0
+        end
     end
 end
 

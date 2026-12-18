@@ -145,9 +145,34 @@ function _split_restricted_products(
         op::_Scale, ::Type{E}) where {E}
     _needs_rewrite(op, Val(E)) || return op
     inner = _split_restricted_products(op.inner_op, E)
-    return inner === op.inner_op ? op : _distribute_scale(op, inner)
+    inner === op.inner_op || return _distribute_scale(op, inner)
+    return _scales_restricted_sum(op) ? _distribute_scale(op, inner) : op
 end
 _distribute_scale(op, inner) = _rewrap_inner(op, inner)
+
+# A constant scale over a sum of two or more restricted linear products is distributed
+# too, so `x + 2.0 * (a + b)` is walked as `x + 2.0 * a + 2.0 * b`, the shape linear.jl's
+# point scatter and contraction take summand by summand (`_scatters_apart`). Left whole,
+# the scale's stencil was one call's `Union` of four shapes: every point boxed (96672 B
+# per `assemble!` on 9x11, gpena/Bramble.jl#1577) and Enzyme failed its type analysis. A
+# scale over a sum of bilinear products, or over at most one restricted summand, is left
+# as it was, so no other form changes type.
+function _type_restricted_linear_summands(T)
+    T isa DataType || return 0
+    T <: OperatorAdd && return _type_restricted_linear_summands(T.parameters[2]) +
+           _type_restricted_linear_summands(T.parameters[3])
+    T <: OperatorScale && return _type_restricted_linear_summands(T.parameters[3])
+    return Int(_type_linear_term(T) && _may_restrict(T))
+end
+function _type_linear_term(T)
+    T isa DataType || return false
+    T <: LinearProduct && return true
+    return T <: UnaryWrapper && _type_linear_term(fieldtype(T, :inner_op))
+end
+precompile(_type_restricted_linear_summands, (Any,))
+precompile(_type_linear_term, (Any,))
+@generated _scales_restricted_sum(::T) where {T} = T <: OperatorScale &&
+                                                   _type_restricted_linear_summands(T) > 1
 function _distribute_scale(op, inner::OperatorAdd)
     OperatorAdd(
         _distribute_scale(op, inner.left_op), _distribute_scale(op, inner.right_op))
