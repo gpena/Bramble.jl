@@ -156,6 +156,19 @@ function (p::MixedRestricted)(v)
            innerₕ(p.f, r(:boundary, v))
 end
 
+# The same restricted pair under a scale, `2.0 * (a + b)`, or negated, `x - (a + b)`:
+# `form` distributes the scale over the pair (#1577).
+struct ScaledRestricted{F, S}
+    f::F
+    scale::S
+end
+function (p::ScaledRestricted)(v)
+    r = Bramble.restrict_to
+    pair = innerₕ(p.f, r(:boundary, Bramble.D₋ₓ(v))) + innerₕ(p.f, r(:boundary, v))
+    p.scale === :negated && return innerₕ(p.f, v) - pair
+    return innerₕ(p.f, v) + p.scale * pair
+end
+
 # `assemble!(A, a; dirichlet = labels)` as one callable of two arguments.
 struct WithDirichlet{L}
     labels::L
@@ -584,6 +597,10 @@ function build_cases()
         vector_case("assemble! 40 two-label", 2,
             W -> Restricted(Rₕ(W, f_of_x), (:boundary, :interior), Val(40))),
         vector_case("assemble! mixed restricted", 2, W -> MixedRestricted(Rₕ(W, f_of_x))),
+        vector_case("assemble! scaled restricted", 2,
+            W -> ScaledRestricted(Rₕ(W, f_of_x), 2.0)),
+        vector_case("assemble! negated restricted", 2,
+            W -> ScaledRestricted(Rₕ(W, f_of_x), :negated)),
         lift_case(), update_ghosts_case(),
         smoother_case("jacobi", jacobi_smoother),
         smoother_case("chebyshev", chebyshev_smoother),
