@@ -317,6 +317,14 @@ using ..TestUtils: _tri, _nonuniform_points
         # bits, which also does work proportional to what is marked rather than to the
         # whole grid. Measured inside a function on concrete locals: read from a
         # non-const global the arguments box at the call boundary.
+        #
+        # Each cell is the least of three warm calls: a real per-call allocation shows in
+        # all three, a GC or compile event lands in one of them.
+        function _min_bytes(f, args...)
+            f(args...)
+            return minimum(ntuple(_ -> @allocated(f(args...)), 3))
+        end
+
         function counts(N)
             Ω = mesh(
                 domain(interval(0.0, 1.0) × interval(0.0, 1.0), :bottom => :bottom),
@@ -336,10 +344,10 @@ using ..TestUtils: _tri, _nonuniform_points
             symmetrize!(Cd, Cdf, V, :bottom)
 
             return (
-                sparse_scalar = @allocated(symmetrize!(As, Fs, Ω, :bottom)),
-                dense_scalar = @allocated(symmetrize!(Ad, Fd, Ω, :bottom)),
-                sparse_composite = @allocated(symmetrize!(Cs, Cf, V, :bottom)),
-                dense_composite = @allocated(symmetrize!(Cd, Cdf, V, :bottom))
+                sparse_scalar = _min_bytes(symmetrize!, As, Fs, Ω, :bottom),
+                dense_scalar = _min_bytes(symmetrize!, Ad, Fd, Ω, :bottom),
+                sparse_composite = _min_bytes(symmetrize!, Cs, Cf, V, :bottom),
+                dense_composite = _min_bytes(symmetrize!, Cd, Cdf, V, :bottom)
             )
         end
 
@@ -350,6 +358,30 @@ using ..TestUtils: _tri, _nonuniform_points
             @test c.sparse_composite == 0
             @test c.dense_composite == 0
         end
+    end
+
+    @testset "Zero allocations: positive control" begin
+        # The same helper must read a call that does allocate: the composite `symmetrize!`
+        # followed by a fresh vector, summed so it cannot be elided.
+        function _min_bytes(f, args...)
+            f(args...)
+            return minimum(ntuple(_ -> @allocated(f(args...)), 3))
+        end
+        _symmetrize_then_allocate!(A, F, V, b) = (symmetrize!(A, F, V, b); sum(zeros(length(F))))
+
+        function control(N)
+            Ω = mesh(
+                domain(interval(0.0, 1.0) × interval(0.0, 1.0), :bottom => :bottom),
+                (N, N),
+                (true, true)
+            )
+            V = gridspace(Ω, Val(3))
+            m = ndofs(gridspace(Ω))
+            C, F = blockdiag(_tri(m), _tri(m), _tri(m)), ones(ndofs(V))
+            return _min_bytes(_symmetrize_then_allocate!, C, F, V, :bottom)
+        end
+
+        @test control(8) > 0
     end
 
     # A form whose test and trial spaces differ in size assembles a non-square matrix. The

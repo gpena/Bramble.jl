@@ -28,6 +28,8 @@ refactors that keep behaviour do not.
   down from about 1.95× (#1191).
 - Linear forms whose restricted summands have different stencil shapes, and 40-term composite
   linear forms, refill without allocating (#1289, #1329).
+- The same holds when those summands sit under a constant scale or a minus sign,
+  `x + 2.0 * (a + b)` or `x - (a + b)`, and Enzyme now differentiates such forms (#1577).
 - `jacobian!` refuses a `u` its state cannot hold (a `ForwardDiff.Dual`) with an
   `ArgumentError` naming the element type, instead of failing inside `copyto!`.
 

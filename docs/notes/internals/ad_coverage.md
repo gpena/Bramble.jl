@@ -78,6 +78,8 @@ policy. Each Enzyme cell holds both modes, reverse then forward, unless it says 
 | semidiscretize | `semidiscretize_rhs(sd)(du, u, p, t)` | works | works | works | works |
 | matrix_free | `mul!` with `matrix_free_operator` | works | works | works | works |
 | kronecker | `mul!` with `kronecker_operator` | works | works | works | works |
+| kronecker | `kronecker_band`: `mul!` with a `kronecker_operator` whose only banded axis-1 line, `innerₕ(D₋ₓ(U), V) + innerₕ(U, V)`, runs as a `_KronBand` | works | works | works | works |
+| kronecker | `kronecker_band_poisson`: the same with `innerₕ(D₋ₓ(U), V) + inner₊(∇ₕ(U), ∇ₕ(V))`, two `_KronTridiag` lines, one with five bands | works | works | works | works |
 | kronecker | `kronecker_apply_sparse`: `SparseMatrixCSC` of a `KroneckerLinearOperator`, each term's scale a parameter | works | works | works | works |
 | kronecker | `kronecker_block_sparse`: `SparseMatrixCSC` of a `KroneckerBlockOperator`, each term's scale a parameter | works | works | works | works |
 | kronecker | `kronecker_ghost_closures`: the 1D closures of a ghost space, the Robin coefficient a parameter | works | works | works | works |
