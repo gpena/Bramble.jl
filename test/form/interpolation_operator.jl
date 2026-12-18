@@ -417,6 +417,33 @@ Hp(W, d) = Diagonal(collect(weights(W, Innerplus(), d)))
             end
         end
 
+        @testset "cross-mesh cut walk product (#1576)" begin
+            # The trial closure reads the walk's columns on the trial padded grid: built on
+            # the test grid, a coarser source read past its end and a finer one left
+            # columns unset. Graded meshes, so no index lines up with a point.
+            graded(n, pol) =
+                let D = length(n)
+                    Ω = mesh(domain(reduce(×, ntuple(_ -> interval(0.0, 1.0), D))), n,
+                        ntuple(_ -> true, D); backend = backend(policy = pol))
+                    Bramble.change_points!(Ω,
+                        ntuple(d -> collect(range(0.0, 1.0; length = n[d])) .^ (1 + 0.2d), D))
+                    Ω
+                end
+            cases = (((4, 5), (3, 3)), ((5, 4), (4, 3)),
+                (WITH_3D_TESTS ? (((4, 5, 3), (7, 9, 5)), ((7, 9, 5), (4, 5, 3))) : ())...)
+            @testset "$(ns) → $(nt), $(nameof(typeof(pol)))" for (ns, nt) in cases,
+                pol in (Bramble.CpuSerial(), Bramble.CpuThreaded())
+
+                Xs = gridspace(graded(ns, pol); ghosts = :boundary)
+                X = gridspace(graded(nt, pol); ghosts = :boundary)
+                f = form(Xs, X, (u, v) -> innerₕ(πₕ(u), v))
+                op = matrix_free_operator(f)
+                @test !op.walk.whole
+                x = sin.(1:ndofs(Xs))
+                @test mul!(fill(NaN, ndofs(X)), op, x) ≈ assemble(f) * x rtol = 1e-12
+            end
+        end
+
         @testset "Float32" begin
             seed!(771)
             M = nonuniform(domain(interval(0.0f0, 1.0f0)), 11)

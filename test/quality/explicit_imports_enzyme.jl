@@ -109,6 +109,17 @@ const ENZYME_EXT_IGNORE = (
     # ghost axis, which a reverse rule replaces (#1524). Not public.
     :_kron_check_terms,
     :_ghost_kron_axis_space,
+    # `KroneckerTerm`, `_KronSweep`, `_KronBand`, `_KronTridiag`, `_kron_has_sweep`,
+    # `_kron_has_band`, `_kron_stores` (src/assembly/): a Kronecker term and the kinds of
+    # its axis-1 line, which the `CpuPolyester` rule rebuilds with a factor's shadow in
+    # place and whose stored entries its reverse writes (#1583). Not public.
+    :KroneckerTerm,
+    :_KronSweep,
+    :_KronBand,
+    :_KronTridiag,
+    :_kron_has_sweep,
+    :_kron_has_band,
+    :_kron_stores,
     # `_run_bands!`, `_spawn_bands!`, `_threaded_bands_ref!`, `_static_bands!`,
     # `_static_for!`, `_static_band_colour!`, `_static_colour!`,
     # `_static_cut_band_colour!`, `_in_threaded_region`, `_mf_run_bands!`: the band,
