@@ -188,13 +188,8 @@ function _chebyshev_lambda_max(op::_AnyMatrixFreeOperator{T}, λmax, fname::Stri
 end
 
 function ldiv!(y::AbstractVector, P::ChebyshevPreconditioner, x::AbstractVector)
-    n = length(P.r)
-    (length(x) == n && length(y) == n) ||
-        _throw_dimmismatch(P, x, y, "cannot divide a vector of length", "into one of length")
+    yd, xd = _checked_data(:ldiv!, P, y, x)
     _ldiv_by_parts(P, y, x) && return _ldiv_by_parts!(y, P, x)
-    yd = _mf_data(y)
-    xd = _mf_data(x)
-    Base.require_one_based_indexing(yd, xd)
     if _dual_by_parts(eltype(P), eltype(xd))
         return _apply_by_parts!((yr, w) -> _chebyshev_ldiv!(yr, P, w), eltype(P), "ldiv!",
             ("`y`", "`x`"), y, x)
@@ -206,8 +201,6 @@ end
 @inline function _chebyshev_ldiv!(yd, P::ChebyshevPreconditioner, xd)
     return _chebyshev!(yd, P.op, xd, P.inv_diagonal, P.r, P.d, P.λmin, P.λmax, P.degree, true)
 end
-
-ldiv!(P::ChebyshevPreconditioner, x::AbstractVector) = ldiv!(x, P, x)
 
 """
     _chebyshev!(y, A, b, dinv, r, d, λmin, λmax, degree, zero_guess::Bool) -> y

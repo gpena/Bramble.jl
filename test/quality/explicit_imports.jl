@@ -131,7 +131,9 @@ end
     #   with libc's `malloc` and `free` in the options so no Julia callback runs on a
     #   libSparse thread (gpena/Bramble.jl#1201).
     #   `AASparseMatrix`, `ATT_ORDINARY`: build LU's and QR's untagged full storage (#653).
-    #   `LIBSPARSE`, `SparseMatrix`, `SparseOpaqueFactorization`, `_REFACTOR_SYM`,
+    #   `ATT_HERMITIAN`, `ATT_SYMMETRIC`, `ATT_LOWER_TRIANGLE`: tag Cholesky's and LDLᵀ's
+    #   lower triangle, which AppleAccelerate 0.9's `AASparseMatrix(A)` no longer does.
+    #   `LIBSPARSE`, `SparseMatrix`, `SparseOpaqueFactorization`,
     #   `_refactor_family`: the extension's own `refactor!`, which gives a complex matrix
     #   the doubled workspace `Sparse/Solve.h` asks for (gpena/Bramble.jl#1230).
     # - `finalize!`, `get_sol!`, `set_cntl!`, `set_icntl!`
@@ -143,13 +145,17 @@ end
                 # BramblePolyesterExt reimplements the `CpuThreaded`
                 # sweeps with `Polyester.@batch`, so it needs the same internals those sweeps
                 # are built from: the colour/band geometry, the scatter primitives and the
-                # masked-index iterator. None is public, and none should be.
+                # masked-index iterator, and the weight rebuild and mask word tuple that
+                # cross `@batch` (`_factor_weights`, `_mask_chunks`, shared with
+                # BrambleEnzymePolyesterExt). None is public, and none should be.
                 :MarkedIndicesUnion,
                 :_band_range,
                 :_mask_bit,
                 :_mask_word,
                 :_mask_nwords,
                 :_mask_length,
+                :_factor_weights,
+                :_mask_chunks,
                 # `_ReplayTarget`, `_replay_point!`: the warmed-refill
                 # replay's target union and per-point step, called from
                 # `_batch_bilinear_band_replay!`/`_batch_bilinear_colour_replay!` above the
@@ -266,12 +272,15 @@ end
                 # `AASparseMatrix`, `ATT_ORDINARY`: LU/QR's untagged full storage (#653)
                 :AASparseMatrix,
                 :ATT_ORDINARY,
+                # Cholesky/LDLᵀ's tagged lower triangle (AppleAccelerate 0.9)
+                :ATT_HERMITIAN,
+                :ATT_SYMMETRIC,
+                :ATT_LOWER_TRIANGLE,
                 # `LIBSPARSE` and the names after it: the extension's `refactor!` with the
                 # workspace a complex matrix needs (#1230)
                 :LIBSPARSE,
                 :SparseMatrix,
                 :SparseOpaqueFactorization,
-                :_REFACTOR_SYM,
                 :_refactor_family,
                 # `SparseFactor` and the names after it: the extension's `factor!` with C
                 # `malloc`/`free` (#1201)
@@ -279,6 +288,7 @@ end
                 :SparseCleanup,
                 :SparseNumericFactorOptions,
                 :SparseStatusOk,
+                :SparseOrderUser,
                 :SparseSymbolicFactorOptions,
                 :_libsparse_throw,
                 :SparseFactorizationCholesky,
@@ -414,6 +424,10 @@ end
                 # system-matrix allocation hook a storage backend specialises on its own sparse
                 # type, same shape as `_csr_backend` above.
                 :_allocate_from_pattern,
+                # `_diagonal_or_throw` (BrambleSparseMatricesCSRExt): the diagonal-mass check
+                # `semidiscretize_rhs` runs, specialised to walk CSR rows in O(nnz)
+                # (gpena/Bramble.jl#1008). Not a user call.
+                :_diagonal_or_throw,
                 # `ka_device`, `_launch_spmv_csr!`, `_launch_spmm_csr!` (BrambleMetalExt): the
                 # device-kernel substrate seam and the device SpMV/SpMM launch hooks it
                 # specialises, each also reached as `Bramble.name(...)` alongside the
@@ -440,6 +454,9 @@ end
                 :_csc_position,
                 :_rank_one_sparse,
                 :accelerate_factorize,
+                # `accelerate_solve` (BrambleAppleAccelerateExt): the one call its
+                # precompile workload runs (gpena/Bramble.jl#1563). Not public.
+                :accelerate_solve,
                 :_check_symmetrize_square,
                 :_negate_into!,
                 :_negate_into_generic!,
@@ -457,6 +474,15 @@ end
                 :_batch_scatter_for!,
                 :_batch_dot,
                 :_batch_dot_masked,
+                # `_batch_masked_form`, `_masked_madd` (src/space/dot_kernels.jl): the masked
+                # line walk's form selector and per-point accumulate, shared with the
+                # `CpuSerial`/`CpuThreaded` masked dots (#872). Not public.
+                :_batch_masked_form,
+                :_masked_madd,
+                # `_separable_dot_driver` (src/space/dot_kernels.jl): the band split and
+                # fixed-order combine the threaded, team and Polyester dense dots share (#949).
+                # Not public.
+                :_separable_dot_driver,
                 :_batch_linear_colour_sweep!,
                 :_batch_linear_band_sweep!,
                 # `_batch_bilinear_band_replay!`, `_batch_bilinear_colour_replay!`: the
@@ -767,6 +793,11 @@ end
                 # `Core.MethodInstance` (src/utils/graph_copy.jl): one member of the
                 # `_Opaque` union of values `_graph_copy` treats as constants.
                 :MethodInstance,
+                # `SparseArrays.UMFPACK.UmfpackWS` (src/solvers/default_factorization.jl): the
+                # UMFPACK solve workspace `DefaultFactorization` keeps on Julia 1.14, where
+                # `ldiv!` takes it (JuliaSparse/SparseArrays.jl#1222); SparseArrays does not
+                # make it public.
+                :UmfpackWS,
                 # `physical_mesh`, `_is_polygon_trial`, `_polygon_element`,
                 # `_physical_values` (BrambleMakieExt): what `_ghost_plot_data` reads off a
                 # ghost-space element to plot it.
@@ -775,15 +806,17 @@ end
                 :_polygon_element,
                 :_physical_values,
                 # `_ilu0_rows`, `_ilu0_refactor!`, `_ilu_same_pattern`, `_ILU_GRAIN`,
-                # `_throw_ilu0_row`, `_throw_ilu0_csc`, `_throw_ilu0_pattern`,
-                # `_throw_ilu0_storage` (BrambleSparseMatricesCSRExt): the row-engine
-                # constructor, refactor and pattern check, and the shared error helpers a
-                # one-based CSR matrix reaches so it skips the CSC copy.
+                # `_ilu_row_diagonals`, `_throw_ilu0_csc`, `_throw_ilu0_pattern`,
+                # `_throw_ilu0_storage`, `_check_ilu0_eltype` (BrambleSparseMatricesCSRExt):
+                # the row-engine constructor, refactor and pattern check, the row-diagonal
+                # scan, the element-type check, and the shared error helpers a one-based CSR
+                # matrix reaches so it skips the CSC copy.
                 :_ilu0_rows,
+                :_check_ilu0_eltype,
                 :_ilu0_refactor!,
                 :_ilu_same_pattern,
                 :_ILU_GRAIN,
-                :_throw_ilu0_row,
+                :_ilu_row_diagonals,
                 :_throw_ilu0_csc,
                 :_throw_ilu0_pattern,
                 :_throw_ilu0_storage,

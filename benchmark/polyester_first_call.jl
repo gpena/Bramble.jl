@@ -2,17 +2,18 @@
 # First-call cost of each CpuPolyester path (gpena/Bramble.jl#434).
 #
 # Plain Julia, Base and stdlib only, launched with no `--project` of its own, as
-# benchmark/ttfx.jl is: it orchestrates child `julia` processes against the `test`
-# environment, which has Polyester and SnoopCompileCore (the benchmark environment has no
-# SnoopCompile).
+# benchmark/ttfx.jl is: it orchestrates child `julia` processes against the `test/snoop`
+# environment, which has Polyester and SnoopCompile (the benchmark environment has no
+# SnoopCompile). Instantiate it first; the `quality` group does.
 #
 #     julia --startup-file=no benchmark/polyester_first_call.jl [--runs N] [--threads N]
 #                                                               [--project <dir>]
 #
-# `--project` names the environment the children run in (default `<tree>/test`). A tree
+# `--project` names the environment the children run in (default `<tree>/test/snoop`, or
+# `<tree>/test` for a tree from before #1574). A tree
 # with no Manifest cannot use its own `test`: build a shadow environment for it with
 # .claude/plans/v3-25-0-checks/proj.sh and pass that. `--threads` is the children's thread
-# count (default 2, the count test/quality/invalidations_polyester_reinfer.jl uses).
+# count (default 2, the count test/snoop/invalidations_polyester_reinfer.jl uses).
 #
 # Each path runs in its own fresh child (`--project=<dir> --threads=<N>`), so one path's
 # compilation never pays for another's: the issue's single-process figure (1846 instances)
@@ -22,7 +23,7 @@
 # path's first call in `@snoop_inference`. It reports the call's wall time (inference
 # included, so the figure is inflated by the snooping, as the instance count needs) and
 # the number of inferred instances with `CpuPolyester` in their signature, by the rule of
-# test/quality/invalidations_polyester_reinfer.jl. It also reports the snooped window's
+# test/snoop/invalidations_polyester_reinfer.jl. It also reports the snooped window's
 # total exclusive inference time and its number of inferred instances. The parent reports
 # the median of `--runs` (default 3) processes per path (bramble-verification §2).
 #
@@ -215,7 +216,9 @@ function main(args)
     option(name, default) = (i = findfirst(==(name), args); i === nothing ? default : args[i + 1])
     runs = parse(Int, option("--runs", "3"))
     threads = parse(Int, option("--threads", "2"))
-    project = abspath(option("--project", joinpath(ROOT, "test")))
+    default = joinpath(ROOT, "test", "snoop")
+    isdir(default) || (default = joinpath(ROOT, "test"))
+    project = abspath(option("--project", default))
     # Warm-up child: builds any missing pkgimage so no timed child pays for precompilation.
     warm = run_child("avg", project, threads)
     println("BRAMBLE path=", dirname(warm.bramble))

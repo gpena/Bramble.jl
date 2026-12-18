@@ -20,11 +20,11 @@ end
 The AST nodes that wrap exactly one operand in an `inner_op` field.
 
 Fourteen node types share this shape. A query about a term usually has the same answer
-for a wrapper as for the operand inside it, so each such query used to be registered
-against all fourteen by hand, one line apiece per query (gpena/Bramble.jl#52). A query that
-forgot one inherited a fallback instead, and every fallback in this family is a plausible
-wrong answer, not an error: `test_component_or_nothing` answering `nothing` sends a term
-to every block.
+for a wrapper as for the operand inside it, so one method on this union answers each such
+query for all fourteen (gpena/Bramble.jl#52). Registered by hand, a query that forgot one
+inherited a fallback instead, and every fallback in this family is a plausible wrong
+answer, not an error: `test_component_or_nothing` answering `nothing` sends a term to
+every block.
 
 The union lists concrete types, and no generic child accessor reaches them. Dispatch
 resolves it at compile time and each method still reads `op.inner_op` directly, so nothing

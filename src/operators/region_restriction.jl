@@ -221,7 +221,7 @@ end
         on_grid = _in_grid(space, I + _stencil_step(Val(Dim), Val(D)) * _shift_delta(delta))
         return scale_stencil(at, on_grid)
     end
-    sub = local_stencil(inner_op.inner_op, space, I, markers, lins[I])
+    sub = _shift_operand_stencil(inner_op.inner_op, space, I, markers, lins[I])
     shifted = shifted_inner_stencil(inner_op.inner_op, sub, space, I, markers, Val(Dim), delta)
     # Off the region the entries are zeroed, not scaled by zero: a coefficient infinite
     # there would give `Inf * 0 = NaN`. The scale by a float one keeps the entry types.

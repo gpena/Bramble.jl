@@ -360,31 +360,16 @@ end
 end
 
 # --- Unified Difference Engine ---
-# `h` carries a type parameter on purpose. Julia does not specialise on an argument of
-# function type unless the body calls it directly, and this body only forwards it to
-# _get_h_val. Without `H` the spacing callable stays boxed and each element pays a
-# dynamic dispatch: measured 13768 us and 6.4 MB against 29 us and no allocation on a
-# 100000-point 1D grid.
+# The serial engine, one-sided or centered, is `_difference_band!` (below) run as a single
+# band, so the serial and banded sweeps are the same loops. `h` carries a type parameter on
+# purpose. Julia does not specialise on an argument of function type unless the body calls
+# it directly, and this body only forwards it. Without `H` the spacing callable stays boxed
+# and each element pays a dynamic dispatch: measured 13768 us and 6.4 MB against 29 us and
+# no allocation on a 100000-point 1D grid.
 function _difference_engine!(
-        out, in_ref, h::H, dims::NTuple{D, Int}, dir::GridDirection, ::Val{DIM}
-) where {H, D, DIM}
-    li = LinearIndices(dims)
-    step = _stencil_step(Val(DIM), Val(D))
-    interior, boundary = _stencil_ranges(axes(li), Val(DIM), dir)
-
-    @inbounds @simd for I in CartesianIndices(interior)
-        idx, other = li[I], li[_neighbour(dir, I, step)]
-        out[idx] = _compute_difference(
-            dir, Val(false), in_ref[idx], in_ref[other], h, I[DIM]
-        )
-    end
-
-    @inbounds @simd for I in CartesianIndices(boundary)
-        idx = li[I]
-        out[idx] = _compute_difference(dir, Val(true), in_ref[idx], h, I[DIM])
-    end
-
-    return nothing
+        out, in_ref, h::H, dims::NTuple{D, Int}, dir::GridDirection, dim_val::Val
+) where {H, D}
+    return _difference_band!(out, in_ref, h, dims, dir, dim_val, 1, 1)
 end
 
 # --- Centered traversal ---------------------------------------------------------- #
@@ -408,45 +393,10 @@ end
     return interior, lo, hi
 end
 
-# `h` carries a type parameter for the same reason it does in the one-sided engine: an
-# argument of function type that the body only forwards is not specialised on, and the
-# spacing would be boxed for every grid point.
-function _difference_engine!(
-        out, in_ref, h::H, dims::NTuple{D, Int}, dir::CenteredStencil, ::Val{DIM}
-) where {H, D, DIM}
-    li = LinearIndices(dims)
-    step = _stencil_step(Val(DIM), Val(D))
-    interior, lo, hi = _centered_stencil_ranges(axes(li), Val(DIM))
-
-    @inbounds @simd for I in CartesianIndices(interior)
-        idx = li[I]
-        back, fwd = li[I - step], li[I + step]
-        out[idx] = _compute_difference(
-            dir, Val(false), in_ref[back], in_ref[idx], in_ref[fwd], h, I[DIM]
-        )
-    end
-
-    # Each end slice reads its own single neighbour still on the grid -- the one at `lo`
-    # forward (there is nothing behind it), the one at `hi` backward (nothing past it) --
-    # so unlike the interior loop above, the two are not the same shape and stay two
-    # explicit loops rather than one over `(lo, hi)` (gpena/Bramble.jl#183).
-    @inbounds @simd for I in CartesianIndices(lo)
-        idx, fwd = li[I], li[I + step]
-        out[idx] = _compute_difference(dir, Val(true), in_ref[idx], in_ref[fwd], h, I[DIM])
-    end
-
-    @inbounds @simd for I in CartesianIndices(hi)
-        idx, back = li[I], li[I - step]
-        out[idx] = _compute_difference(dir, Val(true), in_ref[idx], in_ref[back], h, I[DIM])
-    end
-
-    return nothing
-end
-
 #------------------------------------------------------------------------------------------#
 # Policy-dispatched CPU stencil engines (gpena/Bramble.jl#356)
 #
-# `CpuSerial` runs the two engines above unchanged. `CpuThreaded` cuts the grid into
+# `CpuSerial` runs the engine above, a single band. `CpuThreaded` cuts the grid into
 # `Threads.nthreads()` static bands along its last axis (the single axis in 1D) and runs,
 # per band, the same interior and boundary loops restricted to that slab. The
 # interior/boundary split is along the differencing axis `DIM`, which is the banded axis
@@ -494,7 +444,7 @@ end
 """
     _difference_band!(out, in_ref, h, dims::NTuple{D, Int}, dir::GridDirection, dim_val::Val, [w,] nbands::Int, b::Int) -> Nothing
 
-Runs `_difference_engine!`'s loops for `dir` on the `b`-th of `nbands` slabs of the grid
+Runs the difference loops for `dir` on the `b`-th of `nbands` slabs of the grid
 cut along its last axis ([`_band_range`](@ref)). The slabs partition the grid, so running
 every band, in any order or concurrently, writes every point of `out` exactly once with the
 value the serial engine gives it.

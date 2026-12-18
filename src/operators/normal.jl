@@ -512,7 +512,9 @@ end
     return _tuple_sum(map(e -> K[d, _val(e)] * Dc(u, e), ntuple(Val, Val(D))))
 end
 @inline _tuple_sum(t::Tuple{Any}) = only(t)
-@inline _tuple_sum(t::Tuple) = +(t...)
+# `first` throws on an empty `t`, which Julia 1.14 infers here, so JETLS sees no `+()` call.
+# Every caller passes D ≥ 1 terms.
+@inline _tuple_sum(t::Tuple) = +(first(t), Base.tail(t)...)
 
 @inline _check_conormal(::Nothing, ::Val{D}) where {D} = nothing
 @inline function _check_conormal(K::AbstractMatrix{<:Number}, ::Val{D}) where {D}

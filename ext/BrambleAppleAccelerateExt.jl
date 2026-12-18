@@ -3,6 +3,7 @@ module BrambleAppleAccelerateExt
 using Bramble: Bramble, AccelerateFactorization
 using LinearAlgebra: LinearAlgebra, ldiv!, ishermitian, diag, opnorm, norm
 using SparseArrays: SparseArrays, SparseMatrixCSC
+using PrecompileTools: @setup_workload, @compile_workload
 
 # This module implements only the *sparse* `_accelerate_factorize`/`accelerate_refactor!`
 # hooks below, over AppleAccelerate.jl's `libSparse` bindings (`AAFactorization` and
@@ -25,7 +26,10 @@ using SparseArrays: SparseArrays, SparseMatrixCSC
                            AppleAccelerate,
                            AAFactorization,
                            AASparseMatrix,
+                           ATT_HERMITIAN,
+                           ATT_LOWER_TRIANGLE,
                            ATT_ORDINARY,
+                           ATT_SYMMETRIC,
                            LIBSPARSE,
                            SparseFactorizationCholesky,
                            SparseFactorizationLDLT,
@@ -36,6 +40,7 @@ using SparseArrays: SparseArrays, SparseMatrixCSC
                            SparseMatrix,
                            SparseNumericFactorOptions,
                            SparseOpaqueFactorization,
+                           SparseOrderUser,
                            SparseStatusOk,
                            SparseSymbolicFactorOptions,
                            _libsparse_throw,
@@ -51,6 +56,14 @@ using SparseArrays: SparseArrays, SparseMatrixCSC
         # the default solver's throw; testing it costs one branch per solve.
         checked::Bool
         failure::Union{Nothing, Exception}
+        # The fill-reducing ordering an `:auto` Cholesky computed, 0-based, which its LDLᵀ
+        # fallback in `refactor!` reuses; empty on every other route.
+        order::Vector{Cint}
+        # `_aa_singular`'s right-hand side, solution and residual, kept for `refactor!`;
+        # empty unless `checked`.
+        probe_b::Vector{T}
+        probe_x::Vector{T}
+        probe_r::Vector{T}
     end
 
     for T in (:ConcreteAccelerateFactorization,)
@@ -137,16 +150,19 @@ using SparseArrays: SparseArrays, SparseMatrixCSC
         )
     end
 
-    # AppleAccelerate 0.7.0's `AASparseMatrix(A)` stores a Hermitian `A` as its tagged
-    # lower triangle. Cholesky and LDLᵀ read a triangle; LU and QR read the matrix, and
-    # factor that triangle alone, so they get the full storage, untagged.
-    # `AASparseMatrix(A)` takes `Int64` indices only, so an `Int32` triangle is widened
-    # first (`convert` returns an `Int64` `A` as it is).
+    # Cholesky and LDLᵀ read a Hermitian `A` stored as its tagged lower triangle; LU and QR
+    # read the matrix, and factor that triangle alone, so they get the full storage,
+    # untagged. AppleAccelerate 0.7 and 0.8 tagged a Hermitian `A` in `AASparseMatrix(A)`;
+    # 0.9 stores it as it is, so the triangle is built here for every version.
     function _aa_matrix(A::SparseMatrixCSC, sym_flag::Symbol)
-        sym_flag === :unsymmetric || sym_flag === :qr ||
-            return AASparseMatrix(convert(SparseMatrixCSC{eltype(A), Int64}, A))
+        attributes = ATT_ORDINARY
+        if !(sym_flag === :unsymmetric || sym_flag === :qr)
+            A = LinearAlgebra.tril(A)
+            attributes = (eltype(A) <: Complex ? ATT_HERMITIAN : ATT_SYMMETRIC) |
+                         ATT_LOWER_TRIANGLE
+        end
         return AASparseMatrix(
-            size(A)..., Clong.(A.colptr .- 1), Cint.(A.rowval .- 1), copy(A.nzval), ATT_ORDINARY
+            size(A)..., Clong.(A.colptr .- 1), Cint.(A.rowval .- 1), copy(A.nzval), attributes
         )
     end
 
@@ -301,20 +317,26 @@ using SparseArrays: SparseArrays, SparseMatrixCSC
     # own `malloc` and `free` instead, so no Julia code runs on a libSparse thread; a
     # refactor and a solve reuse the symbolic factorization and its allocators.
     # `reportError` stays AppleAccelerate's callback: a failure comes back as a status,
-    # read on the calling thread.
-    function _aa_symbolic_options()
+    # read on the calling thread. With an `order` buffer, libSparse writes the 0-based
+    # fill-reducing ordering it computes there, or with `user` factors in that ordering.
+    function _aa_symbolic_options(order::Union{Nothing, Vector{Cint}} = nothing, user::Bool = false)
         o = SparseSymbolicFactorOptions()
         return SparseSymbolicFactorOptions(
-            o.control, o.orderMethod, o.order, o.ignoreRowsAndColumns,
+            o.control, user ? SparseOrderUser : o.orderMethod,
+            order === nothing ? o.order : Ptr{Cvoid}(pointer(order)), o.ignoreRowsAndColumns,
             cglobal(:malloc), cglobal(:free), o.reportError
         )
     end
 
     # `factor!` of AppleAccelerate 0.7.0 with those options: a failed factorization is
     # cleaned up, `aa` stays unfactored, and the status is thrown the way `factor!` throws.
-    function _aa_sparse_factor!(aa::AAFactorization{T}, kind) where {T}
-        fact = SparseFactor(
-            kind, aa.matrixObj.matrix, _aa_symbolic_options(), SparseNumericFactorOptions(T)
+    function _aa_sparse_factor!(
+            aa::AAFactorization{T}, kind, order::Union{Nothing, Vector{Cint}} = nothing,
+            user::Bool = false
+    ) where {T}
+        fact = GC.@preserve order SparseFactor(
+            kind, aa.matrixObj.matrix, _aa_symbolic_options(order, user),
+            SparseNumericFactorOptions(T)
         )
         if fact.status == SparseStatusOk
             aa._factorization = fact
@@ -383,9 +405,9 @@ using SparseArrays: SparseArrays, SparseMatrixCSC
         return aa
     end
 
-    function _aa_factor!(aa, fact_kind)
+    function _aa_factor!(aa, fact_kind, order::Union{Nothing, Vector{Cint}} = nothing)
         try
-            _aa_sparse_factor!(aa, fact_kind)
+            _aa_sparse_factor!(aa, fact_kind, order, order !== nothing)
         catch e
             _aa_structural(e) && throw(LinearAlgebra.SingularException(0))
             rethrow()
@@ -402,23 +424,44 @@ using SparseArrays: SparseArrays, SparseMatrixCSC
 
         aa = AAFactorization(_aa_matrix(A, sym_flag))
         auto = _aa_auto(sym, kind)
+        order = Cint[]
         if fact_kind === SparseFactorizationCholesky && auto
             # Symmetry and a positive diagonal make `A` a Cholesky candidate only: a failed
-            # factorization refactors as LDLᵀ on the same object.
+            # factorization refactors as LDLᵀ on the same object, in the ordering the
+            # Cholesky computed, which is AMD's for both (Sparse/Solve.h). That skips the
+            # ordering, about half of LDLᵀ's symbolic analysis (gpena/Bramble.jl#1191).
+            order = Vector{Cint}(undef, n)
             try
-                _aa_sparse_factor!(aa, fact_kind)
+                _aa_sparse_factor!(aa, fact_kind, order)
+                _aa_is_order(order) || (order = Cint[])
             catch e
                 e isa ErrorException || rethrow()
                 fact_kind, sym_flag = SparseFactorizationLDLT, :symmetric
                 _aa_check_structure(A)
-                _aa_factor!(aa, fact_kind)
+                _aa_is_order(order) || (order = Cint[])
+                _aa_factor!(aa, fact_kind, isempty(order) ? nothing : order)
             end
         else
             _aa_factor!(aa, fact_kind)
         end
-        auto && _aa_singular(aa, A) && throw(LinearAlgebra.SingularException(0))
+        T = eltype(A)
+        fact = ConcreteAccelerateFactorization{T}(
+            aa, sym_flag, n, auto, nothing, order, _aa_probe_rhs(T, auto ? n : 0),
+            Vector{T}(undef, auto ? n : 0), Vector{T}(undef, auto ? n : 0)
+        )
+        auto && _aa_singular(fact, A) && throw(LinearAlgebra.SingularException(0))
+        return fact
+    end
 
-        return ConcreteAccelerateFactorization{eltype(A)}(aa, sym_flag, n, auto, nothing)
+    # `true` when `p` is a 0-based permutation: what libSparse wrote, unless it failed
+    # before its ordering.
+    function _aa_is_order(p::Vector{Cint})
+        seen = falses(length(p))
+        for k in p
+            (0 <= k < length(p) && !seen[k + 1]) || return false
+            seen[k + 1] = true
+        end
+        return true
     end
 
     # The pivoted LDLᵀ and LUTPP never report a singular matrix, and Cholesky can succeed on
@@ -430,12 +473,15 @@ using SparseArrays: SparseArrays, SparseMatrixCSC
     # so does a pure-Neumann Laplacian, whose zero pivot the fill-reducing ordering rounds
     # to about 1e-16. No residual threshold separates that from a nonsingular Helmholtz
     # matrix of condition 3.6e16: ‖r‖/‖b‖ is 9.7 to 21 against 2.6 (gpena/Bramble.jl#668).
-    function _aa_singular(aa, A::SparseMatrixCSC)
-        n = size(A, 1)
-        T = eltype(A)
-        b = T[0.5 + mod(k * 0.6180339887498949, 1.0) for k in 1:n]
-        x = aa \ b
-        r = A * x - b
+    # The vector, its solution and the residual live on `fact`, so a `refactor!` allocates
+    # none of them.
+    _aa_probe_rhs(::Type{T}, n) where {T} = T[0.5 + mod(k * 0.6180339887498949, 1.0) for k in 1:n]
+
+    function _aa_singular(fact::ConcreteAccelerateFactorization{T}, A::SparseMatrixCSC) where {T}
+        b, x, r = fact.probe_b, fact.probe_x, fact.probe_r
+        ldiv!(x, fact.aa_fact, b)
+        LinearAlgebra.mul!(r, A, x)
+        r .-= b
         tol = sqrt(eps(real(T))) * (opnorm(A, Inf) * norm(x, Inf) + norm(b, Inf))
         return !(norm(r, Inf) <= tol)
     end
@@ -565,10 +611,11 @@ using SparseArrays: SparseArrays, SparseMatrixCSC
                 (fact.checked && fact.sym === :spd && e isa ErrorException) || rethrow()
                 # `:auto` Cholesky on a matrix that is not positive definite: the LDLᵀ
                 # fallback `_accelerate_factorize` takes, on a fresh object, since
-                # Cholesky's symbolic factorization cannot be refactored as LDLᵀ.
+                # Cholesky's symbolic factorization cannot be refactored as LDLᵀ. The
+                # pattern is the same, so the Cholesky's ordering still holds.
                 _aa_check_structure(A)
                 aa = AAFactorization(M)
-                _aa_factor!(aa, SparseFactorizationLDLT)
+                _aa_factor!(aa, SparseFactorizationLDLT, isempty(fact.order) ? nothing : fact.order)
                 fact.aa_fact, fact.sym = aa, :symmetric
             end
         catch e
@@ -580,7 +627,7 @@ using SparseArrays: SparseArrays, SparseMatrixCSC
             fact.failure = e
             rethrow()
         end
-        if fact.checked && _aa_singular(fact.aa_fact, A)
+        if fact.checked && _aa_singular(fact, A)
             fact.failure = LinearAlgebra.SingularException(0)
             throw(fact.failure)
         end
@@ -603,6 +650,23 @@ end
 
 function LinearAlgebra.factorize(A::SparseMatrixCSC, ::Type{<:AccelerateFactorization}; kwargs...)
     return Bramble._accelerate_factorize(A; kwargs...)
+end
+
+# Warms one `Float64` `accelerate_solve`, which the core workload cannot reach. AppleAccelerate
+# 0.8 makes the first call infer more of its own code than 0.7 did (gpena/Bramble.jl#1563).
+# macOS only: elsewhere the call throws.
+if Sys.isapple() && Bramble.PRECOMPILE_WORKLOAD
+    @setup_workload begin
+        Ωₕ = Bramble.mesh(Bramble.domain(Bramble.interval(0.0, 1.0)), 5, true)
+        Wₕ = Bramble.gridspace(Ωₕ)
+        a = Bramble.form(Wₕ, Wₕ, (u, v) -> Bramble.innerₕ(u, v) + Bramble.inner₊(Bramble.∇ₕ(u), Bramble.∇ₕ(v)))
+        A = Bramble.assemble(a)
+        F = ones(size(A, 1))
+
+        @compile_workload begin
+            Bramble.accelerate_solve(A, F)
+        end
+    end
 end
 
 end

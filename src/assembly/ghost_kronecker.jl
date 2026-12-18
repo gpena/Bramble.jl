@@ -29,7 +29,13 @@ function kronecker_operator(a::GhostBilinearForm)
     return K
 end
 
-function _kron_operator(a::GhostBilinearForm{D}) where {D}
+# `@noinline`, as the plain build is. The mass diagonals are typed (an untyped
+# comprehension makes `T` a `DataType` under Enzyme), the cache is typed, the terms
+# gather in a `Vector{Any}` and a term's pieces are folded by `_kron_fold`, each pushed by
+# `_ghost_kron_piece!`, as in `_kron_build`: Enzyme's reverse needs all four (#1524,
+# #1530). The leaves are folded too, unlike `_kron_build`'s `for`: here the `for` over the
+# `(scales, term)` tuple gave Enzyme 0.13.223's reverse a `nothing` shadow (a BoundsError).
+@noinline function _kron_operator(a::GhostBilinearForm{D}) where {D}
     D == 1 && _throw_not_separable_dim(D)
     _ghost_kron_polygon(a) && _throw_ghost_kron_polygon("kronecker_operator")
     Wu, Wv = trial_space(a), test_space(a)
@@ -41,39 +47,47 @@ function _kron_operator(a::GhostBilinearForm{D}) where {D}
     map(E -> size(E, 2), Eu) == map(E -> size(E, 2), Ev) || _throw_ghost_kron_rectangular(Wu, Wv)
     Ωp = _padded(G)
     spaces = ntuple(d -> _ghost_kron_axis_space(G, d), Val(D))
+    Tm = promote_type(eltype(Eu[1]), eltype(Ev[1]), eltype(weights(spaces[1], Innerh())))
     mass = ntuple(Val(D)) do d
         M = transpose(Ev[d]) * Diagonal(weights(spaces[d], Innerh())) * Eu[d]
-        Diagonal([M[i, i] for i in axes(M, 1)])
+        Diagonal(Tm[M[i, i] for i in axes(M, 1)])
     end
-    seen = ntuple(_ -> Any[], Val(D))
-    T = eltype(mass[1])
-    reads_coef = false
-    terms = ()
-    for (scales, term) in _kron_leaves(resolve_form_ast(a.padded), ())
+    seen = ntuple(_ -> (SparseMatrixCSC{Tm, Int}[], Vector{Tm}[]), Val(D))
+    leaves = _kron_unify_scales(Tm, _kron_leaves(resolve_form_ast(a.padded), ()))
+    reads_coef = any(map(l -> _kron_reads_coef(l[2]), leaves))
+    acc = Any[]
+    T = _kron_fold(Tm, leaves) do S, leaf
+        scales, term = leaf
         P = _ghost_kron_project(term, Ωp, spaces)
         P === nothing && _throw_ghost_not_separable_term(term, Ωp)
-        reads_coef |= _kron_reads_coef(term)
-        for (live, padded) in P
-            _ghost_kron_reads_absent(padded, G) &&
-                _throw_ghost_not_separable(Wu,
-                    "a term reads the absent padded points (beyond two ghosted facets, as a " *
-                    "mixed derivative does), where the separable closure is not 0")
-            # `_kron_cached!` returns a factor of the type of the one it is given, which
-            # the assertion tells inference, as `seen` holds factors of any type.
-            factors = ntuple(Val(D)) do d
-                F = _kron_factor(sparse(transpose(Ev[d]) * padded[d] * Eu[d]), mass[d])
-                return _kron_cached!(seen[d], F)::typeof(F)
-            end
-            T = promote_type(T, map(eltype, factors)...)
-            T = promote_type(T, typeof(_kron_coeff(T, (scales..., live...))))
-            terms = (terms..., _kron_term((scales..., live...), factors))
+        _kron_fold(S, P) do S2, piece
+            _ghost_kron_piece!(acc, S2, seen, mass, Eu, Ev, G, Wu, scales, piece)
         end
     end
+    terms = Tuple(acc)
     dims = map(E -> size(E, 2), Eu)
     policy = execution_policy(backend(Wu))
     K = KroneckerLinearOperator{T, D, typeof(terms), typeof(policy), typeof(G)}(
         terms, dims, prod(dims), policy, G, _mesh_version(_walk_mesh(G)))
     return K, reads_coef
+end
+
+# One `(live, padded)` piece of a ghost term, as `_kron_piece!`: refused if it reads the
+# absent padded points, else its reduced factors pushed to `acc` and `T` widened.
+@noinline function _ghost_kron_piece!(acc::Vector{Any}, ::Type{T}, seen, mass::Tuple{Vararg{Any, D}},
+        Eu, Ev, G, Wu, scales::Tuple, piece) where {T, D}
+    live, padded = piece
+    _ghost_kron_reads_absent(padded, G) &&
+        _throw_ghost_not_separable(Wu,
+            "a term reads the absent padded points (beyond two ghosted facets, as a " *
+            "mixed derivative does), where the separable closure is not 0")
+    # Terms that reduce to the same 1D matrix on an axis share one (`_kron_cached!`).
+    factors = ntuple(d -> _kron_factor(seen[d],
+            sparse(transpose(Ev[d]) * padded[d] * Eu[d]), mass[d]), Val(D))
+    S1 = promote_type(T, map(eltype, factors)...)
+    S2 = promote_type(S1, typeof(_kron_coeff(S1, (scales..., live...))))
+    push!(acc, _kron_term((scales..., live...), factors))
+    return S2
 end
 
 # The trial and test spaces may come from two `gridspace` calls, each with a `GhostMesh` of
@@ -128,8 +142,10 @@ end
 # The padded 1D space of axis `d`: the padded space of the physical axis, ghosted on the
 # sides `G` ghosts along `d` (on none, the axis itself), weighing the physical points only.
 # One type for every axis, so the tuple of them is concrete. Built on a serial host
-# backend, as `_kron_axis_space` builds the factors of a plain space.
-function _ghost_kron_axis_space(G::GhostMesh, d::Int)
+# backend, as `_kron_axis_space` builds the factors of a plain space. `@noinline`: Enzyme's
+# reverse crashes in it, so BrambleEnzymeExt gives it a reverse rule, which refuses a mesh
+# with a derivative of its own.
+@noinline function _ghost_kron_axis_space(G::GhostMesh, d::Int)
     m = physical_mesh(G)(d)
     execution_policy(backend(m)) isa CpuSerial ||
         (m = _rebackend(m, backend(eltype(m)), identity))

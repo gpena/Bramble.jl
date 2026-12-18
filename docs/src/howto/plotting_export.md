@@ -36,8 +36,7 @@ contour(u2)
 
 A composite element has no single curve or grid: plot `components(vₕ)[1]` and
 `components(vₕ)[2]` separately. A 3D element is not wired up. Both are refused with an
-`ArgumentError`, which `lines` shows wrapped in a Makie `ResolveException`. The 3D message
-names [`export_vtk`](@ref).
+`ArgumentError`. The 3D message names [`export_vtk`](@ref).
 
 ## Write a VTK file for ParaView
 

@@ -76,7 +76,7 @@ relres(A_next, fact \ F, F)
 
 ## Symmetric positive definite: CG with IC(0)
 
-For an iterative solve of a symmetric positive definite matrix, [`ic_preconditioner`](@ref) builds a zero-fill incomplete Cholesky factor `L` with the sparsity pattern of the lower triangle of `A`, and CG applies ``(L L^T)^{-1}``. It applies the operator of [`ilu_preconditioner`](@ref) on a symmetric matrix with half the storage, and keeps the preconditioned system symmetric, as CG needs. The matrix must be symmetric, so assemble with `symmetrize = true`:
+For an iterative solve of a symmetric positive definite matrix, [`ic_preconditioner`](@ref) builds a zero-fill incomplete Cholesky factor `L` with the sparsity pattern of the lower triangle of `A`, and CG applies ``(L L^T)^{-1}``. It applies the operator of [`ilu_preconditioner`](@ref) on a symmetric matrix with half the storage, and keeps the preconditioned system symmetric, as CG needs. The matrix must be symmetric, so assemble with `symmetrize = true`. LinearSolve.jl is a separate package that Bramble does not install, so add it first with `Pkg.add("LinearSolve")`:
 
 ```@example howto_solvers
 using LinearSolve
@@ -125,6 +125,8 @@ with_ilu = solve(problem, KrylovJL_GMRES(); Pl = ilu_preconditioner(Acd),
 plain.iters, with_ilu.iters
 ```
 
+A symmetric positive definite matrix pairs CG with [`ic_preconditioner`](@ref) instead, as shown above.
+
 ## Pure Neumann
 
 With the normal derivative given on the whole boundary, the matrix annihilates constants and `A \ F` is singular, so `pde_solve` logs a warning that names `mean_zero`. Pass `mean_zero = w`, the weights of the discrete average, and it solves the bordered system ``[A\ w; w^T\ 0]``.
@@ -133,7 +135,7 @@ The [pure Neumann how-to](@ref howto_pure_neumann) builds `w`, checks the compat
 
 ## Large systems in 3D
 
-On a 3D grid a sparse direct factorization fills in heavily past a few hundred thousand unknowns. CG with an algebraic multigrid preconditioner stores the hierarchy only. [`amg_preconditioner`](@ref) returns the hierarchy, and `aspreconditioner` from AlgebraicMultigrid.jl turns it into the `Pl` that LinearSolve takes. The system below is small enough to compare with plain CG:
+On a 3D grid a sparse direct factorization fills in heavily as the grid is refined. CG with an algebraic multigrid preconditioner stores the hierarchy only. [`amg_preconditioner`](@ref) returns the hierarchy, and `aspreconditioner` from AlgebraicMultigrid.jl turns it into the `Pl` that LinearSolve takes. The system below is small enough to compare with plain CG:
 
 ```@example howto_solvers
 using AlgebraicMultigrid: aspreconditioner
@@ -158,7 +160,7 @@ The default backend needs no package. The others load with theirs. [`sparse_fact
 
 | `solver` | Use it for | Needs |
 |---|---|---|
-| `:default` | CHOLMOD for a symmetric `A`, UMFPACK otherwise, SPQR for a rectangular `A`; in `pde_solve` on macOS the Accelerate route, when it is loaded and `A` is symmetric | |
+| `:default` | CHOLMOD for a symmetric `A` with a positive diagonal, UMFPACK otherwise; `sparse_factorize` refuses a rectangular `A`, which `pde_solve` sends to SPQR; in `pde_solve` on macOS the Accelerate route, when it is loaded, `A` is symmetric and the element type is `Float32` or `Float64` (or complex) | |
 | `:accelerate` | Apple's `libSparse`: Cholesky, LDLᵀ, LU and QR | macOS, `using AppleAccelerate` |
 | `:mumps` | MUMPS multifrontal factorization | `using MUMPS` |
 
@@ -170,4 +172,4 @@ The default is the stdlib factorizations: CHOLMOD for a symmetric positive defin
 - `:mumps`: large non-symmetric 3D systems. On 2D and symmetric positive definite systems CHOLMOD is faster.
 - KLU.jl: not recommended. Its ordering suits circuit matrices, not mesh matrices.
 
-On other platforms use the default route. For 3D systems past a few hundred thousand unknowns, use the iterative route of the previous section.
+On other platforms use the default route. For 3D systems with many unknowns, use the iterative route of the previous section.

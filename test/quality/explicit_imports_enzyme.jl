@@ -37,11 +37,15 @@ end
 # `explicit_imports.jl` as well: that file runs without Enzyme, and this one runs on
 # the Enzyme extensions alone.
 const ENZYME_EXT_IGNORE = (
-    # `_graph_copy`, `_accumulate!`, `_add`, `_has_float`, `_zero_bits`, `_slab`, `_slab_block`,
-    # `_zero_lane!`, `_spacing_target`, `_copy_spacing`, `_entered!`
+    # `_graph_copy`, `_accumulate!`, `_add`, `_has_float`, `_zero_bits`, `_slab`,
+    # `_slab_block`, `_zero_lane!`, `_spacing_target`, `_copy_spacing`, `_entered!`,
+    # `_difference_tangent!`,
+    # `_difference_adjoint!`, `_average_tangent!`, `_difference_tape`, `_factor_weights`,
+    # `_mask_chunks`
     # (src/utils/graph_copy.jl): the copy walkers both extensions' rules run, copying a
-    # value's graph to give a task its own shadow, and the counter of rule entries. Not
-    # public.
+    # value's graph to give a task its own shadow, the counter of rule entries, the
+    # lane bodies and difference tape both threaded rules share, and the weight rebuild
+    # and mask word tuple that cross `@batch` (src/space/dot_kernels.jl). Not public.
     :_graph_copy,
     :_accumulate!,
     :_add,
@@ -53,6 +57,12 @@ const ENZYME_EXT_IGNORE = (
     :_spacing_target,
     :_copy_spacing,
     :_entered!,
+    :_difference_tangent!,
+    :_difference_adjoint!,
+    :_average_tangent!,
+    :_difference_tape,
+    :_factor_weights,
+    :_mask_chunks,
     # `_Buffer`, `_Opaque`, `_copy_value`, `_fill_copy!` (BrambleEnzymePolyesterExt): the
     # walkers' wrapper types and leaf copies, which its `@batch` rules extend. Not public.
     :_Buffer,
@@ -94,8 +104,13 @@ const ENZYME_EXT_IGNORE = (
     :_kron_diag,
     :_kron_term,
     :_kron_fused!,
+    # `_kron_check_terms`, `_ghost_kron_axis_space` (BrambleEnzymeExt): the Kronecker
+    # constructor's factor check, which a rule marks inactive, and the padded 1D space of a
+    # ghost axis, which a reverse rule replaces (#1524). Not public.
+    :_kron_check_terms,
+    :_ghost_kron_axis_space,
     # `_run_bands!`, `_spawn_bands!`, `_threaded_bands_ref!`, `_static_bands!`,
-    # `_static_for!`, `_static_scatter_for!`, `_static_band_colour!`, `_static_colour!`,
+    # `_static_for!`, `_static_band_colour!`, `_static_colour!`,
     # `_static_cut_band_colour!`, `_in_threaded_region`, `_mf_run_bands!`: the band,
     # colour and static runners of the threaded policies, whose types the rules in
     # `ext/BrambleEnzymeExt/threaded.jl` dispatch on. Not public.
@@ -104,13 +119,12 @@ const ENZYME_EXT_IGNORE = (
     :_threaded_bands_ref!,
     :_static_bands!,
     :_static_for!,
-    :_static_scatter_for!,
     :_static_band_colour!,
     :_static_colour!,
     :_static_cut_band_colour!,
     :_in_threaded_region,
     :_mf_run_bands!,
-    # `_team_bands!`, `_team_for!`, `_team_scatter_for!`, `_team_partials!`,
+    # `_team_bands!`, `_team_for!`, `_team_partials!`,
     # `_team_band_colour!`, `_team_colour!`, `_team_cut_band_colour!` are the
     # `CpuThreadTeams` namesakes of the `_static_*` runners, which the same rules cover
     # (gpena/Bramble.jl#1293). `_team_chunks!` is the hook the team's chunks go through,
@@ -118,7 +132,6 @@ const ENZYME_EXT_IGNORE = (
     # pairs with a zeroed shadow.
     :_team_bands!,
     :_team_for!,
-    :_team_scatter_for!,
     :_team_partials!,
     :_team_band_colour!,
     :_team_colour!,
@@ -168,9 +181,11 @@ const ENZYME_EXT_IGNORE = (
     :_mf_data,
     # `_ActionTarget`, `_ReplayTarget`, `ActionSink`, `_replay_point!`,
     # `_scatter_linear_point!`, `_write_components!`, `_mask_bit`, `SeparableWeights`,
-    # `_BandArg`: the assembly and replay
+    # `_BandArg`, `MarkedIndicesUnion`: the assembly and replay
     # targets, sinks and per-point steps, the mask word reader and the separable weights
-    # the `@batch` bodies take in their signatures. Not public.
+    # the `@batch` bodies take in their signatures. `_mask_chunks` passes a union mask's
+    # word vectors across `@batch` for both Polyester extensions; the main list already
+    # declares `MarkedIndicesUnion` for that extension. Not public.
     :_ActionTarget,
     :_ReplayTarget,
     :ActionSink,
@@ -180,27 +195,32 @@ const ENZYME_EXT_IGNORE = (
     :_mask_bit,
     :SeparableWeights,
     :_BandArg,
-    # `_AssemblyCache`, `_BilinearPoint`, `_LinearPoint`, `_FillBlock`, `BilinearForm`,
-    # `GhostMatrixFreeOperator`, `AbstractMeshType` (BrambleEnzymeExt): the assembly types
+    :MarkedIndicesUnion,
+    # `_AssemblyCache`, `_BilinearPoint`, `_LinearPoint`, `_FillBlock`, `_ScatterTo`,
+    # `BilinearForm`, `GhostMatrixFreeOperator`, `AbstractMeshType` (BrambleEnzymeExt): the assembly types
     # the rules name in method signatures or read the fields of. None is exported or
     # public.
     :_AssemblyCache,
     :_BilinearPoint,
     :_LinearPoint,
     :_FillBlock,
+    :_ScatterTo,
     :BilinearForm,
     :GhostMatrixFreeOperator,
     :AbstractMeshType,
     # `_assemble_relation`, `_dense_block_solve`, `_nonsingular`, `_copy_markers`,
-    # `_refresh!`, `_composite_structure` (BrambleEnzymeExt): the ghost relation's assembly,
-    # its block solve and the flag of that solve, which the relation rules replace, and
-    # three helpers they mark inactive. Not public.
+    # `_refresh!`, `_composite_structure`, `_relation_ghosts!`, `_check_composite_ghosts`
+    # (BrambleEnzymeExt): the ghost relation's assembly, its block solve and the flag of that
+    # solve, which the relation rules replace, and five helpers they mark inactive. Not
+    # public.
     :_assemble_relation,
     :_dense_block_solve,
     :_nonsingular,
     :_copy_markers,
     :_refresh!,
     :_composite_structure,
+    :_relation_ghosts!,
+    :_check_composite_ghosts,
     # `_pde_solve_adjoint` and `_check_square_for_adjoint` are the adjoint solve and its
     # squareness check that both AD extensions' `pde_solve` rules share.
     # `_fdm_adjoint_symmetric` is the stub the Kronecker extension fills and the rule for
@@ -218,6 +238,11 @@ const ENZYME_EXT_IGNORE = (
     # grid fit and its box bounds, which the geometry rules differentiate. Not public.
     :_levelset_grid,
     :_levelset_box_bounds,
+    # `_ghost_mf_mul!`, `_throw_ghost_mf_busy` (BrambleEnzymeExt): the ghost matrix-free
+    # product's body, which its reverse rule differentiates, and the error of its `busy`
+    # flag, which that rule takes as `mul!` does. Not public.
+    :_ghost_mf_mul!,
+    :_throw_ghost_mf_busy,
     # `Base.RefValue`, `Base.Broadcast.Broadcasted`, `Base.sigatomic_begin`,
     # `Base.sigatomic_end`: named in rule signatures for a `Ref` operand and a lazy
     # broadcast, and deferring SIGINT across a guarded `@batch` join. Base documents none

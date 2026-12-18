@@ -1,11 +1,13 @@
 # ghost_mesh.jl: `GhostMesh`, a mesh together with the ghost points that extend it past
 # its boundary facets.
 #
-# The padded mesh is a real mesh with submeshes of its own, so every operator and the
-# assembly walk read ghosts with no change; the wrapper forwards the mesh accessors to it
-# and answers the face queries (`boundary_indices`, the surface weight and mask, the
-# geometric markers) about the physical facets, as index-derived stored markers, never as
-# predicates of position.
+# The padded mesh is a real mesh with submeshes of its own, so the assembled operators and
+# the assembly walk read ghosts through the mesh accessors; the runtime operators on a
+# `GhostVector`, interpolation, the facet normals and the facet weights have ghost methods
+# of their own. The wrapper forwards the mesh accessors to the padded mesh and answers the
+# face queries (`boundary_indices`, the surface weight and mask, the geometric markers)
+# about the physical facets, as index-derived stored markers, never as predicates of
+# position.
 #
 # The padded points follow `change_points!` of the physical mesh through the version stamp
 # of its submeshes (the pattern of `SpaceWeights.built_version`): the padded mesh is
@@ -450,11 +452,8 @@ end
 
 for f in (:point, :half_point, :spacing, :forward_spacing, :half_spacing, :cell_measure,
     :spacing_for_derivative, :forward_spacing_for_derivative)
-    @eval @inline $f(G::_GhostMeshLike, i) = $f(_padded(G), i)
+    @eval @inline $f(G::_GhostMeshLike, i, dim...) = $f(_padded(G), i, dim...)
 end
-
-@inline spacing(G::_GhostMeshLike, i, dim::Int) = spacing(_padded(G), i, dim)
-@inline forward_spacing(G::_GhostMeshLike, i, dim::Int) = forward_spacing(_padded(G), i, dim)
 
 @inline npoints(G::_GhostMeshLike) = prod(size(G.indices))
 @inline npoints(G::_GhostMeshLike, ::Type{Tuple}) = size(G.indices)

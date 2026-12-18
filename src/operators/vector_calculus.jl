@@ -359,6 +359,10 @@ end
     return _run_bands!(pol, _difference_band!, out, u, _derivative_spacings(dir, Ωₕ(d)), dims,
         dir, Val(d), _AddScaled(s))
 end
+# A host destination on a device space, as `_stencil_on!` refuses it (#1070): the host
+# bands have no `GpuPolicy` method.
+@inline _accumulate_one!(::GpuPolicy, out, u, Ωₕ, dims, ::GridDirection, ::Val, s) = _throw_host_on_device(
+    "a divergence or curl operator (divₕ!, div₊ₕ!, curlₕ!, curl₊ₕ!, ...)")
 
 # The point check of every direction of `Ωₕ`, run where the scalar-source operators enter,
 # beside their destination checks and before any `fill!` or engine call: checking a
@@ -589,11 +593,11 @@ function Δₕ!(vₕ::VectorElement, uₕ::VectorElement)
     Ωₕ = mesh(space(uₕ))
     dims = npoints(Ωₕ, Tuple)
     out = parent(vₕ)
-    _laplacian_into!(locality(typeof(out)), out, parent(uₕ), Ωₕ, dims)
+    _laplacian_into!(locality(typeof(out)), execution_policy(space(uₕ)), out, parent(uₕ), Ωₕ, dims)
     return vₕ
 end
 
-function _laplacian_into!(::DeviceLocality, out, u, Ωₕ, dims)
+function _laplacian_into!(::DeviceLocality, pol, out, u, Ωₕ, dims)
     D = dim(Ωₕ)
     hbs = ntuple(d -> _resolve_device_spacing(backward_spacings_for_derivative(Ωₕ(d))), Val(D))
     hss = ntuple(d -> _resolve_device_spacing(star_spacings(Ωₕ(d))), Val(D))
@@ -601,11 +605,14 @@ function _laplacian_into!(::DeviceLocality, out, u, Ωₕ, dims)
     return nothing
 end
 
-function _laplacian_into!(::HostLocality, out, u, Ωₕ, dims)
+function _laplacian_into!(::HostLocality, pol, out, u, Ωₕ, dims)
     fill!(out, zero(eltype(out)))
     _laplacian_direction!(out, u, Ωₕ, dims, Val(dim(Ωₕ)), Val(dim(Ωₕ)))
     return nothing
 end
+# The serial host loop would run over device memory: refuse the host destination by name.
+_laplacian_into!(::HostLocality, ::GpuPolicy, out, u, Ωₕ, dims) = _throw_host_on_device(
+    "the Laplacian (Δₕ!)")
 
 # Component-wise vector Laplacian: each leaf pair goes through the scalar method, so each leaf
 # keeps its own mesh, spacings and device branch.
@@ -666,23 +673,33 @@ end
 @inline _slab_on_axis(ranges::Tuple, band, ::Val{1}) = (_clip_to_band(ranges[1], band), Base.tail(ranges)...)
 @inline _slab_on_axis(ranges::NTuple{1, Any}, band, ::Val{1}) = _band_slab(ranges, band)
 
-@inline function _avg_backward_inplace!(
-        out::AbstractVector, dims::NTuple{D, Int}, ::Val{DIM}, nbands::Int, b::Int
+# The average along `DIM`, in place: `out[I] = (out[I] + out[I ∓ eᵢ]) / 2` (`Backward()` reads
+# `I - eᵢ`, `Forward()` reads `I + eᵢ`), zero on the one boundary slice. The loop walks away
+# from the neighbour it reads (`Backward()` in reverse, `Forward()` in order), so that
+# neighbour still holds its pre-averaged value when `I` is visited. Not `@simd`, for the
+# same carried-dependency reason.
+@inline _avg_visit(::Backward, r) = Iterators.reverse(r)
+@inline _avg_visit(::Forward, r) = r
+@inline _avg_neighbour(::Backward, I, step) = I - step
+@inline _avg_neighbour(::Forward, I, step) = I + step
+
+@inline function _avg_inplace!(
+        out::AbstractVector, dims::NTuple{D, Int}, dir::Union{Backward, Forward}, ::Val{DIM}, nbands::Int, b::Int
 ) where {D, DIM}
     li = LinearIndices(dims)
     step = _stencil_step(Val(DIM), Val(D))
-    interior, boundary = _stencil_ranges(axes(li), Val(DIM), Backward())
+    interior, boundary = _stencil_ranges(axes(li), Val(DIM), dir)
     A = _inplace_band_axis(Val(DIM), Val(D))
     band = _band_range(axes(li, A), nbands, b)
     interior, boundary = _slab_on_axis(interior, band, Val(A)), _slab_on_axis(boundary, band, Val(A))
 
-    # The interior's first slice (`I[DIM] == 2`) reads the boundary slice
-    # (`I[DIM] == 1`) as its neighbour, so the boundary is zeroed *after* the interior
-    # pass has read it, not before -- zeroing it first would feed the interior loop's
-    # last read a value the average operator itself put there, not the field's own.
-    @inbounds for I in Iterators.reverse(CartesianIndices(interior))
+    # The interior's slice next to the boundary (`I[DIM] == 2` backward, `I[DIM] == n - 1`
+    # forward) reads the boundary slice as its neighbour, so the boundary is zeroed *after*
+    # the interior pass has read it, not before -- zeroing it first would feed the interior
+    # loop's last read a value the average operator itself put there, not the field's own.
+    @inbounds for I in _avg_visit(dir, CartesianIndices(interior))
         idx = li[I]
-        out[idx] = (out[idx] + out[li[I - step]]) / 2
+        out[idx] = (out[idx] + out[li[_avg_neighbour(dir, I, step)]]) / 2
     end
 
     @inbounds for I in CartesianIndices(boundary)
@@ -704,18 +721,28 @@ end
 @inline function _strain_diag!(pol, dest, comps, Ωₕ, dims, ::Backward, ::Val{i}) where {i}
     out = parent(dest[i][i])
     h = backward_spacings_for_derivative(Ωₕ(i))
-    _stencil_on!(locality(typeof(out)), pol, out, parent(comps[i]), h, dims, Backward(), Val(i))
+    _strain_diag_on!(locality(typeof(out)), pol, out, parent(comps[i]), h, dims, Backward(), Val(i))
     return nothing
 end
 
 # `ε_ii = D_i(u_i)` for the host-only families. `_strain_entry!` has run every direction's
 # point check.
 @inline function _strain_diag!(pol, dest, comps, Ωₕ, dims, dir, ::Val{i}) where {i}
-    _difference_engine!(
-        pol, parent(dest[i][i]), parent(comps[i]), _derivative_spacings(dir, Ωₕ(i)), dims, dir, Val(i)
+    out = parent(dest[i][i])
+    _strain_diag_on!(
+        locality(typeof(out)), pol, out, parent(comps[i]), _derivative_spacings(dir, Ωₕ(i)), dims, dir, Val(i)
     )
     return nothing
 end
+
+# Every family's diagonal goes through `_stencil_on!`, whose host fork is the host engine,
+# but a host destination on a device space is refused under the strain tensor's name: the
+# diagonal runs before any off-diagonal pair, so this is the refusal every ε variant shows.
+const _STRAIN_LABEL = "the strain tensor (εₕ!, εcₕ!, ε₊ₕ!, ε̽ₕ!)"
+@inline _strain_diag_on!(loc, pol, out, u, h, dims, dir, dim_val) = _stencil_on!(
+    loc, pol, out, u, h, dims, dir, dim_val)
+@inline _strain_diag_on!(::HostLocality, ::GpuPolicy, out, u, h, dims, dir, dim_val) = _throw_host_on_device(
+    _STRAIN_LABEL)
 
 # `ε_ij = (M₋ᵢ(D₋ⱼ(uᵢ)) + M₋ⱼ(D₋ᵢ(uⱼ))) / 2`, `i != j`, computed once and copied into both
 # `dest[i][j]` and `dest[j][i]` -- symmetric by construction, rather than by two equal but
@@ -746,14 +773,18 @@ end
     hj = backward_spacings_for_derivative(Ωₕ(j))
     hi = backward_spacings_for_derivative(Ωₕ(i))
     _difference_engine!(pol, out_ij, parent(comps[i]), hj, dims, Backward(), Val(j))
-    _run_bands!(pol, _avg_backward_inplace!, out_ij, dims, Val(i))
+    _run_bands!(pol, _avg_inplace!, out_ij, dims, Backward(), Val(i))
 
     _difference_engine!(pol, parent(dji), parent(comps[j]), hi, dims, Backward(), Val(i))
-    _run_bands!(pol, _avg_backward_inplace!, parent(dji), dims, Val(j))
+    _run_bands!(pol, _avg_inplace!, parent(dji), dims, Backward(), Val(j))
 
     dij .= (dij .+ dji) ./ 2
     dji .= dij
     return nothing
+end
+@inline function _strain_pair_into!(
+        ::HostLocality, ::GpuPolicy, dij, dji, comps, Ωₕ, dims, ::Val, ::Val)
+    return _throw_host_on_device(_STRAIN_LABEL)
 end
 
 # One row (fixed `i`) of the tensor: the diagonal entry, then every off-diagonal pair

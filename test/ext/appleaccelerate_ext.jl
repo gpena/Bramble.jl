@@ -25,11 +25,6 @@ if Sys.isapple()
     using AppleAccelerate
 end
 
-# AppleAccelerate.jl 0.8.2 hands libSparse the C `malloc` and `free` itself, so its own
-# `factor!` no longer adopts a Julia thread (gpena/Bramble.jl#1201), and its in-place
-# `ldiv!(f, b)` allocates 16 B per call where 0.8.1 allocated none.
-const AA_AT_LEAST_082 = Sys.isapple() && pkgversion(AppleAccelerate) >= v"0.8.2"
-
 # The direct-solver contract this backend shares with the default factorization and MUMPS
 # lives in test/ext/SolverContracts.jl, which test/runtests.jl includes just before this
 # file. The contract calls stay inside the `Sys.isapple()` branch below: building the
@@ -327,6 +322,17 @@ Core.eval(@__MODULE__, REFACTOR_ROUNDS)
             # `symmetrize = true` no longer forces Cholesky
             u_form = accelerate_solve(a_helm, l_helm; dirichlet = ZERO_BC, symmetrize = true)
             @test isapprox(parent(u_form), u_ref; atol = 1.0e-10)
+            # The LDLᵀ fallback keeps the failed Cholesky's ordering, a 0-based permutation
+            # (#1191), and solves as an explicit LDLᵀ does
+            f_h = accelerate_factorize(A_h)
+            @test f_h.sym === :symmetric
+            @test sort(f_h.order) == 0:(size(A_h, 1) - 1)
+            @test isapprox(f_h \ F_h, accelerate_factorize(A_h; kind = :ldlt) \ F_h; rtol = 1.0e-12)
+            # Beside a singular block with the load in its range, the probe still throws
+            # on that route
+            B_s = blockdiag(A_h, sparse([1.0 1; 1 1]))
+            F_s1 = vcat(A_h * sin.(1:size(A_h, 1)), [1.0, 1.0])
+            @test_throws SingularException accelerate_factorize(B_s) \ F_s1
 
             # Symmetric with a positive diagonal, a zero pivot in the LDLᵀ order: solvable
             M = sparse([1.0 1 0; 1 1 1; 0 1 1])
@@ -375,6 +381,16 @@ Core.eval(@__MODULE__, REFACTOR_ROUNDS)
             A_s, F_s = assemble(a_spd, l_spd; dirichlet = ZERO_BC, symmetrize = true)
             @test accelerate_factorize(A_s).sym === :spd
             @test isapprox(accelerate_factorize(A_s) \ F_s, Matrix(A_s) \ F_s; atol = 1.0e-12)
+            # Refactored onto the indefinite matrix of the same pattern, it falls back to
+            # LDLᵀ in the ordering its Cholesky kept
+            a_ind = form(Wn, Wn, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)) - 50.0 * innerₕ(u, v))
+            A_i, _ = assemble(a_ind, l_spd; dirichlet = ZERO_BC, symmetrize = true)
+            @test minimum(eigvals(Symmetric(Matrix(A_i)))) < 0
+            f_s = accelerate_factorize(A_s)
+            @test sort(f_s.order) == 0:(size(A_s, 1) - 1)
+            @test accelerate_refactor!(f_s, A_i) === f_s
+            @test f_s.sym === :symmetric
+            @test isapprox(f_s \ F_s, Matrix(A_i) \ F_s; rtol = 1.0e-10)
         end
 
         @testset "LU and QR on a Hermitian matrix (#653)" begin
@@ -600,7 +616,8 @@ Core.eval(@__MODULE__, REFACTOR_ROUNDS)
                 b3 = [1.0, 2, 3]
                 x3 = zeros(3)
                 @test ldiv_bytes(x3, fM, b3) == 0
-                @test ldiv_bytes!(fM, copy(b3)) <= (AA_AT_LEAST_082 ? 16 : 0)
+                # AppleAccelerate's own in-place `ldiv!(f, b)` allocates 16 B per call.
+                @test ldiv_bytes!(fM, copy(b3)) <= 16
                 accelerate_refactor!(fM, 2 * S)
                 @test ldiv_bytes(x3, fM, b3) == 0
                 @test isapprox(x3, (2 * M) \ b3; rtol = 1.0e-12)
@@ -991,14 +1008,17 @@ Core.eval(@__MODULE__, REFACTOR_ROUNDS)
                     end
                 end
                 code = """
-                using AppleAccelerate, SparseArrays
+                using AppleAccelerate, SparseArrays, LinearAlgebra
                 l = readlines(ARGS[1])
                 m, n = parse.(Int, split(l[1]))
                 B = SparseMatrixCSC(m, n, parse.(Int, split(l[2])), parse.(Int, split(l[3])),
                                     parse.(Float64, split(l[4])))
+                # LDLᵀ reads one tagged triangle, which 0.9's `AASparseMatrix(B)` no longer builds
+                L = AppleAccelerate.AASparseMatrix(tril(B),
+                    AppleAccelerate.ATT_SYMMETRIC | AppleAccelerate.ATT_LOWER_TRIANGLE)
                 n0 = Threads.maxthreadid()
                 for _ in 1:300
-                    aa = AppleAccelerate.AAFactorization(AppleAccelerate.AASparseMatrix(B))
+                    aa = AppleAccelerate.AAFactorization(L)
                     AppleAccelerate.factor!(aa, AppleAccelerate.SparseFactorizationLDLT)
                     Threads.maxthreadid() > n0 && break
                 end
@@ -1010,9 +1030,10 @@ Core.eval(@__MODULE__, REFACTOR_ROUNDS)
                 @test r.exited
                 # a child that did not exit prints nothing: the test above fails, not a parse
                 before, after = r.exited ? parse.(Int, split(strip(r.out))) : (0, 0)
-                # From 0.8.2 on upstream's own `factor!` adopts nothing, so the control has
-                # nothing to raise, and the rows above pass without exercising the guard.
-                @test AA_AT_LEAST_082 ? after == before : after > before
+                # AppleAccelerate's own `factor!` hands libSparse the C `malloc` and `free`
+                # and adopts nothing, so the control has nothing to raise, and the rows
+                # above pass without exercising the guard.
+                @test after == before
             end
         end
 

@@ -78,6 +78,17 @@ policy. Each Enzyme cell holds both modes, reverse then forward, unless it says 
 | semidiscretize | `semidiscretize_rhs(sd)(du, u, p, t)` | works | works | works | works |
 | matrix_free | `mul!` with `matrix_free_operator` | works | works | works | works |
 | kronecker | `mul!` with `kronecker_operator` | works | works | works | works |
+| kronecker | `kronecker_band`: `mul!` with a `kronecker_operator` whose only banded axis-1 line, `innerₕ(D₋ₓ(U), V) + innerₕ(U, V)`, runs as a `_KronBand` | works | works | works | works |
+| kronecker | `kronecker_band_poisson`: the same with `innerₕ(D₋ₓ(U), V) + inner₊(∇ₕ(U), ∇ₕ(V))`, two `_KronTridiag` lines, one with five bands | works | works | works | works |
+| kronecker | `kronecker_apply_sparse`: `SparseMatrixCSC` of a `KroneckerLinearOperator`, each term's scale a parameter | works | works | works | works |
+| kronecker | `kronecker_block_sparse`: `SparseMatrixCSC` of a `KroneckerBlockOperator`, each term's scale a parameter | works | works | works | works |
+| kronecker | `kronecker_ghost_closures`: the 1D closures of a ghost space, the Robin coefficient a parameter | works | works | works | works |
+| kronecker | `kronecker_operator_sparse`: `SparseMatrixCSC(kronecker_operator(a))` with the form `a` built inside the function, three scalar coefficients a parameter each | works | works (185 s, 3.3 GB) | not run | works (129 s, 3.3 GB) |
+| kronecker | `kronecker_operator_ghost`: the same for a form on a constrained ghost space, two coefficients a parameter | works | works (230 s, 3.7 GB) | not run | works (235 s, 4.2 GB) |
+| kronecker | `kronecker_operator_mixed`: the same with a form of four `Ref` coefficients and a number, five parameters | works | works (122 s, 3.3 GB) | not run | works (121 s, 3.3 GB) |
+| kronecker | `kronecker_operator_ref33`: the same with 16 distinct `Ref` coefficients on the gradient product and one on the mass term, a form of 33 terms | works | reverse works (980 s, 4.3 GB), forward throws `AssertionError` (EnzymeAD/Enzyme.jl#4222, `ad_reductions/1531_forward_batch.md`; 634 s, 2.6 GB) | reverse not run, forward throws `AssertionError` (EnzymeAD/Enzyme.jl#4222, `ad_reductions/1531_forward_batch.md`; not timed, 3.4 GB) | reverse works (1074 s, 4.3 GB), forward throws `AssertionError` (EnzymeAD/Enzyme.jl#4222, `ad_reductions/1531_forward_batch.md`; 632 s, 3.1 GB) |
+| kronecker | `kronecker_operator_live`: the same with a `Ref` coefficient inside one side of a term, `U + Ref(p[1]) * D₋ₓ(U)`, and a `Ref` on the other term, two parameters (#1530) | works | works (about 170 s, 3.0 GB) | not run | works (about 100 s, 2.9 GB) |
+| kronecker | `kronecker_operator_ghost_live`: the same for a form on a constrained ghost space | works | works (about 225 s, 4.9 GB) | not run | works (about 250 s, 4.9 GB) |
 | fdm_solve | `fdm_solve(a, F; dirichlet = :boundary)` on a constant form built inside the function, `F` active, 2D | works | works | works | works |
 | fdm_solve | the same with a coefficient of the form active | throws `ArgumentError` | throws `ArgumentError` in both modes (D4) | throws `ArgumentError` in both modes | throws `ArgumentError` in both modes |
 | gmg_solve | `gmg_solve(build, Ωₕ, b)`, `b` active, 2D | works | works | works | works |
@@ -99,6 +110,7 @@ policy. Each Enzyme cell holds both modes, reverse then forward, unless it says 
 | ghost | `Δₕ!` on a `GhostVector` | works | works | works | works |
 | ghost | `centered_difference!` on a `GhostVector` | works | works | works | works |
 | ghost | the residual `sd(du, u, p, t)` of a ghost `semidiscretize`, time-dependent relation data, `Δₕ` in the form | works | works | works | works |
+| ghost | `op * x` with a ghost `matrix_free_operator` reached by a dynamic call, the form's coefficient a parameter | works | reverse works, forward not run (was "Illegal calling convention fixup", #1525) | reverse works, forward not run | reverse works, forward not run |
 | sparse Jacobian | `AutoSparse` with `ast_sparsity_detector`, 1D diffusion residual | works | works | works | works |
 | polygon | the datum `p₁ x₁ + p₂ x₂²` of `polygon_spaces`, mesh built outside the function | works | works (forward was `MethodError`, #1212) | works | works |
 | polygon | the coefficient and load of a form on the `polygon_spaces`, datum fixed | works | works (forward was `MethodError`, #1212) | works | works |
@@ -137,6 +149,11 @@ More facts about the table:
   there (1.2e-13 or better in both modes, asserted to 1e-5). The polygon `works` cells, reverse,
   match ForwardDiff to 6.6e-16 or better, and `ghost_data` and `ghost_robin` to 1.3e-16 or
   better (`ad_reductions/1171_geometric_inputs.md` and `ad_reductions/1153_constrained.md`).
+- The dynamic ghost matrix-free product (#1525) differentiates in reverse under `CpuSerial`,
+  `CpuThreaded` and `CpuPolyester`, and under `CpuThreadTeams` too, which the matrix has no
+  column for. Forward mode is not run. Measured on Julia 1.13.4, Enzyme 0.13.221, 2 threads.
+  The cause, the rule and the per-policy figures are in
+  `ad_reductions/1525_ghost_mf_reverse.md`.
 - The ghost load, `Δₕ!` and `centered_difference!` cells differentiate in both modes under
   all three policies. Enzyme reverse of the load under the threaded policies was
   gpena/Bramble.jl#1157, `Δₕ!` reverse under `CpuPolyester` was gpena/Bramble.jl#1127, and
@@ -202,6 +219,8 @@ so a sparse cell's verdict is its inner backend's.
 ## Accepted limits
 
 - **Forward mode ends the process when the call to a ghost semidiscretisation's residual is dynamic.** The `ghost_residual` cell infers every type in `sd(du, u, p, t)` and matches ForwardDiff to 3e-16 in both modes. Called through a value Julia cannot infer, the same residual segfaults in forward mode (gpena/Bramble.jl#1434). `test/ext/enzyme_upstream_pins.jl` pins that call (EnzymeAD/Enzyme.jl#4142).
+- **A form summed over a two-index generator gets a zero gradient in Enzyme reverse.** The drop is in Enzyme's `sum` over a generator of `Iterators.product`, before `form` runs, under every policy. One index or a loop is exact. `test/ext/enzyme_upstream_pins.jl` pins the two-index form and its one-index spelling. The reduction and a Bramble-free reproducer are in `ad_reductions/1537_product_generator.md` (gpena/Bramble.jl#1537).
+- **Under `--check-bounds=yes`, Enzyme reverse cannot compile `assemble` of a form with eight or more scaled terms.** The `EnzymeInternalError` ("Illegal GC setup in which rerooting is required") comes from Enzyme's calling-convention fixup and starts at eight terms, seven on a composite space. Julia's default `auto` is unaffected. `test/ext/enzyme_upstream_pins.jl` pins it, with a Bramble-free reproducer. The fix is upstream, EnzymeAD/Enzyme.jl#3953. The reduction is in `ad_reductions/1544_check_bounds.md` (gpena/Bramble.jl#1544).
 - **`idxs` must be unique.** A sweep over repeated indices has no defined reverse.
 - **A closure that reaches `v` only through a global gets no gradient.** Per-slab Enzyme
   compilations treat a global as constant. `test/ext/enzyme_threaded_ext.jl` pins it with a

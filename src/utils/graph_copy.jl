@@ -6,6 +6,9 @@
 # - the shadow copies and their reduction (`_graph_copy`, `_accumulate!`, `_add`);
 # - the cuts of a band's slab and of a spacing (`_slab`, `_slab_block`, `_zero_lane!`,
 #   `_spacing_target`, `_copy_spacing`);
+# - the lane bodies of the difference and average bands (`_difference_tangent!`,
+#   `_difference_adjoint!`, `_average_tangent!`, `_zero_slab!`) and the difference tape
+#   (`_difference_tape`), which every threaded driver runs on values already unboxed;
 # - the counter of rule entries (`_entered!`, `_rule_entries`) the tests read to tell that
 #   a rule ran.
 
@@ -206,6 +209,63 @@ end
 # A copy of the spacing values, for a tape that must outlive a later overwrite.
 @inline _copy_spacing(h) = h
 @inline _copy_spacing(h::AbstractVector) = copy(h)
+
+# --- Lane bodies of the difference and average bands ---------------------------------- #
+#
+# One lane on band `b` of `n`. The drivers differ (`_each_task` under `CpuThreaded`,
+# `@batch` under `CpuPolyester`) and stay in their extensions; only unboxed values reach
+# these.
+
+# Zeroes band `b`'s slab of `d_out`, for an inactive input.
+@inline function _zero_slab!(d_out, dims, n, b)
+    for i in _slab_block(dims, n, b)
+        @inbounds d_out[i] = zero(eltype(d_out))
+    end
+    return nothing
+end
+
+# One lane's difference tangent on band `b`: `A(h)` applied to the tangent of `in_ref` (zero
+# where `in_ref` is inactive), plus the term through the spacing tangent.
+@inline function _difference_tangent!(d_out, d_in, d_h, in_ref, h, dims, dir, dim_val, n, b)
+    d_out === nothing && return nothing
+    if d_in === nothing
+        _zero_slab!(d_out, dims, n, b)
+    else
+        _difference_band!(d_out, d_in, h, dims, dir, dim_val, n, b)
+    end
+    d_h === nothing ||
+        _difference_band_spacing_tangent!(d_out, in_ref, h, d_h, dims, dir, dim_val, n, b)
+    return nothing
+end
+
+@inline function _difference_adjoint!(d_out, d_in, d_hv, in_ref, h, dims, dir, dim_val, n, b)
+    d_out === nothing && return nothing
+    d_in === nothing || _difference_band_adjoint!(d_in, d_out, h, dims, dir, dim_val, n, b)
+    d_hv === nothing ||
+        _difference_spacing_adjoint!(d_hv, in_ref, d_out, h, dims, dir, dim_val, n, b)
+    return nothing
+end
+
+# An average band's tangent: the band kernel on the tangent of `in_ref`, or zero over the
+# slab where `in_ref` is inactive. `extra` is `(dir, dim_val)` or `(dim_val,)`.
+@inline function _average_tangent!(band!::K, d_out, d_in, dims, extra, n, b) where {K}
+    d_out === nothing && return nothing
+    d_in === nothing && return _zero_slab!(d_out, dims, n, b)
+    band!(d_out, d_in, dims, extra..., n, b)
+    return nothing
+end
+
+# The difference tape: `in_ref`'s values when the spacing cotangent will read them, and the
+# spacing's, when later code overwrites them. `ow5` and `ow6` are the `overwritten` entries
+# of `in_ref` and `h`. Enzyme flags a later write to a plain `Array` (pinned in
+# test/ext/enzyme_threaded_ext.jl), but not a write to the parent of a `SubArray`, so any
+# other array is copied regardless of the flag. A uniform spacing is `nothing`, which
+# `_copy_spacing` returns as it is. `h_val` is the spacing unboxed.
+@inline function _difference_tape(ow5::Bool, ow6::Bool, in_val, h_const::Bool, h_val)
+    in_tape = (ow5 || !(in_val isa Array)) && !h_const ? copy(in_val) : nothing
+    h_tape = (ow6 || !(h_val isa Array)) ? _copy_spacing(h_val) : nothing
+    return (in_tape, h_tape)
+end
 
 # --- Rule entries ------------------------------------------------------------------------ #
 

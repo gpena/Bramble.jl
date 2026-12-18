@@ -64,20 +64,3 @@ end
     return nothing
 end
 @inline _team_for!(v, idxs, r::Base.RefValue) = _team_for!(v, idxs, r[])
-
-# `_write_components!(mats, g(i), i)` for every `i in idxs`: `_static_scatter_for!` on the
-# team, in slabs as `_team_for!`.
-@inline function _team_scatter_for!(mats::Tuple, idxs, g::G) where {G}
-    nb = Threads.nthreads()
-    slab = b -> begin
-        @inbounds for k in _band_range(1:length(idxs), nb, b)
-            i = idxs[k]
-            _write_components!(mats, g(i), i)
-        end
-        return nothing
-    end
-    _late(_team_chunks!, slab, nb)
-    return nothing
-end
-@inline _team_scatter_for!(mats::Tuple, idxs, r::Base.RefValue) = _team_scatter_for!(
-    mats, idxs, r[])

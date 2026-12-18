@@ -3,7 +3,7 @@ module FormNormalTests
 using Test
 using Bramble
 using Bramble: normal_vector
-using LinearAlgebra: dot
+using LinearAlgebra: dot, mul!
 using ..TestUtils: @test_allocs, WITH_SLOW_TESTS, WITH_3D_TESTS, TEST_DIMS, _Const, _x1, _x2
 
 # The outward normal, as a discrete grid function and as a symbol inside a form.
@@ -372,7 +372,11 @@ using ..TestUtils: @test_allocs, WITH_SLOW_TESTS, WITH_3D_TESTS, TEST_DIMS, _Con
         # no single normal: several faces, or part of one
         @test_throws ArgumentError normal_vector(W, :boundary)
         @test_throws "covers 4 boundary faces" normal_vector(W, :boundary)
-        Wc = mk(:c => x -> x[1] == 0 && x[2] <= 0.5)
+        # Uniform in y: on a random non-uniform mesh every interior y can fall below 0.5
+        # (about 1 seed in 100), and `:c` then covers the whole face.
+        Wc = gridspace(mesh(
+            domain(S, :c => x -> x[1] == 0 && x[2] <= 0.5, :boundary => boundary_symbols(S)),
+            (11, 9), (false, true)))
         @test_throws ArgumentError normal_vector(Wc, :c)
         @test_throws "normal_vector: the markers :c do not consist of whole boundary faces" normal_vector(
             Wc, :c)
@@ -502,6 +506,28 @@ using ..TestUtils: @test_allocs, WITH_SLOW_TESTS, WITH_3D_TESTS, TEST_DIMS, _Con
         l(m) = assemble(form(Wₕ, w -> inner_Γ(dot(F, η), w; markers = m)))
         @test l((:ymax, :xmax)) == l((:xmax, :ymax))
         @test l((:xmax, :xmax)) == l((:xmax,))
+    end
+
+    # The matrix-free gather reads the normal and facet weights through `_stencil_weight`,
+    # the assembly through `compute_weight`: both must give the same
+    # operator, on a non-uniform mesh, for one face, two opposite faces and the whole
+    # boundary (gpena/Bramble.jl#1000).
+    @testset "η and facet weights: matrix-free (#1000)" begin
+        Ωₕ = mesh(Ω, (9, 11), (false, false))
+        g(n, a) = range(0.0, 1.0; length = n) .^ a
+        Bramble.change_points!(Ωₕ, (g(9, 1.4), g(11, 1.6)))
+        Wₕ = gridspace(Ωₕ)
+        x = collect(range(-1.0, 2.0; length = ndofs(Wₕ))) .^ 2
+        for m in ((:xmin,), (:ymax,), (:xmin, :xmax), :boundary),
+            t in ((u, v) -> inner_Γ(dot((u, 2.0 * u), η), v; markers = m),
+                (u, v) -> inner_Γ(jumpₙ(u), v; markers = m),
+                (u, v) -> inner_Γ(jumpₙ(Δₕ(u)), v; markers = m))
+
+            f = form(Wₕ, Wₕ, t)
+            A = assemble(f)
+            @test !iszero(A * x)
+            @test mul!(similar(x), matrix_free_operator(f), x) ≈ A * x rtol=1e-12
+        end
     end
 
     @testset "The normal is named η, not n (#341)" begin

@@ -372,7 +372,7 @@ end
 
 # --- _batch_scatter_for! (src/utils/threading.jl) --------------------------------- #
 #
-# Mirrors `_threaded_scatter_for!`: `g` is evaluated once per index and its tuple of results
+# Mirrors the threaded `_sweep_scatter_for!` route: `g` is evaluated once per index and its tuple of results
 # is unpacked into every destination array in `mats` by `_write_components!` (unrolled at
 # compile time, so this stays a single scalar write per component, not a tuple allocation).
 # `mats` crosses as top-level arrays and `g` as `_batch_for!`'s kernels do above.

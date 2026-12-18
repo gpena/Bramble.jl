@@ -340,11 +340,22 @@ _mf_mat(a, dl) = dl === nothing ? assemble(a) : assemble(a; dirichlet = dl)
             dop = deepcopy(opt)
             @test Bramble._mf_plan_for(dop.plan, dop.form)
             @test !Bramble._mf_plan_for(opt.plan, dop.form)
+            d1, d2 = deepcopy((opt, opt))
+            @test d1 === d2
+            @test Bramble._mf_plan_for(d1.plan, d1.form)
             x = randn(size(opt, 2))
             y, yd = similar(x), similar(x)
             @test mul!(yd, dop, x) == mul!(y, opt, x)
             @test minimum(alloc_test(mul!, yd, dop, x) for _ in 1:5) ==
                   minimum(alloc_test(mul!, y, opt, x) for _ in 1:5)
+            # The cached geometry is renamed to the copied mesh: read live instead, the
+            # copy's weights round apart from the original's.
+            ag = form(Wc, Wc, (u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
+            opg = matrix_free_operator(ag; policy = Parallel())
+            @test opg.plan.geom isa Bramble._MFGeometry
+            g1, g2 = deepcopy((opg, opg))
+            @test g1 === g2
+            @test mul!(similar(x), g1, x) == mul!(similar(x), opg, x)
         end
     end
 
@@ -680,6 +691,78 @@ _mf_mat(a, dl) = dl === nothing ? assemble(a) : assemble(a; dirichlet = dl)
         moved = (range(0.0, 1.0; length = 70) .^ 1.1, range(0.0, 1.0; length = 5))
         Bramble.change_points!(mesh(W), moved)
         @test Bramble._mf_evaluator(op.geom, term, Bramble.host_weights(W)) === nothing
+    end
+
+    # An operator caches the cell each point of the walked mesh falls in, per interpolation
+    # side, and the product reads it instead of searching (#999). The table holds exactly
+    # what the search returns, so the product is bitwise the one walking the bare AST, and
+    # a point outside the source's domain is searched live under the node's `outside`. A
+    # copy rebuilds its tables for its own meshes; a moved mesh throws, as `assemble!` does.
+    @testset "πₕ cell tables (#999)" begin
+        Ωc = _graded_mesh((9, 7))
+        Wc, Wf = gridspace(Ωc), gridspace(_graded_mesh((17, 13)))
+        a = form(Wc, Wf, (u, v) -> innerₕ(πₕ(u), v) + innerₕ(u, πₕ(v)))
+        live(op, x) = (y = zeros(size(op, 1));
+            Bramble._mf_apply!(Bramble.CpuSerial(), Bramble.ActionSink(y, x, 1.0, nothing),
+                op.form);
+            y)
+        for pol in (Bramble.CpuSerial(), Bramble.CpuThreaded())
+            op = matrix_free_operator(a; policy = pol)
+            c = op.geom
+            @test c isa Bramble._MFInterpCache
+            for (t, Ωs, Ωw) in ((c.trial, mesh(Wc), mesh(Wf)), (c.test, mesh(Wf), mesh(Wc)))
+                want = [Bramble._interp_cell_frac(Ωs, Bramble.point(Ωw, I), :error)
+                        for I in Bramble.indices(Ωw)]
+                @test isequal(t.cells, vec(want))
+            end
+            # The threaded product walks the test-side term after the bands: equal up to
+            # rounding to the serial walk, bitwise when serial.
+            same(p, q) = pol isa Bramble.CpuSerial ? isequal(p, q) : _mf_agree(p, q)
+            x = randn(size(op, 2))
+            @test same(op * x, live(op, x))
+            @test _mf_agree(op * x, assemble(a) * x)
+            # Built once: the products above kept the tables the operator was built with.
+            @test op.geom === c && op.geom.trial.cells === c.trial.cells
+            # A table recorded at another source version is rebuilt before the product
+            # reads it; its cells here are all the first point's, so a product reading
+            # them would differ from the live walk.
+            t = c.trial
+            bad = Bramble._MFInterpTable(fill(first(t.cells), length(t.cells)), t.src_uid,
+                t.src_version - 1, t.uid, t.version)
+            op.geom = Bramble._MFInterpCache(c.geom, bad, c.test)
+            @test same(op * x, live(op, x))
+            @test op.geom.trial.src_version == t.src_version
+            @test isequal(op.geom.trial.cells, t.cells)
+            cp = deepcopy(op)
+            @test same(cp * x, live(cp, x))
+            # The trial side's source is the trial mesh, read on the test mesh.
+            uid(W) = Bramble._walk_mesh(mesh(W)).uid
+            @test cp.geom.trial.src_uid == uid(trial_space(cp.form)) != c.trial.src_uid
+            @test cp.geom.trial.uid == uid(test_space(cp.form)) != c.trial.uid
+        end
+        # Fine points past the coarse domain's right end take cell `0` and the search.
+        Wo = gridspace(mesh(domain(box((0.0, 0.0), (1.25, 1.0))), (11, 7), (false, false)))
+        for (o, throws) in ((:error, true), (:clamp, false), (:extrapolate, false))
+            ao = form(Wc, Wo, (u, v) -> innerₕ(πₕ(u; outside = o), v))
+            op = matrix_free_operator(ao)
+            cells = op.geom.trial.cells
+            @test any(e -> e[1][1] == 0, cells) && any(e -> e[1][1] > 0, cells)
+            x = randn(size(op, 2))
+            if throws
+                @test_throws ArgumentError op * x
+            else
+                @test isequal(op * x, live(op, x))
+                @test _mf_agree(op * x, assemble(ao) * x)
+            end
+        end
+        op = matrix_free_operator(a)
+        x = randn(size(op, 2))
+        Bramble.change_points!(Ωc, (range(0.0, 1.0; length = 9) .^ 1.6,
+            range(0.0, 1.0; length = 7) .^ 0.8))
+        @test_throws ArgumentError op * x
+        a2 = form(gridspace(Ωc), Wf, (u, v) -> innerₕ(πₕ(u), v) + innerₕ(u, πₕ(v)))
+        op2 = matrix_free_operator(a2)
+        @test _mf_agree(op2 * x, assemble(a2) * x)
     end
 
     # More test rows than trial columns: a row in Γ_D past the last column has no diagonal,

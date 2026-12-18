@@ -96,7 +96,7 @@ uₕ .= A \ F
 normₕ(uₕ .- Rₕ(Wₕ, uexact))
 ```
 
-Four parts in ten thousand.
+Four parts in ten thousand. For the max-norm error, use [`norminf`](@ref) in place of `normₕ`.
 
 ![Poisson solution on a random 17 by 17 grid, with its grid lines](assets/gallery_poisson.svg)
 

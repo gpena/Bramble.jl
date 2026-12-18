@@ -14,9 +14,10 @@
 # edge when the averaged axis is the banded one. `A` reads no data, so the tape is empty.
 #
 # `_batch_run_bands!` takes `sweeps.jl`'s closure route: its kernel `f` is whichever banded
-# engine the caller passes (`_shift_band!`, the `_accumulate_*!` engines, the in-place
-# averages, the ghost, multigrid and matrix-free bands), most of them outside this file's
-# reach, so no fixed adjoint covers it. Each `@batch` task runs an Enzyme derivative of
+# engine the caller passes (the `_accumulate_*!` engines, the in-place averages, the ghost,
+# multigrid and matrix-free bands, and the shifts, `_average_band!` with the weight pair
+# the average rule above does not take), most of them outside this file's reach, so no
+# fixed adjoint covers it. Each `@batch` task runs an Enzyme derivative of
 # its own band, `f(out, rest..., nbands, b)`, through a thunk built on the host and handed
 # to the task whole (`_handed`, read back with `_take`), as `sweeps.jl` does.
 #
@@ -67,23 +68,8 @@ const _CenteredKernel = Base.RefValue{typeof(Bramble._centered_average_band!)}
 
 # --- The average engines ----------------------------------------------------------- #
 
-# One lane's tangent on band `b`: the band kernel on the tangent of `in_ref`, or zero over
-# the slab where `in_ref` is inactive in that lane. `extra` is `(dir, dim_val)` or
-# `(dim_val,)`.
-@inline function _avg_tangent_lane!(band!::K, d_out, d_in, dims, extra, n, b) where {K}
-    d_out === nothing && return nothing
-    if d_in === nothing
-        for i in _slab_block(dims, n, b)
-            @inbounds d_out[i] = zero(eltype(d_out))
-        end
-    else
-        band!(d_out, d_in, dims, extra..., n, b)
-    end
-    return nothing
-end
-
 @inline function _avg_tangent_band!(band!::K, d_outs, d_ins, dims, extra, n, b) where {K}
-    map((o, i) -> _avg_tangent_lane!(band!, o, i, dims, extra, n, b), d_outs, d_ins)
+    map((o, i) -> _average_tangent!(band!, o, i, dims, extra, n, b), d_outs, d_ins)
     return nothing
 end
 

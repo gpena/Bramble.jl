@@ -52,13 +52,87 @@ addends at once; this walk is what puts it back beside each one without rebuildi
 
 `_kron_project` factors `term` alone; [`kronecker_operator`](@ref) multiplies by `scales`
 (via `_kron_coeff`) at `mul!` time, the same way a live `Ref` coefficient stays live
-through `assemble!`.
+through `assemble!`. The scalar and ghost builds pass the pairs through
+`_kron_unify_scales` first, so a term may store a number scale as a `Ref`, or as a number
+of a wider type, rather than as the user wrote it.
 """
 @inline _kron_leaves(op::OperatorAdd, scales::Tuple) = (
     _kron_leaves(op.left_op, scales)..., _kron_leaves(op.right_op, scales)...
 )
 @inline _kron_leaves(op::OperatorScale, scales::Tuple) = _kron_leaves(op.inner_op, (scales..., op.scalar))
 @inline _kron_leaves(op::LazyOp, scales::Tuple) = ((scales, op),)
+
+# --- Uniform scale types across the leaves ------------------------------------------ #
+
+# One scale `c` as `_kron_unify_scales` stores it: a user `Ref` as the same object, so a
+# later `r[] = x` still reaches `mul!`, and a number as a `Ref{V}` or a plain `V`.
+_kron_live_scale(::Type, c::Base.RefValue) = c
+_kron_live_scale(::Type{V}, c) where {V} = Ref{V}(c)
+_kron_live_scales(::Type{V}, s::Tuple) where {V} = map(c -> _kron_live_scale(V, c), s)
+_kron_number_scales(::Type{V}, s::Tuple) where {V} = map(c -> convert(V, c), s)
+
+# Pushes to `out` the `Ref` type of every `OperatorScale{D, <:Base.RefValue}` inside the
+# type `T`, a term's: the scales `_kron_live` takes out of the sides. Runs in a generator.
+function _kron_type_refs!(out::Vector{Any}, @nospecialize(T))
+    T isa DataType || return out
+    if T <: OperatorScale && T.parameters[2] isa Type && T.parameters[2] <: Base.RefValue
+        push!(out, T.parameters[2])
+    end
+    for P in T.parameters
+        P isa Type && _kron_type_refs!(out, P)
+    end
+    return out
+end
+
+"""
+    _kron_unify_scales(T, leaves::Tuple) -> Tuple
+
+`leaves`, the `(scales, term)` pairs from `_kron_leaves`, with one scale type across all of
+them, so the build's loop over the tuple never finds a `Float64` scale at the offset where
+another leaf holds a `Ref` or an `Int`. Enzyme's reverse throws
+`IllegalTypeAnalysisException` on such a loop (#1529). `T` is the mesh's element type, the
+build's starting `T`.
+
+A `Ref` inside a side of a term, `innerₕ(u + Ref(a) * D₋ₓ(u), v)`, is a scale too: the
+build takes it out of the term (`_kron_live`) and puts it beside the leaf's own scales, so
+the generator collects such `Ref`s from each term's type (`_kron_type_refs!`) and counts
+them with the leaf scales.
+
+`V` is the `promote_type` of `T`, every number scale type and every `Ref` element type, a
+plain float number counting as `T`: the build narrows such a scale to `T` anyway
+(`_kron_in`), so a `Float64` beside a `Dual{Float32}` on a Float32 mesh keeps the operator
+`Dual{Float32}`. `T` itself takes part so that `V` loses nothing the build kept: an `Int`
+beside a `Ref{Float32}` on a Float64 mesh is not rounded to Float32, and a negative `Int`
+beside a `UInt` is not converted to an unsigned type.
+
+  - With a `Ref` among the scales or inside a term, each number becomes a `Ref{V}` and
+    each user `Ref` stays the same object, so it is still read at every `mul!`. A leaf with
+    no scale stays as it is.
+  - With no `Ref` and number scales of more than one type, each becomes a plain `V`.
+  - Otherwise, or when `V` is not concrete, `leaves` comes back as it is.
+
+The generator only picks the shape. `promote_type` runs in the emitted body, in the
+caller's world, so promotion rules from packages loaded after Bramble (ForwardDiff's
+`Dual`) apply; inference folds it to a constant.
+"""
+@generated function _kron_unify_scales(::Type{T}, leaves::Tuple) where {T}
+    Ss = Any[S for L in fieldtypes(leaves) for S in fieldtypes(fieldtype(L, 1))]
+    isempty(Ss) && return :leaves
+    inner = Any[]
+    foreach(L -> _kron_type_refs!(inner, fieldtype(L, 2)), fieldtypes(leaves))
+    anyref = any(S -> S <: Base.RefValue, Ss) || !isempty(inner)
+    !anyref && all(==(Ss[1]), Ss) && return :leaves
+    # `T` for a plain float, a `Ref`'s element type (its parameter), any other type as is.
+    Vs = Any[S <: Base.RefValue ? S.parameters[1] : S <: AbstractFloat ? :T : S for S in Ss]
+    append!(Vs, Any[S.parameters[1] for S in inner])
+    f = anyref ? :_kron_live_scales : :_kron_number_scales
+    ex = [:(($f(V, leaves[$k][1]), leaves[$k][2])) for k in 1:fieldcount(leaves)]
+    return quote
+        V = promote_type(T, $(Vs...))
+        isconcretetype(V) || return leaves
+        return tuple($(ex...))
+    end
+end
 
 @inline _kron_coeff_factor(c::Number) = c
 @inline _kron_coeff_factor(c::Base.RefValue{<:Number}) = c[]
@@ -204,8 +278,9 @@ end
 """
     KroneckerTerm{S <: Tuple, F <: Tuple, L, R}
 
-One separable addend's one-dimensional factor matrices, one per axis, and the (possibly
-still-`Ref`) scalar coefficients multiplying it: [`KroneckerLinearOperator`](@ref)'s
+One separable addend's one-dimensional factor matrices, one per axis, and the scalar
+coefficients multiplying it (a user `Ref` kept as is, a number possibly made a `Ref` or
+widened by `_kron_unify_scales`): [`KroneckerLinearOperator`](@ref)'s
 building block, not exported. Build one with `_kron_term`, never directly. `factors[d]` is
 the axis-`d` factor (a `Diagonal`, or any other matrix), in the order the caller gave them;
 its dimension is `length(factors)`. `scales` is read at
@@ -237,12 +312,16 @@ _kron_rows(F::AbstractMatrix, sym::Bool) = _kron_rows(sparse(F), sym)
 The one way to build a host [`KroneckerTerm`](@ref): `scales` times the Kronecker product
 of `factors` (axis 1 first). Each factor is checked for exact symmetry once; a non-diagonal
 factor that is not symmetric gets its rows stored as the CSC of its transpose, so the host
-kernel gathers row `i` without assuming symmetry, and a symmetric tridiagonal axis-1 factor
-becomes a `_KronTridiag`. Any number of factors may be non-diagonal.
+kernel gathers row `i` without assuming symmetry. A non-diagonal axis-1 factor always gets a
+`_KronTridiag` line: its tridiagonal bands when the factor is symmetric and tridiagonal,
+its five bands when every stored entry lies within two places of the diagonal, and empty
+bands (the row gather) otherwise. Any number of factors may be non-diagonal.
 """
 function _kron_term(scales::Tuple, factors::NTuple{D, AbstractMatrix}) where {D}
-    for d in 1:D
-        size(factors[d], 1) == size(factors[d], 2) || _throw_kron_nonsquare(d, size(factors[d]))
+    # A `map`, each factor at a literal index: a loop reading `factors[d]` at a runtime `d`
+    # aborts Enzyme's reverse when every factor is a CSC (a mixed derivative, #1524).
+    map(factors, ntuple(identity, Val(D))) do F, d
+        size(F, 1) == size(F, 2) || _throw_kron_nonsquare(d, size(F))
     end
     sym = map(F -> F isa Diagonal || issymmetric(F), factors)
     rows = map(_kron_rows, factors, sym)
@@ -341,7 +420,7 @@ struct KroneckerLinearOperator{T, D, TermsT <: Tuple, P <: ExecutionPolicy, M} <
             terms, dims, n, policy, mesh, version
     ) where {T, D, TermsT <: Tuple, P <: ExecutionPolicy, M}
         n == prod(dims) || _throw_kron_size(n, dims)
-        foreach(t -> _kron_check_factors(t.factors, dims), terms)
+        _kron_check_terms(terms, dims)
         return new{T, D, TermsT, P, M}(terms, dims, n, policy, mesh, version)
     end
 end
@@ -400,6 +479,16 @@ end
 @noinline function _throw_kron_factor_size(d::Int, sz, m)
     throw(DimensionMismatch("KroneckerLinearOperator: a term's axis-$d factor is " *
                             "$(sz[1]) × $(sz[2]), but the grid has $m points along axis $d."))
+end
+
+# Every factor of every term matches the grid. Out of line and only throwing, so
+# BrambleEnzymeExt can mark it inactive: Enzyme's reverse fails its type analysis on the
+# loop over a tuple of terms of different types (#1524).
+@noinline function _kron_check_terms(terms::Tuple, dims::Tuple)
+    for t in terms
+        _kron_check_factors(t.factors, dims)
+    end
+    return nothing
 end
 
 # Every factor `d` of one term is `dims[d] × dims[d]`.
@@ -479,27 +568,31 @@ end
 
 # One projected factor as `kronecker_operator` stores it: a diagonal one as a `Diagonal`,
 # the axis's own mass factor `H` itself when it equals it (so a mass axis keeps the lazy
-# weights it always had), and any other factor as it is.
-function _kron_factor(F::SparseMatrixCSC, H::Diagonal)
+# weights it always had), and any other factor as it is. `seen` is the axis's cache, a
+# vector of sparse factors and one of diagonals (`_kron_cache`): each branch looks up the
+# factor it makes, so every lookup is on one concrete type, which Enzyme's reverse needs.
+function _kron_factor(seen::Tuple, F::SparseMatrixCSC, H::Diagonal)
     h = zeros(eltype(F), size(F, 1))
     rows, vals = rowvals(F), nonzeros(F)
     for j in axes(F, 2), k in nzrange(F, j)
 
-        rows[k] == j || return F
+        rows[k] == j || return _kron_cached!(seen[1], F)
         h[j] = vals[k]
     end
-    return isequal(h, _kron_diag(H)) ? H : Diagonal(h)
+    return isequal(h, _kron_diag(H)) ? H : Diagonal(_kron_cached!(seen[2], h))
 end
 
-# The first factor in `seen` equal to `F`, or `F` itself, pushed: terms that project to the
-# same 1D matrix on an axis share one object.
-function _kron_cached!(seen::Vector{Any}, F)
+# The first entry of `seen` equal to `F`, or `F` itself, pushed: terms that project to the
+# same 1D matrix on an axis share one object. A factor of another element type than the
+# cache's (a `Dual` one from a grid-function coefficient under ForwardDiff) is not shared.
+function _kron_cached!(seen::Vector{M}, F::M) where {M}
     for G in seen
-        typeof(G) === typeof(F) && G == F && return G
+        (G == F)::Bool && return G
     end
     push!(seen, F)
     return F
 end
+_kron_cached!(::Vector, F) = F
 
 @noinline function _warn_kron_coefficient()
     @warn "kronecker_operator: a grid-function coefficient was read once, now, into the " *
@@ -602,12 +695,13 @@ function _kron_operator(Wu::ScalarGridSpace, Wv::ScalarGridSpace, a::BilinearFor
     _kron_check_spaces(a)
     cache = _kron_cache(mesh(Wu))
     return _kron_build(cache, backend(Wu), ndofs(Wu, Tuple),
-        _kron_leaves(resolve_form_ast(a), ()), "")
+        _kron_unify_scales(eltype(cache.mass[1]), _kron_leaves(resolve_form_ast(a), ())), "")
 end
 
 # What every operator of one `kronecker_operator` call shares: the mesh and its version
 # (recorded in each operator, `_kron_check_fresh`), the host mesh the factors are built on,
-# each axis's mass factor, and each axis's factors built so far (`_kron_cached!`).
+# each axis's mass factor, and each axis's factors built so far (`_kron_cached!`): a
+# vector of sparse factors and one of diagonals, both of the mass factor's element type.
 # Factors are always built on the host -- a device-backed mesh's per-axis spaces would
 # otherwise be scalar-indexed by `weights`/`assemble` -- and only then moved to the storage
 # the backend chooses (`_kron_to_storage`). On a host mesh `_host_mirror_mesh` returns the
@@ -616,8 +710,45 @@ function _kron_cache(Ω::AbstractMeshType{D}) where {D}
     Ωₕ = _host_mirror_mesh(Ω)
     version = _mesh_version(_walk_mesh(Ω))
     mass = ntuple(d -> Diagonal(weights(_kron_axis_space(Ωₕ, d), Innerh())), Val(D))
-    seen = ntuple(_ -> Any[], Val(D))
+    T = eltype(mass[1])
+    seen = ntuple(_ -> (SparseMatrixCSC{T, Int}[], Vector{T}[]), Val(D))
     return (; Ω, version, Ωₕ, mass, seen)
+end
+
+# `S = f(S, xs[k])` for each entry of the tuple `xs`, `k` a literal, starting at `T`; returns
+# the last `S`. Above 8 entries the tuple splits in two halves, each folded out of line, as
+# `_kron_append!` does and for the same reason (#1529).
+@generated function _kron_fold(f::F, ::Type{T}, xs::Tuple) where {F, T}
+    n = fieldcount(xs)
+    if n <= 8
+        body = Expr(:block, :(S0 = T))
+        for k in 1:n
+            push!(body.args, :($(Symbol(:S, k)) = f($(Symbol(:S, k - 1)), xs[$k])))
+        end
+        push!(body.args, :(return $(Symbol(:S, n))))
+        return body
+    end
+    h = n ÷ 2
+    a = Expr(:tuple, [:(xs[$k]) for k in 1:h]...)
+    b = Expr(:tuple, [:(xs[$k]) for k in (h + 1):n]...)
+    return :(_kron_fold_half(f, _kron_fold_half(f, T, $a), $b))
+end
+
+@noinline _kron_fold_half(f::F, ::Type{T}, xs) where {F, T} = _kron_fold(f, T, xs)
+
+# One `(live, projected)` piece of a term with leaf scales `scales`: its factors (shared
+# through `seen`) pushed to `acc` as a term, and `T` widened by them and by the scales.
+@noinline function _kron_piece!(acc::Vector{Any}, ::Type{T}, seen, mass::Tuple{Vararg{Any, D}},
+        loc, be, scales::Tuple, piece) where {T, D}
+    live, projected = piece
+    factors = ntuple(d -> _kron_factor(seen[d], projected[d], mass[d]), Val(D))
+    S1 = promote_type(T, map(eltype, factors)...)
+    # A Dual or complex scale widens `S1`; a Float64 one on a Float32 mesh does not.
+    S2 = promote_type(S1, typeof(_kron_coeff(S1, (scales..., live...))))
+    t = _kron_term((scales..., live...), factors)
+    loc isa DeviceLocality && _kron_check_device(t)
+    push!(acc, _kron_to_storage(loc, be, t))
+    return S2
 end
 
 """
@@ -627,27 +758,35 @@ The operator on backend `be` and a grid of `dims` points summing `leaves`, `(sca
 pairs from `_kron_leaves`, each term projected on `cache.Ωₕ`, and whether a term read a
 grid-function coefficient (the caller warns once). Throws naming `block` (see
 `_throw_not_separable_term`) when a term does not project.
+
+The terms gather in a `Vector{Any}`, made a tuple once after the loop. Splatting a tuple
+that grows inside the loop gives `terms` a `Union` type, which Enzyme's reverse cannot
+analyse (#1524). Nested pairs, `(((), t1), t2)`, compile one flattening method per term:
+70 terms took 14.5 s on the first call, against 1.7 s with the vector.
+
+A term's pieces (`_kron_project`'s `(live, projected)` pairs) are folded with a literal
+index (`_kron_fold`), each pushed by an out-of-line `_kron_piece!`, not walked by a `for`.
+A term with a `Ref` inside a side, `innerₕ(u + Ref(a) * D₋ₓ(u), v)`, gives pieces of two
+types, `((), factors)` and `((a,), factors)`: a `for` holds a pointer to the `Ref` at one
+offset in one iteration and a factor's integers there in the other, and Enzyme's reverse
+refuses it (#1530). The loop over the leaves stays a `for`: their scales share one type
+(`_kron_unify_scales`), and folding it too compiled the reverse two to three times slower.
 """
 function _kron_build(cache, be, dims::NTuple{D, Int}, leaves, block::String) where {D}
     loc = locality(be)
     (; Ωₕ, mass, seen) = cache
     T = eltype(mass[1])
     reads_coef = false
-    terms = ()
+    acc = Any[]
     for (scales, term) in leaves
         P = _kron_project(term, Ωₕ)
         P === nothing && _throw_not_separable_term(term, Ωₕ, block)
         reads_coef |= _kron_reads_coef(term)
-        for (live, projected) in P
-            factors = ntuple(d -> _kron_cached!(seen[d], _kron_factor(projected[d], mass[d])), Val(D))
-            T = promote_type(T, map(eltype, factors)...)
-            # A Dual or complex scale widens `T`; a Float64 one on a Float32 mesh does not.
-            T = promote_type(T, typeof(_kron_coeff(T, (scales..., live...))))
-            t = _kron_term((scales..., live...), factors)
-            loc isa DeviceLocality && _kron_check_device(t)
-            terms = (terms..., _kron_to_storage(loc, be, t))
+        T = _kron_fold(T, P) do S, piece
+            _kron_piece!(acc, S, seen, mass, loc, be, scales, piece)
         end
     end
+    terms = Tuple(acc)
     policy = execution_policy(be)
     K = KroneckerLinearOperator{T, D, typeof(terms), typeof(policy), typeof(cache.Ω)}(
         terms, dims, prod(dims), policy, cache.Ω, cache.version)

@@ -1,8 +1,7 @@
 # restricted_split.jl
 
-# The restricted-product split, type-level scales, widening and grouping, moved out of
-# `linear.jl` and `bilinear.jl`. It sits before `linear.jl`: the generators there call its
-# helpers.
+# The restricted-product split, type-level scales, widening and grouping. It sits before
+# `linear.jl`: the generators there call its helpers.
 
 # The type of the weights the stencil of `T` holds. A constant, `Ref` or grid function
 # scale multiplies its operand's by its value type, a difference, average or jump by an `E`
@@ -146,9 +145,34 @@ function _split_restricted_products(
         op::_Scale, ::Type{E}) where {E}
     _needs_rewrite(op, Val(E)) || return op
     inner = _split_restricted_products(op.inner_op, E)
-    return inner === op.inner_op ? op : _distribute_scale(op, inner)
+    inner === op.inner_op || return _distribute_scale(op, inner)
+    return _scales_restricted_sum(op) ? _distribute_scale(op, inner) : op
 end
 _distribute_scale(op, inner) = _rewrap_inner(op, inner)
+
+# A constant scale over a sum of two or more restricted linear products is distributed
+# too, so `x + 2.0 * (a + b)` is walked as `x + 2.0 * a + 2.0 * b`, the shape linear.jl's
+# point scatter and contraction take summand by summand (`_scatters_apart`). Left whole,
+# the scale's stencil was one call's `Union` of four shapes: every point boxed (96672 B
+# per `assemble!` on 9x11, gpena/Bramble.jl#1577) and Enzyme failed its type analysis. A
+# scale over a sum of bilinear products, or over at most one restricted summand, is left
+# as it was, so no other form changes type.
+function _type_restricted_linear_summands(T)
+    T isa DataType || return 0
+    T <: OperatorAdd && return _type_restricted_linear_summands(T.parameters[2]) +
+           _type_restricted_linear_summands(T.parameters[3])
+    T <: OperatorScale && return _type_restricted_linear_summands(T.parameters[3])
+    return Int(_type_linear_term(T) && _may_restrict(T))
+end
+function _type_linear_term(T)
+    T isa DataType || return false
+    T <: LinearProduct && return true
+    return T <: UnaryWrapper && _type_linear_term(fieldtype(T, :inner_op))
+end
+precompile(_type_restricted_linear_summands, (Any,))
+precompile(_type_linear_term, (Any,))
+@generated _scales_restricted_sum(::T) where {T} = T <: OperatorScale &&
+                                                   _type_restricted_linear_summands(T) > 1
 function _distribute_scale(op, inner::OperatorAdd)
     OperatorAdd(
         _distribute_scale(op, inner.left_op), _distribute_scale(op, inner.right_op))
@@ -192,9 +216,9 @@ function _split_restricted_products(op::BilinearProduct{D, W}, ::Type{E}) where 
 end
 
 # A plain summand's own group (`_joins_restriction`) is one more per side; where that takes
-# the product past the cap in `_split_product`, the plain summands join the first group as
-# they did before it, rather than the product being left whole (1205744 B against 82848 B
-# for a plain and four restricted differences against three).
+# the product past the cap in `_split_product`, the plain summands join the first group
+# rather than the product being left whole (1205744 B against 82848 B for a plain and four
+# restricted differences against three).
 function _capped_groups(summands::F, paired, l, r, capl, capr, sepl, sepr) where {F}
     ls = _operand_groups(summands(l, paired), capl, sepl)
     rs = _operand_groups(summands(r, paired), capr, sepr)
@@ -242,6 +266,21 @@ end
 # which the generator runs in the world it was defined in.
 @generated _holds_restriction(::T) where {T} = _may_restrict(T)
 @generated _scale_in_node(::T) where {T} = _type_scale_in_node(T)
+
+# Whether two or more of the sum `T`'s summands (`_summands` order, the `OperatorAdd` tree
+# flattened) hold a restriction. Each such summand's stencil is `()` or a full tuple by the
+# point's marker, so two concatenated give up to four stencil types, more than inference
+# keeps apart; linear.jl's point scatter and contraction then walk the summands one at a
+# time (gpena/Bramble.jl#1289). Every other sum keeps the one concatenated pass, which is
+# 3x faster on `innerₕ(f, v) + innerₕ(g, D₋ₓ(v))`.
+function _type_restricted_summands(T)
+    T isa DataType && T <: OperatorAdd ?
+    _type_restricted_summands(T.parameters[2]) +
+    _type_restricted_summands(T.parameters[3]) :
+    Int(_may_restrict(T))
+end
+precompile(_type_restricted_summands, (Any,))
+@generated _scatters_apart(::T) where {T} = _type_restricted_summands(T) > 1
 
 # Whether a product in the form type `T`, reached as `_split_restricted_products` descends,
 # has an operand whose summands' weights differ in type once multiplied by a weight of the
@@ -542,10 +581,10 @@ end
 @inline _scaled_summands(op::OperatorAdd, paired) = (
     _scaled_summands(op.left_op, paired)..., _scaled_summands(op.right_op, paired)...)
 @inline _scaled_summands(op, paired) = _summands_of(op, paired)
-# With restricted summands on both sides (`paired`) an average or jump is left whole, as
-# before its distribution: each piece meets the other side's in a product of its own, and
-# where those box anyway the split only adds walks. `innerₕ(Mₓ(D₊ᵧ(Rₕ(:l, u) +
-# Rₕ(:r, u))), Mₓ(D₊ᵧ(Rₕ(:b, v) + Rₕ(:t, v))) + v)` refilled 157600 B against 130512 B.
+# With restricted summands on both sides (`paired`) an average or jump is left whole: each
+# piece meets the other side's in a product of its own, and where those box anyway the
+# split only adds walks. `innerₕ(Mₓ(D₊ᵧ(Rₕ(:l, u) + Rₕ(:r, u))), Mₓ(D₊ᵧ(Rₕ(:b, v) +
+# Rₕ(:t, v))) + v)` refilled 157600 B against 130512 B.
 @inline _summands_of(op::_AverageJumpNode, ::Val{true}) = (op,)
 @inline _summands_of(op, paired) = (op,)
 

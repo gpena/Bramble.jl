@@ -660,6 +660,42 @@ end
     @test red_black_gauss_seidel(opi).sink == 0
 end
 
+@testset "gmg: red-black update without geometry" begin
+    # `_rb_sink_unit` picks the updating unit only when the cached geometry answers it, so no
+    # smoother reaches the walk that updates that unit's rows without it. Dropping the
+    # geometry by hand (the operator's and the plan's) sends the update through it: the
+    # colour product's walk of the unit, then `_mf_rb_band_rows!`. Each colour's iterate is
+    # the gather's up to rounding (the walk sums the stencil terms in another order),
+    # serially and in the bands.
+    shapes = filter(n -> length(n) in TEST_DIMS, ((33, 29), (17, 13, 15)))
+    lap(W) = form(W, W, (u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
+    function nogeom(op)
+        p = op.plan
+        plan = p === nothing ? nothing :
+               Bramble._MFFusedPlan(p.dims, p.omin, p.omax, p.policy, p.interp, p.built_for,
+            nothing)
+        T = Bramble.MatrixFreeOperator{eltype(op), typeof(op.form), typeof(op.labels),
+            typeof(op.policy), typeof(plan), Nothing}
+        return T(op.form, op.labels, op.mask, op.policy, plan, op.nrows, op.ncols, nothing)
+    end
+    for policy in (Bramble.CpuSerial(), _mg_threaded_policies()...), n in shapes,
+        dl in (nothing, :boundary)
+        op = matrix_free_operator(lap(gridspace(_mg_graded_mesh(n, policy))); dirichlet = dl)
+        s = red_black_gauss_seidel(op)
+        @test s.sink > 0
+        opn = nogeom(op)
+        N = size(op, 1)
+        x0, b, r = sin.(1:N), cos.(1:N), zeros(N)
+        for colour in (0, 1)
+            x, xn = copy(x0), copy(x0)
+            Bramble._mf_colour_update!(r, op, x, b, s.inv_diagonal, colour, s.sink)
+            Bramble._mf_colour_update!(r, opn, xn, b, s.inv_diagonal, colour, s.sink)
+            @test x != x0
+            @test xn ≈ x rtol = 1e-12
+        end
+    end
+end
+
 # Cycles: mass plus variable diffusion with natural boundary conditions, SPD, on
 # non-uniform meshes, against dense references built from `assemble` and
 # `interpolation_matrix`.

@@ -31,10 +31,6 @@ struct ILU0Preconditioner{Tv, Ti <: Integer}
     pos::Vector{Int}
 end
 
-Base.size(P::ILU0Preconditioner) = (P.n, P.n)
-Base.size(P::ILU0Preconditioner, d::Integer) = d <= 2 ? P.n : 1
-Base.eltype(::ILU0Preconditioner{Tv}) where {Tv} = Tv
-
 @noinline function _throw_ilu0(msg::String, j::Integer)
     throw(ArgumentError("ilu_preconditioner: $msg in column $j"))
 end
@@ -113,10 +109,7 @@ function ilu0!(P::ILU0Preconditioner{Tv}, A::SparseMatrixCSC{Tv}) where {Tv}
 end
 
 function ldiv!(y::AbstractVector, P::ILU0Preconditioner, x::AbstractVector)
-    (length(x) == P.n && length(y) == P.n) ||
-        _throw_dimmismatch(P, x, y, "cannot divide a vector of length", "into one of length")
-    Base.require_one_based_indexing(y, x)
-    y === x || copyto!(y, x)
+    _ldiv_start!(y, P, x)
     colptr, rowval, nzval, diagptr = P.colptr, P.rowval, P.nzval, P.diagptr
     @inbounds for j in 1:(P.n)
         yj = y[j]
@@ -132,12 +125,6 @@ function ldiv!(y::AbstractVector, P::ILU0Preconditioner, x::AbstractVector)
         end
     end
     return y
-end
-
-ldiv!(P::ILU0Preconditioner, x::AbstractVector) = ldiv!(x, P, x)
-
-function Base.:\(P::ILU0Preconditioner{Tv}, x::AbstractVector) where {Tv}
-    return ldiv!(similar(x, promote_type(Tv, eltype(x))), P, x)
 end
 
 """
@@ -177,6 +164,10 @@ gives an `ILU0RowPreconditioner`: its rows stay in natural order and run seriall
 every policy except `CpuPolyester` and `CpuThreadTeams`, which thread its levels as above.
 A zero-based `SparseMatrixCSR` is converted to `SparseMatrixCSC` first.
 
+The factors keep the matrix's element type, so a matrix of integer entries (`Integer`, `Bool`
+included, or `Complex` of either) is refused with an `ArgumentError` under every policy and
+storage; convert it with `float` first. A `Rational` matrix factors exactly.
+
 A form on ghost spaces ([`GhostGridSpace`](@ref)) is assembled to its reduced matrix,
 `assemble(a; dirichlet, dirichlet_components)`, and factorised as any other.
 
@@ -194,14 +185,17 @@ uₕ = solve(a, l; dirichlet = bcs, preconditioner = :ilu0, solver = KrylovJL_GM
 See also [`ILU0Preconditioner`](@ref), [`ILU0RowPreconditioner`](@ref), [`ilu0!`](@ref), [`amg_preconditioner`](@ref), [`linear_problem`](@ref), [`assemble`](@ref).
 """
 function ilu_preconditioner(A::AbstractMatrix; policy::ExecutionPolicy = CpuSerial())
-    return _ilu_for(_as_csc(A), policy)
+    C = _as_csc(A)
+    _check_ilu0_eltype(C)
+    return _ilu_for(C, policy)
 end
 
 function ilu_preconditioner(
         a::_AnyBilinearForm; dirichlet = nothing, dirichlet_components = nothing,
         policy::ExecutionPolicy = _default_policy(a)
 )
-    # through the matrix method, so a one-based CSR matrix reaches its row-engine method
+    # Assembled, then passed to the matrix method, so a one-based CSR matrix reaches its
+    # row-engine method.
     return ilu_preconditioner(assemble(a; dirichlet = dirichlet, dirichlet_components = dirichlet_components);
         policy = policy)
 end
@@ -213,15 +207,23 @@ _ilu_for(A, policy::Union{CpuPolyester, CpuThreadTeams}) = _ilu0_rows(A, policy)
 
 _ilu0(A) = _throw_unsupported_matrix("ilu_preconditioner", A)
 
+# The factors live in a buffer of `A`'s element type, which an integer type cannot hold once
+# ILU(0) divides; factoring in `float` instead would return a preconditioner of another
+# element type than the caller's. `Complex{Int}` fails the same way; a `Rational` matrix
+# factors exactly. Every engine, the CSR one included, refuses through this check.
+_ilu0_integer(::Type) = false
+_ilu0_integer(::Type{<:Union{Integer, Complex{<:Integer}}}) = true
+
+function _check_ilu0_eltype(A)
+    _ilu0_integer(eltype(A)) &&
+        _throw_unsupported_matrix("ilu_preconditioner", A, "a matrix with non-integer entries")
+    return nothing
+end
+
 function _ilu0(A::SparseMatrixCSC)
     colptr, rowval, diagptr = _ilu0_setup(A)
     P = ILU0Preconditioner(
         size(A, 1), colptr, rowval, similar(nonzeros(A)), diagptr, zeros(Int, size(A, 1))
     )
     return _ilu0_factor!(P, nonzeros(A))
-end
-
-# The factors as one matrix: the strict lower part of the unit-diagonal `L` plus `U`.
-function _ilu_matrix(P::ILU0Preconditioner)
-    return SparseMatrixCSC(P.n, P.n, copy(P.colptr), copy(P.rowval), copy(P.nzval))
 end

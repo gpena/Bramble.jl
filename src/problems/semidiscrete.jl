@@ -494,14 +494,11 @@ With `coefficients`, each declared coefficient is set from `u` before `A` is rea
 after `update_coefficients!`, so the residual and [`jacobian!`](@ref) read the same values.
 """
 function (sd::Semidiscretization)(du::AbstractVector, u::AbstractVector, p, t)
-    _sd_check_plain(sd.jacobian_form, u)
     # Folded at compile time: a `u` the state holds takes the path below, unchanged.
-    if !_state_holds(sd.state, u)
+    if !_step_prelude!(sd, u, p, t, t)
         _state_twin(sd, eltype(u))(du, u, p, t)
         return du
     end
-    _sync_state!(sd.state, u, t)
-    _update_coefficients!(sd.update_coefficients, p, t)
     _sd_refill_coefficients!(sd.jacobian_form, u)
 
     # The operator before the source: on a ghost space the source reads the padded matrix
@@ -650,6 +647,29 @@ end
 @inline function _sync_state!(state, u, t...)
     copyto!(parent(state), u)
     return nothing
+end
+
+# What the residual, `jacobian!` and the right-hand side open with: the `coefficients`
+# check, then, if the state holds `u`, `_sync_state!` and the coefficient update. `false`
+# when the state cannot hold `u` (a `Dual`), with nothing done, so the caller picks its
+# twin. `sync_t` is the time the state syncs at: the residual and `jacobian!` pass `t`
+# (a ghost space lifts `u` at it), the right-hand side passes none.
+@inline function _step_prelude!(sd, u, p, t, sync_t...)
+    _sd_check_plain(sd.jacobian_form, u)
+    _state_holds(sd.state, u) || return false
+    _sync_state!(sd.state, u, sync_t...)
+    _update_coefficients!(sd.update_coefficients, p, t)
+    return true
+end
+
+# `jacobian!` has no twin: a `u` the state cannot hold is refused.
+@noinline function _throw_jacobian_state(u)
+    throw(
+        ArgumentError(
+        "jacobian!: the state cannot hold a u of element type $(nameof(eltype(u))); " *
+        "pass u at the state's type, or differentiate the residual instead.",
+    ),
+    )
 end
 
 """
@@ -801,9 +821,7 @@ With `coefficients` it is the exact Jacobian `-(A + ∂A)` at `u`, assembled fro
 See also [`jacobian_prototype`](@ref).
 """
 function jacobian!(J, sd::Semidiscretization, u, p, t)
-    _sd_check_plain(sd.jacobian_form, u)
-    _sync_state!(sd.state, u, t)
-    _update_coefficients!(sd.update_coefficients, p, t)
+    _step_prelude!(sd, u, p, t, t) || _throw_jacobian_state(u)
     return _sd_jacobian!(J, sd.jacobian_form, sd, u, t)
 end
 

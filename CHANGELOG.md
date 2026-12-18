@@ -10,6 +10,31 @@ refactors that keep behaviour do not.
 
 ## [Unreleased]
 
+### Changed
+
+- The AppleAccelerate extension supports AppleAccelerate 0.9 (#1573).
+- Compat floors raised: Enzyme 0.13.224, whose forward mode no longer segfaults on ghost
+  spaces, and AppleAccelerate 0.8.2, which works on Julia 1.14.
+- 100 Dirac sources at 257² points assemble in 6 µs, down from 198 ms; a node several sources
+  share may round differently in the last bit (#993).
+- `innerₕ(Δₕ(Δₕ(u)), Δₕ(Δₕ(v)))` assembles in 1.7 GB at 257² points, down from 4.2 GB (#1542).
+- Matrix-free products through `πₕ` run about 10× faster from the second call (#999).
+- Host `inner_Γ` products are 30–36% faster, and masked separable dot products 4–12% faster
+  on most mask shapes (#1002, #872).
+- Kronecker operators whose axis-1 factor has bandwidth at most two on each side multiply
+  1.4–5× faster (#871).
+- `semidiscretize_rhs` checks a CSR mass matrix for a diagonal in O(nnz) (#1008).
+- On AppleAccelerate, `:auto` factorizes an indefinite matrix in about 1.7× the time of `:ldlt`,
+  down from about 1.95× (#1191).
+- Linear forms whose restricted summands have different stencil shapes, and 40-term composite
+  linear forms, refill without allocating (#1289, #1329).
+- The same holds when those summands sit under a constant scale or a minus sign,
+  `x + 2.0 * (a + b)` or `x - (a + b)`, and Enzyme now differentiates such forms (#1577).
+- `jacobian!` refuses a `u` its state cannot hold (a `ForwardDiff.Dual`) with an
+  `ArgumentError` naming the element type, instead of failing inside `copyto!`.
+
+## [4.4.0] - 2026-12-16
+
 ### Added
 
 - `export_vtk(filename, Wₕ, sol, fields...; name, times)` writes an ODE solution as a ParaView
@@ -24,12 +49,15 @@ refactors that keep behaviour do not.
 
 - **Breaking.** `:suitesparse`, `:spqr` and `:sparspak` are gone from `pde_solve` and
   `sparse_factorize`, with every `suitesparse_*` and `sparspak_*` function. Use `:default`,
-  `:accelerate` or `:mumps`. `BigFloat`, `Float16` and `Rational` matrices lose direct sparse
-  factorization.
+  `:accelerate` or `:mumps`. `BigFloat` matrices lose direct sparse factorization; `:default`
+  converts a `Float16`, integer or `Rational` matrix to a machine float before factoring it.
 
 ### Changed
 
 - `sparse_factorize` and `refactor!` work without loading SuiteSparse.
+- `ilu_preconditioner` no longer needs ILUZero.jl: the zero-fill ILU is part of Bramble, as
+  `ILU0Preconditioner` with `ilu0!` to refactor in place, and the ILUZero extension is gone.
+- The AppleAccelerate extension loads with AppleAccelerate 0.8 as well as 0.7.
 - The red-black Gauss-Seidel sweep updates each colour inside its product when the form has
   cached geometry, and in threaded bands otherwise: a sweep takes 0.70 to 0.98 of the time on
   two threads. The V-cycle of a live-weights form is no faster (#875).
@@ -57,6 +85,10 @@ refactors that keep behaviour do not.
   restriction runs an unrolled interior loop (#870). A 2D W-cycle on 4 levels runs 1.6 times
   faster. The red-black Gauss-Seidel smoother updates each colour from a colour-restricted
   product (#875), 1.5 to 2.8 times faster on operators with Dirichlet rows.
+- The AppleAccelerate extension precompiles one `Float64` `accelerate_solve`, so the first
+  `accelerate_solve(A, F)` in a session takes about 0.2 ms instead of about 300 ms, for about
+  0.27 s more extension precompile (#1563).
+- The Enzyme compat floor is 0.13.221, the version the Enzyme extension was checked on.
 
 ### Fixed
 
@@ -65,6 +97,16 @@ refactors that keep behaviour do not.
 - Enzyme's reverse mode differentiates through a one-sided corner of a ghost relation instead
   of throwing an `ArgumentError`: the relation rows are reserved once, so the entry count no
   longer changes under the pass (#1336, #1317). Not checked under `CpuThreaded`.
+- Enzyme's reverse mode differentiates `SparseMatrixCSC(K)` of a `kronecker_operator`, scalar
+  or block, instead of throwing an `IllegalTypeAnalysisException` (#1509).
+- Enzyme's reverse mode differentiates `kronecker_operator` built inside the differentiated
+  function, on plain and ghost forms, with the form's coefficients as the parameters. It used
+  to throw an `IllegalTypeAnalysisException` on a plain form and abort the process on a
+  ghost one or a mixed derivative (#1524).
+- Enzyme reverse differentiates `kronecker_operator` for forms mixing `Ref` and number
+  coefficients and for forms of more than 32 `Ref`-scaled terms (#1529).
+- Enzyme reverse differentiates `kronecker_operator` for a form with a `Ref` coefficient inside
+  one side of a term, on scalar, composite and ghost spaces (#1530).
 - `export_vtk(filename, Wₕ, "u" => uₕ)` with a space in place of the mesh writes the snapshot
   instead of failing with a `FieldError` (#1472).
 - `pde_solve` takes a complex load of the other precision on a real symmetric matrix, and a
@@ -83,7 +125,34 @@ refactors that keep behaviour do not.
   instead of throwing `ZeroPivotException` (#1498).
 - Enzyme's reverse mode through `constrained` on a three-component space such as
   `W × W × W` runs and matches ForwardDiff, where it threw `EnzymeInternalError` (#1508).
-  A Dirichlet datum or Robin coefficient that depends on the parameter still fails.
+- Enzyme's reverse mode through `constrained` with a Robin coefficient or Dirichlet datum
+  that depends on the parameter runs and matches ForwardDiff, on two and three components,
+  where it threw `EnzymeInternalError` (#1515).
+- Enzyme's reverse mode through `deepcopy` of a matrix-free operator matches ForwardDiff under
+  every policy, where it threw `MethodError` (#1506).
+- Enzyme's reverse mode through a ghost-space `matrix_free_operator` product runs and matches
+  ForwardDiff when the operator or vector is held in a non-const global or a boxed capture,
+  where it threw "Illegal calling convention fixup" (#1525).
+- `sparse_factorize(A; sym = nothing)` with `:default` or `:mumps` means `sym = :auto`, as it
+  already did with Accelerate, instead of throwing "Unknown symmetry option: nothing", and a
+  symmetric positive definite matrix keeps the Cholesky route. `pde_solve(A, F; sym = nothing)`
+  sends a symmetric matrix to Accelerate as `:auto` does (#1559).
+- `divₕ!`, `curlₕ!`, `Δₕ!` and the strain tensor refuse a host-backed destination on a device
+  space with an `ArgumentError` naming the operator.
+- `deepcopy` of a matrix-free operator keeps aliasing, so `deepcopy((op, op))` returns one
+  operator twice, and the copy keeps the cached geometry instead of evaluating weights live.
+- `fact \ b` on a kept CHOLMOD factorization takes a complex load of the other precision
+  (`ComplexF32` on a `Float64` factor, or the reverse) where it threw an `InexactError`.
+- `ilu_preconditioner` refuses integer matrices with an `ArgumentError` (use `float` first)
+  where it threw an `InexactError`; `Rational` matrices still factor exactly.
+- Enzyme's forward mode through `pde_solve(::RankOneUpdate, F)` with a constant load no longer
+  adds `K⁻¹F` to the tangent, which gave a wrong derivative with no error.
+- A one-based `SparseMatrixCSR` whose `rowptr` starts past slot 1 factors with
+  `ilu_preconditioner` on every engine, where `CpuPolyester` and `CpuThreadTeams` threw.
+- `pde_solve`, the sparse factorizations and the ODE path read a one-based `SparseMatrixCSR`
+  whose rows start past slot 1 correctly, where they shifted its columns (#1564).
+- Enzyme 0.13.223: reverse mode through ghost spaces, ghost `kronecker_operator` and composite
+  ghost loads, under coverage and with solver keywords such as `solver = :default`, runs again.
 
 ## [4.3.3] - 2026-12-04
 
@@ -133,5 +202,6 @@ refactors that keep behaviour do not.
   1.3.3, Sparspak 0.3.10, MUMPS 1.7.
 - An in-place operator that throws an `ArgumentError` leaves its destination unchanged (#1430).
 
-[Unreleased]: https://github.com/gpena/Bramble.jl/compare/v4.3.3...HEAD
+[Unreleased]: https://github.com/gpena/Bramble.jl/compare/v4.4.0...HEAD
+[4.4.0]: https://github.com/gpena/Bramble.jl/compare/v4.3.3...v4.4.0
 [4.3.3]: https://github.com/gpena/Bramble.jl/compare/v4.3.0...v4.3.3

@@ -1,7 +1,7 @@
 # inner_builders.jl
 
-# `inner_builders.jl` holds the `innerₕ` and `inner_Γ` builders, moved out of `inner.jl`. It sits
-# before `inner.jl`.
+# `inner_builders.jl` holds the `innerₕ` and `inner_Γ` builders. It sits before
+# `inner.jl`, which uses them.
 
 # ==============================================================================
 # User-Facing API & Overloads

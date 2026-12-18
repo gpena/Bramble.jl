@@ -273,14 +273,11 @@ end
 
 Return the `i`-th 1D submesh of `Ωₕ` along coordinate axis `i`.
 """
-@inline function (Ωₕ::MeshnD{D})(i) where {D}
+(Ωₕ::MeshnD)(i::Integer)
+
+@inline function (Ωₕ::_MeshnDLike{D})(i) where {D}
     @boundscheck 1 <= i <= D || throw(BoundsError(Ωₕ.submeshes, i))
     return @inbounds Ωₕ.submeshes[i]
-end
-
-@inline function (s::MeshnDState{D})(i) where {D}
-    @boundscheck 1 <= i <= D || throw(BoundsError(s.submeshes, i))
-    return @inbounds s.submeshes[i]
 end
 
 # See `_mesh_version`'s own docstring (mesh1d.jl): a `MeshnD` has no point storage of its
@@ -349,10 +346,9 @@ See also: [`half_spacings`](@ref), [`cell_measures`](@ref).
 """
 @inline spacings(Ωₕ::_MeshnDLike{D}) where {D} = ntuple(i -> spacings(Ωₕ(i)), Val(D))
 
-@inline point(Ωₕ::_MeshnDLike{D}, idx) where {D} = ntuple(i -> point(Ωₕ(i), idx[i]), Val(D))
-@inline half_point(Ωₕ::_MeshnDLike{D}, idx) where {D} = ntuple(i -> half_point(Ωₕ(i), idx[i]), Val(D))
-@inline spacing(Ωₕ::_MeshnDLike{D}, idx) where {D} = ntuple(i -> spacing(Ωₕ(i), idx[i]), Val(D))
-@inline forward_spacing(Ωₕ::_MeshnDLike{D}, idx) where {D} = ntuple(i -> forward_spacing(Ωₕ(i), idx[i]), Val(D))
+for f in (:point, :half_point, :spacing, :forward_spacing)
+    @eval @inline $f(Ωₕ::_MeshnDLike{D}, idx) where {D} = ntuple(i -> $f(Ωₕ(i), idx[i]), Val(D))
+end
 
 # Single-axis spacings, queried straight from submesh `dim` instead of building the full
 # `D`-tuple above and discarding the other `D - 1` entries (gpena/Bramble.jl#111).

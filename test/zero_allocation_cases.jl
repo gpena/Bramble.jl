@@ -145,6 +145,30 @@ function (p::Restricted)(v)
         ntuple(k -> (k + 0.5) * innerₕ(p.f, Bramble.restrict_to(p.region, v)), p.n))
 end
 
+# `innerₕ(f, v) + innerₕ(f, restrict_to(:boundary, D₋ₓ(v))) + innerₕ(f, restrict_to(:boundary, v))`:
+# two restricted summands with different stencil types (#1289).
+struct MixedRestricted{F}
+    f::F
+end
+function (p::MixedRestricted)(v)
+    r = Bramble.restrict_to
+    return innerₕ(p.f, v) + innerₕ(p.f, r(:boundary, Bramble.D₋ₓ(v))) +
+           innerₕ(p.f, r(:boundary, v))
+end
+
+# The same restricted pair under a scale, `2.0 * (a + b)`, or negated, `x - (a + b)`:
+# `form` distributes the scale over the pair (#1577).
+struct ScaledRestricted{F, S}
+    f::F
+    scale::S
+end
+function (p::ScaledRestricted)(v)
+    r = Bramble.restrict_to
+    pair = innerₕ(p.f, r(:boundary, Bramble.D₋ₓ(v))) + innerₕ(p.f, r(:boundary, v))
+    p.scale === :negated && return innerₕ(p.f, v) - pair
+    return innerₕ(p.f, v) + p.scale * pair
+end
+
 # `assemble!(A, a; dirichlet = labels)` as one callable of two arguments.
 struct WithDirichlet{L}
     labels::L
@@ -572,6 +596,11 @@ function build_cases()
             W -> Restricted(Rₕ(W, f_of_x), :boundary, Val(40))),
         vector_case("assemble! 40 two-label", 2,
             W -> Restricted(Rₕ(W, f_of_x), (:boundary, :interior), Val(40))),
+        vector_case("assemble! mixed restricted", 2, W -> MixedRestricted(Rₕ(W, f_of_x))),
+        vector_case("assemble! scaled restricted", 2,
+            W -> ScaledRestricted(Rₕ(W, f_of_x), 2.0)),
+        vector_case("assemble! negated restricted", 2,
+            W -> ScaledRestricted(Rₕ(W, f_of_x), :negated)),
         lift_case(), update_ghosts_case(),
         smoother_case("jacobi", jacobi_smoother),
         smoother_case("chebyshev", chebyshev_smoother),
@@ -604,17 +633,6 @@ struct Known
     reason::String
 end
 
-# `innerₕ(f, v) + innerₕ(f, restrict_to(:boundary, D₋ₓ(v))) + innerₕ(f, restrict_to(:boundary, v))`:
-# two restricted summands with different stencil types (#1289).
-struct MixedRestricted{F}
-    f::F
-end
-function (p::MixedRestricted)(v)
-    r = Bramble.restrict_to
-    return innerₕ(p.f, v) + innerₕ(p.f, r(:boundary, Bramble.D₋ₓ(v))) +
-           innerₕ(p.f, r(:boundary, v))
-end
-
 function build_known()
     two_labels = Case("dirichlet_bc! two labels 2D", 2) do policy
         W = aliased_space(policy, 2)
@@ -638,11 +656,7 @@ function build_known()
             "`index_in_marker`, which makes a fresh mask for that name (#1010). One such marker " *
             "is 0 B."),
         Known(reaction_case("reaction_density!", reaction_density!, (:left, :xmin), 2, :hidden),
-            "336 B: as `reaction!` with several markers (#1010)."),
-        Known(vector_case("assemble! mixed restricted", 2,
-                W -> MixedRestricted(Rₕ(W, f_of_x))),
-            "87 744 B on a 9 × 11 mesh, more as the form grows: restricted summands of " *
-            "different shapes leave the inferred walk (#1289). Two of the same shape are 0 B.")
+            "336 B: as `reaction!` with several markers (#1010).")
     ]
 end
 

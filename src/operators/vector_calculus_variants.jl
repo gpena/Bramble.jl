@@ -1,7 +1,7 @@
 # vector_calculus_variants.jl
 
-# The centered, tilde and cross-weighted vector calculus families and the `⋅`/`×` contractions,
-# moved out of `vector_calculus.jl`, which keeps the base operators and the engines they share.
+# The centered, tilde and cross-weighted vector calculus families and the `⋅`/`×`
+# contractions. `vector_calculus.jl` holds the base operators and the engines they share.
 
 # --- Centered vector calculus ------------------------------------- #
 #
@@ -366,32 +366,6 @@ function curl̃ₕ!(vₕ, uₕ)
     return _curl_entry!(vₕ, uₕ, Star(), "curl̃ₕ!")
 end
 
-# The forward average, in place: `out[I] = (out[I] + out[I + eᵢ]) / 2` along `DIM`, zero on
-# the last slice, the mirror of `_avg_backward_inplace!` (`vector_calculus.jl`). Traversed in forward order,
-# so `out[I + eᵢ]` still holds its pre-averaged value when `I` is visited, and the last
-# slice is zeroed only after the interior pass has read it. Not `@simd`, for the same
-# carried-dependency reason.
-@inline function _avg_forward_inplace!(
-        out::AbstractVector, dims::NTuple{D, Int}, ::Val{DIM}, nbands::Int, b::Int
-) where {D, DIM}
-    li = LinearIndices(dims)
-    step = _stencil_step(Val(DIM), Val(D))
-    interior, boundary = _stencil_ranges(axes(li), Val(DIM), Forward())
-    A = _inplace_band_axis(Val(DIM), Val(D))
-    band = _band_range(axes(li, A), nbands, b)
-    interior, boundary = _slab_on_axis(interior, band, Val(A)), _slab_on_axis(boundary, band, Val(A))
-
-    @inbounds for I in CartesianIndices(interior)
-        idx = li[I]
-        out[idx] = (out[idx] + out[li[I + step]]) / 2
-    end
-
-    @inbounds for I in CartesianIndices(boundary)
-        out[li[I]] = zero(eltype(out))
-    end
-    return nothing
-end
-
 # `ε_ij = (M₊ᵢ(D₊ⱼ(uᵢ)) + M₊ⱼ(D₊ᵢ(uⱼ))) / 2`, `i != j`: each half written into its own slot
 # and averaged in place, then their mean copied into both, so the entries are equal bit for bit.
 @inline function _strain_pair!(pol, dest, comps, Ωₕ, dims, ::Forward, ::Val{i}, ::Val{j}) where {i, j}
@@ -399,11 +373,11 @@ end
     _difference_engine!(
         pol, parent(dij), parent(comps[i]), forward_spacings_for_derivative(Ωₕ(j)), dims, Forward(), Val(j)
     )
-    _run_bands!(pol, _avg_forward_inplace!, parent(dij), dims, Val(i))
+    _run_bands!(pol, _avg_inplace!, parent(dij), dims, Forward(), Val(i))
     _difference_engine!(
         pol, parent(dji), parent(comps[j]), forward_spacings_for_derivative(Ωₕ(i)), dims, Forward(), Val(i)
     )
-    _run_bands!(pol, _avg_forward_inplace!, parent(dji), dims, Val(j))
+    _run_bands!(pol, _avg_inplace!, parent(dji), dims, Forward(), Val(j))
     dij .= (dij .+ dji) ./ 2
     dji .= dij
     return nothing

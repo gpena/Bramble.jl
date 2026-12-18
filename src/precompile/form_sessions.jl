@@ -275,7 +275,7 @@ function _pc_form_assembly(
 
     # A raw closure source, not a VectorElement: exercises form(Wₕ, f)'s eager lowering
     # (`_lower_sources_for_space`/`_lower_sources`, gpena/Bramble.jl#197) through the real
-    # constructor, unlike `_pc_symbolic_operators`' `innerₕ(x -> 1.0, v)` above, which only
+    # constructor, unlike `_pc_form_stencils`' `innerₕ(x -> 1.0, v)` above, which only
     # builds the bare AST node from symbolic `TrialFunction`/`TestFunction` markers and never
     # reaches `form`'s constructor or a real space at all. Every call above this one sources
     # from `uₕ`, a `VectorElement`, so none of them touch this path either.
@@ -522,7 +522,7 @@ end
 function _pc_nested_relations(W::GhostGridSpace, ::Val{2})
     facets = (:xmin, :xmax, :ymin, :ymax)
     robin = constrained(W, u -> map(F -> F => 2.0 * u + ∂ₙ(u) => 0.5, facets))
-    # of `_pc_nested_constrained`, the forms that reach a method the 1D pass does not
+    # The forms of `_pc_nested_constrained` that reach a method the 1D pass does not.
     a = form(robin, robin, (u, v) -> innerₕ(-1.0 * Δₕ(u), v))
     assemble(a, form(robin, v -> innerₕ(x -> 1.0, v)))
     assemble(form(robin, robin, (u, v) -> inner_Γ(jumpₙ(Δₕ(u)), v; markers = :boundary)))

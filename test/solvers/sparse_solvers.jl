@@ -345,6 +345,26 @@ end
     @test_throws ArgumentError pde_solve(S, F; bogus = 1)
 end
 
+# `sym = nothing` is `sym = :auto` on every backend (gpena/Bramble.jl#1559), the Cholesky
+# path of an SPD matrix included. The MUMPS half is in test/ext/mumps_ext.jl.
+@testset "sym = nothing is :auto (#1559)" begin
+    S = sparse([2.0 -1.0 0.0; -1.0 2.0 -1.0; 0.0 -1.0 2.0])
+    N = sparse([2.0 -1.0 0.0; 0.0 2.0 -1.0; 0.0 0.0 2.0])
+    F = [1.0, 2.0, 3.0]
+
+    for A in (S, N)
+        fa = sparse_factorize(A; sym = :auto)
+        fn = sparse_factorize(A; sym = nothing)
+        @test typeof(fn) == typeof(fa)
+        @test fn.sym === fa.sym
+        @test fn.auto === fa.auto
+        @test fn \ F == fa \ F
+    end
+    @test sparse_factorize(S; sym = nothing).fact isa SparseArrays.CHOLMOD.Factor
+    @test sparse_factorize(N; sym = nothing).sym === :unsymmetric
+    @test_throws ArgumentError sparse_factorize(S; sym = :bogus)
+end
+
 @testset "pde_solve uses Accelerate when loaded" begin
     if WITH_ACCELERATE
         # Slow group only: the child loads the whole test environment (about 90 s).
@@ -424,6 +444,8 @@ end
     @test !_default_wants_accelerate(N, :auto)
     @test !_default_wants_accelerate(S, :unsymmetric)
     @test !_default_wants_accelerate(S, 0)
+    @test _default_wants_accelerate(S, nothing)
+    @test !_default_wants_accelerate(N, nothing)
 end
 
 # The default `pde_solve` differentiates through a `ForwardDiff.Dual` matrix: it factors the

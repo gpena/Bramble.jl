@@ -69,8 +69,8 @@
 # own spacings array and average it per point (gpena/Bramble.jl#998, #1062), the jacobian
 # refill's space and stencils cross as one `_batch_split` (`_jf_values!`), and
 # `_batch_broadcast!`, `_batch_kron_lines!` and `_batch_dot` rebuild their light structs
-# inside each task (`_bc_host_rebuild`, `_kron_host_rebuild`, `_weights`). The test file's
-# "allocation under CpuPolyester" testset asserts 0 B for each path.
+# inside each task (`_bc_host_rebuild`, `_kron_host_rebuild`, `_factor_weights`). The test
+# file's "allocation under CpuPolyester" testset asserts 0 B for each path.
 #
 # A kernel the split cannot take apart (a user closure over an array, or data it cannot
 # split) crosses `@batch` whole, so that a method typed on `Vector` and an `isa Vector`
@@ -104,7 +104,7 @@ module BramblePolyesterExt
 
 using Bramble
 using Bramble: MarkedIndicesUnion, SeparableWeights, _throw_dot_dim_error,
-               _mask_word, _mask_bit, _mask_nwords, _mask_length,
+               _mask_word, _mask_bit, _mask_nwords, _mask_length, _factor_weights, _mask_chunks,
                _write_components!, _band_range, _scatter_linear_point!,
                CpuPolyester, _ReplayTarget, _ActionTarget, _replay_point!,
                _broadcast_band!, _kron_line_init!,
@@ -113,8 +113,7 @@ using Bramble: MarkedIndicesUnion, SeparableWeights, _throw_dot_dim_error,
                ReplaySink, _PairReplaySink, _DiagonalReplayTarget, ActionSink,
                _PairActionSink, _Whole, _split_or_whole, _rejoin, _MFFusedPlan, _MFPass,
                _MF_BAND, _MF_NO_COLLECT, _mf_apply_parts!, _mf_host_ast,
-               _threaded_dot, _last_axis_chunks, _partials,
-               _separable_line_band, _separable_block_band
+               _threaded_dot, _partials
 using Polyester: Polyester, @batch
 using LinearAlgebra: mul!
 using PrecompileTools: @setup_workload, @compile_workload

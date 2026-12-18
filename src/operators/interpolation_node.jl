@@ -227,13 +227,60 @@ end
         op::InterpolationNode{D, S, OpType, Side}, space, I::CartesianIndex{D}, markers,
         lin_idx::Int
 ) where {D, S, OpType, Side}
-    Ωsrc = mesh(op.src_space)
-    _same_mesh_rule(Ωsrc, mesh(space)) &&
+    Ωsrc = mesh(_interp_src(op.src_space))
+    Ωₕ = mesh(space)
+    _same_mesh_rule(Ωsrc, Ωₕ) &&
         return _same_mesh_stencil(Ωsrc, I, Val(D), _interp_slot(Side))
-    return _interp_stencil(
-        Ωsrc, point(mesh(space), I), Val(D), _outside_symbol(op.outside), _interp_slot(Side)
-    )
+    return _interp_lookup(
+        op.src_space, Ωsrc, Ωₕ, I, Val(D), _outside_symbol(op.outside), _interp_slot(Side))
 end
+
+# --- The matrix-free operator's cell table (#999) ------------------------------------ #
+#
+# A matrix-free product evaluates the stencil above at every point on every `mul!`, and the
+# cell search (`locate_cell`, one `searchsortedlast` per axis) was most of its cost. The
+# operator caches the search's result instead, once per mesh version (`_MFInterpTable`,
+# matrix_free_geometry.jl), and stamps it into its own copy of the AST before each product
+# (`_MFStamp` below): the bound source is then a `_TabledSource`, which carries the table
+# with the space. Riding the node, the table reaches every walk the AST reaches, the
+# `Polyester.@batch` tasks and the Enzyme rules included, with no argument of its own.
+#
+# Entry `k` is `_interp_cell_frac`'s cell and fractions at the walked mesh's point of
+# linear index `k`, computed by that same function, so a stencil read from it is bitwise
+# the searched one. A point outside the source's domain holds cell `0` and is searched live,
+# where `outside` decides it: the table is the same for every policy.
+
+# A bound source with the cell table `cells` of the walked mesh; `space` is `nothing` until
+# `_bind_interp_spaces` binds the stamped node to its leaf.
+struct _TabledSource{S, E <: AbstractVector}
+    space::S
+    cells::E
+end
+
+# The space a bound source names, and the source `src` rebound with `t`'s table.
+@inline _interp_src(s) = s
+@inline _interp_src(t::_TabledSource) = t.space
+@inline _retable(_, src) = src
+@inline _retable(t::_TabledSource, src) = _TabledSource(src, t.cells)
+
+# The stencil at `I` of the walked mesh `Ωₕ`: from the table when it holds the point,
+# otherwise from the search.
+@inline _interp_lookup(_, Ωsrc, Ωₕ, I, v::Val, outside::Symbol, Slot) = _interp_stencil(
+    Ωsrc, point(Ωₕ, I), v, outside, Slot)
+@inline function _interp_lookup(
+        t::_TabledSource, Ωsrc, Ωₕ, I, v::Val, outside::Symbol, Slot)
+    li = LinearIndices(indices(Ωₕ))
+    if checkbounds(Bool, li, I)
+        k = li[I]
+        if checkbounds(Bool, t.cells, k)
+            frac = @inbounds t.cells[k]
+            _cell_first(frac[1]) == 0 || return _interp_corner_stencil(Ωsrc, frac, v, Slot)
+        end
+    end
+    return _interp_stencil(Ωsrc, point(Ωₕ, I), v, outside, Slot)
+end
+@inline _cell_first(i::Int) = i
+@inline _cell_first(idx::CartesianIndex) = idx[1]
 
 # The `same_mesh` rule (gpena/Bramble.jl#771): interpolating from the mesh being walked is
 # the identity, so the stencil names the walked point's own column with weight one, and
@@ -285,18 +332,20 @@ end
 # `Slot` is `AbsoluteColumn` on the trial side and `AbsoluteRow` on the test side: the
 # blend itself is the same map either way, and only which half of the matrix position it
 # names differs.
-@inline function _interp_stencil(
-        Ωsrc::AbstractMeshType{1}, x, ::Val{1}, outside::Symbol, Slot
-)
-    j, t = _interp_cell_frac(Ωsrc, x, outside)
+@inline _interp_stencil(Ωsrc, x, v::Val, outside::Symbol, Slot) = _interp_corner_stencil(
+    Ωsrc, _interp_cell_frac(Ωsrc, x, outside), v, Slot)
+
+# The stencil of the cell and fractions `frac` (`_interp_cell_frac`'s result).
+@inline function _interp_corner_stencil(Ωsrc::AbstractMeshType{1}, frac, ::Val{1}, Slot)
+    j, t = frac
     # A one-point source: the far slot clamped onto the near one, where `t = 0` (#860).
     return ((Slot(j), 1 - t), (Slot(min(j + 1, npoints(Ωsrc))), t))
 end
 
-@inline function _interp_stencil(
-        Ωsrc::AbstractMeshType{D}, x, ::Val{D}, outside::Symbol, Slot
+@inline function _interp_corner_stencil(
+        Ωsrc::AbstractMeshType{D}, frac, ::Val{D}, Slot
 ) where {D}
-    idx, ts = _interp_cell_frac(Ωsrc, x, outside)
+    idx, ts = frac
     li = LinearIndices(indices(Ωsrc))
     # the `2ᴰ` corners, decoded from the bits of `k - 1` so the tuple length is static. A
     # collapsed axis (one point) has no far corner: its slot is clamped onto the near one,
@@ -401,8 +450,8 @@ end
 #
 # `_bind_interp_spaces` then supplies each interpolation with the leaf whose degrees of freedom
 # it names -- the trial leaf for a trial-side node, the test leaf for a test-side one. Nothing
-# validates the two against each other any more: the node is given that leaf and has no other
-# space to disagree with, which is what dropping `πₕ`'s space argument bought.
+# validates the two against each other: the node is given that leaf and has no other space
+# to disagree with.
 #
 # Both are decided by the operator's type alone, allowing each rung to fold to a constant.
 
@@ -509,7 +558,7 @@ function _bind_interp_spaces(
 ) where {D, S, OpType}
     inner = _bind_interp_spaces(op.inner_op, trial_leaf, test_leaf)
     weights(trial_leaf)
-    src = host_weights(trial_leaf)
+    src = _retable(op.src_space, host_weights(trial_leaf))
     return InterpolationNode{D, typeof(src), typeof(inner), TrialSide}(
         src, inner, op.outside
     )
@@ -520,10 +569,35 @@ function _bind_interp_spaces(
 ) where {D, S, OpType}
     inner = _bind_interp_spaces(op.inner_op, trial_leaf, test_leaf)
     weights(test_leaf)
-    src = host_weights(test_leaf)
+    src = _retable(op.src_space, host_weights(test_leaf))
     return InterpolationNode{D, typeof(src), typeof(inner), TestSide}(
         src, inner, op.outside
     )
+end
+
+# The same walk stamps the matrix-free operator's cell tables into a term
+# (`_mf_stamped_ast`, matrix_free.jl): each node of a side whose `_MFStamp` holds a table
+# takes it as a `_TabledSource`, which the binding above keeps. Only for a scalar form,
+# whose every node of one side walks the one leaf its table was built for.
+struct _MFStamp{E}
+    cells::E
+end
+
+@inline _stamp_src(src, ::_MFStamp{Nothing}) = src
+@inline _stamp_src(_, s::_MFStamp) = _TabledSource(nothing, s.cells)
+
+function _bind_interp_spaces(
+        op::InterpolationNode{D, S, OpType, TrialSide}, tr::_MFStamp, ::_MFStamp
+) where {D, S, OpType}
+    src = _stamp_src(op.src_space, tr)
+    return InterpolationNode{D, typeof(src), OpType, TrialSide}(src, op.inner_op, op.outside)
+end
+
+function _bind_interp_spaces(
+        op::InterpolationNode{D, S, OpType, TestSide}, ::_MFStamp, te::_MFStamp
+) where {D, S, OpType}
+    src = _stamp_src(op.src_space, te)
+    return InterpolationNode{D, typeof(src), OpType, TestSide}(src, op.inner_op, op.outside)
 end
 
 # The same walk rebinds a term's interpolations with `:clamp` in place of `:error`, for the

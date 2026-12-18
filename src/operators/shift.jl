@@ -14,53 +14,18 @@
 # whose missing diagonal entry is exactly that 0, and `S₊ₓ(uₕ) - uₕ == jumpₓ(uₕ)` holds on
 # every point, the last one included.
 #
-# The traversal is the average engine's (`average.jl`): an interior pass reading the
-# neighbour, a boundary pass writing 0, both banded along the grid's last axis under
-# `CpuThreaded`/`CpuPolyester`. Only the per-point kernel differs. The serial engine is the
-# single band of one, so every policy runs the same loop body and agrees bitwise.
-
-# The neighbour, unchanged. `zero(cur)` on the boundary keeps the grid's element type.
-@inline @propagate_inbounds _compute_shift(::GridDirection, ::Val{false}, cur, other) = other
-@inline @propagate_inbounds _compute_shift(::GridDirection, ::Val{true}, cur) = zero(cur)
-
-"""
-    _shift_band!(out, in_ref, dims::NTuple{D, Int}, dir::GridDirection, dim_val::Val, nbands::Int, b::Int) -> Nothing
-
-Writes the index shift of `in_ref` along `dim_val` in direction `dir` (`Forward` reads
-`u_{i+1}`, `Backward` reads `u_{i-1}`) into `out`, on the `b`-th of `nbands` slabs of the grid
-cut along its last axis, as [`_average_band!`](@ref) does for the average. The slice with no
-neighbour gets 0. `nbands == 1` is the whole grid, which is the serial engine.
-"""
-@inline function _shift_band!(
-        out, in_ref, dims::NTuple{D, Int}, dir::GridDirection, ::Val{DIM}, nbands::Int, b::Int
-) where {D, DIM}
-    li = LinearIndices(dims)
-    step = _stencil_step(Val(DIM), Val(D))
-    band = _band_range(axes(li, D), nbands, b)
-    interior, boundary = _stencil_ranges(axes(li), Val(DIM), dir)
-    interior, boundary = _band_slab(interior, band), _band_slab(boundary, band)
-
-    @inbounds @simd for I in CartesianIndices(interior)
-        idx = li[I]
-        out[idx] = _compute_shift(
-            dir, Val(false), in_ref[idx], in_ref[li[_neighbour(dir, I, step)]]
-        )
-    end
-
-    @inbounds @simd for I in CartesianIndices(boundary)
-        idx = li[I]
-        out[idx] = _compute_shift(dir, Val(true), in_ref[idx])
-    end
-
-    return nothing
-end
+# The traversal is the average engine's (`average.jl`): a shift is `_average_band!` under
+# the weight pair `(0, 1)`, the `_SHIFT_WEIGHTS`, an interior pass reading the neighbour and
+# a boundary pass writing 0, both banded along the grid's last axis under
+# `CpuThreaded`/`CpuPolyester`. The serial engine is the single band of one, so every policy
+# runs the same loop body and agrees bitwise.
 
 # Every CPU policy goes through `_run_bands!` (`utils/threading.jl`): the single band
 # serially, one band per thread under `CpuThreaded`, one per `@batch` task under
 # `CpuPolyester` through the generic `_batch_run_bands!` hook `BramblePolyesterExt` already
 # fills, so the shifts need no extension hook of their own.
 @inline _shift_engine!(policy::CpuPolicy, out, in_ref, dims, dir, dim_val) = _run_bands!(
-    policy, _shift_band!, out, in_ref, dims, dir, dim_val)
+    policy, _average_band!, out, in_ref, dims, dir, dim_val, _SHIFT_WEIGHTS)
 @noinline _shift_engine!(::GpuPolicy, out, in_ref, dims, dir, dim_val) = _throw_no_device_kernel(:shift)
 
 # The applicator `@operator_family` calls: `_check_shifted`, then the engine. A

@@ -1,6 +1,6 @@
 name = "Bramble"
 uuid = "72287966-2ff3-4442-8755-61ed245be5f7"
-version = "4.3.3"
+version = "4.4.0"
 authors = ["Gonçalo Pena <goncalo.pena@uc.pt>"]
 
 [workspace]
@@ -59,10 +59,10 @@ BrambleVTKExt = "WriteVTK"
 [compat]
 ADTypes = "1"
 AlgebraicMultigrid = "1, 2"
-AppleAccelerate = "0.7, 0.8"
-Aqua = "0.8"
+AppleAccelerate = "0.8.2, 0.9"
+Aqua = "0.8.17"
 ChainRulesCore = "1"
-Enzyme = "0.13.220"
+Enzyme = "0.13.224"
 ForwardDiff = "1"
 GPUArrays = "11, 12"
 GPUArraysCore = "0.2"
@@ -81,8 +81,6 @@ Preferences = "1"
 QuadGK = "2.2"
 Random = "1"
 SciMLBase = "2, 3"
-SnoopCompile = "3"
-SnoopCompileCore = "3"
 SparseArrays = "1"
 SparseMatricesCSR = "0.6"
 Supposition = "0.3"
@@ -95,11 +93,9 @@ julia = "1.13"
 Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
 JET = "c3a54625-cd67-489e-a8e7-0a5a0ff4e31b"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
-SnoopCompile = "aa65fe97-06da-5843-b5b1-d5d13cad87d2"
-SnoopCompileCore = "e2b509da-e806-4183-be48-004708413034"
 SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 Supposition = "5a0628fe-1738-4658-9b6d-0b7605a9755b"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["Test", "Aqua", "JET", "LinearAlgebra", "SparseArrays", "Supposition", "SnoopCompile", "SnoopCompileCore"]
+test = ["Test", "Aqua", "JET", "LinearAlgebra", "SparseArrays", "Supposition"]

@@ -37,24 +37,8 @@ const _DifferenceKernel = Base.RefValue{typeof(Bramble._difference_band!)}
 @inline _unboxed_lanes(a, ::Val{W}) where {W} = ntuple(
     w -> Bramble._band_unbox(_shadow(a, w)), Val(W))
 
-# One lane's tangent on band `b`: `A(h)` applied to the tangent of `in_ref` (zero when
-# `in_ref` is inactive in that lane), plus the term through the spacing tangent.
-@inline function _forward_lane!(d_out, d_in, d_h, in_ref, h, dims, dir, dim_val, n, b)
-    d_out === nothing && return nothing
-    if d_in === nothing
-        for i in _slab_block(dims, n, b)
-            @inbounds d_out[i] = zero(eltype(d_out))
-        end
-    else
-        Bramble._difference_band!(d_out, d_in, h, dims, dir, dim_val, n, b)
-    end
-    d_h === nothing ||
-        _difference_band_spacing_tangent!(d_out, in_ref, h, d_h, dims, dir, dim_val, n, b)
-    return nothing
-end
-
 @inline function _forward_band!(d_outs, d_ins, d_hs, in_ref, h, dims, dir, dim_val, n, b)
-    map((o, i, s) -> _forward_lane!(o, i, s, in_ref, h, dims, dir, dim_val, n, b),
+    map((o, i, s) -> _difference_tangent!(o, i, s, in_ref, h, dims, dir, dim_val, n, b),
         d_outs, d_ins, d_hs)
     return nothing
 end
@@ -67,16 +51,8 @@ function _difference_forward!(d_outs, d_ins, d_hs, in_ref, h, dims, dir, dim_val
     return nothing
 end
 
-@inline function _reverse_lane!(d_out, d_in, d_hv, in_ref, h, dims, dir, dim_val, n, b)
-    d_out === nothing && return nothing
-    d_in === nothing || _difference_band_adjoint!(d_in, d_out, h, dims, dir, dim_val, n, b)
-    d_hv === nothing ||
-        _difference_spacing_adjoint!(d_hv, in_ref, d_out, h, dims, dir, dim_val, n, b)
-    return nothing
-end
-
 @inline function _reverse_band!(d_outs, d_ins, d_hvs, in_ref, h, dims, dir, dim_val, n, b)
-    map((o, i, s) -> _reverse_lane!(o, i, s, in_ref, h, dims, dir, dim_val, n, b),
+    map((o, i, s) -> _difference_adjoint!(o, i, s, in_ref, h, dims, dir, dim_val, n, b),
         d_outs, d_ins, d_hvs)
     return nothing
 end
@@ -120,12 +96,9 @@ function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_RunBands},
     _entered!(:_batch_run_bands_difference)
     func.val(f.val, nbands.val, out.val, in_ref.val, h.val, dims.val, dir.val, dim_val.val)
     # `overwritten` counts `func` first, then `f`, `nbands` and `out`: `in_ref` is entry 5,
-    # `h` entry 6. `in_ref`'s values are read back only for the spacing cotangent. The flag
-    # misses a write to a `SubArray`'s parent, so any array but a plain `Array` is copied.
+    # `h` entry 6. The tape is `Bramble._difference_tape`'s, on the unboxed spacing.
     ow = EnzymeRules.overwritten(config)
-    in_tape = (ow[5] || !(in_ref.val isa Array)) && !(h isa Const) ? copy(in_ref.val) :
-              nothing
-    h_tape = (ow[6] || !(_unboxed(h) isa Array)) ? _copy_spacing(_unboxed(h)) : nothing
+    in_tape, h_tape = _difference_tape(ow[5], ow[6], in_ref.val, h isa Const, _unboxed(h))
     return AugmentedReturn(nothing, nothing, (in_tape, h_tape))
 end
 

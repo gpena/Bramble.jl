@@ -2,18 +2,20 @@ module SpaceAutodiffPoliciesTests
 
 using Test
 using Bramble
-using Bramble: D₋ₓ, CpuPolyester, ast_sparsity_detector
+using Bramble: D₋ₓ, CpuPolyester, CpuThreadTeams, ast_sparsity_detector
 using Random
 using Polyester: @batch
 using ForwardDiff
 using DifferentiationInterface
 using SparseConnectivityTracer: TracerSparsityDetector
 using SparseMatrixColorings: GreedyColoringAlgorithm
+using ThreadTeams  # loads the extension that defines `CpuThreadTeams`'s runners
 using ..TestUtils: _fd, _have, seeded_mesh
 
 # Which AD backend differentiates through Bramble under which CPU execution policy, dense
 # and sparse. autodiff_backends.jl and autodiff_heavy.jl survey the backends on the default
-# `Serial()` mesh only; this file crosses them with `Parallel()` and `CpuPolyester()`.
+# `Serial()` mesh only; this file crosses them with `Parallel()` and `CpuPolyester()`, and
+# runs the `deepcopy` problem under `CpuThreadTeams()` as well.
 #
 # Every cell listed below is pinned to work: three calls, each agreeing with ForwardDiff on
 # `Serial()` to the cell's tolerance. A cell that starts failing, or returns a wrong value
@@ -42,14 +44,23 @@ function dense_problems(policy)
     Ωₕ = seeded_mesh((41, 41); seed = 1234, policy)
     Wₕ = gridspace(Ωₕ)
     uₕ(p) = Rₕ(Wₕ, x -> p[1] * sin(x[1]) + p[2] * x[2]^2)
+    # A matrix-free operator holds `p` by value in its form beside mutable buffers; reverse
+    # mode through its `deepcopy` threw a `MethodError` while the operator was immutable
+    # (#1506).
+    xdofs = collect(range(0.1, 1.0; length = ndofs(Wₕ)))
+    function applied_copy(p)
+        A = matrix_free_operator(form(Wₕ, Wₕ, (u, v) -> p[1] * innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v))))
+        return sum(abs2, deepcopy(A) * xdofs)
+    end
     return (
         derivative = a -> sum(parent(D₋ₓ(Rₕ(Wₕ, x -> a * sin(x[1]) * x[2])))),
         gradient = p -> sum(parent(D₋ₓ(uₕ(p)))) + normₕ(uₕ(p))^2,
-        assembly = p -> sum(abs2, assemble(form(Wₕ, v -> innerₕ(uₕ(p), v))))
+        assembly = p -> sum(abs2, assemble(form(Wₕ, v -> innerₕ(uₕ(p), v)))),
+        deepcopy = applied_copy
     )
 end
 
-const POINTS = (derivative = 1.3, gradient = [1.3, 0.7], assembly = [1.3, 0.7])
+const POINTS = (derivative = 1.3, gradient = [1.3, 0.7], assembly = [1.3, 0.7], deepcopy = [1.3])
 
 function differentiate(name, f, ad, x)
     name === :derivative ?
@@ -158,17 +169,23 @@ end
         ),
         assembly = DifferentiationInterface.gradient(
             dense_serial.assembly, oracle, POINTS.assembly
+        ),
+        deepcopy = DifferentiationInterface.gradient(
+            dense_serial.deepcopy, oracle, POINTS.deepcopy
         )
     )
     @test isapprox(
         dense_ref.derivative, _fd(dense_serial.derivative, POINTS.derivative);
         rtol = 1e-5, atol = 1e-8
     )
-    for name in (:gradient, :assembly), k in 1:2
+    # `deepcopy` is quadratic in `p`, so a central difference is exact at any step; its
+    # stiffness term dwarfs the derivative, and the default step loses it to roundoff.
+    for name in (:gradient, :assembly, :deepcopy), k in eachindex(POINTS[name])
 
         f = t -> dense_serial[name](setindex!(copy(POINTS[name]), t, k))
+        h = name === :deepcopy ? 1e-2 : 1e-6
         @test isapprox(
-            dense_ref[name][k], _fd(f, POINTS[name][k]); rtol = 1e-5, atol = 1e-8
+            dense_ref[name][k], _fd(f, POINTS[name][k]; h); rtol = 1e-5, atol = 1e-8
         )
     end
 
@@ -223,6 +240,19 @@ end
                         end
                     end
                 end
+            end
+        end
+    end
+
+    # `CpuThreadTeams` stays out of `POLICIES`: only the `deepcopy` problem runs under it.
+    threaded && @testset "deepcopy, CpuThreadTeams" begin
+        problem = dense_problems(CpuThreadTeams()).deepcopy
+        for (bname, ad) in pairs(backends)
+            @testset "$bname" begin
+                _check_cell(
+                    () -> DifferentiationInterface.gradient(problem, ad, POINTS.deepcopy),
+                    dense_ref.deepcopy; rtol = 1e-8, atol = 1e-10
+                )
             end
         end
     end

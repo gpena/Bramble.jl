@@ -67,9 +67,8 @@ _on_team(::Any) = false
 _on_team(::CpuThreadTeams) = true
 _on_team(::KroneckerLinearOperator{<:Any, <:Any, <:Tuple, CpuThreadTeams}) = true
 function _on_team(::Union{typeof(Bramble._team_bands!), typeof(Bramble._team_partials!),
-        typeof(Bramble._team_for!), typeof(Bramble._team_scatter_for!),
-        typeof(Bramble._team_band_colour!), typeof(Bramble._team_cut_band_colour!),
-        typeof(Bramble._team_colour!)})
+        typeof(Bramble._team_for!), typeof(Bramble._team_band_colour!),
+        typeof(Bramble._team_cut_band_colour!), typeof(Bramble._team_colour!)})
     true
 end
 

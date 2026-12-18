@@ -693,13 +693,9 @@ end
 # Padded points `i` of band `b` of `nbands`: `U[i] = d[i] + Σ E[i, j] u[j]`, from column `i`
 # of `Eᵀ`, in the order of `j`.
 @noinline function _lift_band!(U, d, colptr, rowval, nz, u, nbands::Int, b::Int)
-    T = eltype(U)
     @inbounds for i in _band_range(1:length(U), nbands, b)
-        s = convert(T, d[i])
-        for k in colptr[i]:(colptr[i + 1] - 1)
-            s = convert(T, s + nz[k] * u[rowval[k]])
-        end
-        U[i] = s
+        U[i] = _csc_column_contract(eltype(U), convert(eltype(U), d[i]), colptr, rowval, nz, 0,
+            j -> @inbounds(u[j]), i)
     end
     return nothing
 end
@@ -707,15 +703,19 @@ end
 # Entries `r` of band `b` of `nbands` of `y = Mᵀ x`, `M` given by its CSC arrays: column `r`
 # of `M` holds the terms of `y[r]`.
 @noinline function _csc_columns_band!(y, colptr, rowval, nz, x, nbands::Int, b::Int)
-    T = eltype(y)
     @inbounds for r in _band_range(1:length(y), nbands, b)
-        s = zero(T)
-        for k in colptr[r]:(colptr[r + 1] - 1)
-            s = convert(T, s + nz[k] * x[rowval[k]])
-        end
-        y[r] = s
+        y[r] = _csc_column_contract(eltype(y), zero(eltype(y)), colptr, rowval, nz, 0,
+            j -> @inbounds(x[j]), r)
     end
     return nothing
+end
+
+# `s` plus `nz[k_offset + k] * read(rowval[k])` down CSC column `r`, in order, in type `T`.
+@inline function _csc_column_contract(::Type{T}, s, colptr, rowval, nz, k_offset, read, r) where {T}
+    @inbounds for k in colptr[r]:(colptr[r + 1] - 1)
+        s = convert(T, s + nz[k_offset + k] * read(rowval[k]))
+    end
+    return s
 end
 
 # The closure holds on the mesh version the weights record: after `change_points!` its

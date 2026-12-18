@@ -53,22 +53,26 @@ For a separable `BilinearForm` (one whose assembled matrix is an exact sum of Kr
 products of one-dimensional factors over a `MeshnD`), `kronecker_operator` builds a
 `KroneckerLinearOperator` that applies in one fused pass over the grid instead of ever
 assembling the `D`-dimensional matrix: a `200^3` mesh stores `O(200)` numbers per axis
-against the assembled matrix's `O(200^3)` stored entries. `is_separable` checks the
-condition beforehand and lists what factors.
+against the assembled matrix's `O(200^3)` stored entries. `is_separable` returns a `Bool`,
+so the condition can be checked before the operator is built. The list below says what
+factors.
 
 What factors: the difference, average, jump and shift families along any axis and chains of
 them, so mixed derivatives and advection terms (whose factors need not be symmetric);
 `innerₕ`, `inner₊` and `inner_Γ` weights; a restriction to `:interior`; a grid-function
 coefficient that varies along one axis; and scalar or `Ref` coefficients. A form on a ghost
-space factors where its closure is separable and both spaces pad one physical mesh at the
-same facets. A composite space whose leaves share one mesh gives a block operator, one
-Kronecker operator per block; a composite of ghost spaces is refused. What does not: a
-coefficient varying along several axes, other region restrictions (Dirichlet rows included),
-an interpolation, a 1D mesh, trial and test spaces on different meshes, and the star and
-cross-weighted differences. A grid-function coefficient is read once, when the operator is
-built, and warns so; use a `Ref` for a coefficient that changes, or `matrix_free_operator`,
-which reads it live. Under `CpuThreaded` the product runs threaded, and an operator whose
-mesh was mutated in place afterwards throws instead of applying.
+space factors when each facet has one relation along its normal (Dirichlet, Neumann or Robin
+with a constant coefficient, or a conormal with diagonal `K`), both spaces pad one physical
+mesh at the same facets, and no term reads ghosts on two axes, as a mixed derivative does.
+On a ghost space `kronecker_operator` refuses a region restriction (`:interior` too), a
+grid-function coefficient, a polygon space and a composite of ghost spaces. A composite
+space whose leaves share one mesh gives a block operator, one Kronecker operator per block.
+What does not: a coefficient varying along several axes, other region restrictions (Dirichlet
+rows included), an interpolation, a 1D mesh, trial and test spaces on different meshes, and
+the star and cross-weighted differences. A grid-function coefficient is read once, when the
+operator is built, and warns so; use a `Ref` for a coefficient that changes, or
+`matrix_free_operator`, which reads it live. Under `CpuThreaded` the product runs threaded,
+and an operator whose mesh was mutated in place afterwards throws instead of applying.
 
 `fdm_solve` requires `using Kronecker` (the `BrambleKroneckerExt` extension). It solves a
 Laplacian-like system, one whose terms each differ from one mass per axis on at most one
@@ -94,12 +98,14 @@ fdm_solve!
 
 ## Matrix-free operators
 
-`matrix_free_operator` applies any `BilinearForm` or ghost-space form that `assemble`
-accepts, separable or not, without building its matrix. A composite of ghost spaces is
-refused. `mul!(y, op, x)` walks the form's stencil and agrees with `assemble(a) * x`,
-Dirichlet rows included, on vectors and `VectorElement`s. Its execution policy comes from
-the trial space, as for assembly. Preconditioners and multigrid built on it
-are in [Solvers and preconditioners](solvers.md).
+`matrix_free_operator` applies a `BilinearForm` or a ghost-space form without building its
+matrix, separable or not. It refuses a `GpuPolicy`, since a device matrix-free `mul!` is not
+available, and a polygon form that reads a conflict node of its trial space in a tested row,
+both of which `assemble` takes. A composite of ghost spaces is refused. `mul!(y, op, x)`
+walks the form's stencil and agrees with `assemble(a) * x`, Dirichlet rows included, on
+vectors and `VectorElement`s. Its execution policy comes from the trial space, as for
+assembly. Preconditioners and multigrid built on it are in
+[Solvers and preconditioners](solvers.md).
 
 ```@docs
 matrix_free_operator

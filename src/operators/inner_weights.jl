@@ -1,7 +1,7 @@
 # inner_weights.jl
 
-# `inner_weights.jl` holds the inner-product weights and the `InnerGamma*` types, moved out of
-# `inner.jl` and `normal.jl`. It sits before `inner.jl`, which uses them.
+# `inner_weights.jl` holds the inner-product weights and the `InnerGamma*` types. It sits
+# before `inner.jl`, which uses them.
 
 # ==============================================================================
 # Struct Definitions

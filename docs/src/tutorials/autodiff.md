@@ -274,9 +274,10 @@ One reverse sweep replaces one forward sweep per parameter. Enzyme and ChainRule
 
 - Enzyme's reverse rule for `pde_solve` takes one direction at a time. A batched (vector-mode) reverse call throws an `ArgumentError`. DI's reverse `jacobian` of a vector output is batched, so it is refused the same way; differentiate a scalar objective with `gradient`.
 - Enzyme cannot differentiate a factorization built inside the differentiated function: `pde_solve(sparse_factorize(A), F)` with `A` active throws an `IllegalTypeAnalysisException` in both modes. Pass `A` to `pde_solve` directly.
-- ForwardDiff throws an `ArgumentError` on `pde_solve(RankOneUpdate(...), F)`. Enzyme differentiates it.
+- ForwardDiff throws an `ArgumentError` on `pde_solve(RankOneUpdate(...), F)` when the update carries a `Dual`: a parameter in `A`, `σ` or the vectors. A constant `RankOneUpdate` with a `Dual` load works. Enzyme differentiates both.
 - Enzyme pays a large first-call compile cost, far above ForwardDiff's, for the `pde_solve` adjoint and more so for a threaded ghost assemble. It repays the compile only over many calls, and only once the parameter count is large enough. The timings are in `docs/notes/internals/ad_coverage.md` in the repository.
 - Both backends differentiate under `CpuSerial`, `CpuThreaded` and `CpuPolyester`. `CpuPolyester` under Enzyme needs `using Polyester`, which loads `BrambleEnzymePolyesterExt`. The coverage matrix marks the cells not run.
+- Enzyme reverse returns a zero gradient, with no error, for a form whose terms are summed by a generator over two indices, `sum(p[i + 3(j - 1)] * innerₕ(u(i), v(j)) for i in 1:3, j in 1:3)`. The cause is in Enzyme, a `sum` over a generator of `Iterators.product`, not in the form. Sum over one index (`for k in 1:9`), accumulate in a loop, or write the terms out.
 
 The full matrix of what each backend differentiates, with the failures, is in `docs/notes/internals/ad_coverage.md` in the repository.
 

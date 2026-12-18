@@ -43,12 +43,9 @@ end
 # The Enzyme rules' task kernels cross whole and read back through this identity.
 @inline _take(k) = k
 
-# A mask crosses `@batch` as a tuple of its 64-bit word vectors, never as the `BitVector` or
-# `MarkedIndicesUnion` itself: a struct holding a GC reference puts Polyester's argument box
-# on the heap, while each word vector becomes a `PtrArray` (`_mask_chunks`). A `BitVector`
-# is the one-vector case.
-@inline _mask_chunks(mask::BitVector) = (mask.chunks,)
-@inline _mask_chunks(mask::MarkedIndicesUnion) = mask.chunks
+# A mask crosses `@batch` as a tuple of its 64-bit word vectors (`Bramble._mask_chunks`),
+# never as the `BitVector` or `MarkedIndicesUnion` itself, and the weight as its factor
+# vectors (`Bramble._factor_weights`); space/dot_kernels.jl has the reason.
 
 # The word accessors are `Bramble`'s own (`_mask_word`, `_mask_nwords`, `_mask_length`,
 # utils/marked_indices.jl): `_mask_word` also takes the tuple of word vectors a band here
@@ -56,23 +53,40 @@ end
 # over them, is `Bramble`'s too.
 
 # The masked band body: `_dot_masked_band` for a `SeparableWeights` weight
-# (src/space/dot_kernels.jl) over the mask's words rather than the mask, the same walk and
-# the same `muladd`s in the same order.
-# The sums agree when both copies fuse alike, as from `-O1` up, the gate's level. On
-# aarch64 a `muladd` does not fuse at `-O0`, so an `-O0` extension image loaded beside an
-# `-O2` Bramble image sums a mask differently; that gap is known and no gate exercises it.
-# The `muladd` stays spelled out here: calling a shared term helper from this `@batch` body
-# ran the boundary-mask reduction about 6% slower (2 threads, 401²).
-@noinline function _separable_masked_band(u, w::SeparableWeights, v, cart, chunks::Tuple,
-        ax, nb::Int, b::Int)
+# (src/space/dot_kernels.jl) over the mask's words rather than the mask, the same line walk
+# as `_masked_line_dot` and its terms in the same order, rounded as `CpuPolyester`'s were
+# before gpena/Bramble.jl#872 (`_batch_masked_form`).
+# Real sums agree with `CpuThreaded`'s when both copies fuse alike, as from `-O1` up, the
+# gate's level. On aarch64 a `muladd` does not fuse at `-O0`, so an `-O0` extension image
+# loaded beside an `-O2` Bramble image sums a mask differently; that gap is known and no gate
+# exercises it. `ComplexF64` sums differ from `CpuThreaded`'s by design (`_masked_madd`).
+# The loop stays spelled out here: calling the whole term helper of an earlier version from
+# this `@batch` body ran the boundary-mask reduction about 6% slower (2 threads, 401²).
+# `_masked_madd` is only the `@inline` multiply-add.
+@noinline function _separable_masked_band(u, w::SeparableWeights{D}, v, chunks::Tuple,
+        ax, nb::Int, b::Int) where {D}
     T = promote_type(eltype(u), eltype(w), eltype(v))
+    form = Bramble._batch_masked_form(T)
+    f₁ = first(w.factors)
+    n₁ = first(w.dims)
+    tail = CartesianIndices(Base.tail(w.dims))
+    lo = hi = 0
+    g = ntuple(_ -> zero(eltype(w)), Val(D - 1))
     s = zero(T)
     @inbounds for widx in _band_range(ax, nb, b)
         word = _mask_word(chunks, widx)
         base = (widx - 1) * 64
         while word != zero(UInt64)
             i = base + trailing_zeros(word) + 1
-            s = muladd(conj(T(u[i])) * T(v[i]), T(w[cart[i]]), s)
+            if i > hi
+                q = (i - 1) ÷ n₁
+                lo = q * n₁
+                hi = lo + n₁
+                J = tail[q + 1]
+                g = ntuple(d -> @inbounds(w.factors[d + 1][J[d]]), Val(D - 1))
+            end
+            s = Bramble._masked_madd(
+                form, s, conj(T(u[i])) * T(v[i]), real(T)(prod((f₁[i - lo], g...))))
             word &= word - 1
         end
     end
@@ -85,42 +99,29 @@ end
 # `CpuThreaded` methods of `_threaded_dot`/`_threaded_dot_masked` in
 # space/dot_kernels.jl, whose band bodies they run. The weight crosses `@batch` as its
 # factor vectors and `dims`, not as the struct, for the reason the masks do above, and each
-# band rebuilds it from them (`_weights`).
-@inline _weights(factors::NTuple{D, VT}, dims) where {D, VT} = SeparableWeights{
-    D, eltype(VT), VT}(factors, dims)
+# band rebuilds it from them (`_factor_weights`).
 
-function Bramble._batch_dot(u::AbstractVector, w::SeparableWeights{D}, v::AbstractVector) where {D}
+function Bramble._batch_dot(u::AbstractVector, w::SeparableWeights, v::AbstractVector)
     n = length(w)
     (length(u) == n == length(v)) || _throw_dot_dim_error(length(u), n, length(v))
     T = promote_type(eltype(u), eltype(w), eltype(v))
-    nb = Threads.nthreads()
-    nb == 1 && return _threaded_dot(u, w, v)
-    partials = _partials(T)
+    Threads.nthreads() == 1 && return _threaded_dot(u, w, v)
+    return Bramble._separable_dot_driver(_batch_bands!, _partials(T), u, w, v)
+end
+
+# `_separable_dot_driver`'s band runner here: one `@batch` iteration per band, `partials[b] =
+# band(u, w, v, args..., b)`. `u`, the factors and `v` cross as `_hand_arrays` makes them,
+# and each band rebuilds `w` from its factors and `dims`.
+function _batch_bands!(partials, nb::Int, band, u, w::SeparableWeights, v, args...)
     dims = w.dims
     hu, hf, hv = _hand_arrays((u, w.factors, v))
-    if D == 1
-        ax = 1:first(dims)
-        Base.disable_sigint() do
-            @batch for b in 1:nb
-                @inbounds partials[b] = _separable_line_band(
-                    _take(hu), _weights(_take(hf), dims), _take(hv), ax, nb, b)
-            end
-        end
-    else
-        # `_last_axis_chunks` clamps the block count to the last axis, as in `CpuThreaded`,
-        # whose surplus partial sums stay zero.
-        tail = Base.tail(dims)
-        lin = LinearIndices(tail)
-        blocks = _last_axis_chunks(CartesianIndices(tail), nb)
-        fill!(partials, zero(T))
-        Base.disable_sigint() do
-            @batch for b in 1:length(blocks)
-                @inbounds partials[b] = _separable_block_band(
-                    _take(hu), _weights(_take(hf), dims), _take(hv), lin, blocks, b)
-            end
+    Base.disable_sigint() do
+        @batch for b in 1:nb
+            @inbounds partials[b] = band(
+                _take(hu), _factor_weights(_take(hf), dims), _take(hv), args..., b)
         end
     end
-    return sum(partials)
+    return nothing
 end
 
 function Bramble._batch_dot_masked(
@@ -135,13 +136,12 @@ function Bramble._batch_dot_masked(
     partials = _partials(T)
     dims = w.dims
     hu, hf, hv = _hand_arrays((u, w.factors, v))
-    cart = CartesianIndices(dims)
     chunks = _mask_chunks(mask)
     ax = 1:_mask_nwords(mask)
     Base.disable_sigint() do
         @batch for b in 1:nb
             @inbounds partials[b] = _separable_masked_band(
-                _take(hu), _weights(_take(hf), dims), _take(hv), cart, chunks, ax, nb, b)
+                _take(hu), _factor_weights(_take(hf), dims), _take(hv), chunks, ax, nb, b)
         end
     end
     return sum(partials)

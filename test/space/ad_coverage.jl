@@ -2,16 +2,18 @@ module SpaceAdCoverageTests
 
 using Test
 using Bramble
-using Bramble: D₋ₓ, D₋ᵧ, D₋₂, Mₓ, Mᵧ, M₂, εₕ, Δₕ!, CpuPolyester, CpuSerial, CpuThreaded,
+using Bramble: D₊ₓ, D₋ₓ, D₋ᵧ, D₋₂, Mₓ, Mᵧ, M₂, εₕ, Δₕ!, CpuPolyester, CpuSerial, CpuThreaded,
                GhostVector, update_ghosts!, centered_difference!, semidiscretize_rhs,
-               ast_sparsity_detector, dirac, polygon, polygon_spaces, sparse_factorize
+               ast_sparsity_detector, dirac, polygon, polygon_spaces, sparse_factorize,
+               KroneckerTerm, KroneckerLinearOperator, KroneckerBlockOperator, _KronBlock,
+               _ghost_kron_closures
 using DifferentiationInterface
 using ForwardDiff
 using Kronecker: Kronecker
 using LinearAlgebra: ldiv!, mul!
 using Polyester
 using Random
-using SparseArrays: nonzeros, sparse
+using SparseArrays: SparseMatrixCSC, nonzeros, sparse
 using SparseConnectivityTracer: TracerSparsityDetector
 using SparseMatricesCSR: SparseMatricesCSR
 using SparseMatrixColorings: GreedyColoringAlgorithm
@@ -303,6 +305,165 @@ function build_kronecker(policy, kind)
         return sum(abs2, y)
     end
     return f, _start()
+end
+
+# `mul!` through a Kronecker operator with a banded axis-1 line, `K` built outside `f` so the
+# parameter is the vector `x` (gpena/Bramble.jl#1585). `_kron_line_kinds` is what `mul!`
+# calls to pick each line's kernel; `check` reads its result and the builder throws when the
+# band is gone, so a fallback to the gather fails the ForwardDiff and Enzyme cells alike.
+function _build_kronecker_band(policy, kind, a, check, what)
+    W = gridspace(_mesh(policy, kind))
+    B = _basis(ndofs(W))
+    K = kronecker_operator(a(W))
+    check(Bramble._kron_line_kinds(terms -> map(t -> t.line, terms), K.terms)) ||
+        error("kronecker_band: ", what)
+    function f(p)
+        y = zeros(eltype(p), size(K, 1))
+        mul!(y, K, B * p)
+        return sum(abs2, y)
+    end
+    return f, _start()
+end
+
+# The operator's only banded line, run as a `_KronBand`.
+function build_kronecker_band(policy, kind)
+    _build_kronecker_band(policy, kind,
+        W -> form(W, W, (U, V) -> innerₕ(D₋ₓ(U), V) + innerₕ(U, V)),
+        lines -> any(L -> L isa Bramble._KronBand, lines), "no `_KronBand` line")
+end
+
+# Two `_KronTridiag` lines, one holding five bands: the three-branch `_kron_line_apply!`.
+function build_kronecker_band_poisson(policy, kind)
+    _build_kronecker_band(policy, kind,
+        W -> form(W, W, (U, V) -> innerₕ(D₋ₓ(U), V) + inner₊(∇ₕ(U), ∇ₕ(V))),
+        lines -> count(L -> L isa Bramble._KronTridiag, lines) == 2 &&
+                 any(L -> L isa Bramble._KronTridiag && Bramble._kron_has_band(L), lines),
+        "not two `_KronTridiag` lines with a five-band one")
+end
+
+# The `SparseMatrixCSC` of a Kronecker operator whose entries depend on the parameters.
+# Enzyme differentiates the triplets that the three sites `push!` or `append!` (#1509). The
+# operator is built once, outside `f`; `f(p)` rebuilds it with each term's scales replaced
+# by a parameter (term `k` takes `p[mod1(k, NP)]`), keeping its factors, `line` and `rows`.
+# It builds the terms directly, so the scale is the only active field and the cells pin the
+# three sites on their own; `kronecker_operator_sparse` differentiates `kronecker_operator`.
+_kron_scaled(t::KroneckerTerm, c) = KroneckerTerm((c,), t.factors, t.line, t.rows, t.symmetric)
+
+function _kron_rescaled(K::KroneckerLinearOperator{T, D}, p, offset::Int = 0) where {T, D}
+    terms = ntuple(k -> _kron_scaled(K.terms[k], p[mod1(offset + k, NP)]),
+        Val(fieldcount(typeof(K.terms))))
+    return KroneckerLinearOperator{eltype(p), D, typeof(terms)}(terms, K.dims, K.n)
+end
+
+function _kron_rescaled(K::KroneckerBlockOperator, p)
+    nterms = map(b -> length(b.op.terms), K.blocks)
+    blocks = ntuple(Val(fieldcount(typeof(K.blocks)))) do k
+        b = K.blocks[k]
+        _KronBlock(_kron_rescaled(b.op, p, sum(nterms[1:(k - 1)]; init = 0)), b.rows, b.cols, b.first)
+    end
+    return KroneckerBlockOperator{eltype(p), typeof(blocks), typeof(K.idle)}(
+        blocks, K.idle, K.nrows, K.ncols)
+end
+
+# Through a `KroneckerLinearOperator`.
+function build_kronecker_apply_sparse(policy, kind)
+    W = gridspace(_mesh(policy, kind))
+    K = kronecker_operator(_nonsymmetric(W))
+    f(p) = sum(abs2, nonzeros(SparseMatrixCSC(_kron_rescaled(K, p))))
+    return f, _start()
+end
+
+# Through a `KroneckerBlockOperator` of a composite form.
+function build_kronecker_block_sparse(policy, kind)
+    W = gridspace(_mesh(policy, kind), Val(2))
+    K = kronecker_operator(form(W, W,
+        (u, v) -> innerₕ(u(1), v(1)) + innerₕ(D₋ₓ(u(2)), D₋ₓ(v(2))) +
+                  innerₕ(D₋ᵧ(u(2)), D₋ᵧ(v(1))) + innerₕ(u(2), v(2))))
+    K isa KroneckerBlockOperator || error("not a block operator: $(typeof(K))")
+    f(p) = sum(abs2, nonzeros(SparseMatrixCSC(_kron_rescaled(K, p))))
+    return f, _start()
+end
+
+# The closures `_ghost_kron_closures` builds for a ghost space, the Robin coefficient `p[1]`
+# making their values active. It calls `_ghost_kron_closures` directly, so the cell pins the
+# closures on their own; `kronecker_operator_ghost` differentiates `kronecker_operator`.
+function build_kronecker_ghost_closures(policy, kind)
+    W = gridspace(ghost_mesh(policy, (7, 6)); ghosts = (:xmin, :xmax, :ymax))
+    function f(p)
+        C = constrained(W,
+            u -> (:xmin => ∂ₙ(u) => 0.0, :xmax => p[1] * u + ∂ₙ(u) => 1.0,
+                :ymin => u => 0.0, :ymax => ∂ₙ(u) => 1.0))
+        Es = _ghost_kron_closures(C)
+        return sum(abs2, nonzeros(Es[1])) + sum(abs2, nonzeros(Es[2]))
+    end
+    return f, [1.3]
+end
+
+# `kronecker_operator` itself, built inside `f` (gpena/Bramble.jl#1524): the `SparseMatrixCSC`
+# of the operator of a form whose coefficients are the parameters.
+function build_kronecker_operator_sparse(policy, kind)
+    W = gridspace(_mesh(policy, kind))
+    function f(p)
+        a = form(W, W,
+            (U, V) -> p[1] * inner₊(∇ₕ(U), ∇ₕ(V)) + p[2] * innerₕ(U, D₋ᵧ(V)) + p[3] * innerₕ(U, V))
+        return sum(abs2, nonzeros(SparseMatrixCSC(kronecker_operator(a))))
+    end
+    return f, _start()
+end
+
+# A form that mixes `Ref` and number coefficients (gpena/Bramble.jl#1529): four `Ref`s on
+# the gradient product and a number on the mass term.
+function build_kronecker_operator_mixed(policy, kind)
+    W = gridspace(_mesh(policy, kind))
+    function f(p)
+        rs = [Ref(p[k]) for k in 1:4]
+        a = form(W, W, (U, V) -> sum(r * inner₊(∇ₕ(U), ∇ₕ(V)) for r in rs) + p[5] * innerₕ(U, V))
+        return sum(abs2, nonzeros(SparseMatrixCSC(kronecker_operator(a))))
+    end
+    return f, [0.1 * k for k in 1:5]
+end
+
+# Sixteen distinct `Ref`s never merge, so the operator has 33 terms (gpena/Bramble.jl#1529).
+function build_kronecker_operator_ref33(policy, kind)
+    W = gridspace(_mesh(policy, kind))
+    function f(p)
+        rs = [Ref(p[k]) for k in 1:16]
+        a = form(W, W, (U, V) -> sum(r * inner₊(∇ₕ(U), ∇ₕ(V)) for r in rs) + Ref(p[17]) * innerₕ(U, V))
+        return sum(abs2, nonzeros(SparseMatrixCSC(kronecker_operator(a))))
+    end
+    return f, [0.1 * k for k in 1:17]
+end
+
+# A `Ref` coefficient inside one side of a term (gpena/Bramble.jl#1530): `U + Ref(p[1]) * D₋ₓ(U)`
+# in the first argument of `innerₕ`, and a `Ref` on the other term.
+function build_kronecker_operator_live(policy, kind)
+    W = gridspace(_mesh(policy, kind))
+    function f(p)
+        a = form(W, W,
+            (U, V) -> innerₕ(U + Ref(p[1]) * D₋ₓ(U), V) + Ref(p[2]) * innerₕ(U, D₋ᵧ(V)))
+        return sum(abs2, nonzeros(SparseMatrixCSC(kronecker_operator(a))))
+    end
+    return f, [0.8, 0.6]
+end
+
+# The same on a constrained ghost space (gpena/Bramble.jl#1530).
+function build_kronecker_operator_ghost_live(policy, kind)
+    C = _ghost_space(policy, kind)
+    function f(p)
+        a = form(C, C, (U, V) -> innerₕ(U + Ref(p[1]) * D₊ₓ(U), V) + Ref(p[2]) * innerₕ(U, V))
+        return sum(abs2, nonzeros(SparseMatrixCSC(kronecker_operator(a))))
+    end
+    return f, [0.8, 0.6]
+end
+
+# The same through `kronecker_operator(::GhostBilinearForm)`, on `_ghost_space`.
+function build_kronecker_operator_ghost(policy, kind)
+    C = _ghost_space(policy, kind)
+    function f(p)
+        a = form(C, C, (U, V) -> p[1] * innerₕ(D₊ₓ(U), V) + p[2] * innerₕ(U, V))
+        return sum(abs2, nonzeros(SparseMatrixCSC(kronecker_operator(a))))
+    end
+    return f, [0.8, 0.6]
 end
 
 # A ghost space: the parameters scale the form's coefficients, the relation data are
@@ -881,19 +1042,55 @@ const CELLS = (
     # `M₂` on a grid function: the reverse memset was gpena/Bramble.jl#1155.
     cell(:average_z_3d, "operator", :threed, build_average_z_3d),
     cell(:assemble_averaged_3d, "assemble", :threed, build_assemble_averaged_3d),
-    # Reverse was an abort (gpena/Bramble.jl#1126), fixed in v4.2.2; the threaded cells
-    # are the same form under the other policies. A child of its own: with the `assemble`
-    # cells, `CpuThreaded` peaks at 11 GB (3.2 GB alone, measured 2026-11-07).
+    # Reverse was an abort (gpena/Bramble.jl#1126), gone since Enzyme 0.13.221; the
+    # threaded cells are the same form under the other policies. A child of its own: with
+    # the `assemble` cells, `CpuThreaded` peaks at 11 GB (3.2 GB alone, measured
+    # 2026-11-07).
     cell(:assemble_dirichlet_2d, "assemble", :boundary, build_assemble_dirichlet_2d,
         rev = (CpuSerial = :ok, CpuThreaded = :ok, CpuPolyester = :ok),
         fwd = (CpuSerial = :ok, CpuThreaded = :ok, CpuPolyester = :ok), kinds = (:nonuniform,)),
-    # Forward was `EnzymeNoDerivativeError` (gpena/Bramble.jl#1129), fixed in v4.2.2.
+    # Forward was `EnzymeNoDerivativeError` (gpena/Bramble.jl#1129), since fixed.
     cell(:pde_solve, "pde_solve", :solve, build_pde_solve),
     cell(:semidiscretize, "semidiscretize", :solve, build_semidiscretize),
     # The ghost residual (gpena/Bramble.jl#1434), both modes under the three policies.
     cell(:ghost_residual, "semidiscretize", :solve, build_ghost_residual, kinds = (:nonuniform,)),
     cell(:matrix_free, "matrix_free", :operators, build_matrix_free),
     cell(:kronecker, "kronecker", :operators, build_kronecker),
+    # `mul!` through a banded Kronecker line (gpena/Bramble.jl#1585).
+    cell(:kronecker_band, "kronecker", :operators, build_kronecker_band),
+    cell(:kronecker_band_poisson, "kronecker", :operators, build_kronecker_band_poisson),
+    # The `SparseMatrixCSC` of a Kronecker operator and the ghost closures, the three sites
+    # that `push!` or `append!` triplets (gpena/Bramble.jl#1509).
+    cell(:kronecker_ghost_closures, "kronecker", :operators, build_kronecker_ghost_closures,
+        kinds = (:nonuniform,)),
+    cell(:kronecker_block_sparse, "kronecker", :operators, build_kronecker_block_sparse),
+    cell(:kronecker_apply_sparse, "kronecker", :operators, build_kronecker_apply_sparse),
+    # `kronecker_operator` built inside `f` (gpena/Bramble.jl#1524). The ghost cell has a group
+    # of its own: both modes compile in 230 to 235 s and peak at 3.7 to 4.2 GB, one child per
+    # policy at 1 thread (2026-12-13), and half `:a`'s shared child holds a dozen groups.
+    cell(:kronecker_operator_sparse, "kronecker", :operators, build_kronecker_operator_sparse,
+        kinds = (:nonuniform,)),
+    cell(:kronecker_operator_ghost, "kronecker", :kronecker_ghost, build_kronecker_operator_ghost,
+        kinds = (:nonuniform,)),
+    # Forms with `Ref` coefficients (gpena/Bramble.jl#1529). The mixed cell runs both
+    # modes in about 2 minutes at 3.3 GB. The 33-term form has a group of its own,
+    # `kronecker_many`: reverse takes 16 to 18 minutes at 4.3 GB, one child per policy at 1
+    # thread (2026-12-13). Forward goes through DifferentiationInterface at batch width 9 for
+    # 17 parameters, and Enzyme throws `AssertionError: isboxed == GPUCompiler.deserves_argbox(T)`
+    # while it compiles, after about 10.5 minutes (gpena/Bramble.jl#1531, upstream
+    # EnzymeAD/Enzyme.jl#4222, `ad_reductions/1531_forward_batch.md`). Reverse is
+    # unchanged. The cell fails the day forward works: flip it to `:ok` then.
+    cell(:kronecker_operator_mixed, "kronecker", :operators, build_kronecker_operator_mixed,
+        kinds = (:nonuniform,)),
+    cell(:kronecker_operator_ref33, "kronecker", :kronecker_many, build_kronecker_operator_ref33,
+        fwd = :throws, fwd_err = "deserves_argbox", kinds = (:nonuniform,)),
+    # A `Ref` inside one side of a term (gpena/Bramble.jl#1530), both modes. The plain cell
+    # shares half `:a`'s child. The ghost cell has a group of its own: both modes take
+    # 4 minutes at 4.9 GB, and `kronecker_ghost`'s child compiles at 4 to 6 GB.
+    cell(:kronecker_operator_live, "kronecker", :operators, build_kronecker_operator_live,
+        kinds = (:nonuniform,)),
+    cell(:kronecker_operator_ghost_live, "kronecker", :kronecker_ghost_live,
+        build_kronecker_operator_ghost_live, kinds = (:nonuniform,)),
     # `Δₕ` in the form and the parameters in its coefficients (gpena/Bramble.jl#1152): both
     # modes under all three policies, 115 to 169 s and 2.3 to 3.3 GB per threaded cell
     # (docs/notes/internals/ad_reductions/1152_ghost_matrix.md). `CpuSerial` failed with
@@ -946,14 +1143,17 @@ const CELLS = (
     # 2.92 GB, forward (1.2e-16) in 190 s and 2.06 GB (ad_reductions/1229_composite_ghost.md).
     # A child of its own: after the other cells of `ghost_fast` in one process the compile
     # passed the 10 GB cap (11 GB), and the threaded policies were not run.
+    # Forward under `CpuSerial` segfaulted in `_check_ghost_host` on Enzyme 0.13.222 and
+    # 0.13.223 (ad_reductions/ghost_forward_offset.md).
     cell(:ghost_composite, "ghost", :ghost_composite, build_ghost_composite,
         rev = (CpuSerial = :ok, CpuThreaded = :skip, CpuPolyester = :skip),
         fwd = (CpuSerial = :ok, CpuThreaded = :skip, CpuPolyester = :skip),
         kinds = (:nonuniform,)),
     # The load of `assemble(a, l)` alone (gpena/Bramble.jl#1127, the load half). The threaded
-    # reverse is #1157 and the forward under Enzyme #1159, both fixed in v4.2.2.
+    # reverse is #1157 and the forward under Enzyme #1159, both fixed. Forward segfaulted in
+    # `_padded` under all three policies on Enzyme 0.13.222 and 0.13.223.
     cell(:ghost_load, "ghost", :ghost_fast, build_ghost_load, kinds = (:nonuniform,)),
-    # `Δₕ!` on a `GhostVector`, reverse under `CpuPolyester` fixed in v4.2.2 (#1127).
+    # `Δₕ!` on a `GhostVector`, reverse under `CpuPolyester` fixed (#1127).
     cell(:ghost_runtime, "ghost", :ghost_fast, build_ghost_runtime,
         rev = (CpuSerial = :ok, CpuThreaded = :ok, CpuPolyester = :ok),
         fwd = (CpuSerial = :ok, CpuThreaded = :ok, CpuPolyester = :ok),
@@ -1040,14 +1240,12 @@ const CELLS = (
         oracle = oracle_gmg_coefficient, tol = 1e-6,
         rev = :ok, fwd = :throws, fwd_err = "forward mode"),
     # The λmax estimate under ForwardDiff works since gpena/Bramble.jl#1169 was fixed. Under
-    # Enzyme `CpuSerial` stops in the type analysis, in both modes on both meshes, and the two
-    # threaded policies match ForwardDiff. `CpuThreaded` returned a gradient of zeros while the
-    # inactive matrix-free plan held the form, so the coefficients were read from it; the plan
-    # now keeps only the form's identity and the wrapper inlines (#1168).
-    cell(:chebyshev, "chebyshev", :chebyshev, build_chebyshev,
-        rev = (CpuSerial = :throws, CpuThreaded = :ok, CpuPolyester = :ok),
-        fwd = (CpuSerial = :throws, CpuThreaded = :ok, CpuPolyester = :ok),
-        rev_err = (CpuSerial = "IllegalTypeAnalysisException", CpuThreaded = "", CpuPolyester = "")),
+    # Enzyme all three policies match ForwardDiff in both modes (measured on 0.13.221 and
+    # 0.13.223, 2026-12-15); `CpuSerial` stopped in the type analysis before. `CpuThreaded`
+    # returned a gradient of zeros while the inactive matrix-free plan held the form, so the
+    # coefficients were read from it; the plan now keeps only the form's identity and the
+    # wrapper inlines (#1168).
+    cell(:chebyshev, "chebyshev", :chebyshev, build_chebyshev),
     cell(:ilu, "ilu_preconditioner", :ilu, build_ilu),
     cell(:ilu_threaded, "ilu_preconditioner", :ilu, build_ilu_threaded),
     cell(:ilu_csr, "ilu_preconditioner", :ilu, build_ilu_csr),
@@ -1311,9 +1509,15 @@ end
 # the relation cells, and `levelset` and `factor_matrix` have aborted in LLVM. `polygon`
 # took a `CpuThreaded` batch child past 10 GB of footprint after eight groups (2026-11-17).
 # `ghost_composite` compiled past 10 GB after the other ghost cells in one process.
+# `kronecker_ghost` compiles a ghost reverse at 4.9 to 6.1 GB, too much to share the
+# `:a` half's child with a dozen groups. `kronecker_many` compiles a 33-term reverse for
+# 16 to 18 minutes at 4.3 GB, then forward up to its throw for about 10 minutes at 2.6 to
+# 3.4 GB. `kronecker_ghost_live` takes both modes at 4.7 to 4.9 GB, and in one child
+# with `kronecker_ghost` the two would sit near the 10 GB cap.
 # So do the `slow` groups, which have no measurement.
 const SOLO_GROUPS = (:ghost_fast, :relation_data, :relation_robin, :relation_conormal,
-    :relation_composite, :ghost_composite, :threed, :levelset, :factor_matrix, :polygon)
+    :relation_composite, :ghost_composite, :threed, :levelset, :factor_matrix, :polygon,
+    :kronecker_ghost, :kronecker_many, :kronecker_ghost_live)
 solo(group) = group in SOLO_GROUPS || any(c -> c.group === group && c.slow, CELLS)
 
 _want(x::Union{Symbol, String}, ::Symbol) = x
@@ -1413,7 +1617,8 @@ if CHILD == ""
             groups = (:dense, :assemble, :three, :boundary, :geometry, :solve, :operators, :ghost_fast,
                 :relation_data, :relation_robin, :relation_conormal,
                 :relation_composite, :ghost_composite, :inputs, :levelset, :polygon, :factor_matrix,
-                :factor_kept, :rank_one, :fdm, :gmg_load, :gmg_coefficient, :chebyshev, :ilu)
+                :kronecker_ghost, :kronecker_many, :kronecker_ghost_live, :factor_kept, :rank_one, :fdm,
+                :gmg_load, :gmg_coefficient, :chebyshev, :ilu)
             WITH_3D_TESTS && (groups = (groups..., :threed))
             SLOW && (groups = (groups..., unique(c.group for c in CELLS if c.slow)...))
             for pname in keys(POLICIES), half in (:a, :b)
