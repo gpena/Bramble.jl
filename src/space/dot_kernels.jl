@@ -181,10 +181,17 @@ end
 end
 
 # `CpuThreadTeams`' dense `SeparableWeights` reduction: `_threaded_dot` above with its bands
-# on the team (`_team_partials!`) and its sums in `_partials(T)` (`dot_kernels.jl`).
-@noinline function _dot(
-        ::CpuThreadTeams, u::AbstractVector, w::SeparableWeights{D, <:Any, VT},
-        v::AbstractVector
+# on the team (`_team_partials!`) and its sums in `_partials(T)` (`dot_kernels.jl`). The
+# work is `_team_dot`, which takes no policy so that `BrambleEnzymeExt` can give it a rule
+# with the argument list of `_batch_dot`.
+@inline function _dot(
+        ::CpuThreadTeams, u::AbstractVector, w::SeparableWeights, v::AbstractVector
+)
+    return _team_dot(u, w, v)
+end
+
+@noinline function _team_dot(
+        u::AbstractVector, w::SeparableWeights{D, <:Any, VT}, v::AbstractVector
 ) where {D, VT}
     locality(VT) isa DeviceLocality && _throw_device_scalar_weights()
     n = length(w)
@@ -546,8 +553,11 @@ masked method, [`_threaded_dot_masked`](@ref) and [`_batch_dot_masked`](@ref) on
 @inline _dot_masked(::CpuThreaded, u, w, v, mask) = _threaded_dot_masked(u, w, v, mask)
 @noinline _dot_masked(::CpuPolyester, u, w, v, mask) = _late(_batch_dot_masked, u, w, v, mask)
 
-# `_threaded_dot_masked` with its bands on the team, for a `SeparableWeights` weight.
-@noinline function _dot_masked(::CpuThreadTeams, u, w, v, mask)
+# `_threaded_dot_masked` with its bands on the team, for a `SeparableWeights` weight. As
+# `_dot` above, the work is `_team_dot_masked`, the one `BrambleEnzymeExt` rules.
+@inline _dot_masked(::CpuThreadTeams, u, w, v, mask) = _team_dot_masked(u, w, v, mask)
+
+@noinline function _team_dot_masked(u, w, v, mask)
     (length(u) == length(w) == length(v) == _mask_length(mask)) ||
         _throw_dot_dim_error(length(u), length(w), length(v), _mask_length(mask))
     T = promote_type(eltype(u), eltype(w), eltype(v))

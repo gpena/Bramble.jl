@@ -357,7 +357,7 @@ const THREADED = (
     (hook = "_static_scatter_for!", kind = "closure", build = _build_scatter_for,
         rule = "_static_for!", team = "_team_for!"),
     (hook = "_static_partials!", kind = "fixed", build = _build_dot, rule = nothing,
-        team = "_team_partials!"),
+        team = "_team_dot"),
     (hook = "_static_band_colour!", kind = "closure", build = _build_diffusion,
         rule = "_threaded_bands_ref!", team = "_team_band_colour!"),
     (hook = "_static_colour!", kind = "closure", build = _build_colour,
@@ -661,8 +661,8 @@ end
 # The cases test/ext/enzyme_threaded_ext.jl runs under `CpuThreaded` besides `THREADED`, each
 # naming the `CpuThreaded` rule it must enter, or `nothing` where Enzyme differentiates the
 # runner itself: operands overwritten after the call, `Active` scalars, the ghost operators'
-# tuples, a scalar in a matrix-free form, and the reductions `_team_partials!` sums besides
-# `_build_dot`'s.
+# tuples, a scalar in a matrix-free form, and the reductions of `_threaded_dot_line` and
+# `_threaded_dot_masked`, which the team enters as `_team_dot` and `_team_dot_masked`.
 const THREADED_CASES = (
     (hook = "_threaded_broadcast_overwrite", kind = "fixed",
         build = _build_broadcast_overwrite, rule = "_static_bands!", team = "_team_bands!"),
@@ -685,9 +685,9 @@ const THREADED_CASES = (
     (hook = "_threaded_ghost_mf", kind = "fixed", build = _build_ghost_mf,
         rule = "_spawn_bands!", team = "_team_bands!"),
     (hook = "_threaded_dot_line", kind = "fixed", build = _build_dot_line,
-        rule = nothing, team = "_team_partials!"),
+        rule = nothing, team = "_team_dot"),
     (hook = "_threaded_dot_masked", kind = "fixed", build = _build_dot_masked,
-        rule = nothing, team = "_team_partials!"),
+        rule = nothing, team = "_team_dot_masked"),
     # A `Float64` beside an array in the `Broadcasted`: by value, the team's call fails
     # Enzyme's calling convention, so it crosses behind a `Ref` as `CpuThreaded`'s does.
     (hook = "_team_broadcast_scalar", kind = "fixed", build = _build_broadcast,
@@ -700,11 +700,11 @@ const THREADED_CASES = (
         rule = "_static_for!", team = "_team_for!"),
     (hook = "_team_scatter_capture", kind = "closure", build = _build_scatter_capture,
         rule = "_static_for!", team = "_team_for!"),
-    # The rows of `semidiscretize_rhs`'s CSR product, a closure of the same shape, called
-    # directly: the nested modes would share one `SemidiscretizeRHS`'s buffers between
-    # threads. Team only: `CpuThreaded` keeps that product serial (`_rhs_csr`).
-    (hook = "_team_csr_spmv", kind = "closure", build = _build_csr_values,
-        rule = "_team_for!", team = "_team_for!")
+    # The rows of `semidiscretize_rhs`'s CSR product, called directly: the nested modes
+    # would share one `SemidiscretizeRHS`'s buffers between threads. Team only:
+    # `CpuThreaded` keeps that product serial (`_rhs_csr`).
+    (hook = "_team_csr_spmv", kind = "fixed", build = _build_csr_values,
+        rule = "_team_csr_spmv!", team = "_team_csr_spmv!")
 )
 
 # Three summands assembled into one matrix on a 9 x 9 non-uniform mesh, the coefficient from

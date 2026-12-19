@@ -221,19 +221,38 @@ end
 
 @inline _csr_spmv!(::CpuPolyester, args::Vararg{Any, N}) where {N} = _late(
     _batch_csr_spmv!, args...)
-# `_batch_csr_spmv!`'s rows on the team: each row sums in that method's order and writes
-# only its own `du[i]`, so the result is `CpuPolyester`'s to the bit. The row closure, arrays
-# and the `z` beside them, crosses `_team_for!` behind a `Ref` for Enzyme's calling convention
-# (`_sweep_for!`'s team method gives the reason).
-@inline function _csr_spmv!(::CpuThreadTeams, du, rowptr, colval, perm, nzval, u)
-    z = zero(promote_type(eltype(du), eltype(nzval), eltype(u)))
-    row = i -> begin
-        acc = z
-        @inbounds for k in rowptr[i]:(rowptr[i + 1] - 1)
-            acc += nzval[perm[k]] * u[colval[k]]
-        end
-        return @inbounds du[i] - acc
+
+# One row `i` of the product, `du[i] - Σₖ nzval[perm[k]] * u[colval[k]]`, summed in
+# `_batch_csr_spmv!`'s order. A named type, not a closure, so the team's row sweep and its
+# Enzyme rule (`_team_csr_spmv!`) share one kernel that a rule can match by type.
+struct _CSRRow{D, R, C, P, N, U, T}
+    du::D
+    rowptr::R
+    colval::C
+    perm::P
+    nzval::N
+    u::U
+    z::T
+end
+
+@inline function (r::_CSRRow)(i)
+    acc = r.z
+    @inbounds for k in r.rowptr[i]:(r.rowptr[i + 1] - 1)
+        acc += r.nzval[r.perm[k]] * r.u[r.colval[k]]
     end
+    return @inbounds r.du[i] - acc
+end
+
+# `_batch_csr_spmv!`'s rows on the team: each row sums in that method's order and writes
+# only its own `du[i]`, so the result is `CpuPolyester`'s to the bit. The row, arrays and
+# the `z` beside them, crosses `_team_for!` behind a `Ref` for Enzyme's calling convention
+# (`_sweep_for!`'s team method gives the reason). `_team_csr_spmv!` takes no policy, so
+# that `BrambleEnzymeExt` can rule it with the argument list of `_batch_csr_spmv!`.
+@inline _csr_spmv!(::CpuThreadTeams, args::Vararg{Any, N}) where {N} = _team_csr_spmv!(args...)
+
+@noinline function _team_csr_spmv!(du, rowptr, colval, perm, nzval, u)
+    z = zero(promote_type(eltype(du), eltype(nzval), eltype(u)))
+    row = _CSRRow(du, rowptr, colval, perm, nzval, u, z)
     _team_for!(du, 1:(length(rowptr) - 1), Ref(row))
     return nothing
 end
