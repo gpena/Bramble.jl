@@ -1,0 +1,48 @@
+name: Restore a nightly Julia depot cache
+description: >-
+  Restore-only stand-in for julia-actions/cache v3, which has no restore-only input. Restores
+  an entry a nightly.yml job saved, so a PR never writes a cache of its own.
+
+# The cache version hashes the path strings, so the list below must be exactly what
+# julia-actions/cache v3 builds: the expanded `$HOME` paths, in its order, with the `!`
+# exclusion patterns it appends, and `cache` after `logs` only when the saving job had
+# objcache on. A julia-actions/cache bump, a Dependabot one included, must re-derive this
+# list from its `src/main.ts`.
+inputs:
+  key:
+    description: The exact key nightly.yml's job saves under; also used as the restore key.
+    required: true
+  objcache:
+    description: "'true' when the saving job had julia-actions/cache's objcache on (adds `cache`)."
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - id: paths
+      shell: bash
+      env:
+        OBJCACHE: ${{ inputs.objcache }}
+      run: |
+        mkdir -p "$HOME/.julia"
+        d="$HOME/.julia"
+        {
+          echo "paths<<EOF"
+          printf '%s\n' "$d/artifacts" "$d/packages" "$d/registries" "$d/compiled" \
+            "$d/scratchspaces" "$d/logs"
+          if [ "$OBJCACHE" = true ]; then echo "$d/cache"; fi
+          printf '%s\n' \
+            "!$d/artifacts/*.pid" "!$d/artifacts/*.pidfile" \
+            "!$d/compiled/v*.*/*.pid" "!$d/compiled/v*.*/*.pidfile" \
+            "!$d/compiled/v*.*/*/*.pid" "!$d/compiled/v*.*/*/*.pidfile" \
+            "!$d/packages/*/*.pid" "!$d/packages/*/*.pidfile" \
+            "!$d/registries/*/.pid" "!$d/registries/*/.pidfile" \
+            "!$d/logs/*.pid" "!$d/logs/*.pidfile" \
+            "!$d/cache/v*.*/*/lock.mdb"
+          echo "EOF"
+        } >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/restore@v6
+      with:
+        path: ${{ steps.paths.outputs.paths }}
+        key: ${{ inputs.key }}
+        restore-keys: ${{ inputs.key }}

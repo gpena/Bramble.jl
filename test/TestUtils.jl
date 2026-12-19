@@ -51,9 +51,10 @@ const TEST_GROUP = get(ENV, "BRAMBLE_TEST_GROUP", "all")
 # Runs 46797006249 and 46846039985 measured 22.7 to 26.2 min on forms-1, 19.3 to 21.6 on
 # forms-2, 17.7 to 19.0 on ghost and 24.9 to 26.6 on rest, about 11 min of it
 # space/ad_coverage.jl alone, while the `convergence` leg sat at 8. So `autodiff`, a fifth
-# shard, took ad_coverage.jl with autodiff.jl and autodiff_backends.jl, and runs on CI.yml's
-# `convergence` leg after the convergence group; assembled_jacobian.jl,
-# assembled_jacobian_blocks.jl and threaded_replay.jl went from forms-1 to rest.
+# shard, took ad_coverage.jl with autodiff.jl and autodiff_backends.jl, and has its own
+# CI.yml leg (it ran after the convergence group until that leg grew to 33 min);
+# assembled_jacobian.jl, assembled_jacobian_blocks.jl and threaded_replay.jl went from
+# forms-1 to rest.
 # A file's time depends on what its shard compiled
 # before it, so the file times of one split do not add up to another's, so measure a move.
 # It also narrows the package extensions block (the `ext` and
