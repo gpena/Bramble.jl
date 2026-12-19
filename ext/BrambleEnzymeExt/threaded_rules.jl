@@ -175,6 +175,85 @@ function EnzymeRules.reverse(config::RevConfig, func::Const{<:_StaticPartials}, 
     end
 end
 
+# The team's inner products `_team_dot` and `_team_dot_masked` and its compressed-row
+# product `_team_csr_spmv!` (src/space/dot_kernels.jl, src/problems/semidiscrete_rhs.jl),
+# the work of `_dot(::CpuThreadTeams, ...)`, `_dot_masked` and `_csr_spmv!`. Each has the
+# arguments of its `CpuPolyester` counterpart (`_batch_dot`, `_batch_dot_masked`,
+# `_batch_csr_spmv!`), so their fixed adjoints (`_forward_dot`, `_forward_csr` and the rest,
+# fixed_adjoints.jl) serve with a runner on the team's `_team_chunks!`, and none of the
+# closure route's tape of every argument, zeroed shadow copies and thunk is built.
+#
+# The runner is the contract of src/utils/adjoint_kernels.jl: `f(args..., i)` for each
+# `i in 1:n`, one team chunk apiece, in order on the caller where the team is held.
+@inline function _team_run!(f::F, n::Int, args::Vararg{Any, N}) where {F, N}
+    Bramble._late(Bramble._team_chunks!, i -> (f(args..., i); nothing), n)
+    return nothing
+end
+
+const _TeamDot = typeof(Bramble._team_dot)
+const _TeamDotMasked = typeof(Bramble._team_dot_masked)
+const _TeamCsr = typeof(Bramble._team_csr_spmv!)
+
+function EnzymeRules.forward(config::FwdConfig, func::Const{_TeamDot}, ::Type{RT},
+        u::Annotation{<:AbstractVector}, w::Annotation{<:Bramble.SeparableWeights},
+        v::Annotation{<:AbstractVector}) where {RT}
+    return Bramble._forward_dot(_team_run!, config, RT, :_team_dot, func, u, w, v, nothing)
+end
+
+function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_TeamDot}, ::Type,
+        u::Annotation{<:AbstractVector}, w::Annotation{<:Bramble.SeparableWeights},
+        v::Annotation{<:AbstractVector})
+    return Bramble._augmented_dot(_team_run!, config, :_team_dot, func, u, w, v, nothing)
+end
+
+function EnzymeRules.reverse(config::RevConfig, func::Const{_TeamDot}, dret, tape,
+        u::Annotation{<:AbstractVector}, w::Annotation{<:Bramble.SeparableWeights},
+        v::Annotation{<:AbstractVector})
+    Bramble._reverse_dot(_team_run!, config, dret, tape, u, w, v, nothing)
+    return (nothing, nothing, nothing)
+end
+
+function EnzymeRules.forward(config::FwdConfig, func::Const{_TeamDotMasked}, ::Type{RT},
+        u::Annotation{<:AbstractVector}, w::Annotation{<:Bramble.SeparableWeights},
+        v::Annotation{<:AbstractVector}, mask::Annotation) where {RT}
+    return Bramble._forward_dot(_team_run!, config, RT, :_team_dot_masked, func, u, w, v, mask)
+end
+
+function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_TeamDotMasked}, ::Type,
+        u::Annotation{<:AbstractVector}, w::Annotation{<:Bramble.SeparableWeights},
+        v::Annotation{<:AbstractVector}, mask::Annotation)
+    return Bramble._augmented_dot(_team_run!, config, :_team_dot_masked, func, u, w, v, mask)
+end
+
+function EnzymeRules.reverse(config::RevConfig, func::Const{_TeamDotMasked}, dret, tape,
+        u::Annotation{<:AbstractVector}, w::Annotation{<:Bramble.SeparableWeights},
+        v::Annotation{<:AbstractVector}, mask::Annotation)
+    Bramble._reverse_dot(_team_run!, config, dret, tape, u, w, v, mask)
+    return (nothing, nothing, nothing, nothing)
+end
+
+function EnzymeRules.forward(config::FwdConfig, func::Const{_TeamCsr}, ::Type{RT},
+        du::Annotation{<:AbstractVector}, rowptr::Annotation, colval::Annotation,
+        perm::Annotation, nzval::Annotation, u::Annotation) where {RT}
+    return Bramble._forward_csr(_team_run!, config, :_team_csr_spmv!, func, du, rowptr,
+        colval, perm, nzval, u)
+end
+
+function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_TeamCsr},
+        ::Type{RT}, du::Annotation{<:AbstractVector}, rowptr::Annotation,
+        colval::Annotation, perm::Annotation, nzval::Annotation,
+        u::Annotation) where {RT}
+    return Bramble._augmented_csr(_team_run!, config, :_team_csr_spmv!, func, du, rowptr,
+        colval, perm, nzval, u)
+end
+
+function EnzymeRules.reverse(config::RevConfig, func::Const{_TeamCsr}, ::Type{RT}, tape,
+        du::Annotation{<:AbstractVector}, rowptr::Annotation, colval::Annotation,
+        perm::Annotation, nzval::Annotation, u::Annotation) where {RT}
+    Bramble._reverse_csr(_team_run!, config, tape, du, rowptr, colval, perm, nzval, u)
+    return ntuple(_ -> nothing, Val(6))
+end
+
 # The bilinear and linear sweeps' runners. `point` holds the written storage and the term,
 # and arrives behind a `Ref` (`_threaded_bands!`, src/assembly/bilinear_sweep.jl).
 # `_threaded_bands_ref!` is the band runner's caller, ruled as the runner is, so Enzyme
