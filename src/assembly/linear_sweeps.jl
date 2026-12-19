@@ -46,6 +46,33 @@ end
 @inline (p::_LinearPoint)(I) = _scatter_linear_point!(
     p.b, p.sp, p.term, I, p.lin_indices, p.mesh_markers, p.offset, p.α)
 
+# A right-hand side's band under `CpuThreadTeams` walks one loop per axis, the last axis
+# outermost, in the order `CartesianIndices` gives (#1548). Walked as one
+# `CartesianIndices`, `assemble!` of a 3D right-hand side took 1.36 to 1.66 times
+# Polyester's time at 33³ and 65³ (graded mesh, 2 threads); with these loops, 0.48 to 0.52
+# as the team extension caches it and 0.86 to 0.89 compiled in a session. Reading the
+# point's fields into locals in the task first changed it by 2% at most, alone or with
+# these loops.
+@noinline function _launch_band_colour!(::CpuThreadTeams, point::_LinearPoint, ax, bidx,
+        nbands, rest)
+    _team_bands!(length(bidx)) do _, k
+        for j in _band_range(ax, nbands, @inbounds bidx[k])
+            _each_axis(point, rest, (j,))
+        end
+    end
+    return nothing
+end
+
+# `point` at every index whose trailing coordinates are `J`, the leading ones walked over
+# `rs`, the first fastest.
+@inline _each_axis(point::P, ::Tuple{}, J) where {P} = point(CartesianIndex(J))
+@inline function _each_axis(point::P, rs::Tuple, J) where {P}
+    for i in last(rs)
+        _each_axis(point, Base.front(rs), (i, J...))
+    end
+    return nothing
+end
+
 @inline _sweep_bands!(policy::CpuPolyester, p::_LinearPoint, ax, bidx, nbands::Int, rest) = _sweep_linear_band_colour!(
     policy, p.b, p.sp, p.term, ax, bidx, nbands, rest, p.lin_indices, p.mesh_markers,
     p.offset, p.α)
