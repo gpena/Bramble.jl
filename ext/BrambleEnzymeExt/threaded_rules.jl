@@ -406,6 +406,91 @@ function EnzymeRules.reverse(config::RevConfig, func::Const{_KronFused}, ::Type{
     return (nothing, nothing, nothing, nothing, d_cs, d_β)
 end
 
+# The team's fill and scatter sweeps: `_team_for!(v, idxs, f)` (`v[i] = f(i)` for `i in idxs`,
+# `v` an array or a `_ScatterTo`, `f` the closure behind a `Ref`) and `_team_bands!` over a
+# `_FillBlock`, which is what `_sweep_for!` on a `CartesianIndices` runs. Both take the fixed
+# sweep drivers (`_forward_sweep` and the rest, fixed_adjoints.jl) that `CpuPolyester`'s
+# `_batch_for!`, `_batch_axis_for!` and `_batch_scatter_for!` take, with the runner
+# `_team_run!`: each slab differentiates a scalar dot, in place of the closure route's store
+# loop in a task body. They sit apart from `_StaticFor`'s and `_StaticBands`' closure rules,
+# of which they are the more specific methods; the closure route keeps `CpuThreaded`, and a
+# `_FillBlock` that holds a closure mixing arrays and plain numbers by value (a
+# `MixedDuplicated`), which these rules do not take.
+const _TeamFor = typeof(Bramble._team_for!)
+const _TeamBands = typeof(Bramble._team_bands!)
+const _TeamFillBlock = Union{
+    Const{<:Bramble._FillBlock{<:Any, <:Bramble._LastAxisChunks}},
+    Duplicated{<:Bramble._FillBlock{<:Any, <:Bramble._LastAxisChunks}},
+    BatchDuplicated{<:Bramble._FillBlock{<:Any, <:Bramble._LastAxisChunks}}}
+const _TeamDest = Annotation{<:Union{AbstractArray, Bramble._ScatterTo}}
+
+# `g` applied to the value of `x` and to each shadow, as an annotation of the same kind.
+@inline _part(g::G, x::Const) where {G} = Const(g(x.val))
+@inline _part(g::G, x::Duplicated) where {G} = Duplicated(g(x.val), g(x.dval))
+@inline function _part(g::G, x::BatchDuplicated) where {G}
+    return BatchDuplicated(g(x.val), map(g, x.dval))
+end
+
+# The kernels of a destination and the destination as the drivers take it: a scatter's
+# `_ScatterTo` is its tuple of arrays.
+@inline _sweep_dest(v::Annotation{<:AbstractArray}) = (Bramble._FOR_OPS, v)
+@inline function _sweep_dest(v::Annotation{<:Bramble._ScatterTo})
+    return (Bramble._SCATTER_OPS, _part(s -> s.mats, v))
+end
+
+# The indices a `_FillBlock` covers, whole.
+@inline _fill_indices(k::Bramble._FillBlock) = CartesianIndices((k.blocks.rest..., k.blocks.ax))
+
+function EnzymeRules.forward(config::FwdConfig, func::Const{_TeamFor}, ::Type{RT},
+        v::_TeamDest, idxs::Annotation, f::Annotation) where {RT}
+    ops, d = _sweep_dest(v)
+    return Bramble._forward_sweep(_team_run!, config, :_team_for_slabs, ops,
+        () -> func.val(v.val, idxs.val, f.val), d, idxs, f)
+end
+
+function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_TeamFor}, ::Type{RT},
+        v::_TeamDest, idxs::Annotation, f::Annotation) where {RT}
+    ops, d = _sweep_dest(v)
+    return Bramble._augmented_sweep(_team_run!, config, :_team_for_slabs, ops,
+        () -> func.val(v.val, idxs.val, f.val), d, idxs, f)
+end
+
+function EnzymeRules.reverse(config::RevConfig, func::Const{_TeamFor}, ::Type{RT}, tape,
+        v::_TeamDest, idxs::Annotation, f::Annotation) where {RT}
+    ops, d = _sweep_dest(v)
+    Bramble._reverse_sweep(_team_run!, config, ops, tape, d, idxs, f)
+    return (nothing, nothing, nothing)
+end
+
+# `_team_bands!` over a `_FillBlock`: the block's destination and closure are the drivers' `v`
+# and `f`, the closure behind a `Ref` as `_team_for!` takes it, and the indices are the ones
+# its blocks cover whole.
+@inline function _fill_sweep(fb::_TeamFillBlock)
+    ops, d = _sweep_dest(_part(k -> k.v, fb))
+    return ops, d, Const(_fill_indices(fb.val)), _part(k -> Ref(k.f), fb)
+end
+
+function EnzymeRules.forward(config::FwdConfig, func::Const{_TeamBands}, ::Type{RT},
+        fb::_TeamFillBlock, nbands::Annotation) where {RT}
+    ops, d, idxs, f = _fill_sweep(fb)
+    return Bramble._forward_sweep(_team_run!, config, :_team_fill_blocks, ops,
+        () -> func.val(fb.val, nbands.val), d, idxs, f)
+end
+
+function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_TeamBands}, ::Type{RT},
+        fb::_TeamFillBlock, nbands::Annotation) where {RT}
+    ops, d, idxs, f = _fill_sweep(fb)
+    return Bramble._augmented_sweep(_team_run!, config, :_team_fill_blocks, ops,
+        () -> func.val(fb.val, nbands.val), d, idxs, f)
+end
+
+function EnzymeRules.reverse(config::RevConfig, func::Const{_TeamBands}, ::Type{RT}, tape,
+        fb::_TeamFillBlock, nbands::Annotation) where {RT}
+    ops, d, idxs, f = _fill_sweep(fb)
+    Bramble._reverse_sweep(_team_run!, config, ops, tape, d, idxs, f)
+    return (nothing, nothing)
+end
+
 const _MFRunBands = typeof(Bramble._mf_run_bands!)
 
 # `_mf_run_bands!(::CpuThreaded, s, parts, form, nbands)`: the sink, the plan with its

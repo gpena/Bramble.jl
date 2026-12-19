@@ -1,6 +1,7 @@
 # fixed_adjoints.jl: the Enzyme-typed drivers of the fixed reverse and forward rules for the
 # inner products (`_batch_dot`, `_batch_dot_masked`), the compressed-row product
-# (`_batch_csr_spmv!`) and the Kronecker lines (`_batch_kron_lines!`). A driver reads the
+# (`_batch_csr_spmv!`), the Kronecker lines (`_batch_kron_lines!`) and the fill and scatter
+# sweeps (`_batch_for!` and its kin). A driver reads the
 # annotated arguments, builds what the pass needs on the host and hands the derivative loops
 # to a runner argument, `run!(f, n, args...)`, which calls `f(args..., i)` for each
 # `i in 1:n`. The kernels and the launchers over them have no Enzyme in them and are in
@@ -219,4 +220,304 @@ function Bramble._reverse_kron(run!::R, kron!::P, config, tape, y, terms, cs, x,
     d_cs = cs isa Active ? _active_return(map(first, lanes), V) : nothing
     d_β = β isa Active ? _active_return(map(last, lanes), V) : nothing
     return (d_cs, d_β)
+end
+
+# --- Fill and scatter sweeps -------------------------------------------------------------- #
+#
+# `_batch_for!`, `_batch_axis_for!`, `_batch_scatter_for!` and `_batch_broadcast!` write
+# `v[i] = f(i)` over `idxs` (`mats[k][i] = g(i)[k]` for the scatter), and so do the team's
+# `_team_for!` and `_team_bands!` over a `_FillBlock`. One set of drivers serves them all. The
+# kernels are Bramble's (`_FOR_OPS`, `_SCATTER_OPS`, src/utils/adjoint_kernels.jl, with the
+# mathematics). A driver cuts `idxs` into `Threads.nthreads()` slabs, one per runner task, and
+# each task runs one Enzyme derivative. The thunk is built on the host first.
+#
+# The runner is called `run!(task, n, p)`: `task(p, b)` for each slab `b` in `1:n`. `p` is one
+# struct holding the thunk, the arrays and the shadows the task reads, since the task's
+# arguments are not isbits and `Polyester.@batch` would turn their arrays into `PtrArray`s
+# that the thunk's signature rejects (BrambleEnzymePolyesterExt passes them whole). A task
+# catches its exception into `p.errs`, and the driver rethrows the first after the join.
+#
+# Forward: each task runs Enzyme's forward derivative of the store loop on its slab, which
+# writes the slab's `v` and its tangent. No two tasks write one entry.
+#
+# Reverse: each task runs Enzyme's reverse derivative of the scalar dot on its slab, with the
+# destination's cotangent constant, then clears its own slab of that cotangent, since `v` was
+# overwritten. The closure's shadow (the shadow of every array it captures) is written by
+# every slab, so each task accumulates into its own zeroed copy (`_graph_copy`, built on the
+# host), and the host adds the copies into the closure's shadow after the join
+# (`_accumulate!`). The copies cost one zeroed shadow per task and call, the reduction one
+# pass over them; atomics would need Enzyme to emit them inside the user's closure, and a
+# lock would serialise the slabs.
+#
+# A closure that mixes an array with a plain number reaches the rule behind a `Ref`, and the
+# reverse thunk takes it by value instead, as a `MixedDuplicated` whose shadow is that `Ref`
+# (`_sweep_primal`): behind the `Ref`, Enzyme drops a captured `Float32`'s derivative from a
+# kernel that also holds arrays and `Int`s (`Rₕ!`'s `_RₕKernel`, with its `CartesianIndices`).
+#
+# Under runtime activity, a captured array that is not differentiated arrives with the primal
+# itself as its shadow. Its per-task copy is a fresh zero array, so the reduction skips any
+# shadow array that is its own primal (`_accumulate!`), and the user's data is never written.
+#
+# The closure route assumes two things of its callers, both true of every `_sweep_for!` call
+# (`project!`, `backend_profile.jl`):
+#
+# - `idxs` holds each index once. A repeated index writes `v` twice in the primal, but its
+#   cotangent is pulled back once per occurrence in reverse.
+# - Differentiation sets `Enzyme.set_runtime_activity`, as `Rₕ` under `CpuSerial` needs: a
+#   closure capturing a constant array otherwise throws `EnzymeRuntimeActivityError`.
+#
+# The reverse pass evaluates the closure again, so it must see the closure's captured data as
+# it was before this call. Two things can change it. Later code can, and `overwritten` does
+# not say so, since the closure arrives behind a fresh `Ref` whose entry stays false when the
+# data it captures is written after the call. So can this very call, when the closure reads `v`
+# (`i -> v[i]^2`) by any route: a capture, a view, a `Dict`, a `Memory` or a global. No walk
+# of the closure finds every route, so whenever `v` carries a shadow its values are kept from
+# before the primal (one copy of `v` per call), and put back in `v` for the reverse. In that
+# case a closure that is not `Const` is copied whole before the primal too.
+#
+# A closure that reaches `v` through a global is not differentiated correctly (`@test_broken`
+# in test/ext/enzyme_polyester_ext.jl). The fault is upstream: a non-inlined function that
+# reads an array through a global `Ref` gets no derivative, with or without Bramble
+# (EnzymeAD/Enzyme.jl#635; reproduced in docs/notes/internals/ad_reductions/1418_global_shadow.jl).
+#
+# Batch width: `v` and `f` arrive as `Duplicated` or `BatchDuplicated`. Forward builds one
+# batched thunk, so each task runs every lane in one call. Reverse runs, in each task of one
+# launch, a width-1 thunk per lane, since each lane seeds the slab with its own `d_v`; each
+# task keeps a zeroed shadow copy per lane, and the host reduces each lane after the join.
+
+# The lanes of a scatter's destinations, one per `W`: `nothing` in a lane where every
+# destination is inactive.
+@inline Bramble._mats_lanes(x, ::Val{W}) where {W} = ntuple(w -> _mats_lane(x, w), Val(W))
+@inline _mats_lane(x::Const, w::Int) = nothing
+@inline _mats_lane(x::Union{Duplicated, DuplicatedNoNeed}, w::Int) = _live_mats(x.dval, x.val)
+@inline function _mats_lane(x::Union{BatchDuplicated, BatchDuplicatedNoNeed}, w::Int)
+    return _live_mats(x.dval[w], x.val)
+end
+@inline function _live_mats(ds::Tuple, ms::Tuple)
+    all(map(===, ds, ms)) && return nothing
+    return map((d, m) -> d === m ? _empty_like(m) : d, ds, ms)
+end
+_empty_like(m::AbstractArray) = reshape(similar(m, 0), ntuple(_ -> 0, ndims(m)))
+
+# One lane's `d_v` cleared over the slab `r`.
+@inline function _clear_lane!(d_v, r)
+    d_v === nothing && return nothing
+    for i in r
+        @inbounds d_v[i] = zero(eltype(d_v))
+    end
+    return nothing
+end
+# A scatter lane is a tuple of destination shadows; an empty one is an inactive destination.
+@inline function _clear_lane!(d::Tuple, r)
+    foreach(c -> isempty(c) || _clear_lane!(c, r), d)
+    return nothing
+end
+
+struct _ClearSlabs{D, I}
+    d_vs::D
+    idxs::I
+    n::Int
+end
+
+@inline function _clear_task(p::_ClearSlabs, b::Int)
+    r = _slab(p.idxs, p.n, b)
+    map(d -> _clear_lane!(d, r), p.d_vs)
+    return nothing
+end
+
+# Clears every lane's `d_v` over `idxs`, one launch for all lanes.
+function _clear_slabs!(run!::R, d_vs::Tuple, idxs) where {R}
+    n = Threads.nthreads()
+    run!(_clear_task, n, _ClearSlabs(d_vs, idxs, n))
+    return nothing
+end
+
+# What a task's exception leaves behind: the first one is rethrown on the host after the
+# join, whatever task raised it.
+@noinline function _throw_first(errs::Vector{Any})
+    for e in errs
+        e === nothing || throw(e)
+    end
+    return nothing
+end
+
+# --- Forward ------------------------------------------------------------------------------ #
+
+struct _ForwardSlabs{TH, BD, V, F, I}
+    thunk::TH
+    body::BD
+    v::V
+    f::F
+    idxs::I
+    errs::Vector{Any}
+end
+
+@noinline function _forward_slab_task(p::_ForwardSlabs, b::Int)
+    try
+        p.thunk(Const(p.body), p.v, p.f, Const(_slab(p.idxs, length(p.errs), b)))
+    catch e
+        p.errs[b] = e
+    end
+    return nothing
+end
+
+function _sweep_forward!(run!::RN, mode::M, body::BD, v::VA, idxs, f::FA) where {RN, M, BD, VA, FA}
+    n = Threads.nthreads()
+    R = typeof(_slab(idxs, n, 1))
+    thunk = Enzyme.autodiff_thunk(mode, Const{BD}, Const, VA, FA, Const{R})
+    p = _ForwardSlabs(thunk, body, v, f, idxs, Vector{Any}(nothing, n))
+    run!(_forward_slab_task, n, p)
+    return _throw_first(p.errs)
+end
+
+# The forward rule of a hook. `prim()` runs its primal, `ops` its kernels (`_FOR_OPS`,
+# `_SCATTER_OPS`), `v` the destination annotation (a `mats` tuple for a scatter), `idxs` the
+# index collection and `f` the closure, or the `Ref` the hook's call site passes for it.
+function Bramble._forward_sweep(run!::R, config::FwdConfig, hook::Symbol, ops, prim::P, v, idxs,
+        f) where {R, P}
+    _entered!(hook)
+    if v isa Const || f isa Const
+        prim()
+        d_vs = ops.lanes(v, Val(EnzymeRules.width(config)))
+        all(isnothing, d_vs) || _clear_slabs!(run!, d_vs, idxs.val)
+        return nothing
+    end
+    # A `BatchDuplicated` `v` and `f` make a batched thunk: each task runs every lane.
+    mode = Enzyme.set_runtime_activity(Enzyme.Forward, EnzymeRules.runtime_activity(config))
+    _sweep_forward!(run!, mode, ops.body, v, idxs.val, f)
+    return nothing
+end
+
+# --- Reverse ------------------------------------------------------------------------------ #
+
+# `dfs[b]` holds task `b`'s zeroed copy of each lane's closure shadow (`nothing` in a lane
+# where the closure is inactive), `d_vs` each lane's `d_v`.
+struct _ReverseSlabs{FW, RV, D, F, DFS, DVS, I}
+    fwd::FW
+    rev::RV
+    dot::D
+    f::F
+    dfs::Vector{DFS}
+    d_vs::DVS
+    idxs::I
+    errs::Vector{Any}
+end
+
+@inline _slab_annotation(f, df) = Duplicated(f, df)
+@inline _slab_annotation(f::F, df::Base.RefValue{F}) where {F} = MixedDuplicated(f, df)
+
+@inline function _slab_reverse_lane!(p::_ReverseSlabs, d_v, df, r)
+    d_v === nothing && return nothing
+    if df !== nothing
+        fa = _slab_annotation(p.f, df)
+        tape, _, _ = p.fwd(Const(p.dot), fa, Const(d_v), Const(r))
+        p.rev(Const(p.dot), fa, Const(d_v), Const(r), one(Bramble._lane_eltype(d_v)), tape)
+    end
+    return _clear_lane!(d_v, r)
+end
+
+@noinline function _reverse_slab_task(p::_ReverseSlabs, b::Int)
+    try
+        r = _slab(p.idxs, length(p.errs), b)
+        map((d_v, df) -> _slab_reverse_lane!(p, d_v, df, r), p.d_vs, p.dfs[b])
+    catch e
+        p.errs[b] = e
+    end
+    return nothing
+end
+
+# Every lane runs in each task of one launch, through a width-1 thunk per lane: a lane's
+# seed is its own `d_v`, so the lanes share no batched call.
+function _sweep_reverse!(run!::RN, mode::M, dot::D, d_vs, idxs, fp::F, f0::F0, dfl,
+        ::Type{FA}) where {RN, M, D, F, F0, FA}
+    n = Threads.nthreads()
+    R = typeof(_slab(idxs, n, 1))
+    DV = typeof(something(d_vs...))
+    fwd, rev = Enzyme.autodiff_thunk(mode, Const{D}, Active, FA, Const{DV}, Const{R})
+    dfs = [map(df -> df === nothing ? nothing : _graph_copy(df, true), dfl) for _ in 1:n]
+    p = _ReverseSlabs(fwd, rev, dot, fp, dfs, d_vs, idxs, Vector{Any}(nothing, n))
+    run!(_reverse_slab_task, n, p)
+    _throw_first(p.errs)
+    for task in dfs
+        map((df, d) -> df === nothing ? nothing : Bramble._accumulate!(df, d, f0), dfl, task)
+    end
+    return nothing
+end
+
+# The reverse pass when the cotangents the dot reads cannot be the lanes themselves (`ops.aliased`):
+# two destinations overwrite one entry, so only the last writer is to get its cotangent, or two
+# lanes share an array, which the first lane's clearing would empty before the second reads
+# it. The pass runs on copies (`ops.seeds`, masked where destinations overlap), and the lanes
+# are cleared after it.
+function _reverse_aliased!(run!::RN, mode::M, ops, v, d_vs, idxs, fp::F, f0::F0, dfl,
+        ::Type{FA}, v_tape) where {RN, M, F, F0, FA}
+    seeds = ops.seeds(v.val, d_vs, idxs)
+    go() = _sweep_reverse!(run!, mode, ops.dot, seeds, idxs, fp, f0, dfl, FA)
+    v_tape === nothing ? go() : _with_values(go, v.val, v_tape)
+    _clear_slabs!(run!, d_vs, idxs)
+    return nothing
+end
+
+# The augmented primal of a hook: `prim()` runs it.
+function Bramble._augmented_sweep(::R, config::RevConfig, hook::Symbol, ops, prim::P, v, idxs,
+        f) where {R, P}
+    _entered!(hook)
+    shadowed = !all(isnothing, ops.lanes(v, Val(EnzymeRules.width(config))))
+    f_tape = !(f isa Const) && shadowed ? _graph_copy(f.val, false) : nothing
+    v_tape = shadowed ? _snapshot(v.val) : nothing
+    prim()
+    return AugmentedReturn(nothing, nothing, (f_tape, v_tape))
+end
+
+# A destination's values as the primal began: an array's copy, or a tuple of them.
+_snapshot(v::AbstractArray) = copy(v)
+_snapshot(v::Tuple) = map(copy, v)
+_restore!(v::AbstractArray, before) = copyto!(v, before)
+_restore!(v::Tuple, before::Tuple) = foreach(_restore!, v, before)
+
+# Runs `body()` with `v` holding `before`, its values when the primal began, and puts the
+# primal's values back after, whatever `body` does.
+function _with_values(body::B, v, before) where {B}
+    after = _snapshot(v)
+    _restore!(v, before)
+    try
+        body()
+    finally
+        _restore!(v, after)
+    end
+    return nothing
+end
+
+# The closure as the slab thunk takes it: the kernel itself where the call site's `Ref` holds
+# one that mixes arrays with active numbers (its thunk annotation `MixedDuplicated`, the
+# `Ref` shadow its shadow), else as it came.
+@inline _sweep_primal(f) = f
+@inline function _sweep_primal(r::Base.RefValue{K}) where {K}
+    return Enzyme.guess_activity(K, Enzyme.Reverse) <: MixedDuplicated ? r[] : r
+end
+
+# The reverse rule of a hook: the lanes of `v`, the closure's shadow per lane (`f` as the
+# `Ref` the call site passes, for a hook that takes one) and the augmented primal's tape.
+function Bramble._reverse_sweep(run!::R, config::RevConfig, ops, tape, v, idxs, f) where {R}
+    W = Val(EnzymeRules.width(config))
+    d_vs = ops.lanes(v, W)
+    all(isnothing, d_vs) && return nothing
+    dfl = ntuple(w -> _shadow(f, w), W)
+    if all(isnothing, dfl)
+        _clear_slabs!(run!, d_vs, idxs.val)
+    else
+        f_tape, v_tape = tape
+        fp = _sweep_primal(f_tape === nothing ? f.val : f_tape)
+        FA = f isa Union{MixedDuplicated, BatchMixedDuplicated} || !(fp isa typeof(f.val)) ?
+             MixedDuplicated{typeof(fp)} : Duplicated{typeof(fp)}
+        mode = Enzyme.set_runtime_activity(Enzyme.ReverseSplitNoPrimal,
+            EnzymeRules.runtime_activity(config))
+        if ops.aliased(v.val, d_vs)
+            _reverse_aliased!(run!, mode, ops, v, d_vs, idxs.val, fp, f.val, dfl, FA, v_tape)
+        else
+            go() = _sweep_reverse!(run!, mode, ops.dot, d_vs, idxs.val, fp, f.val, dfl, FA)
+            v_tape === nothing ? go() : _with_values(go, v.val, v_tape)
+        end
+    end
+    return nothing
 end

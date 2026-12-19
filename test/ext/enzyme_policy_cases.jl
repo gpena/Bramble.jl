@@ -325,9 +325,11 @@ end
 const CASES = (
     (hook = "_batch_dot", kind = "fixed", build = _build_dot),
     (hook = "_batch_dot_masked", kind = "fixed", build = _build_dot_masked),
-    (hook = "_batch_for!", kind = "closure", build = _build_for),
-    (hook = "_batch_axis_for!", kind = "closure", build = _build_axis_for),
-    (hook = "_batch_scatter_for!", kind = "closure", build = _build_scatter_for),
+    (hook = "_batch_for!", kind = "closure", build = _build_for, team = "_team_for_slabs"),
+    (hook = "_batch_axis_for!", kind = "closure", build = _build_axis_for,
+        team = "_team_fill_blocks"),
+    (hook = "_batch_scatter_for!", kind = "closure", build = _build_scatter_for,
+        team = "_team_for_slabs"),
     (hook = "_batch_bilinear_band_replay!", kind = "closure", build = _build_diffusion),
     (hook = "_batch_bilinear_colour_replay!", kind = "closure", build = _build_colour),
     (hook = "_batch_linear_colour_sweep!", kind = "closure", build = _build_linear_colour),
@@ -353,9 +355,9 @@ const CASES = (
 const THREADED = (
     (hook = "_run_bands!", kind = "fixed", build = _build_difference, rule = nothing,
         team = "_run_bands_fixed"),
-    (hook = "_static_for!", kind = "closure", build = _build_for, team = "_team_for!"),
+    (hook = "_static_for!", kind = "closure", build = _build_for, team = "_team_for_slabs"),
     (hook = "_static_scatter_for!", kind = "closure", build = _build_scatter_for,
-        rule = "_static_for!", team = "_team_for!"),
+        rule = "_static_for!", team = "_team_for_slabs"),
     (hook = "_static_partials!", kind = "fixed", build = _build_dot, rule = nothing,
         team = "_team_dot"),
     (hook = "_static_band_colour!", kind = "closure", build = _build_diffusion,
@@ -557,13 +559,87 @@ function _build_kron_inside(policy)
     return f, _start()
 end
 
+# Scatter destinations that share memory. The primal writes `A[i] = g₁` and then `A[i] = g₂`, so
+# only the last component reaches the result and the first gets no cotangent. The third pair
+# is two objects over one buffer.
+function _build_scatter_alias(policy)
+    function f(p)
+        A = zeros(eltype(p), 6)
+        Bramble._sweep_scatter_for!(policy, (A, A), 1:6, i -> (p[1] * i, p[2] * i))
+        return sum(abs2, A)
+    end
+    return f, _start()
+end
+
+function _build_scatter_alias_cart(policy)
+    function f(p)
+        A = zeros(eltype(p), 2, 3)
+        Bramble._sweep_scatter_for!(policy, (A, A), CartesianIndices(A),
+            I -> (p[1] * I[1], p[2] * I[2]))
+        return sum(abs2, A)
+    end
+    return f, _start()
+end
+
+function _build_scatter_alias_view(policy)
+    function f(p)
+        A = zeros(eltype(p), 6)
+        Bramble._sweep_scatter_for!(policy, (A, vec(reshape(A, 2, 3))), 1:6,
+            i -> (p[1] * i, p[2] * i))
+        return sum(abs2, A)
+    end
+    return f, _start()
+end
+
+# Scatter destinations the masked reverse cannot judge: a view by an index vector and a wrapper
+# that is no strided array, over one buffer, and a complex array beside its `reinterpret` as
+# reals, whose elements differ in size. Reverse throws an `ArgumentError` under the fixed rules
+# (`throws`), where it would give a wrong gradient; `CpuSerial` and `CpuThreaded` differentiate
+# the store loop itself and need no check.
+struct _Wrapped{T} <: AbstractVector{T}
+    data::Vector{T}
+end
+Base.size(w::_Wrapped) = size(w.data)
+Base.getindex(w::_Wrapped, i::Int) = w.data[i]
+Base.setindex!(w::_Wrapped, v, i::Int) = (w.data[i] = v)
+Base.dataids(w::_Wrapped) = Base.dataids(w.data)
+
+function _build_scatter_alias_index(policy)
+    function f(p)
+        A = zeros(eltype(p), 6)
+        Bramble._sweep_scatter_for!(policy, (A, view(A, collect(1:6))), 1:6,
+            i -> (p[1] * i, p[2] * i))
+        return sum(abs2, A)
+    end
+    return f, _start()
+end
+
+function _build_scatter_alias_wrapped(policy)
+    function f(p)
+        A = zeros(eltype(p), 6)
+        Bramble._sweep_scatter_for!(policy, (A, _Wrapped(A)), 1:6, i -> (p[1] * i, p[2] * i))
+        return sum(abs2, A)
+    end
+    return f, _start()
+end
+
+function _build_scatter_alias_sizes(policy)
+    function f(p)
+        A = zeros(Complex{eltype(p)}, 3)
+        Bramble._sweep_scatter_for!(policy, (A, reinterpret(eltype(p), A)), 1:3,
+            i -> (complex(p[1] * i, p[2] * i), p[3] * i))
+        return sum(abs2, A)
+    end
+    return f, _start()
+end
+
 const CAPTURES = (
     (hook = "_batch_for_const_capture", kind = "closure", build = _build_const_capture,
-        rule = "_batch_for!"),
+        rule = "_batch_for!", team = "_team_for_slabs"),
     (hook = "_batch_for_mixed_capture", kind = "closure", build = _build_mixed_capture,
-        rule = "_batch_for!"),
+        rule = "_batch_for!", team = "_team_for_slabs"),
     (hook = "_batch_for_reads_v", kind = "closure", build = _build_reads_v,
-        rule = "_batch_for!"),
+        rule = "_batch_for!", team = "_team_for_slabs"),
     (hook = "_batch_mf_bands_coef", kind = "closure", build = _build_mf_coef,
         rule = "_batch_mf_bands!"),
     (hook = "_batch_mf_unit_band", kind = "closure", build = _build_unit_band,
@@ -583,7 +659,20 @@ const CAPTURES = (
     (hook = "_batch_kron_inside", kind = "fixed", build = _build_kron_inside,
         rule = "_batch_kron_lines!"),
     (hook = "_batch_mf_overwrite_coef", kind = "closure", build = _build_mf_overwrite_coef,
-        rule = "_batch_mf_bands!")
+        rule = "_batch_mf_bands!"),
+    (hook = "_batch_scatter_alias", kind = "closure", build = _build_scatter_alias,
+        rule = "_batch_scatter_for!", team = "_team_for_slabs"),
+    (hook = "_batch_scatter_alias_cart", kind = "closure", build = _build_scatter_alias_cart,
+        rule = "_batch_scatter_for!", team = "_team_fill_blocks"),
+    (hook = "_batch_scatter_alias_view", kind = "closure", build = _build_scatter_alias_view,
+        rule = "_batch_scatter_for!", team = "_team_for_slabs"),
+    (hook = "_batch_scatter_alias_index", kind = "closure", build = _build_scatter_alias_index,
+        rule = "_batch_scatter_for!", team = "_team_for_slabs", throws = ArgumentError),
+    (hook = "_batch_scatter_alias_wrapped", kind = "closure",
+        build = _build_scatter_alias_wrapped, rule = "_batch_scatter_for!",
+        team = "_team_for_slabs", throws = ArgumentError),
+    (hook = "_batch_scatter_alias_sizes", kind = "closure", build = _build_scatter_alias_sizes,
+        rule = "_batch_scatter_for!", team = "_team_for_slabs", throws = ArgumentError)
 )
 
 # An element broadcast whose operand is overwritten after it: the reverse must read `κ` as
@@ -695,16 +784,33 @@ const THREADED_CASES = (
     # Sweep kernels capturing an array and a `Float64`, constant or from the parameters: the
     # team's runners take them behind a `Ref`, as `CpuThreaded`'s do.
     (hook = "_team_for_const_capture", kind = "closure", build = _build_const_capture,
-        rule = "_static_for!", team = "_team_for!"),
+        rule = "_static_for!", team = "_team_for_slabs"),
     (hook = "_team_for_mixed_capture", kind = "closure", build = _build_mixed_capture,
-        rule = "_static_for!", team = "_team_for!"),
+        rule = "_static_for!", team = "_team_for_slabs"),
     (hook = "_team_scatter_capture", kind = "closure", build = _build_scatter_capture,
-        rule = "_static_for!", team = "_team_for!"),
+        rule = "_static_for!", team = "_team_for_slabs"),
     # The rows of `semidiscretize_rhs`'s CSR product, called directly: the nested modes
     # would share one `SemidiscretizeRHS`'s buffers between threads. Team only:
     # `CpuThreaded` keeps that product serial (`_rhs_csr`).
     (hook = "_team_csr_spmv", kind = "fixed", build = _build_csr_values,
-        rule = "_team_csr_spmv!", team = "_team_csr_spmv!")
+        rule = "_team_csr_spmv!", team = "_team_csr_spmv!"),
+    # Scatter destinations over one buffer: only the last writer of an entry gets its cotangent.
+    (hook = "_threaded_scatter_alias", kind = "closure", build = _build_scatter_alias,
+        rule = "_static_for!", team = "_team_for_slabs"),
+    (hook = "_threaded_scatter_alias_cart", kind = "closure",
+        build = _build_scatter_alias_cart, rule = "_static_bands!",
+        team = "_team_fill_blocks"),
+    (hook = "_threaded_scatter_alias_view", kind = "closure",
+        build = _build_scatter_alias_view, rule = "_static_for!", team = "_team_for_slabs"),
+    (hook = "_threaded_scatter_alias_index", kind = "closure",
+        build = _build_scatter_alias_index, rule = "_static_for!", team = "_team_for_slabs",
+        throws = ArgumentError),
+    (hook = "_threaded_scatter_alias_wrapped", kind = "closure",
+        build = _build_scatter_alias_wrapped, rule = "_static_for!", team = "_team_for_slabs",
+        throws = ArgumentError),
+    (hook = "_threaded_scatter_alias_sizes", kind = "closure",
+        build = _build_scatter_alias_sizes, rule = "_static_for!", team = "_team_for_slabs",
+        throws = ArgumentError)
 )
 
 # Three summands assembled into one matrix on a 9 x 9 non-uniform mesh, the coefficient from
@@ -833,7 +939,7 @@ end
 
 # Bands writing two arrays (gpena/Bramble.jl#1405), each through `_run_bands!`'s rules under
 # `CpuThreaded` (`_static_bands!`) and the team (`_run_bands!`), and a scatter over a
-# `CartesianIndices` (`_static_bands!`, `_team_bands!`). test/ext/enzyme_threaded_ext.jl
+# `CartesianIndices` (`_static_bands!`, `_team_fill_blocks`). test/ext/enzyme_threaded_ext.jl
 # and test/ext/enzyme_threadteams_ext.jl run them.
 const TWO_ARRAY_CASES = (
     (hook = "jacobian! form", kind = "closure", build = _build_jacobian_form,
@@ -841,7 +947,7 @@ const TWO_ARRAY_CASES = (
     (hook = "two-array band", kind = "closure", build = _build_two_array_band,
         rule = "_static_bands!", team = "_run_bands!"),
     (hook = "scatter over CartesianIndices", kind = "closure", build = _build_scatter_axis,
-        rule = "_static_bands!", team = "_team_bands!")
+        rule = "_static_bands!", team = "_team_fill_blocks")
 )
 
 # The rule `c` must enter under `CpuThreadTeams`: its `team` field, else its `rule`, else
@@ -1103,6 +1209,7 @@ function evaluate(c; policy, mode::Symbol,
     modes = (MODES..., BATCH_MODES..., NESTED_MODES..., DI_GAP...)
     mode in modes || throw(ArgumentError("mode must be one of $modes, got :$mode"))
     f, x = c.build(policy)
+    haskey(c, :throws) && return _evaluate_throws(c, f, x, policy, mode)
     ref = DI.gradient(f, AutoForwardDiff(), x)
     entries = rule === nothing ? 0 : _rule_entries(rule)
     got, want = try
@@ -1117,6 +1224,25 @@ function evaluate(c; policy, mode::Symbol,
     tol = mode in DI_GAP ? DI_TOL : TOL
     status = !(isfinite(r) && r <= tol) ? "wrong" : entered ? "ok" : "bypassed"
     return (status = status, relerr = r, error = "", entered = ran)
+end
+
+# A case with a `throws` field: every reverse mode under a fixed rule (`CpuPolyester`,
+# `CpuThreadTeams`) must throw that exception type, and no wrong gradient may come back.
+# Forward needs no check, and the other policies run the store loop, as `CpuSerial` does.
+function _evaluate_throws(c, f, x, policy, mode::Symbol)
+    reverse_mode = mode in (:reverse, :di_reverse, :batch_reverse, :di_gap)
+    reverse_mode && !(policy isa CpuSerial || policy isa Bramble.CpuThreaded) ||
+        return (status = "ok", relerr = 0.0, error = "", entered = true)
+    got = try
+        _mode_run(f, x, x, Val(mode))
+        nothing
+    catch err
+        err isa InterruptException && rethrow()
+        err
+    end
+    got isa c.throws && return (status = "ok", relerr = 0.0, error = "", entered = true)
+    return (status = "wrong", relerr = NaN, entered = false,
+        error = got === nothing ? "no $(c.throws) thrown" : _summary(got))
 end
 
 _mode_run(f, x, ref, ::Val{M}) where {M} = ([_gradient(f, x, Val(M))], [ref])
