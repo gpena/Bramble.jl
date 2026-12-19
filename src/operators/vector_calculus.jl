@@ -81,7 +81,7 @@ end
 #
 # `_difference_engine!` (operators/difference_engine.jl) *writes* its result, one direction at a
 # time. A divergence and a curl sum several directions into one array, so they add
-# instead, and the destination is zeroed once by the caller rather than per direction. The
+# instead, and each band zeroes its slab of the destination once, not per direction. The
 # adding engine is the difference band itself, `_difference_band!` with the writer
 # `_AddScaled(s)`: each term is exactly the value the difference writes, and the boundary
 # slices, where every family but `CrossWeighted` reads zero, receive nothing
@@ -332,25 +332,71 @@ end
 
 function _divergence!(::HostLocality, vₕ, comps, Wₕ, dir, ::Val{D}) where {D}
     Ωₕ = mesh(Wₕ)
-    dims = npoints(Ωₕ, Tuple)
-    out = parent(vₕ)
-    fill!(out, zero(eltype(out)))
-    _accumulate_direction!(execution_policy(Wₕ), vₕ, comps, Ωₕ, dims, dir, Val(D), Val(D))
+    terms = _divergence_terms(comps, Ωₕ, dir, Val(D))
+    _fused_run!(execution_policy(Wₕ), parent(vₕ), (), terms, npoints(Ωₕ, Tuple), dir, Val(true))
     return nothing
 end
 
-# One direction per rung. Recursion on `Val(d)` rather than a loop over `1:D`, because
-# `Val(d)` captured in a closure boxes and this is the whole reason
-# the vectorial aliases are written out the way they are.
-@inline function _accumulate_direction!(
-        pol, vₕ, comps, Ωₕ, dims, dir, ::Val{d}, ::Val{D}
-) where {d, D}
-    _accumulate_one!(pol, parent(vₕ), parent(comps[d]), Ωₕ, dims, dir, Val(d), 1)
-    _accumulate_direction!(pol, vₕ, comps, Ωₕ, dims, dir, Val(d - 1), Val(D))
+# The divergence's terms for `_fused_band!`, direction `D` first, as the per-direction sweeps
+# added them. Recursion on `Val(d)` rather than a loop over `1:D`, because `Val(d)` captured
+# in a closure boxes.
+@inline _divergence_terms(comps, Ωₕ, dir, ::Val{0}) = ()
+@inline function _divergence_terms(comps, Ωₕ, dir, ::Val{d}) where {d}
+    term = (Val(1), parent(comps[d]), _derivative_spacings(dir, Ωₕ(d)), Val(d), _AddScaled(1))
+    return (term, _divergence_terms(comps, Ωₕ, dir, Val(d - 1))...)
+end
+
+# --- The fused band ---------------------------------------------------------------- #
+#
+# A divergence, a curl or a gradient runs as one `_run_bands!` call, so it opens one
+# threaded region under every policy rather than one per direction (gpena/Bramble.jl#1549).
+# Band `b` zeroes its slab of the last axis in every destination, when the operator adds
+# into them, then runs each term's `_difference_band!` over that slab. A term is
+# `(Val(k), u, h, Val(d), w)`: the difference of `u` along `d`, over the spacing `h`,
+# written into destination `k` by the writer `w`. The destinations are `out`, then `more`.
+# A band writes only its own slab and reads only the sources, so the bands stay disjoint,
+# and each point takes the same terms in the same order as the serial sweep gives it.
+#
+# `out` is the first argument and appears nowhere else: the `_run_bands!` Enzyme rules
+# treat it as the written array, and a copy of it inside `terms` would get a shadow of
+# its own.
+@inline function _fused_band!(out, more::Tuple, terms::Tuple, dims::NTuple{D, Int}, dir,
+        ::Val{Z}, nbands::Int, b::Int) where {D, Z}
+    outs = (out, more...)
+    Z && _zero_slabs!(outs, dims, nbands, b)
+    _run_terms!(outs, terms, dims, dir, nbands, b)
     return nothing
 end
 
-@inline _accumulate_direction!(pol, vₕ, comps, Ωₕ, dims, dir, ::Val{0}, ::Val{D}) where {D} = nothing
+@inline _zero_slabs!(::Tuple{}, ::NTuple{D, Int}, nbands::Int, b::Int) where {D} = nothing
+@inline function _zero_slabs!(outs::Tuple, dims::NTuple{D, Int}, nbands::Int, b::Int) where {D}
+    out = first(outs)
+    band = _band_range(Base.OneTo(dims[D]), nbands, b)
+    stride = prod(Base.front(dims))
+    z = zero(eltype(out))
+    @inbounds @simd for i in ((first(band) - 1) * stride + 1):(last(band) * stride)
+        out[i] = z
+    end
+    return _zero_slabs!(Base.tail(outs), dims, nbands, b)
+end
+
+@inline _run_terms!(outs, ::Tuple{}, dims, dir, nbands::Int, b::Int) = nothing
+@inline function _run_terms!(outs, terms::Tuple, dims, dir, nbands::Int, b::Int)
+    _run_term!(outs, first(terms)..., dims, dir, nbands, b)
+    return _run_terms!(outs, Base.tail(terms), dims, dir, nbands, b)
+end
+
+@inline function _run_term!(outs, ::Val{k}, u, h::H, dim_val::Val, w::W, dims, dir,
+        nbands::Int, b::Int) where {k, H, W}
+    return _difference_band!(outs[k], u, h, dims, dir, dim_val, w, nbands, b)
+end
+
+# `_fused_band!` over the bands of `pol`. Every point check has run at the entry point,
+# before anything was written. A host destination on a device space is refused, as
+# `_stencil_on!` refuses it (#1070): the host bands have no `GpuPolicy` method.
+@inline _fused_run!(pol, args::Vararg{Any, N}) where {N} = _run_bands!(pol, _fused_band!, args...)
+@inline _fused_run!(::GpuPolicy, args::Vararg{Any, N}) where {N} = _throw_host_on_device(
+    "a divergence, curl or gradient operator (divₕ!, div₊ₕ!, curlₕ!, curl₊ₕ!, ∇cₕ!, ...)")
 
 # One direction's term `s * D(u)`, added into `out` over the bands of `pol`. Its point
 # check has been run by `_precheck_all` at the entry point, before anything was written.
@@ -368,7 +414,7 @@ end
 # beside their destination checks and before any `fill!` or engine call: checking a
 # direction only on reaching it left the directions before it written, or the destination
 # zeroed, when it threw (gpena/Bramble.jl#1430). Only `Centered` and `CrossWeighted` have a
-# check (`_precheck`). Recursion on `Val(d)`, as in `_accumulate_direction!`.
+# check (`_precheck`). Recursion on `Val(d)`, as in `_divergence_terms`.
 @inline function _precheck_all(dir, Ωₕ, ::Val{d}) where {d}
     _precheck(dir, Ωₕ(d), d)
     _precheck_all(dir, Ωₕ, Val(d - 1))
@@ -476,11 +522,16 @@ function _curl_into!(::DeviceLocality, out::AbstractVector, comps, Wₕ, Ωₕ, 
 end
 
 function _curl_into!(::HostLocality, out::AbstractVector, comps, Wₕ, Ωₕ, dims, dir)
-    fill!(out, zero(eltype(out)))
-    pol = execution_policy(Wₕ)
-    _accumulate_one!(pol, out, parent(comps[2]), Ωₕ, dims, dir, Val(1), 1)
-    _accumulate_one!(pol, out, parent(comps[1]), Ωₕ, dims, dir, Val(2), -1)
+    terms = (_curl_term(Val(1), comps, 2, Ωₕ, dir, Val(1), 1),
+        _curl_term(Val(1), comps, 1, Ωₕ, dir, Val(2), -1))
+    _fused_run!(execution_policy(Wₕ), out, (), terms, dims, dir, Val(true))
     return nothing
+end
+
+# A `_fused_band!` term of a curl: `s` times the difference of component `c` along `d`,
+# added into destination `k`.
+@inline function _curl_term(k::Val, comps, c::Int, Ωₕ, dir, ::Val{d}, s::Int) where {d}
+    return (k, parent(comps[c]), _derivative_spacings(dir, Ωₕ(d)), Val(d), _AddScaled(s))
 end
 
 function _curl!(vₕ::NTuple{3, VectorElement}, uₕ, dir, op::String)
@@ -510,16 +561,13 @@ end
 function _curl_into!(::HostLocality, outs::NTuple{3, AbstractVector}, comps, Wₕ, Ωₕ, dims, dir)
     # (∂₂u₃ - ∂₃u₂, ∂₃u₁ - ∂₁u₃, ∂₁u₂ - ∂₂u₁), written out rather than looped over
     # cyclic index triples: the directions have to stay compile-time literals.
-    for k in 1:3
-        fill!(outs[k], zero(eltype(outs[k])))
-    end
-    pol = execution_policy(Wₕ)
-    _accumulate_one!(pol, outs[1], parent(comps[3]), Ωₕ, dims, dir, Val(2), 1)
-    _accumulate_one!(pol, outs[1], parent(comps[2]), Ωₕ, dims, dir, Val(3), -1)
-    _accumulate_one!(pol, outs[2], parent(comps[1]), Ωₕ, dims, dir, Val(3), 1)
-    _accumulate_one!(pol, outs[2], parent(comps[3]), Ωₕ, dims, dir, Val(1), -1)
-    _accumulate_one!(pol, outs[3], parent(comps[2]), Ωₕ, dims, dir, Val(1), 1)
-    _accumulate_one!(pol, outs[3], parent(comps[1]), Ωₕ, dims, dir, Val(2), -1)
+    terms = (_curl_term(Val(1), comps, 3, Ωₕ, dir, Val(2), 1),
+        _curl_term(Val(1), comps, 2, Ωₕ, dir, Val(3), -1),
+        _curl_term(Val(2), comps, 1, Ωₕ, dir, Val(3), 1),
+        _curl_term(Val(2), comps, 3, Ωₕ, dir, Val(1), -1),
+        _curl_term(Val(3), comps, 2, Ωₕ, dir, Val(1), 1),
+        _curl_term(Val(3), comps, 1, Ωₕ, dir, Val(2), -1))
+    _fused_run!(execution_policy(Wₕ), outs[1], Base.tail(outs), terms, dims, dir, Val(true))
     return nothing
 end
 
@@ -790,7 +838,7 @@ end
 # One row (fixed `i`) of the tensor: the diagonal entry, then every off-diagonal pair
 # `(i, j)` with `j > i` (the mirror `(j, i)` is filled by the same call, `_strain_pair!`
 # writing both). Recursion on `Val(d)` rather than a loop over `1:D`, for the same boxing
-# reason `_accumulate_direction!` above is written this way.
+# reason `_divergence_terms` above is written this way.
 @inline function _strain_offdiag!(pol, dest, comps, Ωₕ, dims, dir, ::Val{i}, ::Val{j}) where {i, j}
     j > i && _strain_pair!(pol, dest, comps, Ωₕ, dims, dir, Val(i), Val(j))
     _strain_offdiag!(pol, dest, comps, Ωₕ, dims, dir, Val(i), Val(j - 1))
