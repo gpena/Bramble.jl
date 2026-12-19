@@ -756,10 +756,10 @@ end
     return nothing
 end
 
-# A host destination takes the fused band below, a device one the rows here: the diagonal
-# entries, then the off-diagonal pairs, one kernel launch each. Only the backward family
-# has device kernels, so only its `_strain_pair!` is defined here; the forward and
-# centered ones, in vector_calculus_variants.jl, are host-only.
+# An all-host destination takes the fused band below, one with any device leaf the rows
+# here: the diagonal entries, then the off-diagonal pairs, each on its own leaf's side.
+# Only the backward family has device kernels, so only its `_strain_pair!` is defined
+# here; the forward and centered ones, in vector_calculus_variants.jl, are host-only.
 #
 # `ε_ii = D₋ᵢ(uᵢ)`, written straight into its destination's own storage: no averaging, so no
 # in-place hazard to work around. On device this is exactly the same one-sided finite
@@ -809,6 +809,22 @@ end
         _resolve_device_spacing(hj), dims, Val(i), Val(j)
     )
     copyto!(parent(dji), out_ij)
+    return nothing
+end
+
+# A host pair on the device route, which a destination mixing host and device leaves takes.
+@inline function _strain_pair_into!(::HostLocality, pol, dij, dji, comps, Ωₕ, dims, ::Val{i}, ::Val{j}) where {i, j}
+    out_ij = parent(dij)
+    hj = backward_spacings_for_derivative(Ωₕ(j))
+    hi = backward_spacings_for_derivative(Ωₕ(i))
+    _difference_engine!(pol, out_ij, parent(comps[i]), hj, dims, Backward(), Val(j))
+    _run_bands!(pol, _avg_inplace!, out_ij, dims, Backward(), Val(i))
+
+    _difference_engine!(pol, parent(dji), parent(comps[j]), hi, dims, Backward(), Val(i))
+    _run_bands!(pol, _avg_inplace!, parent(dji), dims, Backward(), Val(j))
+
+    dij .= (dij .+ dji) ./ 2
+    dji .= dij
     return nothing
 end
 @inline function _strain_pair_into!(
@@ -922,7 +938,8 @@ end
 @inline _avg_halo(::Backward, band) = first(band)
 @inline _avg_halo(::Forward, band) = last(band)
 
-# The difference of `u` along `K` at `J`, as `_difference_band!` stores it there.
+# The difference of `u` along `K` at `J`, as `_difference_band!` computes it there; the
+# caller converts it to the destination's element type, as the store does.
 @inline @propagate_inbounds function _raw_difference(u, h, li, J::CartesianIndex, dir, ::Val{K},
         n::Int) where {K}
     idx = li[J]
@@ -948,7 +965,8 @@ end
         if k == halo
             for I in front
                 idx = li[_strain_row(I, k)]
-                out[idx] = (out[idx] + _raw_difference(u, h, li, _strain_row(I, kn), dir, Val(K), dims[K])) / 2
+                v = convert(eltype(out), _raw_difference(u, h, li, _strain_row(I, kn), dir, Val(K), dims[K]))
+                out[idx] = (out[idx] + v) / 2
             end
         else
             for I in front
@@ -981,6 +999,13 @@ end
 @inline _strain_spacings(dir, Ωₕ, ::Val{0}) = ()
 @inline _strain_spacings(dir, Ωₕ, ::Val{d}) where {d} = (
     _strain_spacings(dir, Ωₕ, Val(d - 1))..., _derivative_spacings(dir, Ωₕ(d)))
+
+# The route a tensor takes: the device rows when any destination leaf lives on a device, so
+# a leaf that needs a kernel reaches its launcher; the fused band when every leaf is host.
+@inline _strain_locality(::Tuple{}) = HostLocality()
+@inline _strain_locality(t::Tuple) = _strain_either(locality(typeof(first(t))), _strain_locality(Base.tail(t)))
+@inline _strain_either(::DeviceLocality, _) = DeviceLocality()
+@inline _strain_either(::HostLocality, l) = l
 
 # The host route runs the fused band; a host destination on a device space is refused.
 @inline _strain_run!(::DeviceLocality, pol, dest, comps, Ωₕ, dims, dir, vD::Val) = _strain_rows!(
@@ -1068,7 +1093,7 @@ function _strain_entry!(dest::NTuple{D, NTuple{D, VectorElement}}, uₕ, dir, op
     _check_dest_alias(dest, comps)
     _check_dest_distinct(dest, op)
     _precheck_all(dir, Ωₕ, Val(D))
-    out = parent(dest[1][1])
-    _strain_run!(locality(typeof(out)), execution_policy(Wₕ), dest, comps, Ωₕ, npoints(Ωₕ, Tuple), dir, Val(D))
+    loc = _strain_locality(map(parent, _dest_leaves(dest)))
+    _strain_run!(loc, execution_policy(Wₕ), dest, comps, Ωₕ, npoints(Ωₕ, Tuple), dir, Val(D))
     return dest
 end
