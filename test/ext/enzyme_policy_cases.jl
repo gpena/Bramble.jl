@@ -815,14 +815,33 @@ function _build_two_array_band(policy)
     return f, _start()
 end
 
+# `_sweep_scatter_for!` over a `CartesianIndices` (gpena/Bramble.jl#1584): the threaded
+# policies send it to the band runners with the `_ScatterTo` destination, which the rules must
+# unwrap to its two arrays. `b` also reads `p` through the index, so the cotangents of both
+# arrays reach `p`.
+function _build_scatter_axis(policy)
+    idxs = CartesianIndices((17, 11))
+    function f(p)
+        a, b = zeros(eltype(p), 17, 11), zeros(eltype(p), 17, 11)
+        Bramble._sweep_scatter_for!(policy, (a, b), idxs,
+            I -> (p[1] * sin(I[1] * I[2]) + p[2] * I[1],
+                p[3] * cos(I[2]) * I[1] + p[mod1(I[1], NPARAM)] * I[2]^2))
+        return sum(abs2, a) + sum(abs2, b)
+    end
+    return f, _start()
+end
+
 # Bands writing two arrays (gpena/Bramble.jl#1405), each through `_run_bands!`'s rules under
-# `CpuThreaded` (`_static_bands!`) and the team (`_run_bands!`). test/ext/enzyme_threaded_ext.jl
+# `CpuThreaded` (`_static_bands!`) and the team (`_run_bands!`), and a scatter over a
+# `CartesianIndices` (`_static_bands!`, `_team_bands!`). test/ext/enzyme_threaded_ext.jl
 # and test/ext/enzyme_threadteams_ext.jl run them.
 const TWO_ARRAY_CASES = (
     (hook = "jacobian! form", kind = "closure", build = _build_jacobian_form,
         rule = "_static_bands!", team = "_run_bands!"),
     (hook = "two-array band", kind = "closure", build = _build_two_array_band,
-        rule = "_static_bands!", team = "_run_bands!")
+        rule = "_static_bands!", team = "_run_bands!"),
+    (hook = "scatter over CartesianIndices", kind = "closure", build = _build_scatter_axis,
+        rule = "_static_bands!", team = "_team_bands!")
 )
 
 # The rule `c` must enter under `CpuThreadTeams`: its `team` field, else its `rule`, else
