@@ -14,6 +14,10 @@ using Enzyme.EnzymeRules: EnzymeRules, RevConfig, FwdConfig, AugmentedReturn
 using SparseArrays: SparseMatrixCSC, rowvals, nonzeros, nzrange
 using LinearAlgebra: Factorization, dot, ldiv!, lu, mul!, norm
 
+# Under Enzyme the team's one-thread branches (`_team_serial`) fold to the threaded side, so
+# Enzyme compiles only the route its rules cover and not the serial replay as well.
+Bramble._ad_active(::Val{:enzyme}) = Enzyme.within_autodiff()
+
 # A native Enzyme reverse rule for `pde_solve`, used instead of `Enzyme.@import_rrule`.
 #
 # The maths is the adjoint `BrambleChainRulesExt`'s `ChainRulesCore.rrule` states: solve

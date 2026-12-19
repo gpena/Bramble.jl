@@ -200,9 +200,22 @@ _rhs_spmv!(du, A, ::Nothing, u) = mul!(du, A, u, -1, 1)
 # The row loop runs under `@inbounds`, so the lengths `mul!` would check are checked here.
 function _rhs_spmv!(du, A::SparseMatrixCSC, csr::_CSRPattern, u)
     length(csr.perm) == SparseArrays.nnz(A) || return mul!(du, A, u, -1, 1)
-    csr.policy isa CpuThreadTeams && _team_serial() && return mul!(du, A, u, -1, 1)
     (length(du) == size(A, 1) && length(u) == size(A, 2)) || _throw_rhs_dims(du, A, u)
+    csr.policy isa CpuThreadTeams && _team_serial() && return _csc_sub_mul!(du, A, u)
     _csr_spmv!(csr.policy, du, csr.rowptr, csr.colval, csr.perm, nonzeros(A), u)
+    return du
+end
+
+# `mul!(du, A, u, -1, 1)` as `mul!` sums it, the columns in order, but a plain loop, which
+# Enzyme differentiates with no rule for `SparseArrays`' product.
+function _csc_sub_mul!(du, A::SparseMatrixCSC, u)
+    nz, rv, cp = nonzeros(A), rowvals(A), A.colptr
+    @inbounds for j in axes(A, 2)
+        axj = -u[j]
+        for k in cp[j]:(cp[j + 1] - 1)
+            du[rv[k]] += nz[k] * axj
+        end
+    end
     return du
 end
 

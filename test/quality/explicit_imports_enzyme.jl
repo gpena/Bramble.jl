@@ -251,6 +251,9 @@ const ENZYME_EXT_IGNORE = (
     :_ilu_forward_band!,
     :_ilu_backward_band!,
     :_ldiv_start!,
+    # `_ad_active` (BrambleEnzymeExt): the hook that folds the team's one-thread branches
+    # under Enzyme (src/utils/team.jl). Not public.
+    :_ad_active,
     # `Base.RefValue`, `Base.Broadcast.Broadcasted`, `Base.sigatomic_begin`,
     # `Base.sigatomic_end`: named in rule signatures for a `Ref` operand and a lazy
     # broadcast, and deferring SIGINT across a guarded `@batch` join. Base documents none

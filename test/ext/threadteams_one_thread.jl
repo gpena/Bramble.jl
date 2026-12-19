@@ -6,8 +6,8 @@
 # A child process at `--threads=1` runs every case of test/zero_allocation_cases.jl under
 # `Serial()` and under `CpuThreadTeams()`, and reports per case whether the team's result is
 # `isequal` to the serial one and the bytes of a warm call. The parent runs at two threads or
-# more and could not see either. It also checks, in its own process, that the replay mode
-# follows the thread count, so the two-thread route stays the threaded one.
+# more and could not see either. It also checks, in its own process, that the replay mode is
+# one concrete type and that the serial route follows the thread count.
 #
 # Gated like every other ext/*.jl file. Standalone:
 #
@@ -17,7 +17,7 @@ module TestThreadTeamsOneThread
 
 using Test
 using Bramble
-using Bramble: CpuThreadTeams, _replay_mode, _SerialReplay, _ThreadedReplay
+using Bramble: CpuThreadTeams, _replay_mode, _team_serial, _TeamReplay
 using ThreadTeams: ThreadTeams
 using ..TestUtils: WITH_3D_TESTS
 
@@ -90,14 +90,16 @@ end)
 serial, _ = run_case(COMPOSITE, Bramble.Serial())
 team, bytes = run_case(COMPOSITE, Bramble.CpuThreadTeams())
 println(COMPOSITE.name, '\t', bytes, '\t', count_arrays(team), '\t', same(serial, team))
-println("replay\t", Bramble._replay_mode(Bramble.CpuThreadTeams()) isa Bramble._SerialReplay)
+println("replay\t", Bramble._team_serial())
 """
 
 @testset "CpuThreadTeams at one thread runs serial" begin
-    @testset "the replay mode follows the thread count" begin
-        mode = _replay_mode(CpuThreadTeams())
-        @test (mode isa _SerialReplay) == (Threads.nthreads() == 1)
-        @test (mode isa _ThreadedReplay) == (Threads.nthreads() > 1)
+    # The replay mode is one concrete singleton at any thread count; the serial or threaded
+    # replay is chosen where the fill is called, which Enzyme's reverse through `assemble!`
+    # needs (a runtime Union here broke it).
+    @testset "replay mode is concrete" begin
+        @test @inferred(_replay_mode(CpuThreadTeams())) isa _TeamReplay
+        @test _team_serial() == (Threads.nthreads() == 1)
     end
 
     # `semidiscretize_rhs` keeps one concrete return type under the team at any thread count:

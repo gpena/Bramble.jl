@@ -30,7 +30,20 @@ end
 # and the linear and product branches that read this, call the work inline as `CpuSerial`
 # does. `run_chunks` already runs one worker's chunks in order, so the cost saved is the
 # threaded algorithm's (guarded entries, two colour passes, the row-gather product).
-@inline _team_serial() = Threads.nthreads() == 1
+#
+# Not while Enzyme compiles a derivative. It compiles both sides of a run-time branch, so a
+# differentiated assembly would carry the serial replay as well as the threaded one (2.6
+# times the compile time of a three-summand form, and a `jacobian!` form that does not
+# finish). `_differentiating()` is `EnzymeCore.within_autodiff()` there, which Enzyme's
+# interpreter folds to `true`, so a differentiated team keeps its threaded route at one
+# thread, the one its rules cover.
+@inline _team_serial() = !_differentiating() && Threads.nthreads() == 1
+
+# Whether the code being compiled is a derivative. `BrambleEnzymeExt` defines the
+# `_ad_active(::Val{:enzyme})` method as `EnzymeCore.within_autodiff()`; without it the
+# answer is `false`.
+@inline _differentiating() = _ad_active(Val(:enzyme))
+@inline _ad_active(::Val) = false
 
 # Run `f(args..., nbands, b)` for every band `b in 1:nbands`: `_static_bands!` on the team.
 @inline function _team_bands!(f::F, nbands::Int, args::Vararg{Any, N}) where {F, N}
