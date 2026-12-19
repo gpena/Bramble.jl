@@ -217,7 +217,7 @@ jobs:
   # CI.yml runs it on every PR as its own leg, but CI.yml uploads no coverage; this job is
   # here for that. Same Julia, flags and coverage as `slow`, and its coverage is a fifth
   # `lcov-suite-*` part of Weekly.yml's floor: code only a convergence study reaches is
-  # covered nowhere else. As on CI.yml's `convergence` leg, the `slow` group's `autodiff`
+  # covered nowhere else. The `slow` group's `autodiff`
   # shard (the three space/autodiff files) runs here too, in a second step, so its
   # coverage lands in the same part and the `slow` matrix keeps four shards.
   convergence:
