@@ -243,6 +243,14 @@ const ENZYME_EXT_IGNORE = (
     # flag, which that rule takes as `mul!` does. Not public.
     :_ghost_mf_mul!,
     :_throw_ghost_mf_busy,
+    # `_ilu0_refactor!`, `_ilu_sweep!`, `_ilu_forward_band!`, `_ilu_backward_band!`,
+    # `_ldiv_start!` (BrambleEnzymeExt): the row engine's refactor and triangular sweeps,
+    # which the reverse rules for `ilu0!` and `ldiv!` run and replay (#1492). Not public.
+    :_ilu0_refactor!,
+    :_ilu_sweep!,
+    :_ilu_forward_band!,
+    :_ilu_backward_band!,
+    :_ldiv_start!,
     # `Base.RefValue`, `Base.Broadcast.Broadcasted`, `Base.sigatomic_begin`,
     # `Base.sigatomic_end`: named in rule signatures for a `Ref` operand and a lazy
     # broadcast, and deferring SIGINT across a guarded `@batch` join. Base documents none

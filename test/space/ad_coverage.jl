@@ -2,7 +2,7 @@ module SpaceAdCoverageTests
 
 using Test
 using Bramble
-using Bramble: D₊ₓ, D₋ₓ, D₋ᵧ, D₋₂, Mₓ, Mᵧ, M₂, εₕ, Δₕ!, CpuPolyester, CpuSerial, CpuThreaded,
+using Bramble: D₊ₓ, D₋ₓ, D₋ᵧ, D₋₂, Mₓ, Mᵧ, M₂, εₕ, Δₕ!, CpuPolyester, CpuSerial, CpuThreaded, CpuThreadTeams,
                GhostVector, update_ghosts!, centered_difference!, semidiscretize_rhs,
                ast_sparsity_detector, dirac, polygon, polygon_spaces, sparse_factorize,
                KroneckerTerm, KroneckerLinearOperator, KroneckerBlockOperator, _KronBlock,
@@ -17,6 +17,7 @@ using SparseArrays: SparseMatrixCSC, nonzeros, sparse
 using SparseConnectivityTracer: TracerSparsityDetector
 using SparseMatricesCSR: SparseMatricesCSR
 using SparseMatrixColorings: GreedyColoringAlgorithm
+using ThreadTeams
 using ..TestUtils: _fd, _have, ghost_mesh, thrown, with_mesh_seed, AD_COVERAGE_SHARDS,
                    AD_COVERAGE_B_GROUPS, TEST_FILE, TEST_SHARD, WITH_3D_TESTS
 
@@ -40,6 +41,8 @@ const SEED = 1234
 const NP = 3
 const DIMS = (9, 9)
 const POLICIES = (CpuSerial = Serial(), CpuThreaded = Parallel(), CpuPolyester = CpuPolyester())
+# A cell with `team = true` runs under `CpuThreadTeams` too.
+const ALL_POLICIES = (; POLICIES..., CpuThreadTeams = CpuThreadTeams())
 const MESHES = (:uniform, :nonuniform)
 const ENZYME_TOML = "[deps]\nEnzyme = \"7da242da-08ed-463a-9acd-ee780be4f1d9\"\n"
 const CHILD = get(ENV, "BRAMBLE_AD_COVERAGE_CHILD", "")
@@ -937,8 +940,9 @@ function build_ilu(policy, kind)
 end
 
 # The row engine at `grain = 2`, so that a level of the 17 x 17 mesh enters a threaded region
-# under `CpuPolyester`: the default grain leaves every level serial there, as in the `ilu`
-# cell. The factorization and both sweeps run through the threaded levels.
+# under `CpuPolyester` and `CpuThreadTeams`: the default grain leaves every level serial there,
+# as in the `ilu` cell. Enzyme reverse runs the rules on `_ilu0_refactor!` and `ldiv!`
+# (gpena/Bramble.jl#1492), forward the factorization and both sweeps through the levels.
 function build_ilu_threaded(policy, kind)
     W = gridspace(_solver_mesh(policy, kind))
     x = [sin(i) for i in 1:ndofs(W)]
@@ -948,7 +952,7 @@ function build_ilu_threaded(policy, kind)
     f(p) = sum(abs2, rows(p) \ ((1 + p[3]) .* x))
     p₀ = _start()
     # `rows` is the preconditioner `f` builds, so a grain that threads no level fails here
-    if policy isa CpuPolyester && Threads.nthreads() > 1
+    if policy isa Union{CpuPolyester, CpuThreadTeams} && Threads.nthreads() > 1
         Bramble._ilu_threaded_levels(rows(p₀)) > 0 || error("ilu_threaded: no level enters a threaded region")
     end
     return f, p₀
@@ -996,12 +1000,15 @@ end
 # tens of minutes before Enzyme fails, so it runs only with `BRAMBLE_AD_COVERAGE_SLOW=true`.
 # An `oracle` is a builder of the same call with an exact derivative (a direct solve for an
 # iterative one, the plain system for a refused one): the cell's gradients are compared with
-# its ForwardDiff gradient to `tol`, in place of the call's own.
+# its ForwardDiff gradient to `tol`, in place of the call's own. A `team` cell runs under
+# `CpuThreadTeams` as well, in a child of its own on the CpuPolyester `:a` shard.
 function cell(name, feature, group, build; fd = :ok, rev = :ok, fwd = :ok, fd_err = "", rev_err = "",
-        fwd_err = rev_err, kinds = MESHES, slow = false, oracle = nothing, tol = 1e-8)
+        fwd_err = rev_err, kinds = MESHES, slow = false, oracle = nothing, tol = 1e-8, team = false)
     (; name, feature, group, build, fd, rev,
-        fwd, fd_err, rev_err, fwd_err, kinds, slow, oracle, tol)
+        fwd, fd_err, rev_err, fwd_err, kinds, slow, oracle, tol, team)
 end
+
+_policies(c) = pairs(c.team ? ALL_POLICIES : POLICIES)
 
 const CELLS = (
     cell(:mesh_endpoint, "mesh", :dense, build_mesh),
@@ -1247,7 +1254,7 @@ const CELLS = (
     # wrapper inlines (#1168).
     cell(:chebyshev, "chebyshev", :chebyshev, build_chebyshev),
     cell(:ilu, "ilu_preconditioner", :ilu, build_ilu),
-    cell(:ilu_threaded, "ilu_preconditioner", :ilu, build_ilu_threaded),
+    cell(:ilu_threaded, "ilu_preconditioner", :ilu, build_ilu_threaded, team = true),
     cell(:ilu_csr, "ilu_preconditioner", :ilu, build_ilu_csr),
     cell(:ic, "ic_preconditioner", :ilu, build_ic)
 )
@@ -1393,7 +1400,7 @@ function child_main(spec::AbstractString)
 end
 
 function run_group(policy::Symbol, group, only, only_kind, only_mode)
-    pol = POLICIES[policy]
+    pol = ALL_POLICIES[policy]
     if group == "settings"
         for (name, build, mode, activity, annotation) in SETTINGS
             f, x = build(pol, :nonuniform)
@@ -1408,6 +1415,7 @@ function run_group(policy::Symbol, group, only, only_kind, only_mode)
     else
         for c in CELLS
             string(c.group) == group || continue
+            (c.team || haskey(POLICIES, policy)) || continue
             only == "" || string(c.name) == only || continue
             for kind in c.kinds
                 only_kind in ("", string(kind)) || continue
@@ -1558,7 +1566,7 @@ end
 
 if CHILD == "" && in_this_shard(:CpuSerial, :a)
     @testset "AD coverage, ForwardDiff" begin
-        for c in CELLS, (pname, policy) in pairs(POLICIES), kind in c.kinds
+        for c in CELLS, (pname, policy) in _policies(c), kind in c.kinds
             c.fd === :ok || continue
             (c.group === :threed && !WITH_3D_TESTS) && continue
             pname === :CpuSerial || THREADED || continue
@@ -1666,6 +1674,22 @@ if CHILD == ""
 
                         check_cell(get(res, (:sparse_jacobian, kind, mode), nothing), :ok, "",
                             "sparse $kind $mode")
+                    end
+                end
+            end
+            # The `team` cells under `CpuThreadTeams`, in one child.
+            if THREADED && in_this_shard(:CpuPolyester, :a)
+                @testset "CpuThreadTeams" begin
+                    tcells = filter(c -> c.team, CELLS)
+                    res, failed, clean = run_batches(:CpuThreadTeams, [unique(string(c.group) for c in tcells)])
+                    @test clean
+                    @test isempty(failed)
+                    for c in tcells, kind in c.kinds
+
+                        check_cell(get(res, (c.name, kind, :reverse), nothing), c.rev, c.rev_err,
+                            "$(c.name) $kind reverse")
+                        check_cell(get(res, (c.name, kind, :forward), nothing), c.fwd, c.fwd_err,
+                            "$(c.name) $kind forward")
                     end
                 end
             end

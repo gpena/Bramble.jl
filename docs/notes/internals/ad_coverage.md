@@ -26,7 +26,7 @@ failures that have no cell are under "Open failures". A cell never reads `works`
 
 | Item | Value |
 |:--|:--|
-| Date | 2026-11-03 for the first matrix; the three-summand cells 2026-11-04; the cells changed in v4.2.2 and the compile table 2026-11-07; the ghost load and `Δₕ!` cells and the new `centered_difference!` cell 2026-11-08 and 2026-11-09; the cells changed in v4.2.4 2026-11-10, by the reproducers of the notes in `ad_reductions/` (the same calls as the cells); the geometric-input cells (`polygon`, `dirac`, `levelset`) and the ghost relation cells (`ghost_data`, `ghost_robin`) 2026-11-11, by the cells themselves, one child per policy and group; the solver cells (`factor_*`, `rank_one`, `fdm_*`, `gmg_*`, `chebyshev`) 2026-11-13, by the cells themselves, one child per policy and group; the cells of the v4.2.4 rest plan (`ghost_conormal`, `ghost_composite_relation`, `ghost_assemble_3d`, the polygon forward cells, `ghost_data` and `ghost_robin` under `CpuThreaded`, the level-set cells, the mesh copy cells) 2026-11-14, by the cells themselves; the forward halves of `gmg_load` and `gmg_coefficient` under `CpuThreaded` and `CpuPolyester` 2026-11-16 (v4.2.7), by the cells themselves; the `ghost_residual` cell 2026-12-03 (v4.3.2), by the cell itself; the `ilu` cell 2026-12-05, by the cell itself; the `ilu_threaded`, `ilu_csr` and `ic` cells 2026-12-10 (v4.9.0), by the cells themselves, 2 threads, Julia 1.13.4 |
+| Date | 2026-11-03 for the first matrix; the three-summand cells 2026-11-04; the cells changed in v4.2.2 and the compile table 2026-11-07; the ghost load and `Δₕ!` cells and the new `centered_difference!` cell 2026-11-08 and 2026-11-09; the cells changed in v4.2.4 2026-11-10, by the reproducers of the notes in `ad_reductions/` (the same calls as the cells); the geometric-input cells (`polygon`, `dirac`, `levelset`) and the ghost relation cells (`ghost_data`, `ghost_robin`) 2026-11-11, by the cells themselves, one child per policy and group; the solver cells (`factor_*`, `rank_one`, `fdm_*`, `gmg_*`, `chebyshev`) 2026-11-13, by the cells themselves, one child per policy and group; the cells of the v4.2.4 rest plan (`ghost_conormal`, `ghost_composite_relation`, `ghost_assemble_3d`, the polygon forward cells, `ghost_data` and `ghost_robin` under `CpuThreaded`, the level-set cells, the mesh copy cells) 2026-11-14, by the cells themselves; the forward halves of `gmg_load` and `gmg_coefficient` under `CpuThreaded` and `CpuPolyester` 2026-11-16 (v4.2.7), by the cells themselves; the `ghost_residual` cell 2026-12-03 (v4.3.2), by the cell itself; the `ilu` cell 2026-12-05, by the cell itself; the `ilu_threaded`, `ilu_csr` and `ic` cells 2026-12-10 (v4.9.0), by the cells themselves, 2 threads, Julia 1.13.4; the four `ilu` and `ic` cells under the three policies and `ilu_threaded` under `CpuThreadTeams` 2026-12-18, after the row engine's reverse rules (gpena/Bramble.jl#1492), by the cells themselves in one process, 2 threads, Julia 1.13.5 |
 | Tree | branch `v4-2-4`, with the v4.2.4 AD fixes (the v4.2.2 cells were measured on `v4-2-2`); the 2026-11-11 cells on branch `v4-2-4-geometry` at 39f604bf, macbook; the solver cells on branch `v4-2-4-solvers` at 87a509f4, macbook; the 2026-11-14 cells on branch `v4-2-4-rest` at 4cbf6709 plus the cells' own commit, macbook |
 | Machine | Apple M2, Julia 1.13.3, on mains power |
 | Enzyme | 0.13.219 for the 2026-11-14 cells, the solver cells (2026-11-13), the 2026-11-11 cells, the v4.2.4 cells (2026-11-10) and for the ghost load, `Δₕ!` and `centered_difference!` cells (2026-11-08); 0.13.218 for the other v4.2.2 cells (2026-11-07), the newest in the depot, which a temporary environment without a manifest loads; 0.13.216 for the 2026-11-03 cells |
@@ -95,7 +95,7 @@ policy. Each Enzyme cell holds both modes, reverse then forward, unless it says 
 | gmg_solve | the same with a scalar and a grid-function coefficient of `build` active, and the load scaled | works | reverse works, forward throws `ArgumentError` naming "forward mode" (D9) | reverse works, forward throws `ArgumentError` naming "forward mode" | reverse works, forward throws `ArgumentError` naming "forward mode" |
 | chebyshev | `chebyshev_preconditioner(a) \ x` with the coefficients of the form and the load scale active, 2D | works | throws `IllegalTypeAnalysisException` in both modes | works | works |
 | ilu | `ilu_preconditioner(a) \ x` with the coefficients of the form and the load scale active, 2D | works | works | works | works |
-| ilu_threaded | `_ilu0_rows(assemble(a(p)), policy; grain = 2) \ x` with the coefficients of the form and the load scale active, 2D; at `grain = 2` a level of the 17 x 17 mesh enters a threaded region under `CpuPolyester`, asserted by the cell | works | works | works | works |
+| ilu_threaded | `_ilu0_rows(assemble(a(p)), policy; grain = 2) \ x` with the coefficients of the form and the load scale active, 2D; at `grain = 2` a level of the 17 x 17 mesh enters a threaded region under `CpuPolyester` and `CpuThreadTeams`, asserted by the cell; it also runs under `CpuThreadTeams`, where both modes work | works | works | works | works |
 | ilu_csr | `ilu_preconditioner(a) \ x` on a `csr_backend()` mesh, same active parameters, 2D | works | works | works | works |
 | ic | `ic_preconditioner(a; dirichlet = :boundary) \ x` with a symmetric form, same active parameters, 2D | works | works | works | works |
 | ghost | `assemble(a, l)` on a constrained ghost space, parameters scale the form's coefficients, `Δₕ` in the form | works | works | works | works |
@@ -129,7 +129,7 @@ More facts about the table:
   cell, the mesh endpoint, agrees to 5e-11. The rest agree to 1e-15 and 1e-16, and the
   cells measured on 2026-11-07 (the 2D Dirichlet, the ghost and three-summand reverse cells)
   agree to 6e-16 or better.
-- The solver cells agree with their reference to 9e-16 or better (`factor_load`, `factor_ldiv`, `fdm_load`, both modes, all policies), to 3.8e-14 (`rank_one`) and to 2e-12 (`gmg_load`, `gmg_coefficient` where they work, against ForwardDiff of the direct solve, asserted to 1e-6). `chebyshev` under `CpuThreaded` and `CpuPolyester` agrees to 5.3e-16. The factorization cells use a 1D mesh of 17 nodes, `fdm_*`, `gmg_*` and `chebyshev` a 17 x 17 uniform and a 9 x 9 seeded non-uniform mesh. `ilu` agrees with ForwardDiff to 9e-16 or better in both modes under all three policies on both meshes. `ilu_threaded`, `ilu_csr` and `ic` agree to 1e-15 or better in both modes under all three policies on both meshes (worst case `ic` reverse, 1.0e-15). Of the four `ilu` and `ic` cells only `ilu_threaded` under `CpuPolyester` runs threaded levels: the default grain leaves every level of a 17 x 17 mesh serial in `ilu` and `ilu_csr`, `CpuThreaded` keeps the serial sweeps, and `ic` is serial under every policy.
+- The solver cells agree with their reference to 9e-16 or better (`factor_load`, `factor_ldiv`, `fdm_load`, both modes, all policies), to 3.8e-14 (`rank_one`) and to 2e-12 (`gmg_load`, `gmg_coefficient` where they work, against ForwardDiff of the direct solve, asserted to 1e-6). `chebyshev` under `CpuThreaded` and `CpuPolyester` agrees to 5.3e-16. The factorization cells use a 1D mesh of 17 nodes, `fdm_*`, `gmg_*` and `chebyshev` a 17 x 17 uniform and a 9 x 9 seeded non-uniform mesh. `ilu` agrees with ForwardDiff to 9e-16 or better in both modes under all three policies on both meshes. `ilu_threaded`, `ilu_csr` and `ic` agree to 1e-15 or better in both modes under all three policies on both meshes (worst case `ic` reverse, 1.0e-15), and `ilu_threaded` under `CpuThreadTeams` to 4e-16. Of the four `ilu` and `ic` cells only `ilu_threaded` under `CpuPolyester` and `CpuThreadTeams` runs threaded levels: the default grain leaves every level of a 17 x 17 mesh serial in `ilu` and `ilu_csr`, `CpuThreaded` keeps the serial sweeps, and `ic` is serial under every policy. Enzyme reverse runs the row engine's rules wherever a cell builds an `ILU0RowPreconditioner`: `ilu_threaded` and `ilu_csr` under every policy, `ilu` under `CpuPolyester`.
 - The 3D ghost cell runs on a `(4, 4, 3)` mesh with ghosts on `:xmin` and `:zmax`. That cut leaves a region the walk visits in slabs; a ghost space that keeps more than 7/8 of its points walks whole and skips the loops the cell is there to run.
 - The other 3D cells run on a `5 x 5 x 5` mesh in the `threed` group. The averaging operator `M₂`
   on a grid function and `Mₕ(κ)` in a form run under all three policies, at Enzyme's default
@@ -246,8 +246,11 @@ so a sparse cell's verdict is its inner backend's.
   component tuple are tail recursions). The limits that remain: the rule refuses with an
   `ArgumentError` a parameter in the mesh, a `Duplicated` annotation that captures the space, a
   relation that captures a mutable, and batched reverse; a parameter inside `K` is not
-  differentiated; reverse refuses any active entry of a relation that goes through a one-sided
-  corner, a datum included. Forward differentiates through the corner and matches ForwardDiff
+  differentiated. Reverse through a one-sided corner matches ForwardDiff to 1e-8 under
+  `CpuSerial`, for `λ` in `K` and for `β` in `β·u` (`test/ext/enzyme_relations_corner_reverse.jl`),
+  since `_relation_rows` reserves its entries once
+  ([gpena/Bramble.jl#1336](https://github.com/gpena/Bramble.jl/issues/1336)); under `CpuThreaded`
+  it was not verified, its compile passed 14 GB. Forward differentiates through the corner and matches ForwardDiff
   (1.1e-16), a coefficient `β·u` on a traction facet and `λ` in `K` included. It returned a
   wrong gradient (0.046 off) because `_composite_relations` handed its relation tuple back from
   a call, which gave the datum of the third and fourth of four tractions a tangent equal to the
@@ -587,23 +590,28 @@ cell and policy, and the process footprint reached 4.1 GB after the nine runs. T
 are not clean figures: the machine was not idle, and the footprint adds up over the policies
 of one process, where the test runs one child per policy.
 
-A reverse pass through threaded levels keeps one tape copy per level, so its memory grows
-as levels x n while the factors hold O(nnz) values. Measured for #1462 on the prototype at 2
-threads, non-uniform 2D convection-diffusion, one warm reverse gradient of
-`sum(abs2, P \ x)` with the factorization inside:
+Enzyme reverse runs through the rules on `_ilu0_refactor!` and `ldiv!` of an
+`ILU0RowPreconditioner` (`ext/BrambleEnzymeExt/solvers.jl`, gpena/Bramble.jl#1492). Their tape
+holds a copy of the final factors and two vectors, and the reverse pass is serial: two transposed
+sweeps and the elimination replayed from the final factors. Without the rules, Enzyme kept one
+tape copy per threaded level, so the memory grew as levels x n. Forward mode has no rule there
+and runs through the band rules of `_run_bands!`.
 
-| Mesh | Policy | Time | Allocated |
-|:--|:--|:--|:--|
-| 33 x 33 | `CpuSerial` (no threaded level) | 0.84 ms | 0.2 MB |
-| 33 x 33 | `CpuPolyester` | 5.5 ms | 40 MB |
-| 33 x 33 | `CpuThreadTeams` | 8.1 ms | 32 MB |
-| 129 x 129 | `CpuPolyester` | 872 ms | 2579 MB |
-| 129 x 129 | `CpuThreadTeams` | 402 ms | 2045 MB |
+Measured on 2026-12-18 on the macbook at 2 threads, one process, on a machine shared with
+other jobs: one warm reverse gradient (best of three) of `sum(abs2, P \ x)` with
+`P = _ilu0_rows(assemble(a(p)), policy)` built inside, `a` the form
+`p₁ innerₕ(U, V) + p₂ inner₊(∇ₕ(U), ∇ₕ(V))`, on a 129 x 129 non-uniform mesh (82689 stored entries, 262
+threaded levels at the default grain). The figures without the rules come from the same
+process after the rule methods were deleted. The assembly's own reverse is in both figures,
+and the value alone takes 5 ms and 15.4 MB.
 
-At 129 x 129 the value takes 0.4 ms, a forward gradient 1 ms and 6.5 MB, and the mesh has 243
-threaded levels. A reverse gradient through a threaded preconditioner on a 3D mesh or a much
-finer 2D mesh can run out of memory. The `ilu_threaded` cell is small enough (17 x 17 and 9 x 9)
-not to show this. The reverse rule with an O(nnz) tape is gpena/Bramble.jl#1492.
+| Policy | Without the rules | With the rules |
+|:--|:--|:--|
+| `CpuThreadTeams` | 609 ms, 1289 MB | 36 ms, 60 MB |
+| `CpuPolyester` | 635 ms, 1407 MB | 28 ms, 57 MB |
+
+For #1462 the prototype measured, before the rules, 402 ms and 2045 MB under `CpuThreadTeams`
+and 872 ms and 2579 MB under `CpuPolyester` at 129 x 129 for a convection-diffusion form.
 
 ## Reproducing
 
