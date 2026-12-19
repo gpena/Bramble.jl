@@ -33,6 +33,15 @@ refactors that keep behaviour do not.
 - `jacobian!` refuses a `u` its state cannot hold (a `ForwardDiff.Dual`) with an
   `ArgumentError` naming the element type, instead of failing inside `copyto!`.
 
+### Fixed
+
+- A ghost matrix-free `πₕ` product between different meshes no longer returns wrong values in
+  2D or reads out of bounds in 3D (#1576).
+- Enzyme reverse mode works through stencils of more than 32 entries, such as
+  `innerₕ(Δₕ(Δₕ(u)), Δₕ(Δₕ(v)))`, under `CpuPolyester`, `CpuThreaded` and `CpuThreadTeams` (#1575).
+- Enzyme differentiates a Kronecker operator built inside the differentiated function under
+  `CpuPolyester` (#1583).
+
 ## [4.4.0] - 2026-12-16
 
 ### Added

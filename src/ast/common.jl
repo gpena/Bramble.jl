@@ -42,9 +42,53 @@ end
     end
 end
 
-@noinline _each_entry_outlined(f::F, s::Tuple) where {F} = _each_entry_inlined(f, s)
+@inline _each_entry_outlined(f::F, s::Tuple) where {F} = _outlined(_each_entry_inlined, f, s)
 
 const _INLINED_ENTRIES = 32
+
+# `g(f, ts...)` out of line, each tuple of `ts` of more than `_TYPED_BYTES` handed over in
+# chunks, one argument each, and joined again inside. Enzyme types an argument's memory only
+# up to its `maxtypeoffset`, 512 bytes, and an inlined caller stores a tap's offsets there as
+# constants, which carry no type of their own: a stencil of more than 512 B passed whole
+# failed with `EnzymeNoTypeError` in a threaded slab's reverse (#1575; 32 entries of 24 B
+# from `D₊ₓ(D₋ₓ(…))` six deep). The chunks are spelled out by generated bodies, never
+# splatted: past 32 a splat runs generically.
+const _TYPED_BYTES = 512
+
+# `t[k]` for every entry of a tuple of type `T`, grouped into tuples of at most
+# `_TYPED_BYTES`. An entry that is not a bits type goes alone. `t` goes whole if it fits in
+# one chunk, or if it holds more entries than an inline splat makes (`concatenate_stencils`,
+# two operands of `_INLINED_ENTRIES`): such a tuple was built out of line, its stores typed
+# there.
+function _chunk_exprs(t, @nospecialize(T))
+    n = fieldcount(T)
+    size = maximum(S -> isbitstype(S) ? sizeof(S) : _TYPED_BYTES, fieldtypes(T); init = 1)
+    m = max(1, _TYPED_BYTES ÷ size)
+    (m >= n || n > 2 * _INLINED_ENTRIES) && return Any[t]
+    return Any[Expr(:tuple, (:($t[$k]) for k in i:min(i + m - 1, n))...) for i in 1:m:n]
+end
+
+@generated function _outlined(g::G, f::F, ts::Vararg{Tuple, N}) where {G, F, N}
+    parts = [_chunk_exprs(:(ts[$i]), ts[i]) for i in 1:N]
+    call = Expr(:call, :_outlined_chunks, :g, :f, Val(Tuple(length.(parts))), vcat(parts...)...)
+    return Expr(:block, Expr(:meta, :inline), call)
+end
+
+@noinline function _outlined_chunks(g::G, f::F, counts::Val, chunks::Vararg{Tuple, M}) where {G, F, M}
+    return g(f, _regroup(counts, chunks)...)
+end
+
+# The chunks joined back into the tuples they came from, `C[i]` chunks for the `i`-th.
+@generated function _regroup(::Val{C}, chunks::Tuple) where {C}
+    out, c = Expr(:tuple), 0
+    for n in C
+        push!(out.args,
+            n == 1 ? :(chunks[$(c + 1)]) :
+            Expr(:tuple, (:(chunks[$j][$k]) for j in (c + 1):(c + n) for k in 1:fieldcount(fieldtype(chunks, j)))...))
+        c += n
+    end
+    return Expr(:block, Expr(:meta, :inline), out)
+end
 
 # `f` over each entry of a tuple, returning a tuple. Under `_INLINED_ENTRIES` entries this
 # is `map`, which has a method per length. From there on the unrolled tuple is built out
@@ -94,7 +138,9 @@ end
     return _concatenate_outlined(left, right)
 end
 
-@noinline function _concatenate_outlined(left::Tuple, right::Tuple)
+@inline _concatenate_outlined(left::Tuple, right::Tuple) = _outlined(_concatenate_inlined, nothing, left, right)
+
+@inline function _concatenate_inlined(::Nothing, left::Tuple, right::Tuple)
     n = length(left)
     return ntuple(Val(n + length(right))) do k
         @inline
@@ -125,8 +171,8 @@ end
     return _each_entry(r -> f(l, r), right)
 end
 
-@noinline _each_pair_outlined(f::F, left::Tuple, right::Tuple) where {F} = _each_pair_inlined(
-    f, left, right)
+@inline _each_pair_outlined(f::F, left::Tuple, right::Tuple) where {F} = _outlined(
+    _each_pair_inlined, f, left, right)
 
 @inline function _each_pair_inlined(f::F, left::Tuple, right::Tuple) where {F}
     n = length(right)
@@ -180,9 +226,19 @@ call allocates whatever the stencil's size. `map` would not do: over a `Tuple` o
 32 entries Base's `map` collects into a `Vector{Any}` and boxes, and a product of two
 nested operands (`innerₕ(D̽ₓ(D₋ₓ(u)), D̽ₓ(D₋ₓ(v)))`) is that long at every grid point.
 """
-@inline entry_offsets(stencil::Tuple) = _each_entry(Base.front, stencil)
+@inline entry_offsets(stencil::Tuple) = _each_short_entry(Base.front, stencil)
 
-@inline entry_weights(stencil::Tuple) = _each_entry(last, stencil)
+@inline entry_weights(stencil::Tuple) = _each_short_entry(last, stencil)
+
+# `_each_entry` kept inline up to what an inline splat makes, `2 * _INLINED_ENTRIES`: a
+# looped product reads both halves of each factor at every point, and out of line each call
+# handed the factor over in chunks again (`_outlined`), a copy per call. A warm `assemble!`
+# was 45% slower for `innerₕ(Δₕ(Δₕ(u)), v)` (36 entries) on 9x8, and 8% slower for
+# `innerₕ(Δₕ(Δₕ(u)), Δₕ(Δₕ(v)))` on 65x65.
+@inline function _each_short_entry(f::F, s::Tuple) where {F}
+    length(s) > 2 * _INLINED_ENTRIES && return _each_entry_outlined(f, s)
+    return _each_entry_inlined(f, s)
+end
 
 @doc (@doc entry_offsets) entry_weights
 

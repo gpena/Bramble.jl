@@ -6,6 +6,12 @@
 # primal is `mul!` itself, guard included, and its tape a boxed Julia object; the reverse
 # differentiates the body (`Bramble._ghost_mf_mul!`) in a nested combined-mode `autodiff`,
 # the mode an inferred call already passes in, holding `busy` as `mul!` does.
+#
+# The nested call differentiates the one branch the product takes (`_ghost_mf_route_mul!`),
+# not the whole body: `autodiff` compiles at inference, so a body holding every branch made
+# Enzyme compile all of them, each runner's split thunks too, for 90 to 120 minutes and 8
+# to 9 GB a policy (gpena/Bramble.jl#1543). The branch reaches `_ghost_mf_lane` as a `Val`
+# built at run time, so inference stops there and a gradient compiles only that branch.
 
 # The reverse pass reads copies of `y` before the product (`nothing` for a constant `y`)
 # and of `x`. `x` is always copied. The product overwrites it when it shares memory with
@@ -81,16 +87,23 @@ function EnzymeRules.reverse(
             opA = _operator_lane(op.val, ops[k], xs[k])
             x̄ = xs[k] === nothing ? nothing : zero(xc)
             xA = x̄ === nothing ? Const(xc) : Duplicated(xc, x̄)
-            d = only(Enzyme.autodiff(mode, Const(Bramble._ghost_mf_mul!), Const,
-                Duplicated(copy(yold), ȳ), opA, xA, αA, βA))
+            route = Base.inferencebarrier(Val(Bramble._ghost_mf_route(op.val, xc)))
+            d = _ghost_mf_lane(route, mode, Duplicated(copy(yold), ȳ), opA, xA, αA, βA)
             dy .+= ȳ
             x̄ === nothing || (Bramble._mf_data(xs[k]) .+= x̄)
             # The nested call's result is not inferred: the asserts keep the returns concrete.
-            α isa Active && (dα += d[4]::typeof(α.val))
-            β isa Active && (dβ += d[5]::typeof(β.val))
+            α isa Active && (dα += d[5]::typeof(α.val))
+            β isa Active && (dβ += d[6]::typeof(β.val))
         end
     finally
         op.val.busy[] = false
     end
     return (nothing, nothing, nothing, dα, dβ)
+end
+
+# One lane's nested reverse of branch `route` of the product. Called dynamically: its
+# `autodiff` is compiled at the first call on each branch, not with the rule.
+@noinline function _ghost_mf_lane(route::Val, mode, ys, opA, xA, αA, βA)
+    return only(Enzyme.autodiff(mode, Const(Bramble._ghost_mf_route_mul!), Const,
+        Const(route), ys, opA, xA, αA, βA))
 end

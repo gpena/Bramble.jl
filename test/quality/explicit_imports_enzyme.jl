@@ -109,6 +109,17 @@ const ENZYME_EXT_IGNORE = (
     # ghost axis, which a reverse rule replaces (#1524). Not public.
     :_kron_check_terms,
     :_ghost_kron_axis_space,
+    # `KroneckerTerm`, `_KronSweep`, `_KronBand`, `_KronTridiag`, `_kron_has_sweep`,
+    # `_kron_has_band`, `_kron_stores` (src/assembly/): a Kronecker term and the kinds of
+    # its axis-1 line, which the `CpuPolyester` rule rebuilds with a factor's shadow in
+    # place and whose stored entries its reverse writes (#1583). Not public.
+    :KroneckerTerm,
+    :_KronSweep,
+    :_KronBand,
+    :_KronTridiag,
+    :_kron_has_sweep,
+    :_kron_has_band,
+    :_kron_stores,
     # `_run_bands!`, `_spawn_bands!`, `_threaded_bands_ref!`, `_static_bands!`,
     # `_static_for!`, `_static_band_colour!`, `_static_colour!`,
     # `_static_cut_band_colour!`, `_in_threaded_region`, `_mf_run_bands!`: the band,
@@ -254,6 +265,16 @@ const ENZYME_EXT_IGNORE = (
     # `_ad_active` (BrambleEnzymeExt): the hook that folds the team's one-thread branches
     # under Enzyme (src/utils/team.jl). Not public.
     :_ad_active,
+    # `_ghost_mf_route`, `_ghost_mf_route_mul!` (BrambleEnzymeExt): the branch a ghost
+    # matrix-free product takes and the product restricted to it, so the reverse rule
+    # differentiates one branch (gpena/Bramble.jl#1543). Not public.
+    :_ghost_mf_route,
+    :_ghost_mf_route_mul!,
+    # `_FacetRelation`, `Base.inferencebarrier` (BrambleEnzymeExt): the relation rebuilt
+    # with its facet constant, and the barrier that compiles each relation's forward
+    # derivative when the reverse rule first runs it (gpena/Bramble.jl#1507). Not public.
+    :_FacetRelation,
+    :inferencebarrier,
     # `Base.RefValue`, `Base.Broadcast.Broadcasted`, `Base.sigatomic_begin`,
     # `Base.sigatomic_end`: named in rule signatures for a `Ref` operand and a lazy
     # broadcast, and deferring SIGINT across a guarded `@batch` join. Base documents none

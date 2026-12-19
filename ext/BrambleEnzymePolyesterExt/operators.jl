@@ -17,8 +17,13 @@
 # host and kept on the tape; a line of the adjoint product is a line again, so the gather
 # is the primal's own line loop and races nowhere. `c̄ₜ = ⟨Kₜ x, ȳ⟩` and
 # `β̄ = ⟨y_old, ȳ⟩` reduce under `@batch`, then `ȳ` is scaled by `conj(β)` (cleared for
-# `β == 0`, which overwrote `y`). The factors are the mesh's, so a factor with a shadow of
-# its own is refused: no caller differentiates the operator's geometry.
+# `β == 0`, which overwrote `y`). An operator built inside the differentiated function has
+# factors with shadows of their own (gpena/Bramble.jl#1583). The product is linear in each
+# factor, so forward adds one product per term and shadowed factor, that factor swapped
+# for its shadow. Reverse adds `F̄ₑ[i, j] += conj(cₜ) Σ ȳ[I] conj(z[J])` on the factor's
+# stored entries, `z` the term's product of `x` with the identity on axis `e` and `I`, `J`
+# the points with `Iₑ = i`, `Jₑ = j` and equal elsewhere, one row `i` per `@batch`
+# iteration. On axis 1 the shadow is the line's (diagonal, sweep, five bands or CSC).
 #
 # Matrix-free, `y += α A x` with `A` the form's and its coefficients captured in the form.
 # The rules take the closure route of the replay hooks (assembly.jl), one Enzyme derivative
@@ -95,27 +100,186 @@ _kron_adjoint(F::AbstractMatrix) = sparse(adjoint(F))
 _kron_adjoint_terms(terms::Tuple) = map(
     t -> Bramble._kron_term(t.scales, map(_kron_adjoint, t.factors)), terms)
 
-# Whether a term's factors carry a shadow of their own: the shadow's storage is not the
-# primal's (runtime activity's inactive data is the primal itself).
-_kron_storage(F::Diagonal) = Bramble._kron_diag(F)
-_kron_storage(F::SparseMatrixCSC) = nonzeros(F)
-_kron_storage(F) = F
-function _kron_factor_shadowed(d::Tuple, t::Tuple)
-    return any(map((dt, pt) -> any(map((a, b) -> _kron_storage(a) !== _kron_storage(b),
-            dt.factors, pt.factors)), d, t))
+# A term's factor shadows. The line kernels read a term's `rows` and `line`, never its
+# `factors`, so those carry the shadows: `rows[e]` on an axis `e >= 2`, and on axis 1 the
+# line, or `rows[1]` when the line is `nothing` (a diagonal). A `_KronTridiag` line is
+# resolved to the kind its primal holds, read off the primal's bands: a `_KronSweep`, a
+# `_KronBand` or its rows' CSC. A shadow piece that is its primal's own array (runtime
+# activity's inactive data) carries no derivative.
+_kron_vals(F::Diagonal) = (Bramble._kron_diag(F),)
+_kron_vals(F::SparseMatrixCSC) = (nonzeros(F),)
+_kron_vals(L::Bramble._KronSweep) = (L.dg, L.sub)
+_kron_vals(L::Bramble._KronBand) = L.band
+_kron_shadowed(q, p) = any(map(!==, _kron_vals(q), _kron_vals(p)))
+
+_kron_resolve(p, q, ::Any, ::Any) = (p, q)
+function _kron_resolve(p::Bramble._KronTridiag, q::Bramble._KronTridiag, F1, dF1)
+    Bramble._kron_has_sweep(p) &&
+        return (Bramble._KronSweep(p.dg, p.sub), Bramble._KronSweep(q.dg, q.sub))
+    Bramble._kron_has_band(p) &&
+        return (Bramble._KronBand(p.band, p.mask), Bramble._KronBand(q.band, p.mask))
+    return (F1, dF1)
 end
 
-@noinline function _throw_kron_factor_shadow()
-    throw(ArgumentError("the Enzyme rule for `_batch_kron_lines!` differentiates the \
-        product in `x` and the coefficients, not in the operator's factors; build the \
-        `KroneckerLinearOperator` outside the differentiated function"))
+# The primal and shadow of axis `e` of a term, as the kernels read them.
+function _kron_axis(term, dterm, e::Int)
+    e == 1 && term.line !== nothing &&
+        return _kron_resolve(term.line, dterm.line, term.rows[1], dterm.rows[1])
+    return (term.rows[e], dterm.rows[e])
 end
 
-function _kron_check_terms(terms, W::Val)
-    terms isa Const && return nothing
+# A shadow array where it carries a derivative, a zero array where it is the primal's.
+_kron_live(d, p) = d === p ? zero(p) : d
+
+# A factor's shadow as a host factor of its primal's kind, the pattern the primal's.
+_kron_tangent(q::Diagonal, p::Diagonal) = Diagonal(_kron_live(Bramble._kron_diag(q), Bramble._kron_diag(p)))
+function _kron_tangent(q::SparseMatrixCSC, p::SparseMatrixCSC)
+    return SparseMatrixCSC(size(p)..., p.colptr, p.rowval, _kron_live(nonzeros(q), nonzeros(p)))
+end
+function _kron_tangent(q::Bramble._KronSweep, p::Bramble._KronSweep)
+    Bramble._KronSweep(_kron_live(q.dg, p.dg), _kron_live(q.sub, p.sub))
+end
+_kron_tangent(q::Bramble._KronBand, p::Bramble._KronBand) = Bramble._KronBand(map(_kron_live, q.band, p.band), p.mask)
+
+# A term the kernels read with its `rows` and `line` (scales and factors unread).
+function _kron_bare(rows::Tuple, line)
+    return Bramble.KroneckerTerm{Tuple{}, typeof(rows), typeof(line), typeof(rows)}(
+        (), rows, line, rows, false)
+end
+
+# `rows` with entry `e` replaced by `F`.
+_kron_replace(rows::Tuple, e::Int, F) = ntuple(a -> a == e ? F : rows[a], Val(length(rows)))
+
+# `term` with axis `e` swapped for `F`: the line on axis 1 when the term has one.
+function _kron_swap(term, e::Int, F)
+    e == 1 && term.line !== nothing && return _kron_bare(term.rows, F)
+    return _kron_bare(_kron_replace(term.rows, e, F), term.line)
+end
+
+# `term` with the identity on axis `e`: `x` with every other factor applied.
+function _kron_unit(term, e::Int, ::Type{T}) where {T}
+    I = Diagonal(ones(T, size(term.rows[e], 1)))
+    return _kron_bare(_kron_replace(term.rows, e, I), e == 1 ? nothing : term.line)
+end
+
+# Whether any lane's terms carry a factor shadow.
+function _kron_any_shadowed(terms, W::Val)
+    terms isa Const && return false
     t = terms.val[]
-    for d in _lanes(terms, W)
-        d === nothing || !_kron_factor_shadowed(d[], t) || _throw_kron_factor_shadow()
+    return any(d -> d !== nothing && _kron_terms_shadowed(t, d[]), _lanes(terms, W))
+end
+function _kron_terms_shadowed(t::Tuple, d::Tuple)
+    return any(map(t, d) do term, dterm
+        any(ntuple(e -> _kron_shadowed(_kron_axis(term, dterm, e)...), Val(length(term.rows))))
+    end)
+end
+
+# Forward, through the factors: `ẏ += Σₜ cₜ Σₑ Kₜ[Fₑ → Ḟₑ] x`, one product per term and
+# shadowed factor, the factor swapped for its shadow (the product is linear in each).
+function _kron_factor_tangents!(dy, t::Tuple, d::Tuple, cs::Tuple, x, ss, lines, m)
+    map(t, d, cs) do term, dterm, c
+        ntuple(Val(length(term.rows))) do e
+            p, q = _kron_axis(term, dterm, e)
+            _kron_shadowed(q, p) &&
+                _kron!(dy, (_kron_swap(term, e, _kron_tangent(q, p)),), (c,), x, true, ss,
+                    lines, m)
+            return nothing
+        end
+    end
+    return nothing
+end
+
+# `Σ ȳ[I] conj(z[J])` over the grid points `I` with `Iₑ = i` and `J` the same point with
+# `Jₑ = j`, for axis `e` of stride `s` and length `n`, with `nhi` blocks above it, given as
+# `ax = (s, n, nhi)`.
+@inline function _kron_pair(dy, z, ax::NTuple{3, Int}, i::Int, j::Int)
+    s, n, nhi = ax
+    acc = zero(promote_type(eltype(dy), eltype(z)))
+    oi, oj = (i - 1) * s, (j - 1) * s
+    @inbounds for h in 0:(nhi - 1), l in 1:s
+
+        b = h * s * n + l
+        acc += dy[b + oi] * conj(z[b + oj])
+    end
+    return acc
+end
+
+# `F̄ₑ[i, j] += c ⟨z along j, ȳ along i⟩` on the stored entries of axis `e`'s factor, one
+# row `i` per `@batch` iteration, which writes only that row's entries. `c` is the term's
+# conjugated coefficient and `z` the product with the identity on axis `e`.
+function _kron_factor_cotangent!(q::Diagonal, p::Diagonal, c, dy, z, ax)
+    g = _kron_live(Bramble._kron_diag(q), Bramble._kron_diag(p))
+    @batch for i in 1:ax[2]
+        @inbounds g[i] += c * _kron_pair(dy, z, ax, i, i)
+    end
+    return nothing
+end
+# Column `i` of a rows CSC is row `i` of the factor (`_kron_rows`). A captured local named
+# like a Base export (`cp`) makes `@batch` capture it in a closure, which throws `cfunction:
+# closures are not supported on this platform` on Apple silicon.
+function _kron_factor_cotangent!(q::SparseMatrixCSC, p::SparseMatrixCSC, c, dy, z, ax)
+    g = _kron_live(nonzeros(q), nonzeros(p))
+    ptr, rws = p.colptr, p.rowval
+    @batch for i in 1:ax[2]
+        _kron_csc_row_cotangent!(g, ptr, rws, c, dy, z, ax, i)
+    end
+    return nothing
+end
+@inline function _kron_csc_row_cotangent!(g, ptr, rws, c, dy, z, ax, i)
+    @inbounds for k in ptr[i]:(ptr[i + 1] - 1)
+        g[k] += c * _kron_pair(dy, z, ax, i, rws[k])
+    end
+    return nothing
+end
+# `sub[i]` is both `F[i + 1, i]` and `F[i, i + 1]`.
+function _kron_factor_cotangent!(q::Bramble._KronSweep, p::Bramble._KronSweep, c, dy, z,
+        ax)
+    gd, gs = _kron_live(q.dg, p.dg), _kron_live(q.sub, p.sub)
+    @batch for i in 1:ax[2]
+        @inbounds gd[i] += c * _kron_pair(dy, z, ax, i, i)
+        if i < ax[2]
+            @inbounds gs[i] += c * (_kron_pair(dy, z, ax, i, i + 1) +
+                                    _kron_pair(dy, z, ax, i + 1, i))
+        end
+    end
+    return nothing
+end
+# `band[k][i]` is `F[i, i + k - 3]`, read where the row's mask stores band `k`.
+function _kron_factor_cotangent!(q::Bramble._KronBand, p::Bramble._KronBand, c, dy, z, ax)
+    gb = map(_kron_live, q.band, p.band)
+    mask = p.mask
+    @batch for i in 1:ax[2]
+        _kron_band_row_cotangent!(gb, mask, c, dy, z, ax, i)
+    end
+    return nothing
+end
+@inline function _kron_band_row_cotangent!(gb, mask, c, dy, z, ax, i)
+    for k in 1:5
+        j = i + k - 3
+        @inbounds if 1 <= j <= ax[2] && Bramble._kron_stores(mask[i], k)
+            gb[k][i] += c * _kron_pair(dy, z, ax, i, j)
+        end
+    end
+    return nothing
+end
+
+# Reverse, through the factors: each shadowed factor's cotangent from `ȳ` and the product
+# of `x` with the identity on its axis.
+function _kron_factor_adjoints!(t::Tuple, d::Tuple, cs::Tuple, dy, x, ss, lines, m)
+    dims = (m, size(lines)...)
+    N = prod(dims)
+    map(t, d, cs) do term, dterm, c
+        ntuple(Val(length(term.rows))) do e
+            p, q = _kron_axis(term, dterm, e)
+            _kron_shadowed(q, p) || return nothing
+            z = similar(dy)
+            _kron!(z, (_kron_unit(term, e, eltype(z)),), (one(eltype(z)),), x, false, ss,
+                lines, m)
+            s = e == 1 ? 1 : ss[e - 1]
+            n = dims[e]
+            _kron_factor_cotangent!(q, p, conj(c), dy, z, (s, n, N ÷ (s * n)))
+            return nothing
+        end
     end
     return nothing
 end
@@ -164,8 +328,8 @@ function EnzymeRules.forward(config::FwdConfig, func::Const{_KronLines}, ::Type{
         m::Annotation) where {RT}
     _entered!(:_batch_kron_lines!)
     W = Val(EnzymeRules.width(config))
-    _kron_check_terms(terms, W)
     t, sv, lv, mv = terms.val[], ss.val, lines.val, m.val
+    d_ts = _lanes(terms, W)
     d_ys = _lanes(y, W)
     d_βs = ntuple(w -> _scalar_lane(β, w), W)
     y0 = all(isnothing, d_ys) || all(isnothing, d_βs) ? nothing : copy(y.val)
@@ -183,6 +347,8 @@ function EnzymeRules.forward(config::FwdConfig, func::Const{_KronLines}, ::Type{
         dc === nothing || _kron!(dy, t, dc, x.val, true, sv, lv, mv)
         dβ = d_βs[w]
         dβ === nothing || _kron_axpy!(dy, dβ, y0)
+        dt = d_ts[w]
+        dt === nothing || _kron_factor_tangents!(dy, t, dt[], cs.val, x.val, sv, lv, mv)
     end
     return nothing
 end
@@ -193,12 +359,11 @@ function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_KronLines}
         β::Annotation, ss::Annotation, lines::Annotation, m::Annotation) where {RT}
     _entered!(:_batch_kron_lines!)
     W = Val(EnzymeRules.width(config))
-    _kron_check_terms(terms, W)
     t = terms.val[]
     live = !all(isnothing, _lanes(y, W))
     # `overwritten` counts `func` first: `x` is entry 5.
-    x_tape = live && cs isa Active && EnzymeRules.overwritten(config)[5] ? copy(x.val) :
-             nothing
+    x_read = cs isa Active || _kron_any_shadowed(terms, W)
+    x_tape = live && x_read && EnzymeRules.overwritten(config)[5] ? copy(x.val) : nothing
     y_old = live && β isa Active ? copy(y.val) : nothing
     adj = live && !all(isnothing, _lanes(x, W)) ? _kron_adjoint_terms(t) : nothing
     _kron!(y.val, t, cs.val, x.val, β.val, ss.val, lines.val, m.val)
@@ -222,6 +387,8 @@ function EnzymeRules.reverse(config::RevConfig, func::Const{_KronLines}, ::Type{
         dx === nothing || _kron!(dx, adj, map(conj, cs.val), dy, true, sv, lv, mv)
         dc = cs isa Active ? _kron_coefficient_adjoints(t, dy, xv, sv, lv, mv) : c̄
         db = β isa Active ? _kron_dot(y_old, dy) : β̄
+        dt = _shadow(terms, w)
+        dt === nothing || _kron_factor_adjoints!(t, dt[], cs.val, dy, xv, sv, lv, mv)
         _kron!(dy, (), (), dy, conj(β.val), sv, lv, mv)
         return (convert(typeof(c̄), dc), db)
     end

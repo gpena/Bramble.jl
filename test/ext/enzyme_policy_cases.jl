@@ -536,6 +536,27 @@ function _build_csr_values(policy)
     return f, _start()
 end
 
+# `_batch_kron_lines!` and `_kron_fused!` on an operator built inside `f` (gpena/Bramble.jl#1583):
+# a banded `D₋ₓ` line on axis 1 beside an identity line, so the factors carry shadows. `g`
+# varies along axis 1 only and comes from the parameters, so the factors' own values depend on
+# them, not only the scalar coefficients.
+function _build_kron_inside(policy)
+    ns = (9, 7)
+    W = gridspace(_seeded_mesh(ns, policy))
+    B = randn(MersenneTwister(SEED), ns[1], NPARAM)
+    x = sin.(1:ndofs(W))
+    function f(p::AbstractVector{T}) where {T}
+        g = element(W, T)
+        parent(g) .= vec(repeat(1 .+ 0.1 .* (B * p), 1, ns[2]))
+        a = form(W, W, (U, V) -> p[1] * innerₕ(g * D₋ₓ(U), V) + p[2]^2 * innerₕ(U, V))
+        K = kronecker_operator(a)
+        y = zeros(T, size(K, 1))
+        mul!(y, K, x)
+        return sum(abs2, y)
+    end
+    return f, _start()
+end
+
 const CAPTURES = (
     (hook = "_batch_for_const_capture", kind = "closure", build = _build_const_capture,
         rule = "_batch_for!"),
@@ -559,6 +580,8 @@ const CAPTURES = (
         rule = "_batch_kron_lines!"),
     (hook = "_batch_csr_values", kind = "fixed", build = _build_csr_values,
         rule = "_batch_csr_spmv!"),
+    (hook = "_batch_kron_inside", kind = "fixed", build = _build_kron_inside,
+        rule = "_batch_kron_lines!"),
     (hook = "_batch_mf_overwrite_coef", kind = "closure", build = _build_mf_overwrite_coef,
         rule = "_batch_mf_bands!")
 )
@@ -657,6 +680,8 @@ const THREADED_CASES = (
         rule = nothing, team = "_run_bands_fixed"),
     (hook = "_threaded_nested_kron", kind = "fixed", build = _build_kron_scaled,
         rule = "_kron_fused!"),
+    (hook = "_threaded_kron_inside", kind = "fixed", build = _build_kron_inside,
+        rule = "_kron_fused!"),
     (hook = "_threaded_ghost_mf", kind = "fixed", build = _build_ghost_mf,
         rule = "_spawn_bands!", team = "_team_bands!"),
     (hook = "_threaded_dot_line", kind = "fixed", build = _build_dot_line,
@@ -699,7 +724,19 @@ function _build_three_summands(policy)
     return f, [0.5 + 0.3 * sin(k) for k in 1:3]
 end
 
-# The three-summand assembly under each threaded policy, reverse modes only (its forward
+# The biharmonic form `innerₕ(Δₕ(Δₕ(u)), Δₕ(Δₕ(v)))`, whose stencils run past 32 entries, with
+# the parameters in its coefficient (gpena/Bramble.jl#1575). Reverse mode only, as the
+# three-summand case.
+function _build_biharmonic(policy)
+    W = gridspace(_seeded_mesh((9, 8), policy))
+    function f(p::AbstractVector{T}) where {T}
+        a = form(W, W, (U, V) -> p[1] * innerₕ(Δₕ(Δₕ(U)), Δₕ(Δₕ(V))) + p[2]^2 * innerₕ(U, V))
+        return sum(abs2, nonzeros(assemble(a)))
+    end
+    return f, [0.7, 1.3]
+end
+
+# The three-summand and biharmonic assemblies under each threaded policy, reverse modes only (its forward
 # mode is wrong under every policy, gpena/Bramble.jl#1124), with the bilinear rule each
 # policy must enter. test/ext/enzyme_threaded_ext.jl runs them.
 const ASSEMBLY_REVERSE_CASES = (
@@ -708,6 +745,12 @@ const ASSEMBLY_REVERSE_CASES = (
     (hook = "_batch_three_summands", kind = "closure", build = _build_three_summands,
         rule = "_batch_bilinear_band_replay!", policy = :CpuPolyester),
     (hook = "_team_three_summands", kind = "closure", build = _build_three_summands,
+        rule = "_team_band_colour!", policy = :CpuThreadTeams),
+    (hook = "_threaded_biharmonic", kind = "closure", build = _build_biharmonic,
+        rule = "_threaded_bands_ref!", policy = :CpuThreaded),
+    (hook = "_batch_biharmonic", kind = "closure", build = _build_biharmonic,
+        rule = "_batch_bilinear_band_replay!", policy = :CpuPolyester),
+    (hook = "_team_biharmonic", kind = "closure", build = _build_biharmonic,
         rule = "_team_band_colour!", policy = :CpuThreadTeams)
 )
 
