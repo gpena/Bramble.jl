@@ -116,6 +116,7 @@ end
 @inline _holder(::Val, vals) = 1
 
 @inline _written(::Val{:bands}, h::Bramble._FillBlock) = (h.v,)
+@inline _written(::Val{:bands}, h::Bramble._FillBlock{<:Bramble._ScatterTo}) = h.v.mats
 @inline _written(::Val{:point}, h) = _point_out(h)
 @inline _written(::Val{:mfparts}, h::Bramble.ActionSink) = (h.y,)
 @inline _written(::Val, h) = (h,)
