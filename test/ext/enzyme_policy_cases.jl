@@ -39,6 +39,7 @@ using Bramble
 using Bramble: CpuPolyester, CpuSerial, D₋ₓ, D₋ᵧ, Mₓ, Mᵧ, Mcₓ, Mcᵧ, S₊, semidiscretize_rhs
 using Bramble: Backward, Centered, Star, _difference_engine!, _sweep_for!, matrix_free_operator,
                polygon, polygon_spaces
+using Bramble: Mₓ!, Mᵧ!, jacobian!, jacobian_form, jacobian_prototype
 using Enzyme
 using ForwardDiff
 using Kronecker
@@ -710,12 +711,84 @@ const ASSEMBLY_REVERSE_CASES = (
         rule = "_team_band_colour!", policy = :CpuThreadTeams)
 )
 
+# `jacobian!` of a `JacobianForm` whose two coefficients are refilled from `Mₕ(U)`, on a
+# seeded non-uniform 13 x 17 mesh (gpena/Bramble.jl#1405). The value band writes two
+# arrays, `β` and the coefficient's values, and the reverse must carry both cotangents.
+# ForwardDiff cannot run `jacobian!` itself, whose `β` holds the backend's `Float64`, so a
+# dual parameter takes the Jacobian of the residual `A(u) u` instead, as
+# test/form/assembled_jacobian.jl's oracle does, on a serial space over the same nodes.
+const _JF_DIMS = (13, 17)
+_jf_α(s) = 3 + 1 / (1 + s^2)
+_jf_flux(W, ax, ay) = form(W, W, (U, V) -> inner₊((ax * ∇ₕ(U)[1], ay * ∇ₕ(U)[2]), ∇ₕ(V)))
+
+function _jf_residual(W, x)
+    T = eltype(x)
+    u = element(W, T)
+    parent(u) .= x
+    Mx, My, ax, ay = element(W, T), element(W, T), element(W, T), element(W, T)
+    Mₓ!(Mx, u)
+    Mᵧ!(My, u)
+    ax .= _jf_α.(My)
+    ay .= _jf_α.(Mx)
+    return assemble(_jf_flux(W, ax, ay)) * x
+end
+
+function _build_jacobian_form(policy)
+    W = gridspace(_seeded_mesh(_JF_DIMS, policy))
+    Wᵣ = gridspace(_seeded_mesh(_JF_DIMS, CpuSerial()))
+    B = _basis(W)
+    function f(p::AbstractVector{Float64})
+        ax, ay = element(W, 0.0), element(W, 0.0)
+        jf = jacobian_form(_jf_flux(W, ax, ay), ax => (U -> Mₕ(U)[2], _jf_α),
+            ay => (U -> Mₕ(U)[1], _jf_α))
+        J = jacobian_prototype(jf)
+        jacobian!(J, jf, B * p)
+        return sum(abs2, nonzeros(J))
+    end
+    f(p::AbstractVector) = sum(abs2, ForwardDiff.jacobian(x -> _jf_residual(Wᵣ, x), B * p))
+    return f, _start()
+end
+
+# A band writing two arrays, `out` and `z`, and reading `x` across its band edge. The
+# shadows of `z` and `x` already hold a cotangent when the band's reverse runs: a task copy
+# that drops it, or a merge that counts it once per task, gives a wrong gradient.
+function _two_array_band!(out, z, x, n::Int, b::Int)
+    for i in Bramble._band_range(Base.OneTo(length(out)), n, b)
+        xl = x[max(i - 1, 1)]
+        z[i] = x[i]^2 + xl
+        out[i] = sin(x[i]) * xl
+    end
+    return nothing
+end
+
+function _build_two_array_band(policy)
+    C = randn(MersenneTwister(SEED + 2), 37, NPARAM)
+    function f(p)
+        x = C * p
+        z, out = zeros(eltype(p), 37), zeros(eltype(p), 37)
+        Bramble._run_bands!(policy, _two_array_band!, out, z, x)
+        return sum(abs2, out) + sum(abs2, z) + sum(x .^ 3)
+    end
+    return f, _start()
+end
+
+# Bands writing two arrays (gpena/Bramble.jl#1405), each through `_run_bands!`'s rules under
+# `CpuThreaded` (`_static_bands!`) and the team (`_run_bands!`). test/ext/enzyme_threaded_ext.jl
+# and test/ext/enzyme_threadteams_ext.jl run them.
+const TWO_ARRAY_CASES = (
+    (hook = "jacobian! form", kind = "closure", build = _build_jacobian_form,
+        rule = "_static_bands!", team = "_run_bands!"),
+    (hook = "two-array band", kind = "closure", build = _build_two_array_band,
+        rule = "_static_bands!", team = "_run_bands!")
+)
+
 # The rule `c` must enter under `CpuThreadTeams`: its `team` field, else its `rule`, else
 # its `hook`, as `run_child` defaults it.
 team_rule(c) = get(c, :team, get(c, :rule, c.hook))
 
 function case(hook::AbstractString)
-    for c in (CASES..., THREADED..., CAPTURES..., THREADED_CASES..., ASSEMBLY_REVERSE_CASES...)
+    for c in (CASES..., THREADED..., CAPTURES..., THREADED_CASES..., ASSEMBLY_REVERSE_CASES...,
+        TWO_ARRAY_CASES...)
         c.hook == hook && return c
     end
     throw(ArgumentError("no Enzyme case for hook \"$hook\""))
@@ -1072,7 +1145,8 @@ function run_child(hook::AbstractString, modes; policy::Symbol,
     results = Dict{Symbol, @NamedTuple{status::Symbol, relerr::Float64, entered::Bool}}()
     for line in split(text, '\n')
         startswith(line, "CASE_RESULT ") || continue
-        _, _, mode, status, relerr, entered = split(line)
+        # Read from the end: a hook's name may hold spaces ("jacobian! form").
+        mode, status, relerr, entered = last(split(line), 4)
         results[Symbol(mode)] = (status = Symbol(status), relerr = parse(Float64, relerr),
             entered = parse(Bool, entered))
     end

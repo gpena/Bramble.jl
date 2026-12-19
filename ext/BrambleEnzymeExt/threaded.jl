@@ -48,8 +48,11 @@
 #   Reverse runs Enzyme's split reverse of each task, every lane through its own width-1
 #   thunk. The written array (`out`) keeps one shadow, shared by the tasks, since its
 #   entries are split between them as the primal's are; every other shadow is read across
-#   task edges, so each task gathers into its own zeroed copy, added into the caller's
-#   after the join. An `Active` argument's per-task derivatives are summed on the host.
+#   task edges, so each task works on its own copy. The copy starts with the shadow's
+#   values, since a band may write a second array whose cotangent it reads where it writes
+#   (`jacobian!`'s value band writes `β` and the values), and after the join each entry
+#   gains every copy's change from a snapshot taken before the tasks (`_seeded`,
+#   `_merge_copies!`). An `Active` argument's per-task derivatives are summed on the host.
 #
 # A task replays its primal in reverse, on a copy of every argument's values taken before
 # the primal, in one walk so that arguments sharing an array still share it. The replay
@@ -67,9 +70,9 @@
 # forward thunk is batched, so each task runs every lane in one call; reverse runs every
 # lane in each task of one `Threads.@threads` loop.
 #
-# The shadow-copy helpers (`_graph_copy`, `_accumulate!`, `_add`) are Bramble's
+# The shadow-copy helpers (`_graph_copy` and its steps, `_add`) are Bramble's
 # (src/utils/graph_copy.jl), shared with ext/BrambleEnzymePolyesterExt: they use nothing
-# from Enzyme, and `keep` names the shadows a copy shares rather than zeroes. `_shadow` and
+# from Enzyme, and `keep` names the shadows a copy shares rather than copies. `_shadow` and
 # `_lanes` dispatch on Enzyme's annotations, so they are stubs of src/utils/ad_hooks.jl that
 # this extension gives their methods, for both extensions to call. `_active_sum` stays in
 # threaded_driver.jl.

@@ -306,6 +306,19 @@ end
     end
 end
 
+# Bands writing two arrays (gpena/Bramble.jl#1405), in child processes, reverse and forward
+# against ForwardDiff: `jacobian!`'s value band and a minimal band. The team's run in
+# test/ext/enzyme_threadteams_ext.jl.
+@testset "Bands writing two arrays (#1405)" begin
+    if RUN_ENZYME
+        for c in EnzymePolicyCases.TWO_ARRAY_CASES
+            @testset "$(c.hook)" begin
+                _check_children(c.hook, (:reverse, :forward))
+            end
+        end
+    end
+end
+
 # Reverse through an assembly of three summands under each threaded policy, in child
 # processes: each must match ForwardDiff and enter its policy's bilinear rule. The team's
 # cases run in test/ext/enzyme_threadteams_ext.jl.
@@ -479,6 +492,37 @@ struct _AddEmpty end
         n = Bramble._rule_entries(:_graph_copy_test)
         Bramble._entered!(:_graph_copy_test)
         @test Bramble._rule_entries(:_graph_copy_test) == n + 1
+    end
+end
+
+# The closure route's task copies and their merge (gpena/Bramble.jl#1405). The shadow holds
+# a written array in `keep`, an array the tasks read and write, an array that is its own
+# primal, and a mutable cell.
+@testset "Seeded copies and merge (#1405)" begin
+    if RUN_ENZYME
+        ext = Base.get_extension(Bramble, :BrambleEnzymeExt)
+        w, r, own = [1.0, 2.0], [3.0, 4.0], [5.0, 6.0]
+        s = (w, r, own, _AddCell(1.0))
+        primal = ([0.0, 0.0], [0.0, 0.0], own, _AddCell(0.0))
+        cs = [ext._seeded(s, primal, (w,)) for _ in 1:2]
+        snap = ext._seeded(s, primal, (w,))
+        @test all(c -> c[1] === w && c[2] == r && c[2] !== r && c[4].a == 1.0, cs)
+        @test all(c -> c[3] == [0.0, 0.0] && c[3] !== own, cs)
+        cs[1][2][1] = 0.0
+        cs[1][2][2] += 0.5
+        cs[2][2][2] += 1.0
+        cs[1][4].a = 4.0
+        ext._merge_copies!(s, snap, cs, primal, (w,))
+        @test r == [0.0, 5.5]
+        @test w == [1.0, 2.0] && own == [5.0, 6.0]
+        @test s[4].a == 4.0
+        d = [1.0, 2.0, 3.0]
+        c1, c2 = copy(d), copy(d)
+        c1[1] = 0.0
+        c1[3] += 1.0
+        c2[3] += 2.0
+        ext._merge_copies!(d, copy(d), [c1, c2], zeros(3), ())
+        @test d == [0.0, 2.0, 6.0]
     end
 end
 

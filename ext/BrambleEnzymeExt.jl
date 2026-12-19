@@ -4,7 +4,7 @@ using Base.ScopedValues: ScopedValue, @with
 using Bramble: Bramble, pde_solve, CpuThreaded, CpuThreadTeams, KroneckerLinearOperator,
                _band_range
 import Bramble: _forward_result, _shadow, _lanes
-using Bramble: _graph_copy, _accumulate!, _add, _has_float, _zero_bits, _slab,
+using Bramble: _graph_copy, _add, _has_float, _zero_bits, _slab,
                _zero_lane!, _spacing_target, _entered!, _rule_entries,
                _difference_tangent!, _difference_adjoint!, _average_tangent!,
                _difference_tape

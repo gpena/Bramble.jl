@@ -21,15 +21,18 @@ function _tasks_forward!(config, task::T, n::Int, ins::Tuple) where {T}
 end
 
 # One lane of a reverse: its thunks, `vals`, the inputs' values its replay reads and writes,
-# and `copies[b]`, task `b`'s shadow copies of the inputs (`nothing` for an input with none),
-# the written arrays' shadow shared among them. `act[b]` holds what task `b`'s reverse
-# returned, read for the `Active` inputs. Each lane replays on its own copy of the values:
-# a replay writes the written arrays, and an entry such as `β y` reads them first.
+# `copies[b]`, task `b`'s shadow copies of the inputs (`nothing` for an input with none),
+# the written arrays' shadow shared among them, and `snaps`, the shadows as they were before
+# the tasks, which the merge counts each copy's change from (`_seeded`, `_merge_copies!`).
+# `act[b]` holds what task `b`'s reverse returned, read for the `Active` inputs. Each lane
+# replays on its own copy of the values: a replay writes the written arrays, and an entry
+# such as `β y` reads them first.
 struct _Lane{FW, RV, V, C}
     fwd::FW
     rev::RV
     vals::V
     copies::Vector{C}
+    snaps::C
     act::Vector{Any}
 end
 
@@ -95,7 +98,7 @@ end
 end
 
 # Every task's split reverse, every lane in each task of one loop, then each lane's per-task
-# shadow copies added into the caller's shadows. `vals` are the inputs' values for the
+# shadow copies merged into the caller's shadows. `vals` are the inputs' values for the
 # replay, `keeps[w]` lane `w`'s written arrays' shadows (`nothing` in an inactive lane).
 function _tasks_reverse!(config, task::T, n::Int, ins::Tuple, vals::Tuple, keeps,
         V::Val{W}) where {T, W}
@@ -105,13 +108,14 @@ function _tasks_reverse!(config, task::T, n::Int, ins::Tuple, vals::Tuple, keeps
         keep = keeps[w]
         keep === nothing && return nothing
         shadows = map(a -> _shadow(a, w), ins)
-        copies = [map(s -> s === nothing ? nothing : _graph_copy(s, true, keep), shadows)
-                  for _ in 1:n]
+        seed = () -> map((s, a) -> s === nothing ? nothing : _seeded(s, a.val, keep),
+            shadows, ins)
+        copies = [seed() for _ in 1:n]
         lane_vals = w == 1 ? vals : _graph_copy(vals, false)
         anns = map(_task_annotation, ins, lane_vals, first(copies))
         fwd, rev = Enzyme.autodiff_thunk(mode, Const{T}, Const, Const{Int}, Const{Int},
             map(typeof, anns)...)
-        return _Lane(fwd, rev, lane_vals, copies, Vector{Any}(nothing, n))
+        return _Lane(fwd, rev, lane_vals, copies, seed(), Vector{Any}(nothing, n))
     end
     _each_task(n) do b
         foreach(lane -> lane === nothing || _lane_reverse!(lane, task, ins, n, b), lanes)
@@ -121,8 +125,8 @@ function _tasks_reverse!(config, task::T, n::Int, ins::Tuple, vals::Tuple, keeps
         lane === nothing && continue
         for k in eachindex(ins)
             s = _shadow(ins[k], w)
-            s === nothing ||
-                _sum_copies!(s, [c[k] for c in lane.copies], ins[k].val, keeps[w])
+            s === nothing || _merge_copies!(s, lane.snaps[k], [c[k] for c in lane.copies],
+                ins[k].val, keeps[w])
         end
     end
     return _active_sums(lanes, ins, 1, V)
