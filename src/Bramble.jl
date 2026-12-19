@@ -140,6 +140,8 @@ include("assembly/kronecker.jl")
 include("assembly/kronecker_kernels.jl")
 include("assembly/kronecker_apply.jl")
 include("assembly/kronecker_block.jl")
+# After `SeparableWeights`, `_factor_weights` and the Kronecker terms its kernels read.
+include("utils/adjoint_kernels.jl")
 include("assembly/assemble_add.jl")
 include("assembly/jacobian_pattern.jl")
 include("assembly/assembled_jacobian.jl")

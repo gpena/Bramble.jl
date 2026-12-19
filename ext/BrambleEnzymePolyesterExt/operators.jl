@@ -5,12 +5,11 @@
 # (`_batch_csr_spmv!`, src/problems/semidiscrete_rhs.jl). Each computes a product linear in
 # its input `x` and in the operator's values.
 #
-# Compressed rows, `du -= A u`: `du` only accumulates, so its cotangent passes through. The
-# reverse in `u` is `ū -= Aᵀ d̄u`; a row-parallel loop would scatter it, so the augmented
-# primal builds the transpose pattern (`A`'s columns, from the row pattern and `perm`) on
-# the host, the tape keeps it, and one `@batch` gathers each `ū[j]` over its column. The
-# reverse in the values, `nz̄[perm[k]] -= d̄u[i] u[colval[k]]`, writes each value once (`perm`
-# is a permutation), one `@batch` over the rows. Forward adds `A u̇ + Ȧ u` in one `@batch`.
+# Compressed rows, `du -= A u`: a fixed kernel. The rules are the drivers
+# `Bramble._forward_csr`, `Bramble._augmented_csr` and `Bramble._reverse_csr`
+# (ext/BrambleEnzymeExt/fixed_adjoints.jl) over the kernels of src/utils/adjoint_kernels.jl,
+# which holds the mathematics. Their loops run under `@batch` through `_batch_run!`
+# (reductions.jl).
 #
 # Kronecker lines, `y = β y + Σₜ cₜ Kₜ x`. Forward runs the hook itself on the tangents
 # (each line writes only its own slice), plus the terms through `ċ` and `β̇ y`. Reverse
@@ -59,202 +58,29 @@ const _MFBands = typeof(Bramble._batch_mf_bands!)
 
 # --- Compressed rows: _batch_csr_spmv! ---------------------------------------------- #
 
-# The columns of the row pattern `(rowptr, colval, perm)`: for column `j`, the entries
-# `colptr[j]:(colptr[j + 1] - 1)` of `rowT` (their rows) and `permT` (their positions in
-# `nzval`). A counting sort over the stored entries, on the host.
-#
-# The columns depend only on the pattern, and an ODE adjoint runs the augmented primal
-# thousands of times for one operator, so they are built once per pattern
-# (gpena/Bramble.jl#1271). `_CSR_SLOTS` keeps the last few patterns served, keyed by the
-# identity of their arrays: a hit needs `perm`, `rowptr` and `colval` to be the very arrays
-# a slot was built from, and `ncols` to match. Nothing is hashed or compared by content, so
-# two operators with equal patterns in different arrays each keep their own slot.
-#
-# A slot holds the three arrays weakly and its columns strongly. A slot whose `perm` has
-# been collected drops its columns at the next call and is filled first; otherwise the
-# slots are reused in turn. Four slots cover a right-hand side with a few operators and
-# bound what a dead operator can leave behind to four patterns' columns. One lock covers
-# the scan and the fill, since rules may run on several tasks.
-const _CsrColumns = NTuple{3, Vector{Int}}
-const _CSR_NO_COLUMNS = (Int[], Int[], Int[])
-
-mutable struct _CsrSlot
-    perm::WeakRef
-    rowptr::WeakRef
-    colval::WeakRef
-    ncols::Int
-    cols::_CsrColumns
-end
-
-const _CSR_SLOTS = ntuple(
-    _ -> _CsrSlot(WeakRef(), WeakRef(), WeakRef(), 0, _CSR_NO_COLUMNS), 4)
-const _CSR_NEXT_SLOT = Ref(1)
-const _CSR_COLUMNS_LOCK = ReentrantLock()
-
-function _csr_columns(rowptr::Vector{Int}, colval::Vector{Int}, perm::Vector{Int},
-        ncols::Int)
-    @lock _CSR_COLUMNS_LOCK begin
-        free = 0
-        for (s, slot) in enumerate(_CSR_SLOTS)
-            p = slot.perm.value
-            p === perm && slot.rowptr.value === rowptr && slot.colval.value === colval &&
-                slot.ncols == ncols && return slot.cols
-            if p === nothing
-                slot.cols = _CSR_NO_COLUMNS
-                free == 0 && (free = s)
-            end
-        end
-        if free == 0
-            free = _CSR_NEXT_SLOT[]
-            _CSR_NEXT_SLOT[] = mod1(free + 1, length(_CSR_SLOTS))
-        end
-        cols = _csr_columns_build(rowptr, colval, perm, ncols)
-        slot = _CSR_SLOTS[free]
-        slot.perm, slot.rowptr = WeakRef(perm), WeakRef(rowptr)
-        slot.colval, slot.ncols, slot.cols = WeakRef(colval), ncols, cols
-        return cols
-    end
-end
-
-_csr_columns(rowptr, colval, perm, ncols::Int) = _csr_columns_build(rowptr, colval, perm,
-    ncols)
-
-function _csr_columns_build(rowptr, colval, perm, ncols::Int)
-    colptr = zeros(Int, ncols + 1)
-    for k in eachindex(colval)
-        @inbounds colptr[colval[k] + 1] += 1
-    end
-    colptr[1] = 1
-    for j in 1:ncols
-        @inbounds colptr[j + 1] += colptr[j]
-    end
-    next = colptr[1:ncols]
-    rowT = Vector{Int}(undef, length(colval))
-    permT = Vector{Int}(undef, length(colval))
-    for i in 1:(length(rowptr) - 1)
-        for k in rowptr[i]:(rowptr[i + 1] - 1)
-            @inbounds j = colval[k]
-            @inbounds q = next[j]
-            @inbounds rowT[q], permT[q] = i, perm[k]
-            @inbounds next[j] = q + 1
-        end
-    end
-    return colptr, rowT, permT
-end
-
-# Row `i` of every lane's tangent: `d_du[i] -= Σₖ nzval[perm[k]] d_u[colval[k]] +
-# d_nz[perm[k]] u[colval[k]]`, an inactive `d_u` or `d_nz` left out.
-@inline function _csr_tangent_lane!(d_du, d_u, d_nz, rowptr, colval, perm, nzval, u, i)
-    d_du === nothing && return nothing
-    acc = zero(eltype(d_du))
-    @inbounds for k in rowptr[i]:(rowptr[i + 1] - 1)
-        d_u === nothing || (acc += nzval[perm[k]] * d_u[colval[k]])
-        d_nz === nothing || (acc += d_nz[perm[k]] * u[colval[k]])
-    end
-    @inbounds d_du[i] -= acc
-    return nothing
-end
-
-@inline function _csr_tangent_row!(d_dus, d_us, d_nzs, rowptr, colval, perm, nzval, u, i)
-    map((a, b, c) -> _csr_tangent_lane!(a, b, c, rowptr, colval, perm, nzval, u, i),
-        d_dus, d_us, d_nzs)
-    return nothing
-end
-
-function _csr_forward!(d_dus, d_us, d_nzs, rowptr, colval, perm, nzval, u)
-    @batch for i in 1:(length(rowptr) - 1)
-        _csr_tangent_row!(d_dus, d_us, d_nzs, rowptr, colval, perm, nzval, u, i)
-    end
-    return nothing
-end
-
-# Column `j` of every lane's `ū -= Aᴴ d̄u`, gathered over the column's entries.
-@inline function _csr_gather_lane!(d_u, d_du, colptr, rowT, permT, nzval, j)
-    (d_u === nothing || d_du === nothing) && return nothing
-    acc = zero(eltype(d_u))
-    @inbounds for q in colptr[j]:(colptr[j + 1] - 1)
-        acc += conj(nzval[permT[q]]) * d_du[rowT[q]]
-    end
-    @inbounds d_u[j] -= acc
-    return nothing
-end
-
-@inline function _csr_gather_column!(d_us, d_dus, colptr, rowT, permT, nzval, j)
-    map((a, b) -> _csr_gather_lane!(a, b, colptr, rowT, permT, nzval, j), d_us, d_dus)
-    return nothing
-end
-
-# Row `i` of every lane's `nz̄[perm[k]] -= d̄u[i] conj(u[colval[k]])`.
-@inline function _csr_values_lane!(d_nz, d_du, rowptr, colval, perm, u, i)
-    (d_nz === nothing || d_du === nothing) && return nothing
-    @inbounds g = d_du[i]
-    @inbounds for k in rowptr[i]:(rowptr[i + 1] - 1)
-        d_nz[perm[k]] -= g * conj(u[colval[k]])
-    end
-    return nothing
-end
-
-@inline function _csr_values_row!(d_nzs, d_dus, rowptr, colval, perm, u, i)
-    map((a, b) -> _csr_values_lane!(a, b, rowptr, colval, perm, u, i), d_nzs, d_dus)
-    return nothing
-end
-
-function _csr_reverse!(d_dus, d_us, d_nzs, rowptr, colval, perm, nzval, u, cols)
-    if cols !== nothing
-        colptr, rowT, permT = cols
-        @batch for j in 1:(length(colptr) - 1)
-            _csr_gather_column!(d_us, d_dus, colptr, rowT, permT, nzval, j)
-        end
-    end
-    if !all(isnothing, d_nzs)
-        @batch for i in 1:(length(rowptr) - 1)
-            _csr_values_row!(d_nzs, d_dus, rowptr, colval, perm, u, i)
-        end
-    end
-    return nothing
-end
+# The transpose pattern `_augmented_csr` memoises lives in src/utils/adjoint_kernels.jl; the
+# alias keeps it readable as `ext._csr_columns`, where the pattern tests look for it.
+const _csr_columns = Bramble._csr_columns
 
 function EnzymeRules.forward(config::FwdConfig, func::Const{_CsrSpmv}, ::Type{RT},
         du::Annotation{<:AbstractVector}, rowptr::Annotation, colval::Annotation,
         perm::Annotation, nzval::Annotation, u::Annotation) where {RT}
-    _entered!(:_batch_csr_spmv!)
-    func.val(du.val, rowptr.val, colval.val, perm.val, nzval.val, u.val)
-    W = Val(EnzymeRules.width(config))
-    d_dus = _lanes(du, W)
-    all(isnothing, d_dus) && return nothing
-    _csr_forward!(d_dus, _lanes(u, W), _lanes(nzval, W), rowptr.val, colval.val, perm.val,
-        nzval.val, u.val)
-    return nothing
+    return Bramble._forward_csr(_batch_run!, config, :_batch_csr_spmv!, func, du, rowptr,
+        colval, perm, nzval, u)
 end
 
 function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_CsrSpmv},
         ::Type{RT}, du::Annotation{<:AbstractVector}, rowptr::Annotation,
         colval::Annotation, perm::Annotation, nzval::Annotation,
         u::Annotation) where {RT}
-    _entered!(:_batch_csr_spmv!)
-    W = Val(EnzymeRules.width(config))
-    live = !all(isnothing, _lanes(du, W))
-    u_live = live && !all(isnothing, _lanes(u, W))
-    nz_live = live && !all(isnothing, _lanes(nzval, W))
-    # `overwritten` counts `func` first: `nzval` is entry 6, `u` entry 7.
-    ow = EnzymeRules.overwritten(config)
-    cols = u_live ? _csr_columns(rowptr.val, colval.val, perm.val, length(u.val)) : nothing
-    nz_tape = u_live && ow[6] ? copy(nzval.val) : nothing
-    u_tape = nz_live && ow[7] ? copy(u.val) : nothing
-    func.val(du.val, rowptr.val, colval.val, perm.val, nzval.val, u.val)
-    return AugmentedReturn(nothing, nothing, (cols, nz_tape, u_tape))
+    return Bramble._augmented_csr(_batch_run!, config, :_batch_csr_spmv!, func, du, rowptr,
+        colval, perm, nzval, u)
 end
 
 function EnzymeRules.reverse(config::RevConfig, func::Const{_CsrSpmv}, ::Type{RT}, tape,
         du::Annotation{<:AbstractVector}, rowptr::Annotation, colval::Annotation,
         perm::Annotation, nzval::Annotation, u::Annotation) where {RT}
-    W = Val(EnzymeRules.width(config))
-    d_dus = _lanes(du, W)
-    if !all(isnothing, d_dus)
-        cols, nz_tape, u_tape = tape
-        _csr_reverse!(d_dus, _lanes(u, W), _lanes(nzval, W), rowptr.val, colval.val,
-            perm.val, something(nz_tape, nzval.val), something(u_tape, u.val), cols)
-    end
+    Bramble._reverse_csr(_batch_run!, config, tape, du, rowptr, colval, perm, nzval, u)
     return ntuple(_ -> nothing, Val(6))
 end
 

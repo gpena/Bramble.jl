@@ -209,6 +209,10 @@ EnzymeRules.inactive(::typeof(Bramble._refresh!), args...) = nothing
 # inactive: the points `copy` takes keep their derivatives.
 EnzymeRules.inactive(::typeof(Bramble._copy_markers), args...) = nothing
 
+# The drivers of the fixed rules for the inner products and the compressed-row product, which
+# `BrambleEnzymePolyesterExt` and the team rules below give a runner.
+include("BrambleEnzymeExt/fixed_adjoints.jl")
+
 # The rules of the `CpuThreaded` entries that need one and of `CpuThreadTeams`'s runners.
 include("BrambleEnzymeExt/threaded.jl")
 include("BrambleEnzymeExt/threaded_tasks.jl")

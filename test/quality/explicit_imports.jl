@@ -15,7 +15,20 @@ include("explicit_imports_enzyme.jl")
 # process; `verify_subplan.sh --quality` loads every weak dependency, and then the checks
 # of this file have to ignore the Enzyme extensions' own names, as the child does.
 const _ENZYME_LOADED = all(p -> p.second !== nothing, enzyme_extensions())
-const _ENZYME_IGNORE = _ENZYME_LOADED ? ENZYME_EXT_IGNORE : ()
+
+# The kernels and drivers of the fixed Enzyme rules for the inner products and the
+# compressed-row product (src/utils/adjoint_kernels.jl): `_dot_tangents`, `_dot_adjoints!`,
+# `_csr_forward!`, `_csr_reverse!` and `_csr_columns` are the launchers BrambleEnzymeExt's
+# drivers call and the transpose pattern BrambleEnzymePolyesterExt's tests read, and
+# `_forward_dot`, `_augmented_dot`, `_reverse_dot`, `_forward_csr`, `_augmented_csr` and
+# `_reverse_csr` are the stubs BrambleEnzymeExt fills and BrambleEnzymePolyesterExt's rules
+# call. They sit here and not in `ENZYME_EXT_IGNORE`; the child run below receives them too.
+# None is public.
+const _ENZYME_EXT_SHARED = (
+    :_dot_tangents, :_dot_adjoints!, :_csr_forward!, :_csr_reverse!, :_csr_columns,
+    :_forward_dot, :_augmented_dot, :_reverse_dot,
+    :_forward_csr, :_augmented_csr, :_reverse_csr)
+const _ENZYME_IGNORE = _ENZYME_LOADED ? (ENZYME_EXT_IGNORE..., _ENZYME_EXT_SHARED...) : ()
 
 # A child Julia that loads Enzyme from a temporary environment on `LOAD_PATH`, as
 # `test/ext/enzyme_policy_cases.jl` does, and runs `enzyme_ext_imports` there. Returns whether
@@ -31,7 +44,7 @@ function _enzyme_child(; timeout = 1800)
         push!(LOAD_PATH, _e)
         using Bramble, Polyester, Enzyme, ExplicitImports
         Base.include(Main, $(repr(joinpath(@__DIR__, "explicit_imports_enzyme.jl"))))
-        problems = Main.enzyme_ext_imports()
+        problems = Main.enzyme_ext_imports(ignore = (Main.ENZYME_EXT_IGNORE..., $(repr(_ENZYME_EXT_SHARED))...))
         for p in problems
             println(p.extension, ", ", p.check, ":")
             showerror(stdout, p.problem)
@@ -835,7 +848,7 @@ end
     # checks cannot pass.
     @testset "Enzyme extensions" begin
         if _ENZYME_LOADED
-            @test isempty(enzyme_ext_imports())
+            @test isempty(enzyme_ext_imports(; ignore = _ENZYME_IGNORE))
         else
             ok, output = _enzyme_child()
             ok || @info "the Enzyme extensions' import checks failed" output
