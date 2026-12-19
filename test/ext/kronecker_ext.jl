@@ -415,16 +415,14 @@ const _LOGGER = drop_warnings(r"grid-function coefficient was read once")
             Float32.(range(0, 1; length = 9) .^ 2)))
         Wₕ = gridspace(Ω)
         L(u, v) = innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v))
-        for (i, f) in enumerate((L, (u, v) -> L(u, v) + innerₕ(D₋ₓ(u), v)))
+        for f in (L, (u, v) -> L(u, v) + innerₕ(D₋ₓ(u), v))
             a = form(Wₕ, Wₕ, f)
             A = assemble(a; dirichlet = :boundary)
             F = rand(MersenneTwister(KRON_EXT_SEED), Float32, size(A, 1))
             F[Bramble._combined_mask(mesh(Wₕ), (:boundary,))] .= 0
             x = fdm_solve(a, F; dirichlet = :boundary)
             @test eltype(x) === Float32
-            # On Julia 1.14 the first form misses `rtol` (relative error 0.35, #1384); the
-            # second passes. So only the first is Broken.
-            @test isapprox(x, Float64.(A) \ Float64.(F); rtol = 1e-3) broken = VERSION >= v"1.14-" && i == 1
+            @test isapprox(x, Float64.(A) \ Float64.(F); rtol = 1e-3)
         end
         a = form(Wₕ, Wₕ, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
         G = ones(Float32, ndofs(Wₕ))
