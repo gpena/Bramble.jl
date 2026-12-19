@@ -243,6 +243,7 @@ function execute(; scale::Symbol = :full, phase::AbstractString = "run",
     for b in backends
         warm = false
         for c in todo, p in policies
+
             k += 1
             skip_done && (b, p, c.hook) in done && continue
             if !warm

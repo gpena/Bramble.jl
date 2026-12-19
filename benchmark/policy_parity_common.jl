@@ -91,6 +91,7 @@ function paired_times(thunks::Tuple; runs::Integer, budget::Real, samples::Integ
     times = [zeros(P) for _ in 1:runs]
     order = [[mod1(k + j, P) for j in 0:(P - 1)] for k in 1:runs]
     for k in 1:runs, p in order[k]
+
         sleep(pause)
         times[k][p] = time_us(thunks[p]; budget, samples)
     end

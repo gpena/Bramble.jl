@@ -260,7 +260,8 @@ Family symbol => the names of its rows: `:divh` (stencils and vector calculus), 
 factorisations and their solves, which no S3 family reaches).
 """
 const FAMILIES = let d = Dict{Symbol, Vector{String}}(
-        f => String[] for f in (:divh, :bilinear, :linear, :fills, :reductions, :matrix_free, :ghost,
+        f => String[]
+    for f in (:divh, :bilinear, :linear, :fills, :reductions, :matrix_free, :ghost,
         :vcycle, :semidiscrete, :other))
     for c in all_cases()
         push!(d[family_of(c.name)], c.name)
@@ -280,7 +281,7 @@ const SCALE_SIZES = Dict(
 # Cases that build their own mesh, whatever `SIZES` says: one row each, at the table's size.
 const FIXED_SIZE = Set(vcat(
     vec(["$n $(D)D" for n in ("v_cycle!", "w_cycle!", "fmg!", "prolongate!", "ldiv! multigrid"),
-        D in (2, 3)]),
+    D in (2, 3)]),
     ["lift! 2D", "update_ghosts! 2D", "assemble! Δₕ² 3D"]))
 
 sizes_of(c::Case, scale::Symbol) = c.name in FIXED_SIZE ? [DEFAULT_SIZES[c.dim]] :
