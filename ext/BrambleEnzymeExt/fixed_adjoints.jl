@@ -1,6 +1,6 @@
 # fixed_adjoints.jl: the Enzyme-typed drivers of the fixed reverse and forward rules for the
-# inner products (`_batch_dot`, `_batch_dot_masked`) and the compressed-row product
-# (`_batch_csr_spmv!`). A driver reads the
+# inner products (`_batch_dot`, `_batch_dot_masked`), the compressed-row product
+# (`_batch_csr_spmv!`) and the Kronecker lines (`_batch_kron_lines!`). A driver reads the
 # annotated arguments, builds what the pass needs on the host and hands the derivative loops
 # to a runner argument, `run!(f, n, args...)`, which calls `f(args..., i)` for each
 # `i in 1:n`. The kernels and the launchers over them have no Enzyme in them and are in
@@ -19,7 +19,7 @@
 # Inner products: a weight whose factors are active gets factor shadows; an inactive factor
 # of an active weight gets a zero tangent, and its gathered cotangent is dropped. A rule
 # whose result Enzyme marks inactive reaches the reverse driver as `Const`: no seed, nothing
-# to pull back. The compressed-row mathematics is the header of its section in
+# to pull back. The compressed-row and Kronecker mathematics is the header of its section in
 # src/utils/adjoint_kernels.jl.
 
 # --- Inner products ----------------------------------------------------------------------- #
@@ -132,4 +132,91 @@ end
             colval.val, perm.val, something(nz_tape, nzval.val), something(u_tape, u.val), cols)
     end
     return nothing
+end
+
+# --- Kronecker lines ---------------------------------------------------------------------- #
+
+# The derivative lane `w` of a scalar or a tuple of scalars: `nothing` for a `Const`, the
+# tangent of a `Duplicated` (forward) otherwise. Never compared with the primal, as
+# `_shadow` compares arrays: a tangent may equal its value.
+@inline _scalar_lane(::Const, ::Int) = nothing
+@inline _scalar_lane(::Active, ::Int) = nothing
+@inline _scalar_lane(x::Union{Duplicated, DuplicatedNoNeed}, ::Int) = x.dval
+@inline _scalar_lane(x::Union{BatchDuplicated, BatchDuplicatedNoNeed}, w::Int) = x.dval[w]
+
+# One lane's `Active` derivatives returned from a reverse rule: the value at width 1, a
+# tuple of lanes otherwise.
+@inline _active_return(d::Tuple, ::Val{1}) = only(d)
+@inline _active_return(d::Tuple, ::Val) = d
+
+function Bramble._forward_kron(run!::R, kron!::P, config, hook::Symbol, y, terms, cs, x, β,
+        ss, lines, m) where {R, P}
+    _entered!(hook)
+    W = Val(EnzymeRules.width(config))
+    t = Bramble._kron_unref_terms(terms.val[])
+    d_ts = Bramble._kron_shadow_terms(_lanes(terms, W))
+    d_ys = _lanes(y, W)
+    d_βs = ntuple(w -> _scalar_lane(β, w), W)
+    y0 = all(isnothing, d_ys) || all(isnothing, d_βs) ? nothing : copy(y.val)
+    kron!(y.val, t, cs.val, x.val, β.val, ss, lines, m)
+    for w in 1:EnzymeRules.width(config)
+        dy = d_ys[w]
+        dy === nothing && continue
+        dx = _shadow(x, w)
+        if dx === nothing
+            kron!(dy, (), (), x.val, β.val, ss, lines, m)
+        else
+            kron!(dy, t, cs.val, dx, β.val, ss, lines, m)
+        end
+        dc = _scalar_lane(cs, w)
+        dc === nothing || kron!(dy, t, dc, x.val, true, ss, lines, m)
+        dβ = d_βs[w]
+        dβ === nothing || Bramble._kron_axpy!(run!, dy, dβ, y0)
+        dt = d_ts[w]
+        dt === nothing ||
+            Bramble._kron_factor_tangents!(kron!, dy, t, dt, cs.val, x.val, ss, lines, m)
+    end
+    return nothing
+end
+
+function Bramble._augmented_kron(::R, kron!::P, config, hook::Symbol, y, terms, cs, x, β, ss,
+        lines, m, xi::Int) where {R, P}
+    _entered!(hook)
+    W = Val(EnzymeRules.width(config))
+    t = Bramble._kron_unref_terms(terms.val[])
+    live = !all(isnothing, _lanes(y, W))
+    x_read = cs isa Active || Bramble._kron_lanes_shadowed(t,
+        Bramble._kron_shadow_terms(_lanes(terms, W)))
+    x_tape = live && x_read && EnzymeRules.overwritten(config)[xi] ? copy(x.val) : nothing
+    y_old = live && β isa Active ? copy(y.val) : nothing
+    adj = live && !all(isnothing, _lanes(x, W)) ? Bramble._kron_adjoint_terms(t) : nothing
+    kron!(y.val, t, cs.val, x.val, β.val, ss, lines, m)
+    return (adj, x_tape, y_old)
+end
+
+function Bramble._reverse_kron(run!::R, kron!::P, config, tape, y, terms, cs, x, β, ss, lines,
+        m) where {R, P}
+    V = Val(EnzymeRules.width(config))
+    adj, x_tape, y_old = tape
+    t = Bramble._kron_unref_terms(terms.val[])
+    xv = something(x_tape, x.val)
+    c̄ = map(c -> zero(c), cs.val)
+    β̄ = zero(β.val)
+    lanes = ntuple(V) do w
+        dy = _shadow(y, w)
+        dy === nothing && return (c̄, β̄)
+        dx = _shadow(x, w)
+        dx === nothing || kron!(dx, adj, map(conj, cs.val), dy, true, ss, lines, m)
+        dc = cs isa Active ?
+             Bramble._kron_coefficient_adjoints(run!, kron!, t, dy, xv, ss, lines, m) : c̄
+        db = β isa Active ? Bramble._kron_dot(run!, y_old, dy) : β̄
+        dt = _shadow(terms, w)
+        dt === nothing || Bramble._kron_factor_adjoints!(run!, kron!, t,
+            Bramble._kron_unref_terms(dt[]), cs.val, dy, xv, ss, lines, m)
+        kron!(dy, (), (), dy, conj(β.val), ss, lines, m)
+        return (convert(typeof(c̄), dc), db)
+    end
+    d_cs = cs isa Active ? _active_return(map(first, lanes), V) : nothing
+    d_β = β isa Active ? _active_return(map(last, lanes), V) : nothing
+    return (d_cs, d_β)
 end

@@ -41,9 +41,7 @@ using Enzyme: Enzyme, Annotation, Const, Active, Duplicated, DuplicatedNoNeed,
               BatchDuplicated, BatchDuplicatedNoNeed, MixedDuplicated,
               BatchMixedDuplicated
 using Enzyme.EnzymeRules: EnzymeRules, RevConfig, FwdConfig, AugmentedReturn
-using LinearAlgebra: Diagonal
 using Polyester: @batch
-using SparseArrays: SparseMatrixCSC, nonzeros, sparse
 
 include("difference.jl")
 include("engines.jl")

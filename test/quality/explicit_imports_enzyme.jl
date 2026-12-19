@@ -149,6 +149,13 @@ const ENZYME_EXT_IGNORE = (
     :_team_cut_band_colour!,
     :_team_chunks!,
     :_partials,
+    # `_team_dot`, `_team_dot_masked`, `_team_csr_spmv!`: the team's dot and compressed-row
+    # kernels the fixed rules hook, and `_late`, the inference barrier `_team_run!` calls
+    # `_team_chunks!` through.
+    :_team_dot,
+    :_team_dot_masked,
+    :_team_csr_spmv!,
+    :_late,
     # `_launch_band_colour!`, `_launch_colour!`, `_launch_cut_band_colour!`,
     # `_launch_band_replay!`, `_launch_colour_replay!`: the launches under the runners, which
     # a rule marks inactive or BrambleEnzymePolyesterExt replays. Not public.

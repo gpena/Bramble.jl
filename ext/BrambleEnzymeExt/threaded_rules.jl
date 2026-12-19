@@ -299,7 +299,8 @@ end
 # `_kron_fused!(loc, y, K, x, cs, β)` under `CpuThreaded`, which returns `y`: its lines cut
 # into one band per thread, each band `_kron_line_band!`. `K` arrives behind a `Ref`
 # (`_kron_ruled`, src/assembly/kronecker_apply.jl): by value it is a mixed argument, which
-# fails Enzyme's batch reverse of a rule before the rule runs.
+# fails Enzyme's batch reverse of a rule before the rule runs. `CpuThreadTeams` takes the
+# fixed rule below, whose `_TeamKron` is the more specific method.
 const _KRON = Val(:kron)
 
 @inline function _kron_ref_task(n::Int, b::Int, loc, y, K::Base.RefValue, x, cs::Tuple, β)
@@ -343,6 +344,66 @@ function EnzymeRules.reverse(config::RevConfig, func::Const{_KronFused}, ::Type{
         return _closure_reverse(config, _kron_ref_task, Threads.nthreads(), _KRON,
             (loc, y, K, x, cs, β), tape)
     end
+end
+
+# `_kron_fused!` under `CpuThreadTeams`: the fixed Kronecker drivers (`_forward_kron` and
+# the rest, fixed_adjoints.jl) with the team's runner, `_team_run!`, and the team's line
+# product, `_TeamKronLines`, so none of the closure route's tape and shadow copies is built.
+# `K` arrives behind a `Ref`, as under `CpuThreaded`, and its terms are the drivers'
+# `terms`; a shadow of `K` (an operator built inside the differentiated function) carries
+# the factors' shadows.
+const _TeamKron = Annotation{
+    <:Base.RefValue{<:KroneckerLinearOperator{<:Any, <:Any, <:Tuple, CpuThreadTeams}}}
+
+# The team's line product `y = β y + Σₜ cs[t] Kₜ x` on the terms `t`: the bands of
+# `_kron_fused!`'s team method.
+struct _TeamKronLines{P}
+    policy::P
+end
+@inline function (k::_TeamKronLines)(y, t, cs, x, β, ss, lines, m)
+    Bramble._kron_line_kinds(t) do terms
+        Bramble._run_bands!(k.policy, Bramble._kron_line_band!, y, terms, cs, x, β, ss, lines,
+            m)
+    end
+    return nothing
+end
+
+# The line geometry `_kron_fused!` reads off the operator: the strides of axes `2:D`, the
+# lines and the length of one.
+@inline function _kron_geometry(K::KroneckerLinearOperator)
+    dims = K.dims
+    ss = Base.front(cumprod(dims))::Tuple{Vararg{Int}}
+    return (ss, CartesianIndices(Base.tail(dims)), dims[1])
+end
+
+function EnzymeRules.forward(config::FwdConfig, func::Const{_KronFused}, ::Type{RT},
+        loc::Annotation, y::Annotation, K::_TeamKron, x::Annotation, cs::Annotation,
+        β::Annotation) where {RT}
+    k = K.val[]
+    Bramble._forward_kron(_team_run!, _TeamKronLines(k.policy), config, :_team_kron_lines,
+        y, K, cs, x, β, _kron_geometry(k)...)
+    return _kron_return(config, RT, y)
+end
+
+function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_KronFused},
+        ::Type{RT}, loc::Annotation, y::Annotation, K::_TeamKron, x::Annotation,
+        cs::Annotation, β::Annotation) where {RT}
+    k = K.val[]
+    # `overwritten` counts `func` first: `x` is entry 5.
+    tape = Bramble._augmented_kron(_team_run!, _TeamKronLines(k.policy), config,
+        :_team_kron_lines, y, K, cs, x, β, _kron_geometry(k)..., 5)
+    p = EnzymeRules.needs_primal(config) ? y.val : nothing
+    s = EnzymeRules.needs_shadow(config) ? y.dval : nothing
+    return AugmentedReturn(p, s, tape)
+end
+
+function EnzymeRules.reverse(config::RevConfig, func::Const{_KronFused}, ::Type{RT}, tape,
+        loc::Annotation, y::Annotation, K::_TeamKron, x::Annotation, cs::Annotation,
+        β::Annotation) where {RT}
+    k = K.val[]
+    d_cs, d_β = Bramble._reverse_kron(_team_run!, _TeamKronLines(k.policy), config, tape, y,
+        K, cs, x, β, _kron_geometry(k)...)
+    return (nothing, nothing, nothing, nothing, d_cs, d_β)
 end
 
 const _MFRunBands = typeof(Bramble._mf_run_bands!)
