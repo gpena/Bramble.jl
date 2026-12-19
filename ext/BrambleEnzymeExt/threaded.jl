@@ -97,7 +97,8 @@ const _StaticCutBandColour = Union{typeof(Bramble._static_cut_band_colour!),
 const _ThreadedBandsRef = typeof(Bramble._threaded_bands_ref!)
 const _KronFused = typeof(Bramble._kron_fused!)
 const _Threaded = Union{CpuThreaded, CpuThreadTeams}
-const _ThreadedKron = Annotation{<:KroneckerLinearOperator{<:Any, <:Any, <:Tuple, <:_Threaded}}
+const _ThreadedKron = Annotation{
+    <:Base.RefValue{<:KroneckerLinearOperator{<:Any, <:Any, <:Tuple, <:_Threaded}}}
 
 # Where a sweep is inactive (a ghost form's constant `A_pad` replay), Enzyme clones the
 # caller without frees, callees included, and stops at a runtime call it cannot clone

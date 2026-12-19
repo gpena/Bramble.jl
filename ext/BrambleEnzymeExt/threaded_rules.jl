@@ -218,8 +218,15 @@ for (F, task, ntasks) in (
 end
 
 # `_kron_fused!(loc, y, K, x, cs, β)` under `CpuThreaded`, which returns `y`: its lines cut
-# into one band per thread, each band `_kron_line_band!`.
+# into one band per thread, each band `_kron_line_band!`. `K` arrives behind a `Ref`
+# (`_kron_ruled`, src/assembly/kronecker_apply.jl): by value it is a mixed argument, which
+# fails Enzyme's batch reverse of a rule before the rule runs.
 const _KRON = Val(:kron)
+
+@inline function _kron_ref_task(n::Int, b::Int, loc, y, K::Base.RefValue, x, cs::Tuple, β)
+    _kron_task(n, b, loc, y, K[], x, cs, β)
+    return nothing
+end
 
 # The return as `RT` asks for it, from `y`'s value and shadow (`y.val`, `y.dval`): a `Const`
 # `y` has no shadow to return. `_partials`' forward rule uses it too.
@@ -230,11 +237,11 @@ end
 function EnzymeRules.forward(config::FwdConfig, func::Const{_KronFused}, ::Type{RT},
         loc::Annotation, y::Annotation, K::_ThreadedKron, x::Annotation, cs::Annotation,
         β::Annotation) where {RT}
-    @with _ON_TEAM => _on_team(K.val) begin
+    @with _ON_TEAM => _on_team(K.val[]) begin
         _entered!(:_kron_fused!)
         ins = (loc, y, K, x, cs, β)
-        _closure_forward(config, () -> func.val(_vals(ins)...), _kron_task, Threads.nthreads(),
-            _KRON, ins)
+        _closure_forward(config, () -> func.val(_vals(ins)...), _kron_ref_task,
+            Threads.nthreads(), _KRON, ins)
         return _kron_return(config, RT, y)
     end
 end
@@ -253,8 +260,8 @@ end
 function EnzymeRules.reverse(config::RevConfig, func::Const{_KronFused}, ::Type{RT}, tape,
         loc::Annotation, y::Annotation, K::_ThreadedKron, x::Annotation, cs::Annotation,
         β::Annotation) where {RT}
-    @with _ON_TEAM => _on_team(K.val) begin
-        return _closure_reverse(config, _kron_task, Threads.nthreads(), _KRON,
+    @with _ON_TEAM => _on_team(K.val[]) begin
+        return _closure_reverse(config, _kron_ref_task, Threads.nthreads(), _KRON,
             (loc, y, K, x, cs, β), tape)
     end
 end
