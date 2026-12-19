@@ -69,9 +69,21 @@ function _remap_floats(f, x::T, k::Base.RefValue{Int}) where {T}
         Any[_remap_floats(f, getfield(x, i), k) for i in 1:fieldcount(T)], fieldcount(T))::T
 end
 
+# `_assemble_relation(P, r)` with `r`'s facet `(d, s)` and component `c` constants, the
+# call inlined so that `_at_facet` and `_at_index` fold to the one branch they take. Called
+# with `r`'s own facet and component, Enzyme's forward derivative compiles the forms of
+# that facet alone, not the forms of every facet and component.
+struct _AtFacet{d, s, c} end
+_AtFacet(r) = _AtFacet{r.d, r.s, r.c}()
+
+@inline function (::_AtFacet{d, s, c})(P, r) where {d, s, c}
+    return @inline Bramble._assemble_relation(P,
+        Bramble._FacetRelation(d, s, r.name, r.op, r.data, c))
+end
+
 # The cotangent of the relation `r`: the real inner product of each float's forward
 # derivative of the matrix and the load with the matrix's and the load's cotangents.
-function _relation_cotangent(config, func, P, r, dR, db)
+function _relation_cotangent(config, func::_AtFacet, P, r, dR, db)
     mode = Enzyme.set_runtime_activity(Enzyme.Forward, EnzymeRules.runtime_activity(config))
     k = Ref(0)
     _remap_floats((x, _) -> x, r, k)
@@ -121,7 +133,14 @@ function EnzymeRules.reverse(
         return (nothing, r isa Active ? _zero_bits(r.val) : nothing)
     end
     dR, db = tape
-    r̄ = r isa Active ? _relation_cotangent(config, func.val, P.val, r.val, dR, db) : nothing
+    # Behind a function barrier (`_AtFacet(r)` is known only at run time), so each
+    # relation's forward derivative compiles when this rule first runs for it, and not
+    # inside Enzyme's compile of the caller's reverse pass, which then held every facet of
+    # every relation: under `CpuThreaded` that compile passed 10 GB on the one-sided
+    # corner (#1507).
+    r̄ = r isa Active ?
+        Base.inferencebarrier(_relation_cotangent)(config, _AtFacet(r.val), P.val, r.val,
+        dR, db)::typeof(r.val) : nothing
     # Enzyme's contract: a custom rule consumes the return cotangent it was handed.
     fill!(nonzeros(dR), zero(eltype(dR)))
     fill!(db, zero(eltype(db)))

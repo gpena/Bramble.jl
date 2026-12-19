@@ -254,6 +254,16 @@ const ENZYME_EXT_IGNORE = (
     # flag, which that rule takes as `mul!` does. Not public.
     :_ghost_mf_mul!,
     :_throw_ghost_mf_busy,
+    # `_ghost_mf_route`, `_ghost_mf_route_mul!` (BrambleEnzymeExt): the branch a ghost
+    # matrix-free product takes and the product restricted to it, so the reverse rule
+    # differentiates one branch (gpena/Bramble.jl#1543). Not public.
+    :_ghost_mf_route,
+    :_ghost_mf_route_mul!,
+    # `_FacetRelation`, `Base.inferencebarrier` (BrambleEnzymeExt): the relation rebuilt
+    # with its facet constant, and the barrier that compiles each relation's forward
+    # derivative when the reverse rule first runs it (gpena/Bramble.jl#1507). Not public.
+    :_FacetRelation,
+    :inferencebarrier,
     # `Base.RefValue`, `Base.Broadcast.Broadcasted`, `Base.sigatomic_begin`,
     # `Base.sigatomic_end`: named in rule signatures for a `Ref` operand and a lazy
     # broadcast, and deferring SIGINT across a guarded `@batch` join. Base documents none
