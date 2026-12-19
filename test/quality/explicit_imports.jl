@@ -533,6 +533,10 @@ end
                 # crosses the type-erased `@batch` loop as a raw pointer view; Base has
                 # no public spelling for it.
                 :FastContiguousSubArray,
+                # `Base.generating_output` (BrambleThreadTeamsExt): tells the incremental
+                # build that writes the extension's image, where it sets
+                # `JULIA_IMAGE_THREADS`, from a sysimage build. Base has no public spelling.
+                :generating_output,
                 # `KroneckerBlockOperator`, `_kron_check_fresh`, `_kron_check_spaces`,
                 # `_kron_is_fresh`, `_kron_leaves`, `_kron_reads_coef`, `resolve_form_ast`,
                 # `test_space`, `trial_space` (BrambleKroneckerExt): the Bramble internals it
