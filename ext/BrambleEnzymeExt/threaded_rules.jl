@@ -491,6 +491,97 @@ function EnzymeRules.reverse(config::RevConfig, func::Const{_TeamBands}, ::Type{
     return (nothing, nothing)
 end
 
+# The team's linear band sweep: `_team_band_colour!(Ref(point), ax, bidx, nbands, rest)` with a
+# `_LinearPoint`, the band runner `_sweep_bands!` reaches for a right-hand side. Its reverse
+# takes the assembly drivers (`_asm_tape`, `_asm_reverse`, fixed_adjoints.jl) that
+# `CpuPolyester`'s `_batch_linear_band_sweep!` takes, on the same slab (`_asm_scatter_bands!`),
+# with the runner `_team_run!`, in place of the closure route's tape of every argument and
+# its shadow copies. It runs one task per thread, each over a slab of the colour's bands, not
+# one per band as `CpuPolyester` does, since each task copies the parts' shadow once (886 KB
+# a gradient against 982 KB in `_batch_linear_band_sweep!`'s case at 2 threads). The point
+# is split into the hook's arguments, `b` and the parts `(sp, term, mesh_markers, α)` behind
+# a fresh `Ref`. That `Ref`'s shadow is not the point's, so after the reverse each lane's
+# point shadow takes the parts' shadow back. The arrays are shared and hold their cotangents
+# already, but a float the parts hold by value (`α`, a scalar in the term) is rebuilt. The
+# bilinear point keeps the closure rule.
+const _TeamBandColour = typeof(Bramble._team_band_colour!)
+const _TeamLinearPoint = Union{
+    Const{<:Base.RefValue{<:Bramble._LinearPoint}},
+    Duplicated{<:Base.RefValue{<:Bramble._LinearPoint}},
+    BatchDuplicated{<:Base.RefValue{<:Bramble._LinearPoint}}}
+
+@inline _point_parts(r::Base.RefValue) = (p = r[]; Ref((p.sp, p.term, p.mesh_markers, p.α)))
+
+# `b` and the parts as the drivers take them, each lane's shadows from the point's. A lane
+# whose point shadow is the point itself (inactive under runtime activity) gets the primal
+# `Ref` of the parts, so the drivers see that lane inactive.
+function _linear_args(point::_TeamLinearPoint)
+    b = _part(r -> r[].b, point)
+    pv = _point_parts(point.val)
+    sh(d) = d === point.val ? pv : _point_parts(d)
+    parts = point isa Const ? Const(pv) :
+            point isa Duplicated ? Duplicated(pv, sh(point.dval)) :
+            BatchDuplicated(pv, map(sh, point.dval))
+    return b, parts
+end
+
+# Each live lane's point shadow rebuilt around its parts' shadow, `parts` as `_linear_args`
+# made them.
+function _linear_back!(point::_TeamLinearPoint, parts, ::Val{W}) where {W}
+    for w in 1:W
+        d = _shadow(point, w)
+        dp = _shadow(parts, w)
+        (d === nothing || dp === nothing) && continue
+        p = d[]
+        sp, term, mesh_markers, α = dp[]
+        d[] = Bramble._LinearPoint(p.b, sp, term, p.lin_indices, mesh_markers, p.offset, α)
+    end
+    return nothing
+end
+
+# The plain arguments of the slab after `b` and the parts.
+@inline function _linear_rest(point, ax, bidx, nbands, rest)
+    p = point.val[]
+    return (ax.val, bidx.val, nbands.val, rest.val, p.lin_indices, p.offset)
+end
+
+# Forward keeps the closure route's task body (`_band_colour_task`), which writes no tape and
+# allocated less than the drivers' forward: 217,456 B a gradient against `CpuPolyester`'s
+# 218,208, where the drivers took 218,752 (`_batch_linear_band_sweep!`'s case, 2 threads).
+function EnzymeRules.forward(config::FwdConfig, func::Const{_TeamBandColour}, ::Type{RT},
+        point::_TeamLinearPoint, ax::Annotation, bidx::Annotation, nbands::Annotation,
+        rest::Annotation) where {RT}
+    @with _ON_TEAM => true begin
+        _entered!(:_team_linear_bands)
+        ins = (point, ax, bidx, nbands, rest)
+        _closure_forward(config, () -> func.val(_vals(ins)...), _band_colour_task,
+            length(bidx.val), _POINT, ins)
+        return nothing
+    end
+end
+
+function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_TeamBandColour},
+        ::Type{RT}, point::_TeamLinearPoint, ax::Annotation, bidx::Annotation,
+        nbands::Annotation, rest::Annotation) where {RT}
+    _entered!(:_team_linear_bands)
+    b, parts = _linear_args(point)
+    tape = Bramble._asm_tape(config, b, parts)
+    func.val(point.val, ax.val, bidx.val, nbands.val, rest.val)
+    return AugmentedReturn(nothing, nothing, tape)
+end
+
+function EnzymeRules.reverse(config::RevConfig, func::Const{_TeamBandColour}, ::Type{RT}, tape,
+        point::_TeamLinearPoint, ax::Annotation, bidx::Annotation, nbands::Annotation,
+        rest::Annotation) where {RT}
+    b, parts = _linear_args(point)
+    len = length(bidx.val)
+    n = max(1, min(len, Threads.nthreads()))
+    Bramble._asm_reverse(_team_run!, config, Bramble._asm_scatter_bands!, n, len, b, parts,
+        tape, _linear_rest(point, ax, bidx, nbands, rest))
+    _linear_back!(point, parts, Val(EnzymeRules.width(config)))
+    return ntuple(_ -> nothing, Val(5))
+end
+
 const _MFRunBands = typeof(Bramble._mf_run_bands!)
 
 # `_mf_run_bands!(::CpuThreaded, s, parts, form, nbands)`: the sink, the plan with its

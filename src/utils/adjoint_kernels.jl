@@ -1,7 +1,7 @@
 # adjoint_kernels.jl: the kernels of the fixed Enzyme rules for the inner products, the
-# compressed-row product, the Kronecker lines and the fill and scatter sweeps, shared by
-# `BrambleEnzymePolyesterExt` and the `CpuThreadTeams` rules of `BrambleEnzymeExt`. None of it uses Enzyme or Polyester, so
-# it lives here and each extension calls it: an extension cannot load another (the
+# compressed-row product, the Kronecker lines, the fill and scatter sweeps and the linear band
+# sweep, shared by `BrambleEnzymePolyesterExt` and the `CpuThreadTeams` rules of
+# `BrambleEnzymeExt`. None of it uses Enzyme or Polyester, so it lives here and each extension calls it: an extension cannot load another (the
 # precedent of `graph_copy.jl` and `ad_hooks.jl`).
 #
 # A rule's derivative loop is a band or row kernel here, and a launcher below it that hands
@@ -93,6 +93,46 @@ inactive one an empty array of its type, or `nothing` in a lane where every dest
 inactive. Defined in `BrambleEnzymeExt`; the `_lanes` of a tuple of arrays.
 """
 function _mats_lanes end
+
+"""
+    _asm_forward(run!, config, slab, n, len, args...)
+    _asm_reverse_tasks(run!, config, slab, n, len, live, task, add!)
+    _asm_reverse(run!, config, slab, n, len, out, parts, parts_tape, rest)
+    _asm_tape(config, out, parts)
+
+The forward and reverse bodies of the Enzyme rules of the assembly sweeps
+(`_batch_linear_band_sweep!` and the other assembly hooks of `BrambleEnzymePolyesterExt`, and
+the team's `_team_band_colour!` over a `_LinearPoint`). `slab(args..., r)` runs the hook's
+loop over the items `r`; `n` tasks share `len` items. `out` is the annotated output (a
+vector, or a target behind a `Ref`), `parts` the annotated parts behind a `Ref`, `rest` the
+plain arguments, `parts_tape` what `_asm_tape` kept, and `run!` the runner above, called
+`run!(task, n, p)` with one struct `p`. `_asm_reverse_tasks` runs the tasks of a reverse
+whose lanes `live` and per-task arguments `task(w)` the caller set up, then
+`add!(j, w, args)` per live lane. Defined in `BrambleEnzymeExt`.
+"""
+function _asm_forward end
+function _asm_reverse_tasks end
+function _asm_reverse end
+function _asm_tape end
+
+"""
+    _asm_storage(out)
+    _asm_scratch(out)
+    _asm_output(out, d, dt)
+    _asm_add_output!(dt, task)
+    _asm_cold_float(out)
+
+What `_asm_reverse` does with an output: its storage, a scratch of its type for the tasks'
+augmented forwards, a task's output argument seeded by the cotangent `d` (`dt` the caller's
+shadow), the addition of a task's output shadow into the caller's, and whether its other
+fields hold a float. A vector's methods are in `BrambleEnzymeExt`, a target's (behind a
+`Ref`) in `BrambleEnzymePolyesterExt`.
+"""
+function _asm_storage end
+function _asm_scratch end
+function _asm_output end
+function _asm_add_output! end
+function _asm_cold_float end
 
 # --- Inner products: _batch_dot and _batch_dot_masked ------------------------------------- #
 #
@@ -888,3 +928,21 @@ const _FOR_OPS = (body = _fill_slab!, dot = _slab_dot, lanes = _lanes, aliased =
     seeds = _copy_seeds)
 const _SCATTER_OPS = (body = _fill_scatter_slab!, dot = _dot_scatter, lanes = _mats_lanes,
     aliased = _scatter_or_lanes, seeds = _scatter_seeds)
+
+# --- Assembly sweeps ---------------------------------------------------------------------- #
+#
+# A linear band sweep adds each point's stencil into `b` over the bands `bidx[k]` for `k` in
+# the items `r` (`_scatter_linear_point!`, src/assembly/linear_sweeps.jl). The parts
+# `(sp, term, mesh_markers, α)` cross behind a `Ref`, as `_batch_linear_band_sweep!` takes
+# them. Enzyme differentiates this loop per task (`_asm_forward`, `_asm_reverse`,
+# ext/BrambleEnzymeExt/fixed_adjoints.jl), under `CpuPolyester` and the team alike.
+function _asm_scatter_bands!(b, parts::Base.RefValue, ax, bidx, nbands, rest, lin_indices,
+        offset, r)
+    sp, term, mesh_markers, α = parts[]
+    for k in r
+        for I in CartesianIndices((rest..., _band_range(ax, nbands, @inbounds bidx[k])))
+            _scatter_linear_point!(b, sp, term, I, lin_indices, mesh_markers, offset, α)
+        end
+    end
+    return nothing
+end
