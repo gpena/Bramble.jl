@@ -1,6 +1,6 @@
 # adjoint_kernels.jl: the kernels of the fixed Enzyme rules for the inner products, the
-# compressed-row product and the Kronecker lines, shared by `BrambleEnzymePolyesterExt` and
-# the `CpuThreadTeams` rules of `BrambleEnzymeExt`. None of it uses Enzyme or Polyester, so
+# compressed-row product, the Kronecker lines and the fill and scatter sweeps, shared by
+# `BrambleEnzymePolyesterExt` and the `CpuThreadTeams` rules of `BrambleEnzymeExt`. None of it uses Enzyme or Polyester, so
 # it lives here and each extension calls it: an extension cannot load another (the
 # precedent of `graph_copy.jl` and `ad_hooks.jl`).
 #
@@ -67,6 +67,32 @@ inactive. Defined in `BrambleEnzymeExt`.
 function _forward_kron end
 function _augmented_kron end
 function _reverse_kron end
+
+"""
+    _forward_sweep(run!, config, hook, ops, prim, v, idxs, f)
+    _augmented_sweep(run!, config, hook, ops, prim, v, idxs, f)
+    _reverse_sweep(run!, config, ops, tape, v, idxs, f)
+
+The forward, augmented and reverse bodies of the Enzyme rules of the fill and scatter
+sweeps (`_batch_for!`, `_batch_axis_for!`, `_batch_scatter_for!`, `_batch_broadcast!` and the
+team's `_team_for!` and `_team_bands!` over a `_FillBlock`). `v` is the annotated destination
+(a tuple of arrays for a scatter), `idxs` the annotated index collection and `f` the annotated
+kernel, itself or behind a `Ref`; `prim()` runs the hook's primal, `ops` is `_FOR_OPS` or
+`_SCATTER_OPS` and `run!` the runner above, which here is called `run!(task, n, p)` with one
+struct `p` that holds the thunk, the arrays and the shadows. Defined in `BrambleEnzymeExt`.
+"""
+function _forward_sweep end
+function _augmented_sweep end
+function _reverse_sweep end
+
+"""
+    _mats_lanes(mats, ::Val{W})
+
+The lanes of a scatter's destinations, one per `W`: a tuple of destination shadows, an
+inactive one an empty array of its type, or `nothing` in a lane where every destination is
+inactive. Defined in `BrambleEnzymeExt`; the `_lanes` of a tuple of arrays.
+"""
+function _mats_lanes end
 
 # --- Inner products: _batch_dot and _batch_dot_masked ------------------------------------- #
 #
@@ -663,3 +689,202 @@ function _kron_coefficient_adjoints(run!::R, kron!::P, t::Tuple, dy, x, ss, line
         _kron_dot(run!, z, dy)
     end
 end
+
+# --- Fill and scatter sweeps -------------------------------------------------------------- #
+#
+# `v[i] = f(i)` over a slab of `idxs`, and `mats[k][i] = g(i)[k]` for a scatter. Enzyme's
+# forward derivative of `_fill_slab!` writes a slab's value and tangent. The reverse pass
+# differentiates a scalar instead of the store loop: `_slab_dot(f, d_v, r)`, the sum of
+# `f(i) * conj(d_v[i])` over the slab `r` with `d_v` constant, whose gradient in the closure
+# is the slab's pullback of `d_v` (Enzyme's gradient conjugates `∂f`, so `d_v` enters
+# conjugated). The pass never writes the user's `v`. The drivers
+# (`_forward_sweep` and the rest, ext/BrambleEnzymeExt/fixed_adjoints.jl) cut `idxs` into
+# `Threads.nthreads()` slabs and give each to one runner task.
+#
+# The kernel arrives as the closure itself or behind a `Ref` (`_sweep_for!` passes it so, as a
+# closure that mixes an array with a plain number fails Enzyme's calling convention at the
+# hook), or, for `_batch_broadcast!`, as a `Broadcasted`.
+
+# The kernel itself, or the one a `Ref` holds.
+@inline _sweep_kernel(f) = f
+@inline _sweep_kernel(r::Base.RefValue) = r[]
+
+# The value of kernel `k` at `i`: a closure's call, or a `Broadcasted`'s element.
+@inline _sweep_at(k, i) = k(i)
+@inline _sweep_at(bc::Base.Broadcast.Broadcasted, i) = @inbounds bc[i]
+
+@inline function _fill_slab!(v, f::F, r) where {F}
+    k = _sweep_kernel(f)
+    for i in r
+        @inbounds v[i] = _sweep_at(k, i)
+    end
+    return nothing
+end
+
+# Each value is converted to `v`'s element type, as the primal's store converts it, so a
+# closure returning a wider type than `v` holds keeps the sum one type.
+@inline function _slab_dot(f::F, d_v, r) where {F}
+    k = _sweep_kernel(f)
+    s = zero(eltype(d_v))
+    for i in r
+        s += convert(eltype(d_v), _sweep_at(k, i)) * conj(@inbounds(d_v[i]))
+    end
+    return s
+end
+
+# A scatter's destinations are one tuple, so a lane is a tuple of destination shadows. A
+# destination inactive in a lane (its shadow is itself, under runtime activity) is an empty
+# placeholder of its own type: it keeps every lane one type, and no slab index reaches it,
+# so the kernels skip it by `isempty`.
+@inline function _fill_scatter_slab!(mats, f::F, r) where {F}
+    k = _sweep_kernel(f)
+    for i in r
+        @inbounds _write_components!(mats, k(i), i)
+    end
+    return nothing
+end
+
+# The scalar type of a lane: its array's element type, or, for a scatter lane, the promoted
+# type of all its destinations, so one real and one complex destination sum into a complex
+# dot in either order.
+_lane_eltype(d::AbstractArray) = eltype(d)
+_lane_eltype(d::Tuple) = promote_type(map(_lane_eltype, d)...)
+
+# The slab's sum of `g(i)[k] * conj(d_mats[k][i])` over the live components, each value
+# converted to its destination's element type, as in `_slab_dot`.
+@inline function _dot_scatter(f::F, d_mats, r) where {F}
+    k = _sweep_kernel(f)
+    s = zero(_lane_eltype(d_mats))
+    for i in r
+        s += _dot_components(d_mats, k(i), i)
+    end
+    return s
+end
+
+@inline _dot_components(::Tuple{}, ::Tuple, i) = false
+@inline function _dot_components(ds::Tuple, vals::Tuple, i)
+    d = ds[1]
+    E = eltype(d)
+    head = isempty(d) ? zero(E) : convert(E, vals[1]) * conj(@inbounds(d[i]))
+    return head + _dot_components(Base.tail(ds), Base.tail(vals), i)
+end
+
+# The cotangents the reverse dot reads, when `aliased(ms, d_vs)` says the lanes `d_vs` of the
+# destination shadows cannot be them: two destinations `ms` may overwrite one entry, or two lanes
+# may share an array. They are copies of the lanes. A scatter whose destinations overlap
+# (`(A, A)`, or a reshape of `A`) writes a location once at the end: only its last write, the
+# last component at the last index, reaches the result, and the dot would give every writer the
+# cotangent. The earlier writers' copies are zeroed (the shadows may share memory too, so not
+# in place).
+@inline _lanes_only(ms, d_vs) = _lanes_alias(d_vs)
+@inline _scatter_or_lanes(ms, d_vs) = _scatter_aliased(ms) || _lanes_alias(d_vs)
+
+_copy_seeds(ms, d_vs, idxs) = map(d -> d === nothing ? nothing : _copy_lane(d), d_vs)
+_copy_lane(d::AbstractArray) = copy(d)
+_copy_lane(d::Tuple) = map(c -> isempty(c) ? c : copy(c), d)
+
+function _scatter_seeds(ms::Tuple, d_vs::Tuple, idxs)
+    live = _copy_seeds(ms, d_vs, idxs)
+    _scatter_aliased(ms) && _mask_dead!(live, ms, idxs)
+    return live
+end
+
+# Zeroes, in every lane of `live`, the entries of the components a later write overwrites.
+function _mask_dead!(live::Tuple, ms::Tuple, idxs)
+    seen = Set{UInt}()
+    for i in Iterators.reverse(idxs)
+        for k in length(ms):-1:1
+            m = ms[k]
+            (m isa StridedArray && !isempty(m)) || continue
+            a = UInt(pointer(m, LinearIndices(m)[i]))
+            if a in seen
+                for lane in live
+                    lane === nothing || isempty(lane[k]) || (lane[k][i] = zero(eltype(lane[k])))
+                end
+            else
+                push!(seen, a)
+            end
+        end
+    end
+    return nothing
+end
+
+# The byte range of a strided array, or `nothing` for an empty one or one whose memory is
+# unknown (its overlap goes undetected).
+function _memory_extent(m::StridedArray)
+    isempty(m) && return nothing
+    a, b = UInt(pointer(m, 1)), UInt(pointer(m, length(m)))
+    return (min(a, b), max(a, b) + sizeof(eltype(m)))
+end
+_memory_extent(m) = nothing
+
+@inline function _extents_overlap(a, b)
+    (a === nothing || b === nothing) && return false
+    return a[1] < b[2] && b[1] < a[2]
+end
+
+# Whether two of the destinations `ms` share an entry. The masked reverse compares the
+# addresses of whole elements, so it needs strided destinations of one element size; a pair it
+# cannot judge throws instead of returning a wrong gradient.
+function _scatter_aliased(ms::Tuple)
+    _all_strided(ms) || return _scatter_aliased_generic(ms)
+    ex = map(m -> _memory_extent(m)::Union{Nothing, Tuple{UInt, UInt}}, ms)
+    sz = map(m -> sizeof(eltype(m)), ms)
+    aliased = false
+    for k in 1:(length(ex) - 1), l in (k + 1):length(ex)
+
+        aliased |= _strided_pair_aliased(ex[k], ex[l], sz[k], sz[l])
+    end
+    return aliased
+end
+
+_all_strided(ms::Tuple) = all(m -> m isa StridedArray, ms)
+
+@noinline function _scatter_aliased_generic(ms::Tuple)
+    aliased = false
+    for k in 1:(length(ms) - 1), l in (k + 1):length(ms)
+
+        a, b = ms[k], ms[l]
+        (isempty(a) || isempty(b)) && continue
+        if a isa StridedArray && b isa StridedArray
+            aliased |= _strided_pair_aliased(
+                _memory_extent(a), _memory_extent(b), sizeof(eltype(a)), sizeof(eltype(b)))
+        elseif Base.mightalias(a, b)
+            throw(ArgumentError("scatter destinations that may share memory need strided arrays \
+                to differentiate in reverse mode: the memory of a $(typeof(a)) and a \
+                $(typeof(b)) cannot be compared"))
+        end
+    end
+    return aliased
+end
+
+@inline function _strided_pair_aliased(ea, eb, sa, sb)
+    _extents_overlap(ea, eb) || return false
+    sa == sb || throw(ArgumentError("scatter destinations that share memory need one element \
+        size to differentiate in reverse mode, got $sa and $sb bytes"))
+    return true
+end
+
+# Whether two lanes share an array: false at once for one lane, as the type says.
+_lane_arrays(::Nothing) = ()
+_lane_arrays(d::AbstractArray) = (d,)
+_lane_arrays(d::Tuple) = d
+function _lanes_alias(d_vs::Tuple)
+    length(d_vs) < 2 && return false
+    for a in 1:(length(d_vs) - 1), b in (a + 1):length(d_vs)
+
+        for x in _lane_arrays(d_vs[a]), y in _lane_arrays(d_vs[b])
+
+            _extents_overlap(_memory_extent(x), _memory_extent(y)) && return true
+        end
+    end
+    return false
+end
+
+# What a hook's rule hands the drivers: the store loop of a slab, the scalar its reverse pass
+# differentiates, the lanes of its destination, whether the pass needs seeds of their own and
+# the seeds it reads then.
+const _FOR_OPS = (body = _fill_slab!, dot = _slab_dot, lanes = _lanes, aliased = _lanes_only,
+    seeds = _copy_seeds)
+const _SCATTER_OPS = (body = _fill_scatter_slab!, dot = _dot_scatter, lanes = _mats_lanes,
+    aliased = _scatter_or_lanes, seeds = _scatter_seeds)
