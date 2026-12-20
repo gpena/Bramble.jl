@@ -26,12 +26,6 @@ module ExtEnzymeUpstreamPinsTests
 # wrong reason), and `PIN_OK true` when the derivative matches ForwardDiff. A crash prints
 # neither.
 #
-# On Julia 1.14 Enzyme does not work (gpena/Bramble.jl#1376), so test/runtests.jl skips
-# every other Enzyme file and this one runs only its "Enzyme on Julia 1.14 (#1376)"
-# testset, at the bottom: the other pins are Julia 1.13 pins. An Enzyme release that works
-# on 1.14 turns that testset red, the cue to lift the gate in
-# `__bramble_run_enzyme_files`.
-#
 # Enzyme is not in test/Project.toml: load it first, through a temporary environment
 # (test/ext/enzyme_policy_cases.jl says how). Without it the file runs nothing, and with it
 # the file runs only as its own `ENZYME_FILES` child.
@@ -588,7 +582,7 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
     """
 
 @testset verbose=true "Enzyme upstream pins" begin
-    if RUN_ENZYME && VERSION < v"1.14-"
+    if RUN_ENZYME
         @testset "revert: $name" for (name, script, threads) in (
             ("unspecialised ghost form, forward (#1159, Enzyme.jl#4142)",
             _GHOST_FORM_UNSPECIALISED, 1),
@@ -728,20 +722,14 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
         end
     end
 
-    # The only testset that runs on Julia 1.14, where test/runtests.jl skips the other
-    # Enzyme files. It reuses `_MF_INLINE`, the threaded matrix-free reverse gradient, at 2
-    # threads. On 1.14.0-beta2 with Enzyme 0.13.221 every gradient died with SIGILL, a
-    # Bramble-free closure over a global struct included. 0.13.223 runs that closure and a
-    # single-threaded `assemble` gradient, so this is the first case still failing there (an
-    # LLVM error, with no signal). The child must fail on 1.14, by signal or by error. A
-    # release that runs it passes `ok` (Unexpected Pass) and fails the `!success` check, so
-    # the pin goes red.
+    # The threaded matrix-free reverse gradient of `_MF_INLINE`, at 2 threads. On
+    # 1.14.0-beta2 every Enzyme gradient died with SIGILL (gpena/Bramble.jl#1376), and with
+    # Enzyme 0.13.223 this case still failed with an LLVM error. 1.14.0-rc1 runs it.
     if RUN_ENZYME
         @testset "Enzyme on Julia 1.14 (#1376)" begin
             proc, text = _pin_run(_MF_INLINE; threads = 2)
             ok = success(proc) && occursin("PIN_OK true", text)
-            @test ok broken=VERSION >= v"1.14-"
-            VERSION >= v"1.14-" && @test !success(proc)
+            @test ok
         end
     end
 end

@@ -749,7 +749,7 @@ function traced_include(real_include::F, path) where {F}
         )
     else
         println(
-            mark, rpad(indent * rel, 36),
+            mark, rpad(indent * rel, 36), " ",
             @sprintf("%7.2fs %5.2fG +%.2f %6.2fs jit",
                 elapsed, maxrss_gb, maxrss_gb - rss0_gb, compile_s), tail
         )

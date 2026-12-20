@@ -333,6 +333,16 @@ function __bramble_shard_enzyme_files()
         file -> TestUtils.in_shard(TestUtils.ENZYME_FILE_SHARDS[file]), TestUtils.ENZYME_FILES)
 end
 
+# The Enzyme files that fail on Julia 1.14.0-rc1 with Enzyme 0.13.226 (Weekly run
+# 50551337785): threaded reverse gradients segfault in the GC, and the rest hit the Enzyme
+# errors gpena/Bramble.jl#1379 tracks. On 1.14 they skip and start no process; the other
+# Enzyme files run. enzyme_threadteams_ext.jl is here because its ad-11 half timed out.
+const __BRAMBLE_ENZYME_FAILS_114 = ("space/ad_coverage.jl", "space/autodiff_policies.jl",
+    "ext/enzyme_polyester_hooks.jl", "ext/enzyme_ghost_mf_dynamic.jl",
+    "ext/enzyme_threaded_ext.jl", "ext/enzyme_threadteams_ext.jl", "ext/enzyme_relations.jl",
+    "ext/enzyme_relations_threaded.jl", "ext/chainrules_enzyme_ext.jl",
+    "ext/enzyme_forward_assembly.jl")
+
 # Each Enzyme file in a Julia process of its own, never all in one: one rule file alone peaks
 # near 7 GB and what it compiles stays resident (TestUtils, `ENZYME_FILES`). The child is this
 # script again, with `BRAMBLE_TEST_FILE` set and the group `ad`, so it runs that one file and
@@ -341,13 +351,9 @@ end
 function __bramble_run_enzyme_files()
     script = @__FILE__
     for file in __bramble_shard_enzyme_files()
-        # Enzyme does not support Julia 1.14 (gpena/Bramble.jl#1376): every child died, so
-        # the files skip and start no process. The pin file runs, its "Enzyme on Julia 1.14
-        # (#1376)" testset turns red once an Enzyme release works there, the cue to remove
-        # this gate.
-        if VERSION >= v"1.14-" && file != "ext/enzyme_upstream_pins.jl"
+        if VERSION >= v"1.14-" && file in __BRAMBLE_ENZYME_FAILS_114
             @testset "$file" begin
-                @test_skip "Enzyme on Julia 1.14: see the pin testset \"Enzyme on Julia 1.14 (#1376)\""
+                @test_skip "Enzyme on Julia 1.14: gpena/Bramble.jl#1379"
             end
             continue
         end

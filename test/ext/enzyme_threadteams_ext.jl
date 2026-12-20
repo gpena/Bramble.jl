@@ -43,6 +43,10 @@ function _check_children(hook, modes; separate = (), policy = :CpuThreadTeams,
     for m in modes
         @test haskey(results, m)
         haskey(results, m) || continue
+        if haskey(EnzymePolicyCases.BROKEN_MODES, (hook, m))
+            @test_broken results[m].status == :ok
+            continue
+        end
         @test results[m].status == :ok
         @test results[m].entered
     end

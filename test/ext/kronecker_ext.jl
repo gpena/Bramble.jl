@@ -415,14 +415,20 @@ const _LOGGER = drop_warnings(r"grid-function coefficient was read once")
             Float32.(range(0, 1; length = 9) .^ 2)))
         Wₕ = gridspace(Ω)
         L(u, v) = innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v))
-        for f in (L, (u, v) -> L(u, v) + innerₕ(D₋ₓ(u), v))
+        # The first form is symmetric, so each axis goes through `ssygvd`. OpenBLAS 0.3.34
+        # (Julia 1.14) raised a deflation tolerance in its divide-and-conquer eigensolver,
+        # which puts this axis's eigenvalues up to 67% off and the solve 0.35 away (#1384).
+        # Accelerate (the ext group on macOS) is unaffected.
+        lapack = LinearAlgebra.BLAS.lbt_find_backing_library("ssygvd_", :ilp64)
+        openblas = lapack !== nothing && occursin("openblas", lowercase(lapack.libname))
+        for (i, f) in enumerate((L, (u, v) -> L(u, v) + innerₕ(D₋ₓ(u), v)))
             a = form(Wₕ, Wₕ, f)
             A = assemble(a; dirichlet = :boundary)
             F = rand(MersenneTwister(KRON_EXT_SEED), Float32, size(A, 1))
             F[Bramble._combined_mask(mesh(Wₕ), (:boundary,))] .= 0
             x = fdm_solve(a, F; dirichlet = :boundary)
             @test eltype(x) === Float32
-            @test isapprox(x, Float64.(A) \ Float64.(F); rtol = 1e-3)
+            @test isapprox(x, Float64.(A) \ Float64.(F); rtol = 1e-3) broken = VERSION >= v"1.14-" && openblas && i == 1
         end
         a = form(Wₕ, Wₕ, (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)))
         G = ones(Float32, ndofs(Wₕ))
