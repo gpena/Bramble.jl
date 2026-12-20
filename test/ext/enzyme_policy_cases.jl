@@ -364,7 +364,7 @@ const THREADED = (
         team = "_team_colour!"),
     (hook = "_static_cut_band_colour!", kind = "closure", build = _build_diffusion,
         team = "_team_cut_band_colour!"),
-    (hook = "_kron_fused!", kind = "fixed", build = _build_kron),
+    (hook = "_kron_fused!", kind = "fixed", build = _build_kron, team = "_team_kron_lines"),
     (hook = "_mf_run_bands!", kind = "fixed", build = _build_mf)
 )
 
@@ -669,7 +669,7 @@ const THREADED_CASES = (
     (hook = "_threaded_unit_overwrite_x", kind = "closure", build = _build_unit_overwrite_x,
         rule = "_threaded_bands_ref!", team = "_team_band_colour!"),
     (hook = "_threaded_kron_scaled", kind = "fixed", build = _build_kron_scaled,
-        rule = "_kron_fused!"),
+        rule = "_kron_fused!", team = "_team_kron_lines"),
     (hook = "_threaded_ghost_backward", kind = "fixed", build = _build_ghost_backward,
         rule = nothing, team = "_run_bands!"),
     (hook = "_threaded_ghost_star", kind = "fixed", build = _build_ghost_star,
@@ -679,9 +679,9 @@ const THREADED_CASES = (
     (hook = "_threaded_nested_shift", kind = "fixed", build = _build_run_bands,
         rule = nothing, team = "_run_bands_fixed"),
     (hook = "_threaded_nested_kron", kind = "fixed", build = _build_kron_scaled,
-        rule = "_kron_fused!"),
+        rule = "_kron_fused!", team = "_team_kron_lines"),
     (hook = "_threaded_kron_inside", kind = "fixed", build = _build_kron_inside,
-        rule = "_kron_fused!"),
+        rule = "_kron_fused!", team = "_team_kron_lines"),
     (hook = "_threaded_ghost_mf", kind = "fixed", build = _build_ghost_mf,
         rule = "_spawn_bands!", team = "_team_bands!"),
     (hook = "_threaded_dot_line", kind = "fixed", build = _build_dot_line,

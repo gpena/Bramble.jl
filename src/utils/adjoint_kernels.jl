@@ -1,8 +1,8 @@
-# adjoint_kernels.jl: the kernels of the fixed Enzyme rules for the inner products and the
-# compressed-row product, shared by `BrambleEnzymePolyesterExt` and the `CpuThreadTeams`
-# rules of `BrambleEnzymeExt`. None of it uses Enzyme or Polyester, so it lives here and each
-# extension calls it: an extension cannot load another (the precedent of `graph_copy.jl` and
-# `ad_hooks.jl`).
+# adjoint_kernels.jl: the kernels of the fixed Enzyme rules for the inner products, the
+# compressed-row product and the Kronecker lines, shared by `BrambleEnzymePolyesterExt` and
+# the `CpuThreadTeams` rules of `BrambleEnzymeExt`. None of it uses Enzyme or Polyester, so
+# it lives here and each extension calls it: an extension cannot load another (the
+# precedent of `graph_copy.jl` and `ad_hooks.jl`).
 #
 # A rule's derivative loop is a band or row kernel here, and a launcher below it that hands
 # the kernel to a runner. The runner is the one argument that differs per policy:
@@ -51,6 +51,22 @@ Defined in `BrambleEnzymeExt`.
 function _forward_csr end
 function _augmented_csr end
 function _reverse_csr end
+
+"""
+    _forward_kron(run!, kron!, config, hook, y, terms, cs, x, β, ss, lines, m)
+    _augmented_kron(run!, kron!, config, hook, y, terms, cs, x, β, ss, lines, m, xi)
+    _reverse_kron(run!, kron!, config, tape, y, terms, cs, x, β, ss, lines, m)
+
+The forward, augmented and reverse bodies of the Enzyme rules of the Kronecker lines
+`y = β y + Σₜ cₜ Kₜ x`. `terms` is the annotated `Ref` of the terms or of the operator that
+holds them, `ss`, `lines` and `m` the plain line geometry, `kron!(y, terms, cs, x, β, ss,
+lines, m)` the policy's line product and `xi` the entry of `x` in `overwritten`. The
+augmented body returns the tape and the reverse body `(c̄, β̄)`, each `nothing` where
+inactive. Defined in `BrambleEnzymeExt`.
+"""
+function _forward_kron end
+function _augmented_kron end
+function _reverse_kron end
 
 # --- Inner products: _batch_dot and _batch_dot_masked ------------------------------------- #
 #
@@ -392,4 +408,258 @@ function _csr_reverse!(run!::R, d_dus, d_us, d_nzs, rowptr, colval, perm, nzval,
         run!(_csr_values_row!, length(rowptr) - 1, d_nzs, d_dus, rowptr, colval, perm, u)
     end
     return nothing
+end
+
+# --- Kronecker lines: _batch_kron_lines! -------------------------------------------------- #
+#
+# `y = β y + Σₜ cₜ Kₜ x`. Forward runs the line product itself on the tangents (each line
+# writes only its own slice), plus the terms through `ċ` and `β̇ y`. Reverse gathers
+# `x̄ += Σₜ conj(cₜ) Kₜᴴ ȳ` through the product on adjoint terms, built once on the host and
+# kept on the tape; a line of the adjoint product is a line again, so the gather is the
+# primal's own line loop and races nowhere. `c̄ₜ = ⟨Kₜ x, ȳ⟩` and `β̄ = ⟨y_old, ȳ⟩` reduce in
+# bands, then `ȳ` is scaled by `conj(β)` (cleared for `β == 0`, which overwrote `y`). An
+# operator built inside the differentiated function has factors with shadows of their own
+# (gpena/Bramble.jl#1583). The product is linear in each factor, so forward adds one product
+# per term and shadowed factor, that factor swapped for its shadow. Reverse adds
+# `F̄ₑ[i, j] += conj(cₜ) Σ ȳ[I] conj(z[J])` on the factor's stored entries, `z` the term's
+# product of `x` with the identity on axis `e` and `I`, `J` the points with `Iₑ = i`,
+# `Jₑ = j` and equal elsewhere, one row `i` per runner index. On axis 1 the shadow is the
+# line's (diagonal, sweep, five bands or CSC).
+#
+# The line product `kron!` is the policy's own, as the runner is: `CpuPolyester` passes
+# `_batch_kron_lines!`, the team its bands on `_team_chunks!`.
+
+# The terms behind a rule's `Ref`: the terms themselves, or the operator's.
+_kron_unref_terms(t::Tuple) = t
+_kron_unref_terms(K::KroneckerLinearOperator) = K.terms
+
+# Each lane's shadow terms, from the lanes of the terms' `Ref` (`nothing` where inactive).
+_kron_shadow_terms(lanes::Tuple) = map(d -> d === nothing ? nothing : _kron_unref_terms(d[]),
+    lanes)
+
+# A factor's adjoint as a host factor: a `Diagonal`'s conjugate, any other factor's adjoint
+# as a CSC.
+_kron_adjoint(F::Diagonal) = Diagonal(conj.(_kron_diag(F)))
+_kron_adjoint(F::AbstractMatrix) = sparse(adjoint(F))
+
+# The terms of `Kᴴ`, term by term (`(⊗ Fₐ)ᴴ = ⊗ Fₐᴴ`), built once on the host.
+_kron_adjoint_terms(terms::Tuple) = map(
+    t -> _kron_term(t.scales, map(_kron_adjoint, t.factors)), terms)
+
+# A term's factor shadows. The line kernels read a term's `rows` and `line`, never its
+# `factors`, so those carry the shadows: `rows[e]` on an axis `e >= 2`, and on axis 1 the
+# line, or `rows[1]` when the line is `nothing` (a diagonal). A `_KronTridiag` line is
+# resolved to the kind its primal holds, read off the primal's bands: a `_KronSweep`, a
+# `_KronBand` or its rows' CSC. A shadow piece that is its primal's own array (runtime
+# activity's inactive data) carries no derivative.
+_kron_vals(F::Diagonal) = (_kron_diag(F),)
+_kron_vals(F::SparseMatrixCSC) = (nonzeros(F),)
+_kron_vals(L::_KronSweep) = (L.dg, L.sub)
+_kron_vals(L::_KronBand) = L.band
+_kron_shadowed(q, p) = any(map(!==, _kron_vals(q), _kron_vals(p)))
+
+_kron_resolve(p, q, ::Any, ::Any) = (p, q)
+function _kron_resolve(p::_KronTridiag, q::_KronTridiag, F1, dF1)
+    _kron_has_sweep(p) && return (_KronSweep(p.dg, p.sub), _KronSweep(q.dg, q.sub))
+    _kron_has_band(p) && return (_KronBand(p.band, p.mask), _KronBand(q.band, p.mask))
+    return (F1, dF1)
+end
+
+# The primal and shadow of axis `e` of a term, as the kernels read them.
+function _kron_axis_pair(term, dterm, e::Int)
+    e == 1 && term.line !== nothing &&
+        return _kron_resolve(term.line, dterm.line, term.rows[1], dterm.rows[1])
+    return (term.rows[e], dterm.rows[e])
+end
+
+# A shadow array where it carries a derivative, a zero array where it is the primal's.
+_kron_live_shadow(d, p) = d === p ? zero(p) : d
+
+# A factor's shadow as a host factor of its primal's kind, the pattern the primal's.
+_kron_tangent(q::Diagonal, p::Diagonal) = Diagonal(_kron_live_shadow(_kron_diag(q), _kron_diag(p)))
+function _kron_tangent(q::SparseMatrixCSC, p::SparseMatrixCSC)
+    return SparseMatrixCSC(size(p)..., p.colptr, p.rowval, _kron_live_shadow(nonzeros(q), nonzeros(p)))
+end
+function _kron_tangent(q::_KronSweep, p::_KronSweep)
+    return _KronSweep(_kron_live_shadow(q.dg, p.dg), _kron_live_shadow(q.sub, p.sub))
+end
+_kron_tangent(q::_KronBand, p::_KronBand) = _KronBand(map(_kron_live_shadow, q.band, p.band), p.mask)
+
+# A term the kernels read with its `rows` and `line` (scales and factors unread).
+function _kron_bare(rows::Tuple, line)
+    return KroneckerTerm{Tuple{}, typeof(rows), typeof(line), typeof(rows)}((), rows, line, rows, false)
+end
+
+# `rows` with entry `e` replaced by `F`.
+_kron_replace(rows::Tuple, e::Int, F) = ntuple(a -> a == e ? F : rows[a], Val(length(rows)))
+
+# `term` with axis `e` swapped for `F`: the line on axis 1 when the term has one.
+function _kron_swap(term, e::Int, F)
+    e == 1 && term.line !== nothing && return _kron_bare(term.rows, F)
+    return _kron_bare(_kron_replace(term.rows, e, F), term.line)
+end
+
+# `term` with the identity on axis `e`: `x` with every other factor applied.
+function _kron_unit(term, e::Int, ::Type{T}) where {T}
+    I = Diagonal(ones(T, size(term.rows[e], 1)))
+    return _kron_bare(_kron_replace(term.rows, e, I), e == 1 ? nothing : term.line)
+end
+
+# Whether the terms `d` shadow any factor of `t`, and whether any lane's do.
+function _kron_terms_shadowed(t::Tuple, d::Tuple)
+    return any(map(t, d) do term, dterm
+        any(ntuple(e -> _kron_shadowed(_kron_axis_pair(term, dterm, e)...), Val(length(term.rows))))
+    end)
+end
+_kron_lanes_shadowed(t::Tuple, d_ts::Tuple) = any(
+    d -> d !== nothing && _kron_terms_shadowed(t, d), d_ts)
+
+# Forward, through the factors: `ẏ += Σₜ cₜ Σₑ Kₜ[Fₑ → Ḟₑ] x`, one product per term and
+# shadowed factor, the factor swapped for its shadow (the product is linear in each).
+function _kron_factor_tangents!(kron!::P, dy, t::Tuple, d::Tuple, cs::Tuple, x, ss, lines,
+        m) where {P}
+    map(t, d, cs) do term, dterm, c
+        ntuple(Val(length(term.rows))) do e
+            p, q = _kron_axis_pair(term, dterm, e)
+            _kron_shadowed(q, p) &&
+                kron!(dy, (_kron_swap(term, e, _kron_tangent(q, p)),), (c,), x, true, ss, lines, m)
+            return nothing
+        end
+    end
+    return nothing
+end
+
+# `Σ ȳ[I] conj(z[J])` over the grid points `I` with `Iₑ = i` and `J` the same point with
+# `Jₑ = j`, for axis `e` of stride `s` and length `n`, with `nhi` blocks above it, given as
+# `ax = (s, n, nhi)`.
+@inline function _kron_pair(dy, z, ax::NTuple{3, Int}, i::Int, j::Int)
+    s, n, nhi = ax
+    acc = zero(promote_type(eltype(dy), eltype(z)))
+    oi, oj = (i - 1) * s, (j - 1) * s
+    @inbounds for h in 0:(nhi - 1), l in 1:s
+
+        b = h * s * n + l
+        acc += dy[b + oi] * conj(z[b + oj])
+    end
+    return acc
+end
+
+# `F̄ₑ[i, j] += c ⟨z along j, ȳ along i⟩` on the stored entries of axis `e`'s factor, one
+# row `i` per runner index, which writes only that row's entries. `c` is the term's
+# conjugated coefficient and `z` the product with the identity on axis `e`. The factor
+# crosses the runner as its arrays.
+function _kron_factor_cotangent!(run!::R, q::Diagonal, p::Diagonal, c, dy, z, ax) where {R}
+    g = _kron_live_shadow(_kron_diag(q), _kron_diag(p))
+    run!(_kron_diag_row_cotangent!, ax[2], g, c, dy, z, ax)
+    return nothing
+end
+@inline function _kron_diag_row_cotangent!(g, c, dy, z, ax, i)
+    @inbounds g[i] += c * _kron_pair(dy, z, ax, i, i)
+    return nothing
+end
+# Column `i` of a rows CSC is row `i` of the factor (`_kron_rows`).
+function _kron_factor_cotangent!(run!::R, q::SparseMatrixCSC, p::SparseMatrixCSC, c, dy, z,
+        ax) where {R}
+    g = _kron_live_shadow(nonzeros(q), nonzeros(p))
+    run!(_kron_csc_row_cotangent!, ax[2], g, p.colptr, p.rowval, c, dy, z, ax)
+    return nothing
+end
+@inline function _kron_csc_row_cotangent!(g, ptr, rws, c, dy, z, ax, i)
+    @inbounds for k in ptr[i]:(ptr[i + 1] - 1)
+        g[k] += c * _kron_pair(dy, z, ax, i, rws[k])
+    end
+    return nothing
+end
+# `sub[i]` is both `F[i + 1, i]` and `F[i, i + 1]`.
+function _kron_factor_cotangent!(run!::R, q::_KronSweep, p::_KronSweep, c, dy, z, ax) where {R}
+    gd, gs = _kron_live_shadow(q.dg, p.dg), _kron_live_shadow(q.sub, p.sub)
+    run!(_kron_sweep_row_cotangent!, ax[2], gd, gs, c, dy, z, ax)
+    return nothing
+end
+@inline function _kron_sweep_row_cotangent!(gd, gs, c, dy, z, ax, i)
+    @inbounds gd[i] += c * _kron_pair(dy, z, ax, i, i)
+    if i < ax[2]
+        @inbounds gs[i] += c * (_kron_pair(dy, z, ax, i, i + 1) + _kron_pair(dy, z, ax, i + 1, i))
+    end
+    return nothing
+end
+# `band[k][i]` is `F[i, i + k - 3]`, read where the row's mask stores band `k`.
+function _kron_factor_cotangent!(run!::R, q::_KronBand, p::_KronBand, c, dy, z, ax) where {R}
+    gb = map(_kron_live_shadow, q.band, p.band)
+    run!(_kron_band_row_cotangent!, ax[2], gb, p.mask, c, dy, z, ax)
+    return nothing
+end
+@inline function _kron_band_row_cotangent!(gb, mask, c, dy, z, ax, i)
+    for k in 1:5
+        j = i + k - 3
+        @inbounds if 1 <= j <= ax[2] && _kron_stores(mask[i], k)
+            gb[k][i] += c * _kron_pair(dy, z, ax, i, j)
+        end
+    end
+    return nothing
+end
+
+# Reverse, through the factors: each shadowed factor's cotangent from `ȳ` and the product
+# of `x` with the identity on its axis.
+function _kron_factor_adjoints!(run!::R, kron!::P, t::Tuple, d::Tuple, cs::Tuple, dy, x, ss,
+        lines, m) where {R, P}
+    dims = (m, size(lines)...)
+    N = prod(dims)
+    map(t, d, cs) do term, dterm, c
+        ntuple(Val(length(term.rows))) do e
+            p, q = _kron_axis_pair(term, dterm, e)
+            _kron_shadowed(q, p) || return nothing
+            z = similar(dy)
+            kron!(z, (_kron_unit(term, e, eltype(z)),), (one(eltype(z)),), x, false, ss, lines, m)
+            s = e == 1 ? 1 : ss[e - 1]
+            n = dims[e]
+            _kron_factor_cotangent!(run!, q, p, conj(c), dy, z, (s, n, N ÷ (s * n)))
+            return nothing
+        end
+    end
+    return nothing
+end
+
+@inline function _kron_axpy_band!(y, a, x, n::Int, b::Int)
+    for i in _band_range(Base.OneTo(length(y)), n, b)
+        @inbounds y[i] += a * x[i]
+    end
+    return nothing
+end
+
+# `y .+= a .* x`, one band per runner index.
+function _kron_axpy!(run!::R, y, a, x) where {R}
+    n = Threads.nthreads()
+    run!(_kron_axpy_band!, n, y, a, x, n)
+    return nothing
+end
+
+@inline function _kron_dot_band(a, b, n::Int, k::Int)
+    s = zero(promote_type(eltype(a), eltype(b)))
+    for i in _band_range(Base.OneTo(length(a)), n, k)
+        @inbounds s += conj(a[i]) * b[i]
+    end
+    return s
+end
+@inline function _kron_dot_part!(parts, a, b, n::Int, k::Int)
+    @inbounds parts[k] = _kron_dot_band(a, b, n, k)
+    return nothing
+end
+
+# `⟨a, b⟩`, a band's partial sum per runner index.
+function _kron_dot(run!::R, a, b) where {R}
+    n = Threads.nthreads()
+    parts = zeros(promote_type(eltype(a), eltype(b)), n)
+    run!(_kron_dot_part!, n, parts, a, b, n)
+    return sum(parts)
+end
+
+# `c̄ₜ = ⟨Kₜ x, ȳ⟩` for each term, through one product of the term alone.
+function _kron_coefficient_adjoints(run!::R, kron!::P, t::Tuple, dy, x, ss, lines,
+        m) where {R, P}
+    z = similar(dy)
+    return map(t) do term
+        kron!(z, (term,), (one(eltype(z)),), x, false, ss, lines, m)
+        _kron_dot(run!, z, dy)
+    end
 end
