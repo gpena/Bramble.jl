@@ -266,6 +266,32 @@ end
             end
         end
 
+        # Inputs that broke the abandoned single-walk tape (S6.3's review): a captured index
+        # buffer the caller zeroes after the call, a reshape over the array being written, and
+        # two batch lanes sharing one shadow.
+        @testset "Closure sweep aliasing" begin
+            R = set_runtime_activity(Enzyme.Reverse)
+            f1 = (x, m) -> (y = zeros(length(x));
+                Bramble._static_for!(y, 1:length(x), Ref(i -> m[i] * x[i]^2));
+                fill!(m, 0); sum(y))
+            x = [1.0, 2.0, 3.0, 4.0]
+            dx = zero(x)
+            Enzyme.autodiff(R, f1, Enzyme.Active, Enzyme.Duplicated(x, dx),
+                Enzyme.Const([1, 2, 3, 4]))
+            @test dx ≈ 2 .* [1, 2, 3, 4] .* x
+            f2 = u -> (U = reshape(u, 2, 2);
+                Bramble._static_for!(u, 1:length(u), Ref(i -> 2 * U[i])); sum(u))
+            u = [1.0, 2.0, 3.0, 4.0]
+            du = zero(u)
+            Enzyme.autodiff(R, f2, Enzyme.Active, Enzyme.Duplicated(u, du))
+            @test du ≈ fill(2.0, 4)
+            fa = x -> (y = zeros(length(x));
+                Bramble._static_for!(y, 1:length(x), Ref(i -> x[i]^2)); sum(y))
+            dx = zero(x)
+            Enzyme.autodiff(R, fa, Enzyme.Active, Enzyme.BatchDuplicated(x, (dx, dx)))
+            @test dx ≈ 4 .* x
+        end
+
         # The reproducers from the rules' review, and the `THREADED` engine entries, each in
         # a child process of its own: one case's Enzyme compile can peak near 7 GB, and
         # compiled code stays resident, so they cannot share this process under julia_slot's
