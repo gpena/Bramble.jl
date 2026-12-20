@@ -1,0 +1,19 @@
+rows = []
+
+[meta]
+arch = "aarch64"
+child_threads = 4
+commit = "86654f7d"
+cpu = "Apple M2"
+date = "2026-12-20T20:59:09"
+governor = "n/a"
+julia = "1.13.5"
+julia_exclusive = "1"
+load1_end = 1.9150390625
+load1_start = 1.93994140625
+machine = "macbook"
+os = "macos"
+phase = "v451"
+scale = "full"
+script = "policy_parity_load"
+threads = 1
