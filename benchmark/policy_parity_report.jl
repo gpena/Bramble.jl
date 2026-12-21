@@ -10,10 +10,10 @@
 #
 # Gap rule, per row (`gaps`). With r_k = team_k / min(T_k, P_k) for each run k, T and P being
 # CpuThreaded and CpuPolyester:
-#   :time               median r > 1.10 and minimum r > 1.10
-#   :time_inconclusive  median r > 1.10 but some r <= 1.10: measure again with more runs
-#   :bytes              team bytes > min(T, P) bytes
-#   :serial_fallback    the team opened no region, at more than one thread
+#   `:time`               median r > 1.10 and minimum r > 1.10
+#   `:time_inconclusive`  median r > 1.10 but some r <= 1.10; measure again with more runs
+#   `:bytes`              team bytes > min(T, P) bytes
+#   `:serial_fallback`    the team opened no region, at more than one thread
 # At one thread the reference is CpuSerial and the threshold 1.03 (the team-of-one question).
 # The ratio is paired inside one run, so it absorbs the drift across runs.
 #

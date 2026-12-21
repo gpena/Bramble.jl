@@ -3,7 +3,7 @@
 #     julia --project=test --threads=N benchmark/policy_parity_paths.jl \
 #         [--machine NAME] [--phase NAME] [--scale full|smoke] [--families a,b] [--dir DIR]
 #
-# Use `--project=test`: it has ThreadTeams, Polyester, Kronecker and ForwardDiff, and
+# Use `--project=test`, which has ThreadTeams, Polyester, Kronecker and ForwardDiff, and
 # `benchmark/Project.toml` has no ThreadTeams. A row is a case of the #854 table
 # (`test/zero_allocation_cases.jl`, module `ZeroAllocationCases`, so a case added there joins
 # this harness) or of `EXTRA_CASES` below, at one mesh size. Per row the file records, for
@@ -12,8 +12,8 @@
 # ratios of the team over each other policy, the warm bytes, and whether the result is
 # bitwise equal, approximately equal or different against CpuSerial (`eq_serial`) and,
 # for the team, against CpuThreaded (`eq_threaded`). `team_regions` counts the team regions
-# one call opens, in a child process (`team_regions`): the redefinition that counts them
-# invalidates compiled code, so it never runs in the timing process.
+# one call opens, in a child process, because the redefinition that counts them
+# invalidates compiled code and so never runs in the timing process.
 #
 # Sizes: 2D 33^2, 129^2, 513^2 and 3D 17^3, 33^3, 65^3 on the graded meshes of the table
 # (`graded_mesh`); `--scale smoke` runs the table's own sizes once and times for 0.02 s, to

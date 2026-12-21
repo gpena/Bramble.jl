@@ -4,10 +4,10 @@
 #         [--machine NAME] [--phase NAME] [--scale full|smoke] [--dir DIR] \
 #         [--project DIR] [--threads N]
 #
-# Plain Julia, Base and stdlib only, as `benchmark/threadteams_first_call.jl` is: it starts
+# Plain Julia, Base and stdlib only, as `benchmark/threadteams_first_call.jl` is. It starts
 # child `julia` processes from `Base.julia_cmd()` against the `test` environment (`--project`,
 # default `<tree>/test`; it has Polyester, ThreadTeams, SnoopCompileCore and SnoopCompile)
-# with `--threads` threads (default: this process's). Nothing is timed in the parent, whose
+# with `--threads` threads (by default, this process's). Nothing is timed in the parent, whose
 # packages are already loaded. Every number comes from a fresh child that did
 # `using Bramble` first:
 #

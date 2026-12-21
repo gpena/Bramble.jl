@@ -10,9 +10,9 @@
 #
 # A row is one case and one mode. The cases are the builders `policy -> (f, x)` of
 # `CASES`, `THREADED` and `THREADED_CASES` in enzyme_policy_cases.jl, plus the "gradient
-# workload": a misfit through `assemble` and `pde_solve` on a 2D graded mesh, its diffusion
+# workload", a misfit through `assemble` and `pde_solve` on a 2D graded mesh, its diffusion
 # coefficient from 4 parameters (the gradient docs/notes/threadteams_policy.md timed). The
-# modes are `MODES`: ForwardDiff's gradient, Enzyme's forward and reverse gradients called
+# modes in `MODES` are ForwardDiff's gradient, Enzyme's forward and reverse gradients called
 # directly, and DifferentiationInterface's forward and reverse ones on Enzyme. Per row, for
 # each policy: the time of every run (`policy_parity_common.jl`'s protocol), the warm bytes,
 # and the worst relative error against ForwardDiff under CpuSerial.

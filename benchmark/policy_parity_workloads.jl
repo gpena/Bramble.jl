@@ -17,9 +17,9 @@
 #             `M + Δt K`, refactors it (`refactor!`, the symbolic part is reused), forms the
 #             right-hand side with a mass product and solves.
 #   newton    -Δu + α(u) u = g with α(u) = 3 + 1 / (1 + u²) and homogeneous Dirichlet
-#             conditions, `STEPS` Newton steps from u = 0 (a fixed count, not a tolerance).
-#             Each step refills α(u), assembles the residual matrix, takes the residual,
-#             `jacobian!` and a refactored sparse direct solve.
+#             conditions, `STEPS` Newton steps from u = 0. The count is fixed. Each step
+#             refills α(u), assembles the residual matrix, takes the residual, `jacobian!`
+#             and a refactored sparse direct solve.
 #   explicit  u_t = div(c(u) ∇u) + 1, c = 1 + u², refilled from u at every stage by the
 #             `update_coefficients!` hook, through `semidiscretize_rhs` and Tsit5 at a fixed
 #             step, `STEPS` steps.
