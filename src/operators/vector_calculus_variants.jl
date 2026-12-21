@@ -117,10 +117,18 @@ end
     map(us, vss...) do u, vs...
         _check_gradient(dest isa VectorElement ? first(vs) : vs, u, dir, family, op)
     end
-    map(us, vss...) do u, vs...
-        _gradient_unchecked!(dest isa VectorElement ? first(vs) : vs, u, dir)
-    end
+    _gradient_leaves!(dest, us, vss, dir)
     return dest
+end
+
+# Writes leaf after leaf. A `map` with a closure here, as the checks use, was not inlined
+# once the fused band sat inside it: the closure was boxed and called by dynamic dispatch,
+# 960 B on a two-leaf 2D composite. Recursion on the leaf tuple keeps every call static.
+@inline _gradient_leaves!(dest, ::Tuple{}, vss, dir) = nothing
+@inline function _gradient_leaves!(dest, us::Tuple, vss, dir)
+    vs = map(first, vss)
+    _gradient_unchecked!(dest isa VectorElement ? first(vs) : vs, first(us), dir)
+    return _gradient_leaves!(dest, Base.tail(us), map(Base.tail, vss), dir)
 end
 
 """
