@@ -758,8 +758,8 @@ end
 
 # An all-host destination takes the fused band below, one with any device leaf the rows
 # here: the diagonal entries, then the off-diagonal pairs, each on its own leaf's side.
-# Only the backward family has device kernels, so only its `_strain_pair!` is defined
-# here; the forward and centered ones, in vector_calculus_variants.jl, are host-only.
+# Only the backward family has device kernels, so only `εₕ!` reaches these rows. The forward,
+# centered and cross-weighted strains (vector_calculus_variants.jl) refuse any device leaf.
 #
 # `ε_ii = D₋ᵢ(uᵢ)`, written straight into its destination's own storage: no averaging, so no
 # in-place hazard to work around. On device this is exactly the same one-sided finite
@@ -772,19 +772,9 @@ end
     return nothing
 end
 
-# `ε_ii = D_i(u_i)` for the host-only families. `_strain_entry!` has run every direction's
-# point check.
-@inline function _strain_diag!(pol, dest, comps, Ωₕ, dims, dir, ::Val{i}) where {i}
-    out = parent(dest[i][i])
-    _strain_diag_on!(
-        locality(typeof(out)), pol, out, parent(comps[i]), _derivative_spacings(dir, Ωₕ(i)), dims, dir, Val(i)
-    )
-    return nothing
-end
-
-# Every family's diagonal goes through `_stencil_on!`, whose host fork is the host engine,
-# but a host destination on a device space is refused under the strain tensor's name, as
-# `_strain_run!` refuses it on the host route.
+# The diagonal goes through `_stencil_on!`, whose host fork is the host engine, but a host
+# destination on a device space is refused under the strain tensor's name, as `_strain_run!`
+# refuses it on the host route.
 const _STRAIN_LABEL = "the strain tensor (εₕ!, εcₕ!, ε₊ₕ!, ε̽ₕ!)"
 @inline _strain_diag_on!(loc, pol, out, u, h, dims, dir, dim_val) = _stencil_on!(
     loc, pol, out, u, h, dims, dir, dim_val)

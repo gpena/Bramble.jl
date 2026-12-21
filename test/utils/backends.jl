@@ -28,7 +28,7 @@ using Bramble:
 using SparseArrays
 using LinearAlgebra: diag, I
 using ..TestUtils: alloc_test, @test_allocs, MockDeviceArray, MockDeviceMatrix, MockDeviceVector, child_julia,
-                   refusal_message, thrown
+                   refusal_message, seeded_mesh, thrown, TEST_DIMS, WITH_3D_TESTS
 
 @testset "Execution policy hierarchy" begin
     # Invariants tested:
@@ -879,17 +879,39 @@ end
                 end
             end
         end
+        # `εₕ!` accepts a destination that mixes host and device leaves. In 3D the pair (1, 2)
+        # runs last, so a device leaf there reaches its launcher once every host leaf is written.
+        if ARGS == ["3D"]
+            W3 = gridspace(mesh(domain(box((0.0, 0.0, 0.0), (1.0, 1.0, 1.0))), (5, 4, 6), (false, false, false)))
+            f3 = (Rₕ(W3, x -> x[1]^2 + x[2] * x[3]), Rₕ(W3, x -> x[1] * x[2]^2 + sin(x[3])),
+                Rₕ(W3, x -> x[3]^2 * x[1] + x[2]))
+            mixed(i, j) = (i, j) in ((1, 2), (2, 1))
+            d3 = ntuple(i -> ntuple(j -> mixed(i, j) ? fake(W3) : element(W3, NaN), 3), 3)
+            msg = try
+                B.εₕ!(d3, f3)
+                "RETURNED"
+            catch e
+                sprint(showerror, e)
+            end
+            r3 = εₕ(f3)
+            println("mixed3d_stop\\t", replace(msg, '\\n' => ' '))
+            println("mixed3d_host\\t",
+                all(mixed(i, j) || parent(d3[i][j]) == parent(r3[i][j]) for i in 1:3, j in 1:3))
+        end
         """
-        out = Dict(
-            (p = split(l, '\t'; limit = 2); p[1] => p[2])
-        for l in split(chomp(child_julia(code; project = pkgdir(Bramble), stderr = devnull, check = true).out), '\n')
-        )
+        dims3 = WITH_3D_TESTS ? ("3D",) : ()
+        lines = chomp(child_julia(code, dims3...; project = pkgdir(Bramble), stderr = devnull, check = true).out)
+        out = Dict((p = split(l, '\t'; limit = 2); p[1] => p[2]) for l in split(lines, '\n'))
         @test out["KA_LOADED"] == "false"
         for (name, stub) in (("difference", "_launch_difference_onesided!"),
             ("average", "_launch_average_engine!"), ("divergence", "divₕ!/div₊ₕ!"),
             ("curl", "curlₕ!/curl₊ₕ!"), ("laplacian", "Δₕ!"), ("strain_pair", "εₕ!"))
             @test startswith(out["$(name)_dev"], "ErrorException $stub requires KernelAbstractions.jl")
             @test out["$(name)_host"] == "RETURNED true"
+        end
+        if WITH_3D_TESTS
+            @test startswith(out["mixed3d_stop"], "εₕ! requires KernelAbstractions.jl")
+            @test out["mixed3d_host"] == "true"
         end
         # A host destination on a device space (a `GpuPolicy`) is refused with an
         # ArgumentError, not a MethodError from the host engine. No `GpuPolicy` space can be
@@ -912,12 +934,31 @@ end
         @test_throws "host-backed destination on a device-backed space" Bramble._strain_pair_into!(
             Bramble.HostLocality(), GpuKernel(), element(W1), element(W1),
             (element(W1, 1.0), element(W1, 2.0)), Ω1, (6,), Val(1), Val(2))
-        # Every ε variant's diagonal, which runs before any pair, refuses under the strain
-        # name.
+        # εₕ!'s diagonal, which runs before any pair, refuses under the strain name.
         strain_msg = "the strain tensor (εₕ!, εcₕ!, ε₊ₕ!, ε̽ₕ!)" *
                      " was given a host-backed destination on a device-backed space"
         @test_throws strain_msg Bramble._strain_diag_on!(
-            Bramble.HostLocality(), GpuKernel(), h, ones(6), nothing, (6,), Bramble.Centered(), Val(1))
+            Bramble.HostLocality(), GpuKernel(), h, ones(6), nothing, (6,), Bramble.Backward(), Val(1))
+    end
+
+    # The host pair of a destination that mixes host and device leaves, which `εₕ!` accepts:
+    # each pair equals the fused host band's entries bit for bit, on a non-uniform mesh and
+    # under either policy. Called directly, since the child above records no coverage.
+    @testset "Host strain pair ($(D)D)" for D in filter(>(1), TEST_DIMS)
+        for policy in (Serial(), Parallel())
+            Ωₕ = seeded_mesh((7, 5, 6)[1:D]; seed = 1626, policy)
+            Wₕ = gridspace(Ωₕ)
+            F = ntuple(k -> Rₕ(Wₕ, x -> sin(k * x[1] + 2x[2]) + x[k]^2 * x[D]), D)
+            ref = εₕ(F)
+            for i in 1:(D - 1), j in (i + 1):D
+
+                dij, dji = element(Wₕ, NaN), element(Wₕ, NaN)
+                Bramble._strain_pair_into!(Bramble.HostLocality(), policy, dij, dji, F, Ωₕ,
+                    npoints(Ωₕ, Tuple), Val(i), Val(j))
+                @test parent(dij) == parent(ref[i][j])
+                @test parent(dji) == parent(ref[j][i])
+            end
+        end
     end
 end
 

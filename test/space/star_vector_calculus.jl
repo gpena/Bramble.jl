@@ -7,7 +7,7 @@ using Bramble: D̃
 using Bramble: D₋ₓ
 using Random
 using Bramble: D₊, M₊ₕ, ε₊ₕ, ε₊ₕ!
-using ..TestUtils: alloc_test, @test_allocs
+using ..TestUtils: alloc_test, @test_allocs, MockDeviceArray
 using ..TestUtils: _bubble, _composite, _field, _fixture, TEST_DIMS
 
 # Built on the averaged-spacing difference D̃.
@@ -88,6 +88,18 @@ using ..TestUtils: _bubble, _composite, _field, _fixture, TEST_DIMS
         if D > 1
             εc = ε₊ₕ(_composite(Ωₕ, u, D))
             @test all(parent(εc[i][j]) == parent(ε[i][j]) for i in 1:D, j in 1:D)
+        end
+    end
+
+    # No device kernel exists, so one device leaf anywhere refuses the whole destination.
+    @testset "Device leaf refusal ($(D)D)" for D in TEST_DIMS
+        _, Wₕ, u, _ = _fixture(D)
+        F = _field(u, D)
+        dev = Bramble.VectorElement(MockDeviceArray(zeros(ndofs(Wₕ))), Wₕ)
+        for i in 1:D, j in 1:D
+
+            dest = ntuple(k -> ntuple(l -> (k, l) == (i, j) ? dev : similar(u[1]), D), D)
+            @test_throws "ε₊ₕ! has no device kernel yet" ε₊ₕ!(dest, F)
         end
     end
 

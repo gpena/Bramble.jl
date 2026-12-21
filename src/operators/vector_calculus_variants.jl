@@ -20,7 +20,13 @@
     locality(typeof(parent(v))), family, fname)
 @inline _check_host_only(::HostLocality, family::Symbol, fname) = nothing
 @inline _check_host_only(::DeviceLocality, family::Symbol, fname) = _throw_no_device_kernel(family, fname)
-@inline _check_host_only(v::Tuple, family::Symbol, fname) = _check_host_only(first(v), family, fname)
+# Every leaf is checked, nested tuples included, by recursion on `Base.tail`: a destination may
+# mix host and device leaves, and one device leaf is enough to refuse it.
+@inline _check_host_only(::Tuple{}, family::Symbol, fname) = nothing
+@inline function _check_host_only(v::Tuple, family::Symbol, fname)
+    _check_host_only(first(v), family, fname)
+    return _check_host_only(Base.tail(v), family, fname)
+end
 
 """
     ∇cₕ(uₕ::VectorElement) -> VectorElement or NTuple{D, VectorElement}
@@ -234,23 +240,8 @@ end
 
 @doc (@doc εcₕ)
 function εcₕ!(dest::NTuple{D, NTuple{D, VectorElement}}, uₕ) where {D}
-    _check_host_only(dest[1], :centered, "εcₕ!")
+    _check_host_only(dest, :centered, "εcₕ!")
     return _strain_entry!(dest, uₕ, Centered(), "εcₕ!")
-end
-
-# The pair `_strain_rows!` runs for `εcₕ!` and `ε̽ₕ!`, with `dir` `Centered()` or
-# `CrossWeighted()`: both differences are co-located, so the strain is the symmetric part of
-# the gradient as is. `ε_ij`, `i != j`: `D_j(u_i)` into `dest[i][j]`, `D_i(u_j)` into
-# `dest[j][i]`, then their mean into both, so the two entries are equal bit for bit.
-@inline function _strain_pair!(
-        pol, dest, comps, Ωₕ, dims, dir::Union{Centered, CrossWeighted}, ::Val{i}, ::Val{j}
-) where {i, j}
-    dij, dji = dest[i][j], dest[j][i]
-    _difference_engine!(pol, parent(dij), parent(comps[i]), spacings(Ωₕ(j)), dims, dir, Val(j))
-    _difference_engine!(pol, parent(dji), parent(comps[j]), spacings(Ωₕ(i)), dims, dir, Val(i))
-    dij .= (dij .+ dji) ./ 2
-    dji .= dij
-    return nothing
 end
 
 # --- Tilde vector calculus and the forward strain ------------------- #
@@ -374,23 +365,6 @@ function curl̃ₕ!(vₕ, uₕ)
     return _curl_entry!(vₕ, uₕ, Star(), "curl̃ₕ!")
 end
 
-# `ε_ij = (M₊ᵢ(D₊ⱼ(uᵢ)) + M₊ⱼ(D₊ᵢ(uⱼ))) / 2`, `i != j`: each half written into its own slot
-# and averaged in place, then their mean copied into both, so the entries are equal bit for bit.
-@inline function _strain_pair!(pol, dest, comps, Ωₕ, dims, ::Forward, ::Val{i}, ::Val{j}) where {i, j}
-    dij, dji = dest[i][j], dest[j][i]
-    _difference_engine!(
-        pol, parent(dij), parent(comps[i]), forward_spacings_for_derivative(Ωₕ(j)), dims, Forward(), Val(j)
-    )
-    _run_bands!(pol, _avg_inplace!, parent(dij), dims, Forward(), Val(i))
-    _difference_engine!(
-        pol, parent(dji), parent(comps[j]), forward_spacings_for_derivative(Ωₕ(i)), dims, Forward(), Val(i)
-    )
-    _run_bands!(pol, _avg_inplace!, parent(dji), dims, Forward(), Val(j))
-    dij .= (dij .+ dji) ./ 2
-    dji .= dij
-    return nothing
-end
-
 """
     ε₊ₕ(uₕ) -> NTuple{D, NTuple{D, VectorElement}}
     ε₊ₕ!(dest::NTuple{D, NTuple{D, VectorElement}}, uₕ) -> dest
@@ -425,7 +399,7 @@ end
 
 @doc (@doc ε₊ₕ)
 function ε₊ₕ!(dest::NTuple{D, NTuple{D, VectorElement}}, uₕ) where {D}
-    _check_host_only(dest[1], :star, "ε₊ₕ!")
+    _check_host_only(dest, :star, "ε₊ₕ!")
     return _strain_entry!(dest, uₕ, Forward(), "ε₊ₕ!")
 end
 
@@ -588,7 +562,7 @@ end
 
 @doc (@doc ε̽ₕ)
 function ε̽ₕ!(dest::NTuple{D, NTuple{D, VectorElement}}, uₕ) where {D}
-    _check_host_only(dest[1], :centered, "ε̽ₕ!")
+    _check_host_only(dest, :centered, "ε̽ₕ!")
     return _strain_entry!(dest, uₕ, CrossWeighted(), "ε̽ₕ!")
 end
 
