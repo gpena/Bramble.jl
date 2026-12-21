@@ -878,6 +878,7 @@ const ENZYME_FILES = (
     "ext/enzyme_gmg_solve.jl",
     "ext/enzyme_ghost_mf_dynamic.jl",
     "ext/enzyme_beta_zero.jl",
+    "ext/enzyme_kron_mixed_precision.jl",
     "space/autodiff_policies.jl",
     "space/autodiff_heavy.jl",
     "space/ad_coverage.jl",
@@ -915,6 +916,8 @@ isempty(TEST_FILE) || TEST_FILE in ENZYME_FILES ||
 # CpuSerial left `ad-10` for `ad-7` after `kronecker_many` grew that shard's ad_coverage.jl
 # half to 3.3 hours: on the 2026-12-20 Weekly a slow runner took ad-10 past its 300 minutes.
 # ext/enzyme_beta_zero.jl (#1622) went to `ad-1`, which held 87 minutes.
+# ext/enzyme_kron_mixed_precision.jl (#1624, 3.5 minutes and 2.2 GB at 2 threads locally)
+# went to `ad-3`, which held 87 minutes.
 const AD_SHARDS = ("ad-1", "ad-2", "ad-3", "ad-4", "ad-5", "ad-6", "ad-7", "ad-8", "ad-9",
     "ad-10", "ad-11")
 const ENZYME_FILE_SHARDS = Dict(
@@ -925,6 +928,7 @@ const ENZYME_FILE_SHARDS = Dict(
     "space/ad_coverage.jl" => ("ad-2", "ad-5", "ad-6", "ad-8", "ad-9", "ad-10"),
     "ext/enzyme_threaded_ext.jl" => "ad-3",
     "ext/enzyme_relations_parameter.jl" => "ad-3",
+    "ext/enzyme_kron_mixed_precision.jl" => "ad-3",
     "ext/enzyme_relations_parameter3.jl" => "ad-8",
     "ext/enzyme_forward_assembly.jl" => "ad-4",
     "ext/chainrules_enzyme_ext.jl" => "ad-4",
