@@ -32,6 +32,14 @@ refactors that keep behaviour do not.
   `x + 2.0 * (a + b)` or `x - (a + b)`, and Enzyme now differentiates such forms (#1577).
 - `jacobian!` refuses a `u` its state cannot hold (a `ForwardDiff.Dual`) with an
   `ArgumentError` naming the element type, instead of failing inside `copyto!`.
+- `CpuThreadTeams` at one thread runs the serial algorithm, and the row-wise ILU sweep walks
+  rows in natural order when no level threads (#1555, #1546).
+- Divergence, gradient-variant, curl and strain operators open one region per call under
+  `CpuThreaded`, `CpuPolyester` and `CpuThreadTeams` (#1549).
+- The cached `CpuThreadTeams` assembly sweep is as fast as one compiled in the session, and
+  3D linear assembly and `evaluate!` run within 10% of `CpuPolyester` on the team (#1547, #1548).
+- `CpuThreadTeams` has fixed Enzyme reverse rules for the dot, CSR, Kronecker, fill, linear
+  band and ILU hooks, close to `CpuPolyester`'s in time and bytes (#1551, #1552, #1492).
 
 ### Fixed
 
@@ -41,6 +49,10 @@ refactors that keep behaviour do not.
   `innerₕ(Δₕ(Δₕ(u)), Δₕ(Δₕ(v)))`, under `CpuPolyester`, `CpuThreaded` and `CpuThreadTeams` (#1575).
 - Enzyme differentiates a Kronecker operator built inside the differentiated function under
   `CpuPolyester` (#1583).
+- Enzyme reverse through `jacobian!` no longer loses the cotangent into a coefficient the
+  band writes next to another array, under `CpuThreaded` and `CpuThreadTeams` (#1405).
+- Enzyme reverse through a scatter sweep over `CartesianIndices` reaches the scattered array
+  under `CpuThreaded` and `CpuThreadTeams` (#1584).
 
 ## [4.4.0] - 2026-12-16
 
