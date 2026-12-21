@@ -29,11 +29,29 @@ abstract type _ReplayMode end
 struct _SerialReplay <: _ReplayMode end
 struct _ThreadedReplay <: _ReplayMode end
 
-# The replay mode of a policy: serial for `CpuSerial`, threaded for every other one. The
-# mode carries no policy; each unit's sweep reads its own from the walked leaf
-# (`_effective_parallel_policy`).
+# The replay mode of a policy. `CpuSerial` replays serially and every other policy but
+# `CpuThreadTeams` threaded. A team gets `_TeamReplay`, which picks at the call
+# (`_assemble_bilinear_cached!` below), serial at one thread (`_team_serial`) and threaded
+# otherwise. The mode carries no policy, and each unit's sweep reads its own from the walked
+# leaf (`_effective_parallel_policy`). A third singleton rather than a run-time choice between
+# the two, since `_replay_mode` keeps one concrete return type, which Enzyme's reverse
+# through `assemble!` needs, and the branch sits where both sides are concrete calls.
+struct _TeamReplay <: _ReplayMode end
 @inline _replay_mode(::CpuSerial) = _SerialReplay()
+@inline _replay_mode(::CpuThreadTeams) = _TeamReplay()
 @inline _replay_mode(::ExecutionPolicy) = _ThreadedReplay()
+
+function _assemble_bilinear_cached!(
+        ::_TeamReplay, A::AbstractMatrix, trial_space, test_space, ast,
+        cache::_AssemblyCache, α = true, walk = nothing
+)
+    if _team_serial()
+        return _assemble_bilinear_cached!(
+            _SerialReplay(), A, trial_space, test_space, ast, cache, α, walk)
+    end
+    return _assemble_bilinear_cached!(
+        _ThreadedReplay(), A, trial_space, test_space, ast, cache, α, walk)
+end
 
 # Whether a `D`-dimensional form records diagonal segments at all. Only in 1D: from 2D up a
 # difference term's interior has no constant per-tap stride (a boundary column between two

@@ -52,8 +52,22 @@ end
 # (`kronecker_block.jl`) hands each block a view, whose type says host even on a device.
 function _kron_apply!(loc, y, K::KroneckerLinearOperator{T}, x, α, β) where {T}
     cs = map(t -> _kron_scalar(T, α * _kron_coeff(T, t.scales)), K.terms)
-    _kron_fused!(loc, y, K, x, cs, β)
+    _kron_fused!(loc, y, _kron_ruled(K), x, cs, β)
     return y
+end
+
+# Under `CpuThreaded` and `CpuThreadTeams` the operator reaches `_kron_fused!` behind a
+# `Ref`, where the Enzyme rules take it (BrambleEnzymeExt). By value it holds arrays and
+# float scales, a mixed argument, and Enzyme 0.13 fails a rule's batch reverse on such an
+# argument (`AssertionError: n_shadow_roots == n_primal_roots + 1`). The `Ref` method
+# inlines, so a plain call allocates nothing; Enzyme keeps a ruled call out of line, as
+# `CpuPolyester`'s `_batch_kron_lines!` relies on.
+@inline function _kron_ruled(K::KroneckerLinearOperator{T, D, X, P}) where {T, D, X, P}
+    return P <: Union{CpuThreaded, CpuThreadTeams} ? Ref(K) : K
+end
+@inline function _kron_fused!(
+        loc, y, K::Base.RefValue{<:KroneckerLinearOperator}, x, cs::Tuple, β)
+    return _kron_fused!(loc, y, K[], x, cs, β)
 end
 
 # The three-argument form is the `α = true, β = false` case: one code path.

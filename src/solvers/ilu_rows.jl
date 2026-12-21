@@ -266,9 +266,23 @@ function _ilu_backward_band!(y, nz, rhi, colval, diagptr, rows, lo, hi, nbands, 
     return nothing
 end
 
+# How many of the levels `ptr` holds enter a threaded region at the running thread count.
+function _ilu_wide_levels(policy, ptr, grain::Int)
+    return count(l -> _ilu_level_threaded(policy, ptr[l + 1] - ptr[l], grain), 1:(length(ptr) - 1))
+end
+
 # Run `f` over every level in order: a wide level through `_run_bands!`, any other on the
-# caller as a single band.
-function _ilu_sweep!(policy, f::F, ptr, rows, grain::Int, out, args::Vararg{Any, N}) where {F, N}
+# caller as a single band. With no wide level, `f` takes the rows in `natural` order, ascending
+# forward and descending backward. A row reads only rows that order has already finished, so the
+# result is bitwise the same. The level walk cost 2.1x at one thread on 513² on sauron
+# (gpena/Bramble.jl#1546). On the macbook, one thread, 513², `ldiv!` under CpuThreadTeams took
+# 4.06 ms by levels and 3.66 ms in natural order, under CpuPolyester 4.28 and 3.63 ms, and the
+# column code of CpuSerial 3.39 to 3.58 ms.
+function _ilu_sweep!(policy, f::F, ptr, rows, natural, grain::Int, out, args::Vararg{Any, N}) where {F, N}
+    if _ilu_wide_levels(policy, ptr, grain) == 0
+        f(out, args..., natural, 1, length(natural), 1, 1)
+        return nothing
+    end
     @inbounds for l in 1:(length(ptr) - 1)
         lo, hi = ptr[l], ptr[l + 1] - 1
         if _ilu_level_threaded(policy, hi - lo + 1, grain)
@@ -293,8 +307,8 @@ function _ilu0_refactor!(P::ILU0RowPreconditioner, a::AbstractVector)
     @inbounds for q in eachindex(nz, perm)
         nz[q] = a[perm[q]]
     end
-    _ilu_sweep!(P.policy, _ilu_factor_band!, P.lptr, P.lrows, P.grain, nz, P.rlo, P.rhi,
-        P.colval, P.diagptr)
+    _ilu_sweep!(P.policy, _ilu_factor_band!, P.lptr, P.lrows, Base.OneTo(P.n), P.grain, nz,
+        P.rlo, P.rhi, P.colval, P.diagptr)
     @inbounds for i in 1:(P.n)
         iszero(nz[P.diagptr[i]]) && _throw_ilu0_row("zero pivot", i)
     end
@@ -349,18 +363,20 @@ end
 
 function ldiv!(y::AbstractVector, P::ILU0RowPreconditioner, x::AbstractVector)
     _ldiv_start!(y, P, x)
-    _ilu_sweep!(P.policy, _ilu_forward_band!, P.lptr, P.lrows, P.grain, y, P.nzval, P.rlo,
-        P.colval, P.diagptr)
-    _ilu_sweep!(P.policy, _ilu_backward_band!, P.uptr, P.urows, P.grain, y, P.nzval, P.rhi,
-        P.colval, P.diagptr)
+    _ilu_sweep!(P.policy, _ilu_forward_band!, P.lptr, P.lrows, Base.OneTo(P.n), P.grain, y,
+        P.nzval, P.rlo, P.colval, P.diagptr)
+    _ilu_sweep!(P.policy, _ilu_backward_band!, P.uptr, P.urows, P.n:-1:1, P.grain, y,
+        P.nzval, P.rhi, P.colval, P.diagptr)
     return y
 end
 
 # How many levels, forward and backward, enter a threaded region at the running thread count.
 function _ilu_threaded_levels(P::ILU0RowPreconditioner)
-    wide(ptr) = count(l -> _ilu_level_threaded(P.policy, ptr[l + 1] - ptr[l], P.grain), 1:(length(ptr) - 1))
-    return wide(P.lptr) + wide(P.uptr)
+    return _ilu_wide_levels(P.policy, P.lptr, P.grain) + _ilu_wide_levels(P.policy, P.uptr, P.grain)
 end
+
+# Whether every sweep of `P` walks its rows in natural order: no level enters a threaded region.
+_ilu_natural_order(P::ILU0RowPreconditioner) = _ilu_threaded_levels(P) == 0
 
 # The factors as one matrix: the strict lower part of the unit-diagonal `L` plus `U`. Only
 # the rows' slots count: a `SparseMatrixCSR` whose `rowptr` starts past 1 leaves others.

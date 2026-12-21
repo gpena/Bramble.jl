@@ -47,12 +47,20 @@ csr(A, base = 1) = sparsecsr(Val(base), findnz(A)..., size(A)...)
         else
             @test_skip Bramble._ilu_threaded_levels(P) > 0
         end
-        # a grain past any level's size threads no level, however large
-        @test Bramble._ilu_threaded_levels(Bramble._ilu0_rows(A, policy; grain = typemax(Int))) == 0
+        # a grain past any level's size threads no level, however large, and the sweeps then
+        # walk the rows in natural order, with the same factors and solves bit for bit
+        Pn = Bramble._ilu0_rows(A, policy; grain = typemax(Int))
+        @test Bramble._ilu_threaded_levels(Pn) == 0
+        @test Bramble._ilu_natural_order(Pn)
+        @test Bramble._ilu_natural_order(P) == (Threads.nthreads() < 2)
         @test Bramble._ilu_matrix(P) == Bramble._ilu_matrix(S)
+        @test Bramble._ilu_matrix(Pn) == Bramble._ilu_matrix(S)
         x = [sin(i) for i in 1:size(A, 1)]
         y = similar(x)
         @test ldiv!(y, P, x) == S \ x
+        @test Pn \ x == S \ x
+        @test warm_bytes(ldiv!, y, Pn, x) == 0
+        @test warm_bytes(ilu0!, Pn, A) == 0
         B = copy(A)
         nonzeros(B) .*= 1.5
         @test ilu0!(P, B) === P

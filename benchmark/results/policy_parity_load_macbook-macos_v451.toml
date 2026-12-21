@@ -1,0 +1,50 @@
+rows = []
+
+[first_call.CpuPolyester]
+runs_s = [0.043571375, 0.043605083, 0.040341167, 0.043772167, 0.042923583]
+s = 0.043571375
+
+[first_call.CpuSerial]
+runs_s = [0.029362459, 0.029470583, 0.029652125, 0.02927725, 0.030021958]
+s = 0.029470583
+
+[first_call.CpuThreadTeams]
+runs_s = [0.397317917, 0.397864041, 0.397706917, 0.396685875, 0.397606791]
+s = 0.397606791
+
+[first_call.CpuThreaded]
+runs_s = [0.590048917, 0.610866708, 0.597140708, 0.598141083, 0.605928875]
+s = 0.598141083
+
+[load.Polyester]
+image_bytes = 93110707
+invalidations = 3280
+load_runs_s = [0.198405666, 0.197090458, 0.204260125, 0.198609333, 0.196502708]
+load_s = 0.198405666
+
+[load.ThreadTeams]
+image_bytes = 75168558
+invalidations = 0
+load_runs_s = [0.143582875, 0.144021, 0.143542667, 0.143792042, 0.145520542]
+load_s = 0.143792042
+
+[meta]
+arch = "aarch64"
+child_threads = 4
+commit = "86654f7d"
+cpu = "Apple M2"
+date = "2026-12-20T20:59:09"
+governor = "n/a"
+julia = "1.13.5"
+julia_exclusive = "1"
+load1_end = 1.9150390625
+load1_start = 1.93994140625
+machine = "macbook"
+os = "macos"
+phase = "v451"
+scale = "full"
+script = "policy_parity_load"
+threads = 1
+
+[skipped]
+Metal = "child load Metal BrambleMetalExt failed:"

@@ -15,7 +15,35 @@ include("explicit_imports_enzyme.jl")
 # process; `verify_subplan.sh --quality` loads every weak dependency, and then the checks
 # of this file have to ignore the Enzyme extensions' own names, as the child does.
 const _ENZYME_LOADED = all(p -> p.second !== nothing, enzyme_extensions())
-const _ENZYME_IGNORE = _ENZYME_LOADED ? ENZYME_EXT_IGNORE : ()
+
+# The kernels and drivers of the fixed Enzyme rules for the inner products and the
+# compressed-row product (src/utils/adjoint_kernels.jl): `_dot_tangents`, `_dot_adjoints!`,
+# `_csr_forward!`, `_csr_reverse!` and `_csr_columns` are the launchers BrambleEnzymeExt's
+# drivers call and the transpose pattern BrambleEnzymePolyesterExt's tests read, and
+# `_forward_dot`, `_augmented_dot`, `_reverse_dot`, `_forward_csr`, `_augmented_csr` and
+# `_reverse_csr` are the stubs BrambleEnzymeExt fills and BrambleEnzymePolyesterExt's rules
+# call. The Kronecker product's kernels and stubs (`_kron_*`, `_forward_kron`,
+# `_augmented_kron`, `_reverse_kron`) follow the same split, as do the fill and scatter
+# sweeps' (`_forward_sweep`, `_augmented_sweep`, `_reverse_sweep`, `_mats_lanes`, `_FOR_OPS`,
+# `_SCATTER_OPS`, `_lane_eltype`, `_sweep_kernel`) and the assembly sweeps' (`_asm_forward`,
+# `_asm_reverse_tasks`, `_asm_reverse`, `_asm_tape`, the output methods `_asm_storage`,
+# `_asm_scratch`, `_asm_output`, `_asm_add_output!`, `_asm_cold_float`, and the slab
+# `_asm_scatter_bands!`), and `_LastAxisChunks`, which the team's rule reads the indices of a
+# `_FillBlock` from. They sit here and not in
+# `ENZYME_EXT_IGNORE`; the child run below receives them too. None is public.
+const _ENZYME_EXT_SHARED = (
+    :_dot_tangents, :_dot_adjoints!, :_csr_forward!, :_csr_reverse!, :_csr_columns,
+    :_forward_dot, :_augmented_dot, :_reverse_dot,
+    :_forward_csr, :_augmented_csr, :_reverse_csr,
+    :_forward_kron, :_augmented_kron, :_reverse_kron, :_kron_unref_terms,
+    :_kron_shadow_terms, :_kron_lanes_shadowed, :_kron_adjoint_terms, :_kron_axpy!,
+    :_kron_dot, :_kron_factor_tangents!, :_kron_factor_adjoints!,
+    :_kron_coefficient_adjoints, :_kron_line_kinds,
+    :_forward_sweep, :_augmented_sweep, :_reverse_sweep, :_mats_lanes, :_FOR_OPS,
+    :_SCATTER_OPS, :_lane_eltype, :_sweep_kernel, :_LastAxisChunks,
+    :_asm_forward, :_asm_reverse_tasks, :_asm_reverse, :_asm_tape, :_asm_storage,
+    :_asm_scratch, :_asm_output, :_asm_add_output!, :_asm_cold_float, :_asm_scatter_bands!)
+const _ENZYME_IGNORE = _ENZYME_LOADED ? (ENZYME_EXT_IGNORE..., _ENZYME_EXT_SHARED...) : ()
 
 # A child Julia that loads Enzyme from a temporary environment on `LOAD_PATH`, as
 # `test/ext/enzyme_policy_cases.jl` does, and runs `enzyme_ext_imports` there. Returns whether
@@ -31,7 +59,7 @@ function _enzyme_child(; timeout = 1800)
         push!(LOAD_PATH, _e)
         using Bramble, Polyester, Enzyme, ExplicitImports
         Base.include(Main, $(repr(joinpath(@__DIR__, "explicit_imports_enzyme.jl"))))
-        problems = Main.enzyme_ext_imports()
+        problems = Main.enzyme_ext_imports(ignore = (Main.ENZYME_EXT_IGNORE..., $(repr(_ENZYME_EXT_SHARED))...))
         for p in problems
             println(p.extension, ", ", p.check, ":")
             showerror(stdout, p.problem)
@@ -520,6 +548,10 @@ end
                 # crosses the type-erased `@batch` loop as a raw pointer view; Base has
                 # no public spelling for it.
                 :FastContiguousSubArray,
+                # `Base.generating_output` (BrambleThreadTeamsExt): tells the incremental
+                # build that writes the extension's image, where it sets
+                # `JULIA_IMAGE_THREADS`, from a sysimage build. Base has no public spelling.
+                :generating_output,
                 # `KroneckerBlockOperator`, `_kron_check_fresh`, `_kron_check_spaces`,
                 # `_kron_is_fresh`, `_kron_leaves`, `_kron_reads_coef`, `resolve_form_ast`,
                 # `test_space`, `trial_space` (BrambleKroneckerExt): the Bramble internals it
@@ -835,7 +867,7 @@ end
     # checks cannot pass.
     @testset "Enzyme extensions" begin
         if _ENZYME_LOADED
-            @test isempty(enzyme_ext_imports())
+            @test isempty(enzyme_ext_imports(; ignore = _ENZYME_IGNORE))
         else
             ok, output = _enzyme_child()
             ok || @info "the Enzyme extensions' import checks failed" output

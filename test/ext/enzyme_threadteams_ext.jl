@@ -108,4 +108,18 @@ end
     end
 end
 
+# The bands writing two arrays (gpena/Bramble.jl#1405) on the team, entering `_run_bands!`'s
+# rule, reverse and forward against ForwardDiff.
+@testset "Bands writing two arrays (#1405)" begin
+    if RUN_ENZYME
+        for (i, c) in enumerate(EnzymePolicyCases.TWO_ARRAY_CASES)
+            _in_this_shard(c.hook, i) || continue
+            @testset "$(c.hook)" begin
+                _check_children(c.hook, (:reverse, :forward);
+                    rule = EnzymePolicyCases.team_rule(c))
+            end
+        end
+    end
+end
+
 end # module

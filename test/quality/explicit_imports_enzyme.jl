@@ -149,6 +149,13 @@ const ENZYME_EXT_IGNORE = (
     :_team_cut_band_colour!,
     :_team_chunks!,
     :_partials,
+    # `_team_dot`, `_team_dot_masked`, `_team_csr_spmv!`: the team's dot and compressed-row
+    # kernels the fixed rules hook, and `_late`, the inference barrier `_team_run!` calls
+    # `_team_chunks!` through.
+    :_team_dot,
+    :_team_dot_masked,
+    :_team_csr_spmv!,
+    :_late,
     # `_launch_band_colour!`, `_launch_colour!`, `_launch_cut_band_colour!`,
     # `_launch_band_replay!`, `_launch_colour_replay!`: the launches under the runners, which
     # a rule marks inactive or BrambleEnzymePolyesterExt replays. Not public.
@@ -254,6 +261,17 @@ const ENZYME_EXT_IGNORE = (
     # flag, which that rule takes as `mul!` does. Not public.
     :_ghost_mf_mul!,
     :_throw_ghost_mf_busy,
+    # `_ilu0_refactor!`, `_ilu_sweep!`, `_ilu_forward_band!`, `_ilu_backward_band!`,
+    # `_ldiv_start!` (BrambleEnzymeExt): the row engine's refactor and triangular sweeps,
+    # which the reverse rules for `ilu0!` and `ldiv!` run and replay (#1492). Not public.
+    :_ilu0_refactor!,
+    :_ilu_sweep!,
+    :_ilu_forward_band!,
+    :_ilu_backward_band!,
+    :_ldiv_start!,
+    # `_ad_active` (BrambleEnzymeExt): the hook that folds the team's one-thread branches
+    # under Enzyme (src/utils/team.jl). Not public.
+    :_ad_active,
     # `_ghost_mf_route`, `_ghost_mf_route_mul!` (BrambleEnzymeExt): the branch a ghost
     # matrix-free product takes and the product restricted to it, so the reverse rule
     # differentiates one branch (gpena/Bramble.jl#1543). Not public.

@@ -81,7 +81,7 @@ end
 #
 # `_difference_engine!` (operators/difference_engine.jl) *writes* its result, one direction at a
 # time. A divergence and a curl sum several directions into one array, so they add
-# instead, and the destination is zeroed once by the caller rather than per direction. The
+# instead, and each band zeroes its slab of the destination once, not per direction. The
 # adding engine is the difference band itself, `_difference_band!` with the writer
 # `_AddScaled(s)`: each term is exactly the value the difference writes, and the boundary
 # slices, where every family but `CrossWeighted` reads zero, receive nothing
@@ -332,25 +332,71 @@ end
 
 function _divergence!(::HostLocality, vₕ, comps, Wₕ, dir, ::Val{D}) where {D}
     Ωₕ = mesh(Wₕ)
-    dims = npoints(Ωₕ, Tuple)
-    out = parent(vₕ)
-    fill!(out, zero(eltype(out)))
-    _accumulate_direction!(execution_policy(Wₕ), vₕ, comps, Ωₕ, dims, dir, Val(D), Val(D))
+    terms = _divergence_terms(comps, Ωₕ, dir, Val(D))
+    _fused_run!(execution_policy(Wₕ), parent(vₕ), (), terms, npoints(Ωₕ, Tuple), dir, Val(true))
     return nothing
 end
 
-# One direction per rung. Recursion on `Val(d)` rather than a loop over `1:D`, because
-# `Val(d)` captured in a closure boxes and this is the whole reason
-# the vectorial aliases are written out the way they are.
-@inline function _accumulate_direction!(
-        pol, vₕ, comps, Ωₕ, dims, dir, ::Val{d}, ::Val{D}
-) where {d, D}
-    _accumulate_one!(pol, parent(vₕ), parent(comps[d]), Ωₕ, dims, dir, Val(d), 1)
-    _accumulate_direction!(pol, vₕ, comps, Ωₕ, dims, dir, Val(d - 1), Val(D))
+# The divergence's terms for `_fused_band!`, direction `D` first, as the per-direction sweeps
+# added them. Recursion on `Val(d)` rather than a loop over `1:D`, because `Val(d)` captured
+# in a closure boxes.
+@inline _divergence_terms(comps, Ωₕ, dir, ::Val{0}) = ()
+@inline function _divergence_terms(comps, Ωₕ, dir, ::Val{d}) where {d}
+    term = (Val(1), parent(comps[d]), _derivative_spacings(dir, Ωₕ(d)), Val(d), _AddScaled(1))
+    return (term, _divergence_terms(comps, Ωₕ, dir, Val(d - 1))...)
+end
+
+# --- The fused band ---------------------------------------------------------------- #
+#
+# A divergence, a curl or a gradient runs as one `_run_bands!` call, so it opens one
+# threaded region under every policy rather than one per direction (gpena/Bramble.jl#1549).
+# Band `b` zeroes its slab of the last axis in every destination, when the operator adds
+# into them, then runs each term's `_difference_band!` over that slab. A term is
+# `(Val(k), u, h, Val(d), w)`: the difference of `u` along `d`, over the spacing `h`,
+# written into destination `k` by the writer `w`. The destinations are `out`, then `more`.
+# A band writes only its own slab and reads only the sources, so the bands stay disjoint,
+# and each point takes the same terms in the same order as the serial sweep gives it.
+#
+# `out` is the first argument and appears nowhere else: the `_run_bands!` Enzyme rules
+# treat it as the written array, and a copy of it inside `terms` would get a shadow of
+# its own.
+@inline function _fused_band!(out, more::Tuple, terms::Tuple, dims::NTuple{D, Int}, dir,
+        ::Val{Z}, nbands::Int, b::Int) where {D, Z}
+    outs = (out, more...)
+    Z && _zero_slabs!(outs, dims, nbands, b)
+    _run_terms!(outs, terms, dims, dir, nbands, b)
     return nothing
 end
 
-@inline _accumulate_direction!(pol, vₕ, comps, Ωₕ, dims, dir, ::Val{0}, ::Val{D}) where {D} = nothing
+@inline _zero_slabs!(::Tuple{}, ::NTuple{D, Int}, nbands::Int, b::Int) where {D} = nothing
+@inline function _zero_slabs!(outs::Tuple, dims::NTuple{D, Int}, nbands::Int, b::Int) where {D}
+    out = first(outs)
+    band = _band_range(Base.OneTo(dims[D]), nbands, b)
+    stride = prod(Base.front(dims))
+    z = zero(eltype(out))
+    @inbounds @simd for i in ((first(band) - 1) * stride + 1):(last(band) * stride)
+        out[i] = z
+    end
+    return _zero_slabs!(Base.tail(outs), dims, nbands, b)
+end
+
+@inline _run_terms!(outs, ::Tuple{}, dims, dir, nbands::Int, b::Int) = nothing
+@inline function _run_terms!(outs, terms::Tuple, dims, dir, nbands::Int, b::Int)
+    _run_term!(outs, first(terms)..., dims, dir, nbands, b)
+    return _run_terms!(outs, Base.tail(terms), dims, dir, nbands, b)
+end
+
+@inline function _run_term!(outs, ::Val{k}, u, h::H, dim_val::Val, w::W, dims, dir,
+        nbands::Int, b::Int) where {k, H, W}
+    return _difference_band!(outs[k], u, h, dims, dir, dim_val, w, nbands, b)
+end
+
+# `_fused_band!` over the bands of `pol`. Every point check has run at the entry point,
+# before anything was written. A host destination on a device space is refused, as
+# `_stencil_on!` refuses it (#1070): the host bands have no `GpuPolicy` method.
+@inline _fused_run!(pol, args::Vararg{Any, N}) where {N} = _run_bands!(pol, _fused_band!, args...)
+@inline _fused_run!(::GpuPolicy, args::Vararg{Any, N}) where {N} = _throw_host_on_device(
+    "a divergence, curl or gradient operator (divₕ!, div₊ₕ!, curlₕ!, curl₊ₕ!, ∇cₕ!, ...)")
 
 # One direction's term `s * D(u)`, added into `out` over the bands of `pol`. Its point
 # check has been run by `_precheck_all` at the entry point, before anything was written.
@@ -368,7 +414,7 @@ end
 # beside their destination checks and before any `fill!` or engine call: checking a
 # direction only on reaching it left the directions before it written, or the destination
 # zeroed, when it threw (gpena/Bramble.jl#1430). Only `Centered` and `CrossWeighted` have a
-# check (`_precheck`). Recursion on `Val(d)`, as in `_accumulate_direction!`.
+# check (`_precheck`). Recursion on `Val(d)`, as in `_divergence_terms`.
 @inline function _precheck_all(dir, Ωₕ, ::Val{d}) where {d}
     _precheck(dir, Ωₕ(d), d)
     _precheck_all(dir, Ωₕ, Val(d - 1))
@@ -476,11 +522,16 @@ function _curl_into!(::DeviceLocality, out::AbstractVector, comps, Wₕ, Ωₕ, 
 end
 
 function _curl_into!(::HostLocality, out::AbstractVector, comps, Wₕ, Ωₕ, dims, dir)
-    fill!(out, zero(eltype(out)))
-    pol = execution_policy(Wₕ)
-    _accumulate_one!(pol, out, parent(comps[2]), Ωₕ, dims, dir, Val(1), 1)
-    _accumulate_one!(pol, out, parent(comps[1]), Ωₕ, dims, dir, Val(2), -1)
+    terms = (_curl_term(Val(1), comps, 2, Ωₕ, dir, Val(1), 1),
+        _curl_term(Val(1), comps, 1, Ωₕ, dir, Val(2), -1))
+    _fused_run!(execution_policy(Wₕ), out, (), terms, dims, dir, Val(true))
     return nothing
+end
+
+# A `_fused_band!` term of a curl: `s` times the difference of component `c` along `d`,
+# added into destination `k`.
+@inline function _curl_term(k::Val, comps, c::Int, Ωₕ, dir, ::Val{d}, s::Int) where {d}
+    return (k, parent(comps[c]), _derivative_spacings(dir, Ωₕ(d)), Val(d), _AddScaled(s))
 end
 
 function _curl!(vₕ::NTuple{3, VectorElement}, uₕ, dir, op::String)
@@ -510,16 +561,13 @@ end
 function _curl_into!(::HostLocality, outs::NTuple{3, AbstractVector}, comps, Wₕ, Ωₕ, dims, dir)
     # (∂₂u₃ - ∂₃u₂, ∂₃u₁ - ∂₁u₃, ∂₁u₂ - ∂₂u₁), written out rather than looped over
     # cyclic index triples: the directions have to stay compile-time literals.
-    for k in 1:3
-        fill!(outs[k], zero(eltype(outs[k])))
-    end
-    pol = execution_policy(Wₕ)
-    _accumulate_one!(pol, outs[1], parent(comps[3]), Ωₕ, dims, dir, Val(2), 1)
-    _accumulate_one!(pol, outs[1], parent(comps[2]), Ωₕ, dims, dir, Val(3), -1)
-    _accumulate_one!(pol, outs[2], parent(comps[1]), Ωₕ, dims, dir, Val(3), 1)
-    _accumulate_one!(pol, outs[2], parent(comps[3]), Ωₕ, dims, dir, Val(1), -1)
-    _accumulate_one!(pol, outs[3], parent(comps[2]), Ωₕ, dims, dir, Val(1), 1)
-    _accumulate_one!(pol, outs[3], parent(comps[1]), Ωₕ, dims, dir, Val(2), -1)
+    terms = (_curl_term(Val(1), comps, 3, Ωₕ, dir, Val(2), 1),
+        _curl_term(Val(1), comps, 2, Ωₕ, dir, Val(3), -1),
+        _curl_term(Val(2), comps, 1, Ωₕ, dir, Val(3), 1),
+        _curl_term(Val(2), comps, 3, Ωₕ, dir, Val(1), -1),
+        _curl_term(Val(3), comps, 2, Ωₕ, dir, Val(1), 1),
+        _curl_term(Val(3), comps, 1, Ωₕ, dir, Val(2), -1))
+    _fused_run!(execution_policy(Wₕ), outs[1], Base.tail(outs), terms, dims, dir, Val(true))
     return nothing
 end
 
@@ -708,11 +756,10 @@ end
     return nothing
 end
 
-# The strain tensor is computed one row at a time by `_strain_rows!` below, whatever the
-# family; `dir` picks the diagonal and the off-diagonal pair. Only the backward family has
-# device kernels and averages onto edge centres, so its `_strain_diag!` and `_strain_pair!`
-# are methods of their own. The forward pair sits with the tilde family, and the co-located
-# one with the centered family.
+# An all-host destination takes the fused band below, one with any device leaf the rows
+# here: the diagonal entries, then the off-diagonal pairs, each on its own leaf's side.
+# Only the backward family has device kernels, so only its `_strain_pair!` is defined
+# here; the forward and centered ones, in vector_calculus_variants.jl, are host-only.
 #
 # `ε_ii = D₋ᵢ(uᵢ)`, written straight into its destination's own storage: no averaging, so no
 # in-place hazard to work around. On device this is exactly the same one-sided finite
@@ -736,20 +783,17 @@ end
 end
 
 # Every family's diagonal goes through `_stencil_on!`, whose host fork is the host engine,
-# but a host destination on a device space is refused under the strain tensor's name: the
-# diagonal runs before any off-diagonal pair, so this is the refusal every ε variant shows.
+# but a host destination on a device space is refused under the strain tensor's name, as
+# `_strain_run!` refuses it on the host route.
 const _STRAIN_LABEL = "the strain tensor (εₕ!, εcₕ!, ε₊ₕ!, ε̽ₕ!)"
 @inline _strain_diag_on!(loc, pol, out, u, h, dims, dir, dim_val) = _stencil_on!(
     loc, pol, out, u, h, dims, dir, dim_val)
 @inline _strain_diag_on!(::HostLocality, ::GpuPolicy, out, u, h, dims, dir, dim_val) = _throw_host_on_device(
     _STRAIN_LABEL)
 
-# `ε_ij = (M₋ᵢ(D₋ⱼ(uᵢ)) + M₋ⱼ(D₋ᵢ(uⱼ))) / 2`, `i != j`, computed once and copied into both
-# `dest[i][j]` and `dest[j][i]` -- symmetric by construction, rather than by two equal but
-# independent computations that would only agree to floating-point rounding. Each half of the
-# sum is written into its own destination slot (`dest[i][j]` and `dest[j][i]` in turn), then
-# averaged into itself in place, so the pair needs no scratch array beyond the two
-# destinations the caller already owns.
+# `ε_ij = (M₋ᵢ(D₋ⱼ(uᵢ)) + M₋ⱼ(D₋ᵢ(uⱼ))) / 2`, `i != j`, computed once by the fused kernel
+# into `dest[i][j]` and copied into `dest[j][i]`: symmetric by construction, rather than by
+# two equal but independent computations that would only agree to floating-point rounding.
 @inline function _strain_pair!(pol, dest, comps, Ωₕ, dims, ::Backward, ::Val{i}, ::Val{j}) where {i, j}
     dij = dest[i][j]
     _strain_pair_into!(locality(typeof(parent(dij))), pol, dij, dest[j][i], comps, Ωₕ, dims, Val(i), Val(j))
@@ -768,6 +812,7 @@ end
     return nothing
 end
 
+# A host pair on the device route, which a destination mixing host and device leaves takes.
 @inline function _strain_pair_into!(::HostLocality, pol, dij, dji, comps, Ωₕ, dims, ::Val{i}, ::Val{j}) where {i, j}
     out_ij = parent(dij)
     hj = backward_spacings_for_derivative(Ωₕ(j))
@@ -790,7 +835,7 @@ end
 # One row (fixed `i`) of the tensor: the diagonal entry, then every off-diagonal pair
 # `(i, j)` with `j > i` (the mirror `(j, i)` is filled by the same call, `_strain_pair!`
 # writing both). Recursion on `Val(d)` rather than a loop over `1:D`, for the same boxing
-# reason `_accumulate_direction!` above is written this way.
+# reason `_divergence_terms` above is written this way.
 @inline function _strain_offdiag!(pol, dest, comps, Ωₕ, dims, dir, ::Val{i}, ::Val{j}) where {i, j}
     j > i && _strain_pair!(pol, dest, comps, Ωₕ, dims, dir, Val(i), Val(j))
     _strain_offdiag!(pol, dest, comps, Ωₕ, dims, dir, Val(i), Val(j - 1))
@@ -807,6 +852,172 @@ end
 end
 
 @inline _strain_rows!(pol, dest, comps, Ωₕ, dims, dir, ::Val{0}, ::Val{D}) where {D} = nothing
+
+# --- The fused strain band ---------------------------------------------------------- #
+#
+# On the host the whole tensor runs as one `_run_bands!` call, so it opens one threaded
+# region under every policy (gpena/Bramble.jl#1549). Band `b` takes its slab of the last
+# axis in every destination and fills it row by row, as `_strain_rows!` orders the
+# entries: the diagonal `ε_ii`, then each pair `j > i`. A one-sided pair (`Backward()`,
+# `Forward()`) differences `uᵢ` along `j` into `dest[i][j]` and averages it in place along
+# `i`, does the same for `uⱼ` along `i` into `dest[j][i]` averaged along `j`, then stores
+# the mean of the two into both. A centered pair has no averages.
+#
+# Every step stays inside the slab but one. Since `i < j`, the average along `i` never runs
+# along the banded axis, and its neighbour lies in the same slab. The average along `j`
+# does when `j == D`: the slab's first row (`Backward()`, its last for `Forward()`) needs
+# the difference on the row next to it, which the neighbouring band writes and averages
+# concurrently. That row's difference is recomputed from `uⱼ` instead
+# (`_strain_halo_avg!`), with the very expression the difference band stores, so the value
+# is bit for bit the one it would have read. A band reads its own slab of the destinations
+# and the sources anywhere, so the bands stay disjoint.
+#
+# The destinations are flattened row by row, `dest[i][j]` at `(i - 1) * D + j`; the first
+# is `out`, the rest `more`, as `_fused_band!` takes them.
+@inline function _strain_band!(out, more::Tuple, comps::Tuple, hs::Tuple, dims::NTuple{D, Int},
+        dir, nbands::Int, b::Int) where {D}
+    outs = (out, more...)
+    _strain_band_rows!(outs, comps, hs, dims, dir, Val(D), nbands, b)
+    return nothing
+end
+
+@inline _strain_band_rows!(outs, comps, hs, dims::NTuple{D, Int}, dir, ::Val{0}, nbands::Int,
+    b::Int) where {D} = nothing
+@inline function _strain_band_rows!(outs, comps, hs, dims::NTuple{D, Int}, dir, ::Val{i},
+        nbands::Int, b::Int) where {D, i}
+    _difference_band!(outs[(i - 1) * D + i], comps[i], hs[i], dims, dir, Val(i), nbands, b)
+    _strain_band_pairs!(outs, comps, hs, dims, dir, Val(i), Val(D), nbands, b)
+    _strain_band_rows!(outs, comps, hs, dims, dir, Val(i - 1), nbands, b)
+    return nothing
+end
+
+@inline function _strain_band_pairs!(outs, comps, hs, dims::NTuple{D, Int}, dir, ::Val{i}, ::Val{j},
+        nbands::Int, b::Int) where {D, i, j}
+    j > i || return nothing
+    dij, dji = outs[(i - 1) * D + j], outs[(j - 1) * D + i]
+    _strain_band_halves!(dij, dji, comps[i], comps[j], hs[i], hs[j], dims, dir, Val(i), Val(j),
+        nbands, b)
+    _strain_band_mean!(dij, dji, dims, nbands, b)
+    _strain_band_pairs!(outs, comps, hs, dims, dir, Val(i), Val(j - 1), nbands, b)
+    return nothing
+end
+
+# The two halves of a pair, before their mean: averaged for a one-sided family, the plain
+# co-located differences for a centered one.
+@inline function _strain_band_halves!(dij, dji, ui, uj, hi::Hi, hj::Hj, dims, dir::Union{Backward, Forward},
+        ::Val{i}, ::Val{j}, nbands::Int, b::Int) where {Hi, Hj, i, j}
+    _difference_band!(dij, ui, hj, dims, dir, Val(j), nbands, b)
+    _avg_inplace!(dij, dims, dir, Val(i), nbands, b)
+    _difference_band!(dji, uj, hi, dims, dir, Val(i), nbands, b)
+    _strain_avg_along!(dji, uj, hi, dims, dir, Val(i), Val(j), nbands, b)
+    return nothing
+end
+
+@inline function _strain_band_halves!(dij, dji, ui, uj, hi::Hi, hj::Hj, dims, dir, ::Val{i}, ::Val{j},
+        nbands::Int, b::Int) where {Hi, Hj, i, j}
+    _difference_band!(dij, ui, hj, dims, dir, Val(j), nbands, b)
+    _difference_band!(dji, uj, hi, dims, dir, Val(i), nbands, b)
+    return nothing
+end
+
+# The average of `dji` along `j`: in the slab when `j` is not the banded axis, with the
+# recomputed neighbour row when it is.
+@inline function _strain_avg_along!(dji, uj, hi::H, dims::NTuple{D, Int}, dir, ::Val{i}, ::Val{j},
+        nbands::Int, b::Int) where {H, D, i, j}
+    return _avg_inplace!(dji, dims, dir, Val(j), nbands, b)
+end
+@inline function _strain_avg_along!(dji, uj, hi::H, dims::NTuple{D, Int}, dir, ::Val{i}, ::Val{D},
+        nbands::Int, b::Int) where {H, D, i}
+    return _strain_halo_avg!(dji, uj, hi, dims, dir, Val(i), nbands, b)
+end
+
+# Row `k` of the banded axis, and the edge row that has no neighbour along it.
+@inline _strain_row(I::CartesianIndex, k::Int) = CartesianIndex(I, k)
+@inline _avg_edge(::Backward, n::Int) = 1
+@inline _avg_edge(::Forward, n::Int) = n
+@inline _avg_halo(::Backward, band) = first(band)
+@inline _avg_halo(::Forward, band) = last(band)
+
+# The difference of `u` along `K` at `J`, as `_difference_band!` computes it there; the
+# caller converts it to the destination's element type, as the store does.
+@inline @propagate_inbounds function _raw_difference(u, h, li, J::CartesianIndex, dir, ::Val{K},
+        n::Int) where {K}
+    idx = li[J]
+    _has_neighbour(dir, J[K], n) || return _compute_difference(dir, Val(true), u[idx], h, J[K])
+    other = li[_neighbour(dir, J, _stencil_step(Val(K), Val(length(J))))]
+    return _compute_difference(dir, Val(false), u[idx], u[other], h, J[K])
+end
+
+# `_avg_inplace!` along the banded axis `D`, over band `b`'s slab of it: `out` holds the
+# difference of `u` along `K` there. Rows are visited away from the neighbour they read,
+# so each still holds its difference when read. The halo row reads the row outside the
+# slab, recomputed from `u`; the edge row is zeroed after the row next to it has read it.
+@inline function _strain_halo_avg!(out, u, h::H, dims::NTuple{D, Int}, dir, ::Val{K}, nbands::Int,
+        b::Int) where {H, D, K}
+    li = LinearIndices(dims)
+    band = _band_range(axes(li, D), nbands, b)
+    isempty(band) && return nothing
+    front = CartesianIndices(Base.front(axes(li)))
+    edge, halo = _avg_edge(dir, dims[D]), _avg_halo(dir, band)
+    @inbounds for k in _avg_visit(dir, band)
+        k == edge && continue
+        kn = _avg_neighbour(dir, k, 1)
+        if k == halo
+            for I in front
+                idx = li[_strain_row(I, k)]
+                v = convert(eltype(out), _raw_difference(u, h, li, _strain_row(I, kn), dir, Val(K), dims[K]))
+                out[idx] = (out[idx] + v) / 2
+            end
+        else
+            for I in front
+                idx = li[_strain_row(I, k)]
+                out[idx] = (out[idx] + out[li[_strain_row(I, kn)]]) / 2
+            end
+        end
+    end
+    if edge in band
+        @inbounds for I in front
+            out[li[_strain_row(I, edge)]] = zero(eltype(out))
+        end
+    end
+    return nothing
+end
+
+# The pair's mean, stored into both entries over the slab.
+@inline function _strain_band_mean!(dij, dji, dims::NTuple{D, Int}, nbands::Int, b::Int) where {D}
+    band = _band_range(Base.OneTo(dims[D]), nbands, b)
+    stride = prod(Base.front(dims))
+    @inbounds @simd for k in ((first(band) - 1) * stride + 1):(last(band) * stride)
+        m = (dij[k] + dji[k]) / 2
+        dij[k] = m
+        dji[k] = m
+    end
+    return nothing
+end
+
+# The derivative spacings of every direction, as `_strain_rows!` reads them per entry.
+@inline _strain_spacings(dir, Ωₕ, ::Val{0}) = ()
+@inline _strain_spacings(dir, Ωₕ, ::Val{d}) where {d} = (
+    _strain_spacings(dir, Ωₕ, Val(d - 1))..., _derivative_spacings(dir, Ωₕ(d)))
+
+# The route a tensor takes: the device rows when any destination leaf lives on a device, so
+# a leaf that needs a kernel reaches its launcher; the fused band when every leaf is host.
+@inline _strain_locality(::Tuple{}) = HostLocality()
+@inline _strain_locality(t::Tuple) = _strain_either(locality(typeof(first(t))), _strain_locality(Base.tail(t)))
+@inline _strain_either(::DeviceLocality, _) = DeviceLocality()
+@inline _strain_either(::HostLocality, l) = l
+
+# The host route runs the fused band; a host destination on a device space is refused.
+@inline _strain_run!(::DeviceLocality, pol, dest, comps, Ωₕ, dims, dir, vD::Val) = _strain_rows!(
+    pol, dest, comps, Ωₕ, dims, dir, vD, vD)
+@inline function _strain_run!(::HostLocality, pol, dest, comps, Ωₕ, dims, dir, vD::Val)
+    flat = map(parent, _dest_leaves(dest))
+    _run_bands!(pol, _strain_band!, first(flat), Base.tail(flat), map(parent, comps),
+        _strain_spacings(dir, Ωₕ, vD), dims, dir)
+    return nothing
+end
+@inline _strain_run!(::HostLocality, ::GpuPolicy, dest, comps, Ωₕ, dims, dir, vD::Val) = _throw_host_on_device(
+    _STRAIN_LABEL)
 
 @inline _strain_alloc(comps, ::Val{D}) where {D} = ntuple(
     _ -> ntuple(_ -> _field_similar(comps), Val(D)), Val(D)
@@ -882,6 +1093,7 @@ function _strain_entry!(dest::NTuple{D, NTuple{D, VectorElement}}, uₕ, dir, op
     _check_dest_alias(dest, comps)
     _check_dest_distinct(dest, op)
     _precheck_all(dir, Ωₕ, Val(D))
-    _strain_rows!(execution_policy(Wₕ), dest, comps, Ωₕ, npoints(Ωₕ, Tuple), dir, Val(D), Val(D))
+    loc = _strain_locality(map(parent, _dest_leaves(dest)))
+    _strain_run!(loc, execution_policy(Wₕ), dest, comps, Ωₕ, npoints(Ωₕ, Tuple), dir, Val(D))
     return dest
 end

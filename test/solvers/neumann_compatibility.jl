@@ -223,7 +223,7 @@ end
 
 # The docstring's example: zero fluxes, a source with mean 0.2.
 @testset "Docstring example" begin
-    Ωₕ = mesh(Ωd, (17, 17), (false, false))
+    Ωₕ = _mesh(17, :random)
     function problem(Ωₕ)
         Wₕ = constrained(gridspace(Ωₕ; ghosts = :boundary),
             u -> (:xmin => ∂ₙ(u) => 0.0, :xmax => ∂ₙ(u) => 0.0,

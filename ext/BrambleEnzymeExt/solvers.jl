@@ -815,3 +815,196 @@ function EnzymeRules.reverse(
     θ̄ = _gmg_product_pullback(nested, build, λ)
     return (build isa Active ? θ̄::typeof(build.val) : nothing, nothing, nothing)
 end
+
+# The reverse rules for the row engine's ILU(0) (#1492).
+#
+# Without them Enzyme differentiates `_ilu_sweep!`, whose threaded levels each keep a tape
+# copy: 2045 MB for one reverse gradient under `CpuThreadTeams` at 129 x 129, for factors that
+# hold O(nnz) values. The rules sit on `_ilu0_refactor!`, which `ilu0!` and the build
+# `_ilu0_rows` both call, and on `ldiv!`, and keep a copy of the final factors and of two
+# vectors. The reverse pass is serial: a transposed sweep pushes each row into earlier rows,
+# so two rows of one level write the same entry, and threading it would need a column copy of
+# the pattern. Serial is O(nnz) and gives the same gradient at any thread count. Forward mode
+# has no rule here and runs through the band rules of `_run_bands!`.
+#
+# `ldiv!` computes `z = L \ x`, then `y = U \ z`. With `w = U⁻ᴴ ȳ` the pullback is
+# `Ū -= w yᴴ` on `U`'s pattern, then `x̄ = L⁻ᴴ w` and `L̄ -= x̄ zᴴ` on `L`'s. The factorization
+# eliminates row `i` with the final rows `k < i`, and each step reads only final values: the
+# multiplier `l = v / u` is the final `L` entry and `u` the final pivot of row `k`. Its adjoint
+# replays the steps from the final factors, rows from the last up and each row's steps from
+# the last, then scatters the cotangent of the gathered values onto the source values.
+
+const _ILURows = Bramble.ILU0RowPreconditioner
+
+# The shadow of `P`'s factors, `nothing` where `P` has none.
+function _ilu_nz_shadow(P::Annotation)
+    P̄ = _shadow(P, 1)
+    return P̄ === nothing ? nothing : _shadow_value(P.val.nzval, P̄.nzval)
+end
+
+# `g` holds the cotangent of the final factors `nz`; on return it holds that of the gathered
+# values the elimination started from. Each step `p` of row `i` divides by the pivot of row
+# `k = colval[p]` and then subtracts `l` times row `k`'s upper part from the rest of row `i`;
+# the merge walks the columns as `Bramble._ilu_factor_row!` does.
+function _ilu_factor_adjoint!(g, nz, P::_ILURows)
+    rlo, rhi, colval, diagptr = P.rlo, P.rhi, P.colval, P.diagptr
+    @inbounds for i in (P.n):-1:1
+        hi = rhi[i]
+        for p in (diagptr[i] - 1):-1:rlo[i]
+            k = colval[p]
+            dk = diagptr[k]
+            l = nz[p]
+            l̄ = g[p]
+            t = p + 1
+            for q in (dk + 1):rhi[k]
+                j = colval[q]
+                while t <= hi && colval[t] < j
+                    t += 1
+                end
+                t > hi && break
+                if colval[t] == j
+                    l̄ -= g[t] * conj(nz[q])
+                    g[q] -= g[t] * conj(l)
+                end
+            end
+            v̄ = l̄ / conj(nz[dk])
+            g[dk] -= v̄ * conj(l)
+            g[p] = v̄
+        end
+    end
+    return g
+end
+
+# `ḡ -= w * conj(v)` into a factor shadow, or nothing without one. A real shadow takes the
+# real part.
+@inline _ilu_factor_cotangent!(::Nothing, p, w, v) = nothing
+@inline function _ilu_factor_cotangent!(ḡ, p, w, v)
+    @inbounds ḡ[p] -= _entry_cotangent(eltype(ḡ), w * conj(v))
+    return nothing
+end
+
+# `w` holds `ȳ`; on return it holds `x̄`, and `ḡ` has taken the factors' cotangent.
+function _ilu_ldiv_adjoint!(w, ḡ, nz, z, y, P::_ILURows)
+    rlo, rhi, colval, diagptr = P.rlo, P.rhi, P.colval, P.diagptr
+    # `Uᴴ w = ȳ`, rows ascending, each pushed into the later rows it reaches.
+    @inbounds for i in 1:(P.n)
+        d = diagptr[i]
+        wᵢ = w[i] / conj(nz[d])
+        w[i] = wᵢ
+        _ilu_factor_cotangent!(ḡ, d, wᵢ, y[i])
+        for p in (d + 1):rhi[i]
+            j = colval[p]
+            w[j] -= conj(nz[p]) * wᵢ
+            _ilu_factor_cotangent!(ḡ, p, wᵢ, y[j])
+        end
+    end
+    # `Lᴴ x̄ = w` for the unit lower `L`, rows descending.
+    @inbounds for i in (P.n):-1:1
+        wᵢ = w[i]
+        for p in rlo[i]:(diagptr[i] - 1)
+            j = colval[p]
+            w[j] -= conj(nz[p]) * wᵢ
+            _ilu_factor_cotangent!(ḡ, p, wᵢ, z[j])
+        end
+    end
+    return w
+end
+
+function EnzymeRules.augmented_primal(
+        config::RevConfig,
+        ::Const{typeof(Bramble._ilu0_refactor!)},
+        ::Type{RT},
+        P::Annotation{<:_ILURows},
+        a::Annotation{<:AbstractVector}
+) where {RT}
+    EnzymeRules.width(config) == 1 || _throw_batched("ilu0!", "reverse", EnzymeRules.width(config))
+    Bramble._ilu0_refactor!(P.val, a.val)
+    # A later refactor overwrites the factors before this reverse pass runs, so the tape keeps
+    # its own copy.
+    nz = P.val.nzval
+    tape = _ilu_nz_shadow(P) === nothing ? similar(nz, 0) : copy(nz)
+    primal = EnzymeRules.needs_primal(config) ? P.val : nothing
+    shadow = EnzymeRules.needs_shadow(config) ? P.dval : nothing
+    return AugmentedReturn(primal, shadow, tape)
+end
+
+# The factors are overwritten, so their cotangent before the call is zero: the cotangent after
+# it is pulled back onto `a` and cleared.
+function EnzymeRules.reverse(
+        config::RevConfig,
+        ::Const{typeof(Bramble._ilu0_refactor!)},
+        ::Type{RT},
+        nz,
+        P::Annotation{<:_ILURows},
+        a::Annotation{<:AbstractVector}
+) where {RT}
+    g = _ilu_nz_shadow(P)
+    g === nothing && return (nothing, nothing)
+    ā = _shadow(a, 1)
+    if ā !== nothing
+        _ilu_factor_adjoint!(g, nz, P.val)
+        perm = P.val.perm
+        @inbounds for q in eachindex(g, perm)
+            ā[perm[q]] += _entry_cotangent(eltype(ā), g[q])
+        end
+    end
+    fill!(g, zero(eltype(g)))
+    return (nothing, nothing)
+end
+
+# The body of `ldiv!(y, P::ILU0RowPreconditioner, x)`, split at `z = L \ x`, which the
+# reverse pass reads. It must stay the sweeps `ldiv!` runs.
+function _ilu_ldiv_split!(y, P::_ILURows, x, keep::Bool)
+    Bramble._ldiv_start!(y, P, x)
+    Bramble._ilu_sweep!(P.policy, Bramble._ilu_forward_band!, P.lptr, P.lrows, Base.OneTo(P.n),
+        P.grain, y, P.nzval, P.rlo, P.colval, P.diagptr)
+    z = keep ? collect(y) : eltype(y)[]
+    Bramble._ilu_sweep!(P.policy, Bramble._ilu_backward_band!, P.uptr, P.urows, P.n:-1:1,
+        P.grain, y, P.nzval, P.rhi, P.colval, P.diagptr)
+    return z
+end
+
+function EnzymeRules.augmented_primal(
+        config::RevConfig,
+        ::Const{typeof(ldiv!)},
+        ::Type{RT},
+        y::Annotation{<:AbstractVector},
+        P::Annotation{<:_ILURows},
+        x::Annotation{<:AbstractVector}
+) where {RT}
+    EnzymeRules.width(config) == 1 || _throw_batched("ldiv!", "reverse", EnzymeRules.width(config))
+    keep = _has_shadow(y) && (_has_shadow(x) || _ilu_nz_shadow(P) !== nothing)
+    z = _ilu_ldiv_split!(y.val, P.val, x.val, keep)
+    # The caller may refactor `P` or change `y` before the reverse pass, so the tape keeps
+    # copies of the factors and the solution.
+    nz = keep ? copy(P.val.nzval) : similar(P.val.nzval, 0)
+    yₜ = keep ? collect(y.val) : eltype(y.val)[]
+    primal = EnzymeRules.needs_primal(config) ? y.val : nothing
+    shadow = EnzymeRules.needs_shadow(config) ? y.dval : nothing
+    return AugmentedReturn(primal, shadow, (nz, z, yₜ))
+end
+
+# `y` is overwritten, so its cotangent before the call is zero: `ȳ` is read, then cleared
+# before `x̄` takes its share, as `ldiv!(x, P, x)` shares one shadow between the two.
+function EnzymeRules.reverse(
+        config::RevConfig,
+        ::Const{typeof(ldiv!)},
+        ::Type{RT},
+        tape,
+        y::Annotation{<:AbstractVector},
+        P::Annotation{<:_ILURows},
+        x::Annotation{<:AbstractVector}
+) where {RT}
+    ȳ = _shadow(y, 1)
+    ȳ === nothing && return (nothing, nothing, nothing)
+    nz, z, yₜ = tape
+    x̄, ḡ = _shadow(x, 1), _ilu_nz_shadow(P)
+    w = nothing
+    if x̄ !== nothing || ḡ !== nothing
+        w = Vector{promote_type(eltype(ȳ), eltype(nz))}(ȳ)
+        _ilu_ldiv_adjoint!(w, ḡ, nz, z, yₜ, P.val)
+    end
+    fill!(ȳ, zero(eltype(ȳ)))
+    x̄ === nothing || (x̄ .+= _entry_cotangent.(eltype(x̄), w))
+    return (nothing, nothing, nothing)
+end

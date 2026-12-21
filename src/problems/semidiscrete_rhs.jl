@@ -114,16 +114,17 @@ When the space's execution policy is [`CpuPolyester`](@ref) (`using Polyester` r
 runs one row per `Polyester.@batch` iteration, each row writing its own entry of `du`.
 Under [`CpuThreadTeams`](@ref) (`using ThreadTeams` required) the same rows run on the team
 in `Threads.nthreads()` slabs, each summed in the same order, so `du` equals
-`CpuPolyester`'s bit for bit. That needs `A`'s pattern in compressed-row order, which is
-built here once. It takes two `Int` arrays of length `nnz(A)` (the column of each entry,
-and its position in `nonzeros(A)`) and one of length `size(A, 1) + 1`, and costs about
-three products to build. The values are not copied. They are read from `A` itself at every
-call, so editing `nonzeros(operator_matrix(sd))` afterwards is seen. A change to `A`'s
-stored pattern is not seen, and if it changes `nnz(A)` the call falls back to the serial
-product. The row sums run in a different order than the serial column product, so the
-result agrees with [`CpuSerial`](@ref)'s to rounding, not bit for bit. With `reassemble =
-true`, `A` changes at every step and a fresh copy would cost more than the threads save.
-That case, like every other policy, keeps the serial product.
+`CpuPolyester`'s bit for bit; at one thread the team runs the serial column product. That
+needs `A`'s pattern in compressed-row order, which is built here once. It takes two `Int`
+arrays of length `nnz(A)` (the column of each entry, and its position in `nonzeros(A)`) and
+one of length `size(A, 1) + 1`, and costs about three products to build. The values are not
+copied. They are read from `A` itself at every call, so editing
+`nonzeros(operator_matrix(sd))` afterwards is seen. A change to `A`'s stored pattern is not
+seen, and if it changes `nnz(A)` the call falls back to the serial product. The row sums run
+in a different order than the serial column product, so the result agrees with
+[`CpuSerial`](@ref)'s to rounding, not bit for bit. With `reassemble = true`, `A` changes
+at every step and a fresh copy would cost more than the threads save. That case, like every
+other policy, keeps the serial product.
 
 It writes into `sd`'s buffers, so it serves one task at a time, and a `semidiscretize_rhs`
 of a shared `sd` is not enough: call [`semidiscretize`](@ref) once per task and build the
@@ -193,31 +194,52 @@ end
 
 # `du .-= A u`: the serial column product, or the row-parallel one over the pattern. A
 # pattern whose entry count no longer matches `A`'s (an entry inserted or dropped since
-# `semidiscretize_rhs`) would index past `nonzeros(A)`, so that case runs serially.
+# `semidiscretize_rhs`) would index past `nonzeros(A)`, so that case runs serially, as does a
+# team at one thread. That is decided here, at the call, so `_rhs_csr` keeps one return type.
 _rhs_spmv!(du, A, ::Nothing, u) = mul!(du, A, u, -1, 1)
 # The row loop runs under `@inbounds`, so the lengths `mul!` would check are checked here.
 function _rhs_spmv!(du, A::SparseMatrixCSC, csr::_CSRPattern, u)
     length(csr.perm) == SparseArrays.nnz(A) || return mul!(du, A, u, -1, 1)
     (length(du) == size(A, 1) && length(u) == size(A, 2)) || _throw_rhs_dims(du, A, u)
+    csr.policy isa CpuThreadTeams && _team_serial() && return mul!(du, A, u, -1, 1)
     _csr_spmv!(csr.policy, du, csr.rowptr, csr.colval, csr.perm, nonzeros(A), u)
     return du
 end
 
 @inline _csr_spmv!(::CpuPolyester, args::Vararg{Any, N}) where {N} = _late(
     _batch_csr_spmv!, args...)
-# `_batch_csr_spmv!`'s rows on the team: each row sums in that method's order and writes
-# only its own `du[i]`, so the result is `CpuPolyester`'s to the bit. The row closure, arrays
-# and the `z` beside them, crosses `_team_for!` behind a `Ref` for Enzyme's calling convention
-# (`_sweep_for!`'s team method gives the reason).
-@inline function _csr_spmv!(::CpuThreadTeams, du, rowptr, colval, perm, nzval, u)
-    z = zero(promote_type(eltype(du), eltype(nzval), eltype(u)))
-    row = i -> begin
-        acc = z
-        @inbounds for k in rowptr[i]:(rowptr[i + 1] - 1)
-            acc += nzval[perm[k]] * u[colval[k]]
-        end
-        return @inbounds du[i] - acc
+
+# One row `i` of the product, `du[i] - Σₖ nzval[perm[k]] * u[colval[k]]`, summed in
+# `_batch_csr_spmv!`'s order. A named type, not a closure, so the team's row sweep and its
+# Enzyme rule (`_team_csr_spmv!`) share one kernel that a rule can match by type.
+struct _CSRRow{D, R, C, P, N, U, T}
+    du::D
+    rowptr::R
+    colval::C
+    perm::P
+    nzval::N
+    u::U
+    z::T
+end
+
+@inline function (r::_CSRRow)(i)
+    acc = r.z
+    @inbounds for k in r.rowptr[i]:(r.rowptr[i + 1] - 1)
+        acc += r.nzval[r.perm[k]] * r.u[r.colval[k]]
     end
+    return @inbounds r.du[i] - acc
+end
+
+# `_batch_csr_spmv!`'s rows on the team: each row sums in that method's order and writes
+# only its own `du[i]`, so the result is `CpuPolyester`'s to the bit. The row, arrays and
+# the `z` beside them, crosses `_team_for!` behind a `Ref` for Enzyme's calling convention
+# (`_sweep_for!`'s team method gives the reason). `_team_csr_spmv!` takes no policy, so
+# that `BrambleEnzymeExt` can rule it with the argument list of `_batch_csr_spmv!`.
+@inline _csr_spmv!(::CpuThreadTeams, args::Vararg{Any, N}) where {N} = _team_csr_spmv!(args...)
+
+@noinline function _team_csr_spmv!(du, rowptr, colval, perm, nzval, u)
+    z = zero(promote_type(eltype(du), eltype(nzval), eltype(u)))
+    row = _CSRRow(du, rowptr, colval, perm, nzval, u, z)
     _team_for!(du, 1:(length(rowptr) - 1), Ref(row))
     return nothing
 end

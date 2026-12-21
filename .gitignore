@@ -163,3 +163,12 @@ check_*_check_*
 # v4.5.0 kernel-throughput A/B harness and #949 merge rows (gpena/Bramble.jl#949)
 !benchmark/kernel_throughput_ab.jl
 !benchmark/kernel_merges_rows.jl
+# v4.5.1 policy-parity harness (gpena/Bramble.jl#1395)
+!benchmark/policy_parity_common.jl
+!benchmark/policy_parity_paths.jl
+!benchmark/policy_parity_ad.jl
+!benchmark/policy_parity_workloads.jl
+!benchmark/policy_parity_load.jl
+!benchmark/policy_parity_launch.jl
+!benchmark/ad_backends_team.jl
+!benchmark/policy_parity_report.jl

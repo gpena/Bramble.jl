@@ -152,7 +152,8 @@ end
 
 # `αv...` is empty when `assemble!` sweeps through here, after its `fill!`, so the host
 # cores take their default `α = true`, as `assemble_add!(F, l)` passes explicitly.
-# Two branches, not three: `CpuSerial` runs the serial core, and everything else goes
+# Two branches, not three: `CpuSerial` (and `CpuThreadTeams` at one thread) runs the serial
+# core, and everything else goes
 # to `_assemble_linear_parallel_core!`, whose own `_sweep_parallel!` computes the
 # effective policy and dispatches to `Threads.@threads` for `CpuThreaded` or to the
 # `_batch_*` hook for `CpuPolyester`. A `CpuPolyester` fast-fail used to sit in `assemble!`,
@@ -162,7 +163,8 @@ end
 # Polyester the hook still raises, one frame deeper, naming the package.
 function _assemble_add_linear!(::HostLocality, F::AbstractVector, space, ast, αv...)
     _validate_term_markers(ast, markers(mesh(space)), "the form's space")
-    if execution_policy(space) isa CpuSerial
+    policy = execution_policy(space)
+    if policy isa CpuSerial || (policy isa CpuThreadTeams && _team_serial())
         _assemble_linear_core!(F, space, ast, αv...)
     else
         _assemble_linear_parallel_core!(F, space, ast, αv...)

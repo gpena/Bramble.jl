@@ -78,24 +78,24 @@ end
     return nothing
 end
 
+# Shared by `∇cₕ!`, `∇̽ₕ!` and `∇̃ₕ!`: `dir` is `Centered()`, `CrossWeighted()` or `Star()`,
+# all over the raw spacings. `_check_gradient` has run the point checks. One `_fused_band!`
+# call stores every direction, so the gradient opens one threaded region.
 @inline function _gradient_unchecked!(dest, uₕ, dir)
     Ωₕ = mesh(space(uₕ))
-    outs = dest isa VectorElement ? (dest,) : dest
-    _centered_gradient!(
-        execution_policy(space(uₕ)), outs, parent(uₕ), Ωₕ, npoints(Ωₕ, Tuple), dir, Val(dim(Ωₕ))
-    )
+    outs = map(parent, dest isa VectorElement ? (dest,) : dest)
+    terms = _gradient_terms(parent(uₕ), Ωₕ, Val(dim(Ωₕ)))
+    _fused_run!(execution_policy(space(uₕ)), first(outs), Base.tail(outs), terms,
+        npoints(Ωₕ, Tuple), dir, Val(false))
     return nothing
 end
 
-# Shared by `∇cₕ!`, `∇̽ₕ!` and `∇̃ₕ!`: `dir` is `Centered()`, `CrossWeighted()` or `Star()`,
-# all over the raw spacings. `_check_gradient` has run the point checks.
-@inline function _centered_gradient!(pol, outs, u, Ωₕ, dims, dir, ::Val{d}) where {d}
-    _difference_engine!(pol, parent(outs[d]), u, spacings(Ωₕ(d)), dims, dir, Val(d))
-    _centered_gradient!(pol, outs, u, Ωₕ, dims, dir, Val(d - 1))
-    return nothing
+# The gradient's terms for `_fused_band!`: direction `d` stored into destination `d`,
+# direction `D` first. Recursion on `Val(d)`, as in `_divergence_terms`.
+@inline _gradient_terms(u, Ωₕ, ::Val{0}) = ()
+@inline function _gradient_terms(u, Ωₕ, ::Val{d}) where {d}
+    return ((Val(d), u, spacings(Ωₕ(d)), Val(d), _Store()), _gradient_terms(u, Ωₕ, Val(d - 1))...)
 end
-
-@inline _centered_gradient!(pol, outs, u, Ωₕ, dims, dir, ::Val{0}) = nothing
 
 # A composite's leaves may sit on different meshes, so `mesh(space(uₕ))`, the first leaf's,
 # cannot difference the whole parent. The parents are checked here, then each leaf, with
@@ -117,10 +117,18 @@ end
     map(us, vss...) do u, vs...
         _check_gradient(dest isa VectorElement ? first(vs) : vs, u, dir, family, op)
     end
-    map(us, vss...) do u, vs...
-        _gradient_unchecked!(dest isa VectorElement ? first(vs) : vs, u, dir)
-    end
+    _gradient_leaves!(dest, us, vss, dir)
     return dest
+end
+
+# Writes leaf after leaf. A `map` with a closure here, as the checks use, was not inlined
+# once the fused band sat inside it: the closure was boxed and called by dynamic dispatch,
+# 960 B on a two-leaf 2D composite. Recursion on the leaf tuple keeps every call static.
+@inline _gradient_leaves!(dest, ::Tuple{}, vss, dir) = nothing
+@inline function _gradient_leaves!(dest, us::Tuple, vss, dir)
+    vs = map(first, vss)
+    _gradient_unchecked!(dest isa VectorElement ? first(vs) : vs, first(us), dir)
+    return _gradient_leaves!(dest, Base.tail(us), map(Base.tail, vss), dir)
 end
 
 """

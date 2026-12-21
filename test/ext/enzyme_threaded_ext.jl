@@ -270,6 +270,32 @@ end
             end
         end
 
+        # Inputs that broke the abandoned single-walk tape (S6.3's review): a captured index
+        # buffer the caller zeroes after the call, a reshape over the array being written, and
+        # two batch lanes sharing one shadow.
+        @testset "Closure sweep aliasing" begin
+            R = set_runtime_activity(Enzyme.Reverse)
+            f1 = (x, m) -> (y = zeros(length(x));
+                Bramble._static_for!(y, 1:length(x), Ref(i -> m[i] * x[i]^2));
+                fill!(m, 0); sum(y))
+            x = [1.0, 2.0, 3.0, 4.0]
+            dx = zero(x)
+            Enzyme.autodiff(R, f1, Enzyme.Active, Enzyme.Duplicated(x, dx),
+                Enzyme.Const([1, 2, 3, 4]))
+            @test dx ≈ 2 .* [1, 2, 3, 4] .* x
+            f2 = u -> (U = reshape(u, 2, 2);
+                Bramble._static_for!(u, 1:length(u), Ref(i -> 2 * U[i])); sum(u))
+            u = [1.0, 2.0, 3.0, 4.0]
+            du = zero(u)
+            Enzyme.autodiff(R, f2, Enzyme.Active, Enzyme.Duplicated(u, du))
+            @test du ≈ fill(2.0, 4)
+            fa = x -> (y = zeros(length(x));
+                Bramble._static_for!(y, 1:length(x), Ref(i -> x[i]^2)); sum(y))
+            dx = zero(x)
+            Enzyme.autodiff(R, fa, Enzyme.Active, Enzyme.BatchDuplicated(x, (dx, dx)))
+            @test dx ≈ 4 .* x
+        end
+
         # The reproducers from the rules' review, and the `THREADED` engine entries, each in
         # a child process of its own: one case's Enzyme compile can peak near 7 GB, and
         # compiled code stays resident, so they cannot share this process under julia_slot's
@@ -305,6 +331,19 @@ end
                     _check_children(c.hook, modes;
                         separate = ("_static_band_colour!", "_static_colour!"))
                 end
+            end
+        end
+    end
+end
+
+# Bands writing two arrays (gpena/Bramble.jl#1405), in child processes, reverse and forward
+# against ForwardDiff: `jacobian!`'s value band and a minimal band. The team's run in
+# test/ext/enzyme_threadteams_ext.jl.
+@testset "Bands writing two arrays (#1405)" begin
+    if RUN_ENZYME
+        for c in EnzymePolicyCases.TWO_ARRAY_CASES
+            @testset "$(c.hook)" begin
+                _check_children(c.hook, (:reverse, :forward))
             end
         end
     end
@@ -483,6 +522,37 @@ struct _AddEmpty end
         n = Bramble._rule_entries(:_graph_copy_test)
         Bramble._entered!(:_graph_copy_test)
         @test Bramble._rule_entries(:_graph_copy_test) == n + 1
+    end
+end
+
+# The closure route's task copies and their merge (gpena/Bramble.jl#1405). The shadow holds
+# a written array in `keep`, an array the tasks read and write, an array that is its own
+# primal, and a mutable cell.
+@testset "Seeded copies and merge (#1405)" begin
+    if RUN_ENZYME
+        ext = Base.get_extension(Bramble, :BrambleEnzymeExt)
+        w, r, own = [1.0, 2.0], [3.0, 4.0], [5.0, 6.0]
+        s = (w, r, own, _AddCell(1.0))
+        primal = ([0.0, 0.0], [0.0, 0.0], own, _AddCell(0.0))
+        cs = [ext._seeded(s, primal, (w,)) for _ in 1:2]
+        snap = ext._seeded(s, primal, (w,))
+        @test all(c -> c[1] === w && c[2] == r && c[2] !== r && c[4].a == 1.0, cs)
+        @test all(c -> c[3] == [0.0, 0.0] && c[3] !== own, cs)
+        cs[1][2][1] = 0.0
+        cs[1][2][2] += 0.5
+        cs[2][2][2] += 1.0
+        cs[1][4].a = 4.0
+        ext._merge_copies!(s, snap, cs, primal, (w,))
+        @test r == [0.0, 5.5]
+        @test w == [1.0, 2.0] && own == [5.0, 6.0]
+        @test s[4].a == 4.0
+        d = [1.0, 2.0, 3.0]
+        c1, c2 = copy(d), copy(d)
+        c1[1] = 0.0
+        c1[3] += 1.0
+        c2[3] += 2.0
+        ext._merge_copies!(d, copy(d), [c1, c2], zeros(3), ())
+        @test d == [0.0, 2.0, 6.0]
     end
 end
 

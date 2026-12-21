@@ -45,10 +45,11 @@ end
 # less in the dimension it ran. So the calls run on a non-uniform mesh in 2D and 3D, and the
 # right-hand side of a semidiscretization joins them in 3D, where it cost 5 s. Left out, by
 # measurement (docs/notes/simplification-v4.4.0-part4.md): 1D, and the right-hand side in 2D
-# (0.6 s). Either leaves in the image an instance of the assembly sweep that a user's
-# `assemble!` of a lone `inner₊(∇ₕ(u), ∇ₕ(v))` reuses, and that is 37% slower when warm than
-# the instance it compiles itself; so would a lone Laplacian in the workload. `update_ghosts!`
-# stays 2D, as its first call in 1D or 3D costs 68 ms. ThreadTeams runs every loop serially
+# (0.6 s). Either left in the image an instance of the assembly sweep that a user's
+# `assemble!` of a lone `inner₊(∇ₕ(u), ∇ₕ(v))` reused, and that instance was slower than one
+# a session compiles. The image is now built in one LLVM partition (below), which closes that
+# gap; the exclusions predate it and were not measured again. `update_ghosts!` stays 2D, as
+# its first call in 1D or 3D costs 68 ms. ThreadTeams runs every loop serially
 # while a package precompiles, which still caches `run_chunks` for these closures; a call at
 # the top of the workload also caches its entry method. Assembly and the matrix-free and
 # Kronecker products are cached for this form's terms only. Left out besides: a region whose
@@ -56,6 +57,23 @@ end
 # semidiscrete coefficient refill, the ghost time-datum band (`_TimeDatumBand`), which
 # carries the user's boundary data function), which no workload can name (0.3 s in every
 # dimension); and `jacobian!`, which needs ForwardDiff.
+#
+# This image is compiled in one LLVM partition (gpena/Bramble.jl#1547). Julia splits an image
+# into one partition per thread by default, and LLVM optimises each alone. A team sweep's
+# band loop (the closure in `_launch_band_colour!`) can land apart from the constant table of
+# stencil offsets it reads: LLVM then sees the table with no value, so the loop over a
+# point's entries (`_stencil_entries`) stays rolled, reloading every offset and testing its
+# bounds. Which sweep instances land apart depends on how the image splits. On this tree the
+# cached 3D `assemble!` of the form below at 33³ took 372 µs against 228 µs for the same
+# source compiled in a session; in one partition it takes 227 µs. The inferred code is the
+# same, the machine code differs. The cost is a slower precompile of this extension: 60 s
+# against 39 s. Set only in an incremental build, the process that precompiles this
+# extension, where Julia reads `JULIA_IMAGE_THREADS` when it writes the image, after this
+# module has run. A sysimage build (`--output-o`) loads the package in the process that
+# writes the sysimage, and would otherwise compile all of it in one partition.
+if Base.generating_output(true)
+    ENV["JULIA_IMAGE_THREADS"] = "1"
+end
 if Bramble.PRECOMPILE_WORKLOAD
     @setup_workload begin
         @compile_workload begin

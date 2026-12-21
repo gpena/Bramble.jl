@@ -4,7 +4,7 @@ using Base.ScopedValues: ScopedValue, @with
 using Bramble: Bramble, pde_solve, CpuThreaded, CpuThreadTeams, KroneckerLinearOperator,
                _band_range
 import Bramble: _forward_result, _shadow, _lanes
-using Bramble: _graph_copy, _accumulate!, _add, _has_float, _zero_bits, _slab,
+using Bramble: _graph_copy, _add, _has_float, _zero_bits, _slab,
                _zero_lane!, _spacing_target, _entered!, _rule_entries,
                _difference_tangent!, _difference_adjoint!, _average_tangent!,
                _difference_tape
@@ -13,6 +13,10 @@ using Enzyme: Enzyme, Const, Annotation, Active, Duplicated, DuplicatedNoNeed,
 using Enzyme.EnzymeRules: EnzymeRules, RevConfig, FwdConfig, AugmentedReturn
 using SparseArrays: SparseMatrixCSC, rowvals, nonzeros, nzrange
 using LinearAlgebra: Factorization, dot, ldiv!, lu, mul!, norm
+
+# Under Enzyme the team's one-thread branches (`_team_serial`) fold to the threaded side, so
+# Enzyme compiles only the route its rules cover and not the serial replay as well.
+Bramble._ad_active(::Val{:enzyme}) = Enzyme.within_autodiff()
 
 # A native Enzyme reverse rule for `pde_solve`, used instead of `Enzyme.@import_rrule`.
 #
@@ -208,6 +212,10 @@ EnzymeRules.inactive(::typeof(Bramble._refresh!), args...) = nothing
 # axes of the mesh inside the differentiated function (#1212). Only the marker copy is
 # inactive: the points `copy` takes keep their derivatives.
 EnzymeRules.inactive(::typeof(Bramble._copy_markers), args...) = nothing
+
+# The drivers of the fixed rules for the inner products and the compressed-row product, which
+# `BrambleEnzymePolyesterExt` and the team rules below give a runner.
+include("BrambleEnzymeExt/fixed_adjoints.jl")
 
 # The rules of the `CpuThreaded` entries that need one and of `CpuThreadTeams`'s runners.
 include("BrambleEnzymeExt/threaded.jl")

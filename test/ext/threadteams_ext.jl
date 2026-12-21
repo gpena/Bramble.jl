@@ -380,6 +380,26 @@ end
     end
 end
 
+# A divergence, a curl or a gradient variant is one team region per call, every direction
+# inside its bands (gpena/Bramble.jl#1549); one region per direction counts 2 to 6 here.
+const _ONE_REGION = ("divₕ!", "div₊ₕ!", "divcₕ!", "diṽₕ!", "div̽ₕ!", "curlₕ!", "curl₊ₕ!",
+    "curlcₕ!", "curl̃ₕ!", "curl̽ₕ!", "∇cₕ!", "∇̃ₕ!", "∇̽ₕ!")
+
+@testset "Vector calculus is one region per call" begin
+    rows = [c
+            for c in CASES
+            if any(op -> startswith(c.name, op * " "), _ONE_REGION) && c.dim >= 2 &&
+                   (c.dim < 3 || WITH_3D_TESTS)]
+    @test length(rows) >= length(_ONE_REGION)
+    @testset "$(c.name)" for c in rows
+        team = _row(c.setup)(CpuThreadTeams())
+        team.call()
+        regions = _REGIONS[]
+        team.call()
+        @test _REGIONS[] - regions == 1
+    end
+end
+
 # An exception from a team chunk reaches the caller as itself: `ThreadTeams` rethrows the
 # chunk's own exception, not a `CompositeException`. The kernel throws only past
 # `x[1] > 0.5`, so the caller's type probe at the first grid point cannot fake it. Every
