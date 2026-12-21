@@ -877,6 +877,7 @@ const ENZYME_FILES = (
     "ext/chainrules_enzyme_ext.jl",
     "ext/enzyme_gmg_solve.jl",
     "ext/enzyme_ghost_mf_dynamic.jl",
+    "ext/enzyme_beta_zero.jl",
     "space/autodiff_policies.jl",
     "space/autodiff_heavy.jl",
     "space/ad_coverage.jl",
@@ -913,12 +914,14 @@ isempty(TEST_FILE) || TEST_FILE in ENZYME_FILES ||
 # since each sits at 70 to 98 minutes, and one policy a process keeps the peak at one cell's.
 # CpuSerial left `ad-10` for `ad-7` after `kronecker_many` grew that shard's ad_coverage.jl
 # half to 3.3 hours: on the 2026-12-20 Weekly a slow runner took ad-10 past its 300 minutes.
+# ext/enzyme_beta_zero.jl (#1622) went to `ad-1`, which held 87 minutes.
 const AD_SHARDS = ("ad-1", "ad-2", "ad-3", "ad-4", "ad-5", "ad-6", "ad-7", "ad-8", "ad-9",
     "ad-10", "ad-11")
 const ENZYME_FILE_SHARDS = Dict(
     "ext/enzyme_polyester_hooks.jl" => "ad-1",
     "ext/enzyme_relations_corner.jl" => "ad-1",
     "ext/enzyme_relations_corner_reverse.jl" => "ad-1",
+    "ext/enzyme_beta_zero.jl" => "ad-1",
     "space/ad_coverage.jl" => ("ad-2", "ad-5", "ad-6", "ad-8", "ad-9", "ad-10"),
     "ext/enzyme_threaded_ext.jl" => "ad-3",
     "ext/enzyme_relations_parameter.jl" => "ad-3",

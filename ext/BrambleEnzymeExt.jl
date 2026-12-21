@@ -217,6 +217,10 @@ EnzymeRules.inactive(::typeof(Bramble._copy_markers), args...) = nothing
 # `BrambleEnzymePolyesterExt` and the team rules below give a runner.
 include("BrambleEnzymeExt/fixed_adjoints.jl")
 
+# The rules for the `y = β y` step of the five-argument products, which at `β = 0` drop
+# `y_old` from the derivative in `β` (#1622).
+include("BrambleEnzymeExt/scale_rules.jl")
+
 # The rules of the `CpuThreaded` entries that need one and of `CpuThreadTeams`'s runners.
 include("BrambleEnzymeExt/threaded.jl")
 include("BrambleEnzymeExt/threaded_tasks.jl")
