@@ -585,6 +585,18 @@ function _build_scatter_alias_cart(policy)
     return f, _start()
 end
 
+# Scatter destinations over one buffer, the closure reading that buffer: the reverse adds the
+# read's cotangent to the buffer's shadow, which only the written entries' clearing may precede.
+function _build_scatter_alias_reads(policy)
+    function f(p)
+        A = zeros(eltype(p), 6)
+        A .= p[3] .* (1:6) .+ p[4]
+        Bramble._sweep_scatter_for!(policy, (A, A), 1:6, i -> (p[1] * A[i], p[2] * A[i]))
+        return sum(abs2, A)
+    end
+    return f, _start()
+end
+
 function _build_scatter_alias_view(policy)
     function f(p)
         A = zeros(eltype(p), 6)
@@ -668,6 +680,8 @@ const CAPTURES = (
         rule = "_batch_scatter_for!", team = "_team_for_slabs"),
     (hook = "_batch_scatter_alias_cart", kind = "closure", build = _build_scatter_alias_cart,
         rule = "_batch_scatter_for!", team = "_team_fill_blocks"),
+    (hook = "_batch_scatter_alias_reads", kind = "closure", build = _build_scatter_alias_reads,
+        rule = "_batch_scatter_for!", team = "_team_for_slabs"),
     (hook = "_batch_scatter_alias_view", kind = "closure", build = _build_scatter_alias_view,
         rule = "_batch_scatter_for!", team = "_team_for_slabs"),
     (hook = "_batch_scatter_alias_index", kind = "closure", build = _build_scatter_alias_index,
@@ -804,6 +818,8 @@ const THREADED_CASES = (
     (hook = "_threaded_scatter_alias_cart", kind = "closure",
         build = _build_scatter_alias_cart, rule = "_static_bands!",
         team = "_team_fill_blocks"),
+    (hook = "_threaded_scatter_alias_reads", kind = "closure",
+        build = _build_scatter_alias_reads, rule = "_static_for!", team = "_team_for_slabs"),
     (hook = "_threaded_scatter_alias_view", kind = "closure",
         build = _build_scatter_alias_view, rule = "_static_for!", team = "_team_for_slabs"),
     (hook = "_threaded_scatter_alias_index", kind = "closure",

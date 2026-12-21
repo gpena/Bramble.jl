@@ -428,9 +428,10 @@ end
 end
 
 # Every lane runs in each task of one launch, through a width-1 thunk per lane: a lane's
-# seed is its own `d_v`, so the lanes share no batched call.
+# seed is its own `d_v`, so the lanes share no batched call. `clear()` runs after the tasks
+# and before their closure shadows reach `dfl`, which may hold a lane's own array.
 function _sweep_reverse!(run!::RN, mode::M, dot::D, d_vs, idxs, fp::F, f0::F0, dfl,
-        ::Type{FA}) where {RN, M, D, F, F0, FA}
+        ::Type{FA}, clear::C = nothing) where {RN, M, D, F, F0, FA, C}
     n = Threads.nthreads()
     R = typeof(_slab(idxs, n, 1))
     DV = typeof(something(d_vs...))
@@ -439,6 +440,7 @@ function _sweep_reverse!(run!::RN, mode::M, dot::D, d_vs, idxs, fp::F, f0::F0, d
     p = _ReverseSlabs(fwd, rev, dot, fp, dfs, d_vs, idxs, Vector{Any}(nothing, n))
     run!(_reverse_slab_task, n, p)
     _throw_first(p.errs)
+    clear === nothing || clear()
     for task in dfs
         map((df, d) -> df === nothing ? nothing : Bramble._accumulate!(df, d, f0), dfl, task)
     end
@@ -449,13 +451,14 @@ end
 # two destinations overwrite one entry, so only the last writer is to get its cotangent, or two
 # lanes share an array, which the first lane's clearing would empty before the second reads
 # it. The pass runs on copies (`ops.seeds`, masked where destinations overlap), and the lanes
-# are cleared after it.
+# are cleared after it, before the closure's shadow is added: a closure that reads a
+# destination holds that lane's array, and its cotangent must survive the clearing.
 function _reverse_aliased!(run!::RN, mode::M, ops, v, d_vs, idxs, fp::F, f0::F0, dfl,
         ::Type{FA}, v_tape) where {RN, M, F, F0, FA}
     seeds = ops.seeds(v.val, d_vs, idxs)
-    go() = _sweep_reverse!(run!, mode, ops.dot, seeds, idxs, fp, f0, dfl, FA)
+    clear() = _clear_slabs!(run!, d_vs, idxs)
+    go() = _sweep_reverse!(run!, mode, ops.dot, seeds, idxs, fp, f0, dfl, FA, clear)
     v_tape === nothing ? go() : _with_values(go, v.val, v_tape)
-    _clear_slabs!(run!, d_vs, idxs)
     return nothing
 end
 
