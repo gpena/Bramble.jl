@@ -148,6 +148,38 @@ _central(f, p, h) = (f([p[1] + h]) - f([p[1] - h])) / (2h)
             yn = fill(NaN, N)
             mul!(yn, op, x0, 0.7, 0.0)
             @test isapprox(yn, 0.7 * (op * x0); rtol = 1e-14)
+            F = Enzyme.set_runtime_activity(Enzyme.Forward)
+            # `y` full of `NaN` and `β̇ = 0`: the product never reads `y`, so the tangent in
+            # `α` stays finite; adding `0 ⋅ y_old` would make it `NaN`.
+            Ax = op * x0
+            fw = only(Enzyme.autodiff(F, Const(g), Duplicated(copy(yn), zeros(N)),
+                Const(copy(x0)), Duplicated(0.7, 1.0), Duplicated(0.0, 0.0)))
+            @test isapprox(fw, sum((1.4 .* Ax .+ 1) .* Ax); rtol = 1e-10)
+            # A `Float32` `β` on `Float64` vectors gets its `dβ` back as a `Float32`.
+            @testset "Float32 β = $β" for β in (0.0f0, 0.4f0)
+                ref = ForwardDiff.derivative(b -> g(y0 .+ 0 * b, x0, 0.7, b), Float64(β))
+                d = Enzyme.autodiff(Enzyme.set_runtime_activity(Enzyme.Reverse), Const(g),
+                    Active, Duplicated(copy(y0), zeros(N)), Duplicated(copy(x0), zeros(N)),
+                    Const(0.7), Active(β))[1][4]
+                @test d isa Float32
+                @test isapprox(d, ref; rtol = 1e-5)
+            end
+            # A constant `β` takes the forward rule too: a literal, `op * x` (`β = false`)
+            # and a `Const` argument, each against ForwardDiff.
+            hA = (y, x) -> (mul!(y, op, x, 0.7, 0.0); sum(abs2, y))
+            fw = only(Enzyme.autodiff(F, Const(hA), Duplicated(copy(y0), zeros(N)),
+                Duplicated(copy(x0), copy(tx))))
+            @test isapprox(fw, ForwardDiff.derivative(t -> hA(y0 .+ 0t, x0 .+ t .* tx), 0.0);
+                rtol = 1e-10)
+            hB = x -> sum(abs2, op * x)
+            fw = only(Enzyme.autodiff(F, Const(hB), Duplicated(copy(x0), copy(tx))))
+            @test isapprox(fw, ForwardDiff.derivative(t -> hB(x0 .+ t .* tx), 0.0);
+                rtol = 1e-10)
+            fw = only(Enzyme.autodiff(F, Const(g), Duplicated(copy(y0), zeros(N)),
+                Duplicated(copy(x0), copy(tx)), Const(0.7), Const(0.0)))
+            @test isapprox(fw, ForwardDiff.derivative(t -> g(y0 .+ 0t, x0 .+ t .* tx, 0.7, 0.0),
+                    0.0); rtol = 1e-10)
+            @test !op.busy[]
         end
     end
 end

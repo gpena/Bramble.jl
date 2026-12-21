@@ -112,20 +112,23 @@ end
         Const(route), ys, opA, xA, αA, βA))
 end
 
-# `⟨y_old, ȳ⟩`, conjugated as the Kronecker rules' `_kron_dot` is; a real `β` takes its
-# real part.
-function _beta_cotangent(β, yold, ȳ)
+# `⟨y_old, ȳ⟩`, conjugated as the Kronecker rules' `_kron_dot` is, in the type of `β`: a
+# real `β` takes its real part.
+function _beta_cotangent(β::T, yold, ȳ) where {T}
     s = dot(yold, ȳ)
-    return β isa Real ? real(s) : s
+    return convert(T, T <: Real ? real(s) : s)
 end
 
-# The forward rule for the same product, with `β` duplicated only: a constant `β`, as in
-# every `mul!(y, op, x)` and `op * x`, keeps Enzyme's own forward pass. At `β = 0` the
-# product overwrites `y` without reading it, so its tangent misses `β̇ y_old` (#1595); the
-# rule adds it after the nested forward `autodiff` of the branch the product takes, held
-# under `busy` as the reverse is. Lanes run one at a time. Each starts from `y` as it was
-# before the product, so with two lanes or more the rule copies `y` and puts it back between
-# them; a lane without a shadow of `y` is skipped, and with none the product runs alone.
+# The forward rule for the same product, for any `β`: Enzyme registers a rule for `mul!` on
+# this operator once a method intersects the call, so a constant `β`, as in every
+# `mul!(y, op, x)` and `op * x`, must be taken here too, or the call throws a `MethodError`.
+# The rule runs the nested forward `autodiff` of the branch the product takes, held under
+# `busy` as the reverse is. At `β = 0` the product overwrites `y` without reading it, so the
+# tangent misses `β̇ y_old` (#1595), and a lane whose `β̇` is nonzero gets it added. A lane
+# with `β̇ = 0` adds nothing, so a `NaN` in `y` stays out of its tangent, as in ForwardDiff.
+# Lanes run one at a time. Each starts from `y` as it was before the product, so with two
+# lanes or more the rule copies `y` and puts it back between them; a lane without a shadow
+# of `y` is skipped, and with none the product runs alone.
 function EnzymeRules.forward(
         config::FwdConfig,
         func::Const{typeof(mul!)},
@@ -134,7 +137,7 @@ function EnzymeRules.forward(
         op::Annotation{<:Bramble.GhostMatrixFreeOperator},
         x::Annotation{<:AbstractVector},
         α::Annotation{<:Number},
-        β::Union{Duplicated{<:Number}, BatchDuplicated{<:Number}}
+        β::Annotation{<:Number}
 ) where {RT}
     W = Val(EnzymeRules.width(config))
     _entered!(:ghost_matrix_free_mul)
@@ -158,7 +161,8 @@ end
 function _ghost_mf_forward!(yd, xd, ys, op, x, α, β, config)
     W = Val(EnzymeRules.width(config))
     ops, xs = _lanes(op, W), _lanes(x, W)
-    yold = iszero(β.val) || count(!isnothing, ys) > 1 ? copy(yd) : nothing
+    keep = (!(β isa Const) && iszero(β.val)) || count(!isnothing, ys) > 1
+    yold = keep ? copy(yd) : nothing
     mode = Enzyme.set_runtime_activity(Enzyme.Forward, EnzymeRules.runtime_activity(config))
     Threads.atomic_cas!(op.val.busy, false, true) && Bramble._throw_ghost_mf_busy()
     try
@@ -169,12 +173,13 @@ function _ghost_mf_forward!(yd, xd, ys, op, x, α, β, config)
             dy = Bramble._mf_data(ys[k])
             opA = _operator_lane(op.val, ops[k], xs[k])
             xA = xs[k] === nothing ? Const(xd) : Duplicated(xd, Bramble._mf_data(xs[k]))
-            αA = α isa Const ? Const(α.val) : Duplicated(α.val, _lane(α, k))
-            β̇ = _lane(β, k)
+            α̇ = _scalar_lane(α, k)
+            αA = α̇ === nothing ? Const(α.val) : Duplicated(α.val, α̇)
+            β̇ = _scalar_lane(β, k)
+            βA = β̇ === nothing ? Const(β.val) : Duplicated(β.val, β̇)
             route = Base.inferencebarrier(Val(Bramble._ghost_mf_route(op.val, xd)))
-            _ghost_mf_lane_forward(route, mode, Duplicated(yd, dy), opA, xA, αA,
-                Duplicated(β.val, β̇))
-            iszero(β.val) && (dy .+= β̇ .* yold)
+            _ghost_mf_lane_forward(route, mode, Duplicated(yd, dy), opA, xA, αA, βA)
+            β̇ === nothing || !iszero(β.val) || iszero(β̇) || (dy .+= β̇ .* yold)
             ran = true
         end
     finally
