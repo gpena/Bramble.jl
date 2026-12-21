@@ -58,6 +58,9 @@ _operator_lane(op, dop, dx) = Duplicated(op, dop === nothing ? Enzyme.make_zero(
 # commute, so shadows of `y` and `x` sharing memory each get their part. A lane without a
 # shadow of `x` (`_lanes` gives `nothing`) passes it as a `Const`, and one without a
 # shadow of `op` passes what `_operator_lane` gives, so no derivative lands in a primal.
+# At `β = 0` the product overwrites `y` without reading it, so the nested call returns no
+# `dβ`; the lane takes `⟨y_old, ȳ⟩` instead, from `ȳ` before the nested call overwrites it
+# (gpena/Bramble.jl#1595). A `NaN` in `y_old` gives a `NaN` there, as ForwardDiff does.
 function EnzymeRules.reverse(
         config::RevConfig,
         func::Const{typeof(mul!)},
@@ -83,6 +86,7 @@ function EnzymeRules.reverse(
             ys[k] === nothing && continue
             dy = Bramble._mf_data(ys[k])
             ȳ = copy(dy)
+            dβ0 = β isa Active && iszero(β.val) ? _beta_cotangent(β.val, yold, ȳ) : nothing
             fill!(dy, zero(eltype(dy)))
             opA = _operator_lane(op.val, ops[k], xs[k])
             x̄ = xs[k] === nothing ? nothing : zero(xc)
@@ -93,7 +97,7 @@ function EnzymeRules.reverse(
             x̄ === nothing || (Bramble._mf_data(xs[k]) .+= x̄)
             # The nested call's result is not inferred: the asserts keep the returns concrete.
             α isa Active && (dα += d[5]::typeof(α.val))
-            β isa Active && (dβ += d[6]::typeof(β.val))
+            β isa Active && (dβ += something(dβ0, d[6])::typeof(β.val))
         end
     finally
         op.val.busy[] = false
@@ -106,4 +110,83 @@ end
 @noinline function _ghost_mf_lane(route::Val, mode, ys, opA, xA, αA, βA)
     return only(Enzyme.autodiff(mode, Const(Bramble._ghost_mf_route_mul!), Const,
         Const(route), ys, opA, xA, αA, βA))
+end
+
+# `⟨y_old, ȳ⟩`, conjugated as the Kronecker rules' `_kron_dot` is; a real `β` takes its
+# real part.
+function _beta_cotangent(β, yold, ȳ)
+    s = dot(yold, ȳ)
+    return β isa Real ? real(s) : s
+end
+
+# The forward rule for the same product, with `β` duplicated only: a constant `β`, as in
+# every `mul!(y, op, x)` and `op * x`, keeps Enzyme's own forward pass. At `β = 0` the
+# product overwrites `y` without reading it, so its tangent misses `β̇ y_old` (#1595); the
+# rule adds it after the nested forward `autodiff` of the branch the product takes, held
+# under `busy` as the reverse is. Lanes run one at a time. Each starts from `y` as it was
+# before the product, so with two lanes or more the rule copies `y` and puts it back between
+# them; a lane without a shadow of `y` is skipped, and with none the product runs alone.
+function EnzymeRules.forward(
+        config::FwdConfig,
+        func::Const{typeof(mul!)},
+        ::Type{RT},
+        y::Annotation{<:AbstractVector},
+        op::Annotation{<:Bramble.GhostMatrixFreeOperator},
+        x::Annotation{<:AbstractVector},
+        α::Annotation{<:Number},
+        β::Union{Duplicated{<:Number}, BatchDuplicated{<:Number}}
+) where {RT}
+    W = Val(EnzymeRules.width(config))
+    _entered!(:ghost_matrix_free_mul)
+    (length(x.val) == size(op.val, 2) && length(y.val) == size(op.val, 1)) ||
+        throw(DimensionMismatch("the matrix-free operator of size $(size(op.val)) cannot " *
+                                "multiply a vector of length $(length(x.val)) into one of " *
+                                "length $(length(y.val))"))
+    yd, xd = Bramble._mf_data(y.val), Bramble._mf_data(x.val)
+    Base.require_one_based_indexing(yd, xd)
+    ys = _lanes(y, W)
+    if all(isnothing, ys)
+        func.val(y.val, op.val, x.val, α.val, β.val)
+    else
+        _ghost_mf_forward!(yd, xd, ys, op, x, α, β, config)
+    end
+    RT <: Const && return EnzymeRules.needs_primal(config) ? y.val : nothing
+    return _forward_result(config, RT, y.val, y.dval)
+end
+
+# The forward rule's lanes, under `busy`.
+function _ghost_mf_forward!(yd, xd, ys, op, x, α, β, config)
+    W = Val(EnzymeRules.width(config))
+    ops, xs = _lanes(op, W), _lanes(x, W)
+    yold = iszero(β.val) || count(!isnothing, ys) > 1 ? copy(yd) : nothing
+    mode = Enzyme.set_runtime_activity(Enzyme.Forward, EnzymeRules.runtime_activity(config))
+    Threads.atomic_cas!(op.val.busy, false, true) && Bramble._throw_ghost_mf_busy()
+    try
+        ran = false
+        for k in eachindex(ys)
+            ys[k] === nothing && continue
+            ran && copyto!(yd, yold)
+            dy = Bramble._mf_data(ys[k])
+            opA = _operator_lane(op.val, ops[k], xs[k])
+            xA = xs[k] === nothing ? Const(xd) : Duplicated(xd, Bramble._mf_data(xs[k]))
+            αA = α isa Const ? Const(α.val) : Duplicated(α.val, _lane(α, k))
+            β̇ = _lane(β, k)
+            route = Base.inferencebarrier(Val(Bramble._ghost_mf_route(op.val, xd)))
+            _ghost_mf_lane_forward(route, mode, Duplicated(yd, dy), opA, xA, αA,
+                Duplicated(β.val, β̇))
+            iszero(β.val) && (dy .+= β̇ .* yold)
+            ran = true
+        end
+    finally
+        op.val.busy[] = false
+    end
+    return nothing
+end
+
+# One lane's nested forward of branch `route` of the product, compiled at its first call on
+# each branch as `_ghost_mf_lane` is.
+@noinline function _ghost_mf_lane_forward(route::Val, mode, ys, opA, xA, αA, βA)
+    Enzyme.autodiff(mode, Const(Bramble._ghost_mf_route_mul!), Const, Const(route), ys, opA,
+        xA, αA, βA)
+    return nothing
 end
