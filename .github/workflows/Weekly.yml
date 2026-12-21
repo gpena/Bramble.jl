@@ -171,6 +171,7 @@ jobs:
       # job to finish saves; the others' saves find the key taken. An `ad-*` shard that
       # restores another job's entry downloads Enzyme in the "Add Enzyme" step.
       - uses: julia-actions/cache@v3
+        id: cache
         if: ${{ (inputs.julia || '1.13') == '1.13' }}
         with:
           cache-name: julia-cache;weekly;julia=1.13
@@ -235,6 +236,14 @@ jobs:
           name: lcov-backends-${{ matrix.shard }}
           path: lcov.info
           if-no-files-found: warn
+      # As in nightly.yml's `slow`: julia-actions/cache never deletes on `main`, so each run's
+      # entry stayed next to the last until Nightly's `prune-caches`; a day of dispatches left
+      # four pairs (4.4 GB) and took the repository over its quota.
+      - name: Delete the superseded cache entry
+        if: ${{ github.ref == 'refs/heads/main' && (inputs.julia || '1.13') == '1.13' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/delete_superseded_cache.sh "${{ steps.cache.outputs.cache-key }}"
 
   # The combinatorial grids in full (gpena/Bramble.jl#789): operator pairs, taps over
   # operands and matrix-free form cases. nightly.yml's `slow` runs each grid's cover plus a
@@ -264,6 +273,7 @@ jobs:
       # Compiled images are not cached, for the cache quota, and the entry is the one the
       # `full` job's shards share (see there).
       - uses: julia-actions/cache@v3
+        id: cache
         if: ${{ (inputs.julia || '1.13') == '1.13' }}
         with:
           cache-name: julia-cache;weekly;julia=1.13
@@ -280,6 +290,13 @@ jobs:
           coverage: "false"
         env:
           BRAMBLE_TEST_GROUP: grids
+
+      # As in `full`.
+      - name: Delete the superseded cache entry
+        if: ${{ github.ref == 'refs/heads/main' && (inputs.julia || '1.13') == '1.13' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/delete_superseded_cache.sh "${{ steps.cache.outputs.cache-key }}"
 
   # The `unit` group with every direct dependency at the lowest version its [compat] entry
   # allows. Nothing else tests the lower bounds, and a release that starts using a newer
