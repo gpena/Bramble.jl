@@ -204,7 +204,7 @@ function run(; scale::Symbol = :full, phase::AbstractString = "run",
         push!(rows, idle_row("first region after 1 ms idle in parallel_phase", idle))
     end
 
-    m = meta(; script = SCRIPT, phase, scale, load1_start = load1)
+    m = meta(; script = SCRIPT, phase, scale, load1_start = load1, machine)
     m["team_spin_s"] = ThreadTeams.spin_time()
     m["team_workers"] = ThreadTeams.nworkers()
     m["opt_level"] = Base.JLOptions().opt_level
