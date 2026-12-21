@@ -30,8 +30,9 @@ const _ENZYME_LOADED = all(p -> p.second !== nothing, enzyme_extensions())
 # `_asm_scratch`, `_asm_output`, `_asm_add_output!`, `_asm_cold_float`, and the slab
 # `_asm_scatter_bands!`), and `_LastAxisChunks`, which the team's rule reads the indices of a
 # `_FillBlock` from. `_scale_only!` and `_kron_line_init!` are the `y = β y` steps the
-# rules of ext/BrambleEnzymeExt/scale_rules.jl take. They sit here and not in
-# `ENZYME_EXT_IGNORE`; the child run below receives them too. None is public.
+# rules of ext/BrambleEnzymeExt/scale_rules.jl take; that file's rule on the rank-one
+# product at `α = 0`, `_rank_one_alpha_zero!`, forms `K X` with `_rank_one_mul!`. They sit
+# here and not in `ENZYME_EXT_IGNORE`; the child run below receives them too. None is public.
 const _ENZYME_EXT_SHARED = (
     :_dot_tangents, :_dot_adjoints!, :_csr_forward!, :_csr_reverse!, :_csr_columns,
     :_forward_dot, :_augmented_dot, :_reverse_dot,
@@ -44,7 +45,7 @@ const _ENZYME_EXT_SHARED = (
     :_SCATTER_OPS, :_lane_eltype, :_sweep_kernel, :_LastAxisChunks,
     :_asm_forward, :_asm_reverse_tasks, :_asm_reverse, :_asm_tape, :_asm_storage,
     :_asm_scratch, :_asm_output, :_asm_add_output!, :_asm_cold_float, :_asm_scatter_bands!,
-    :_scale_only!, :_kron_line_init!)
+    :_scale_only!, :_kron_line_init!, :_rank_one_alpha_zero!, :_rank_one_mul!)
 const _ENZYME_IGNORE = _ENZYME_LOADED ? (ENZYME_EXT_IGNORE..., _ENZYME_EXT_SHARED...) : ()
 
 # A child Julia that loads Enzyme from a temporary environment on `LOAD_PATH`, as

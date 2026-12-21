@@ -1,13 +1,16 @@
 module ExtEnzymeBetaZeroTests
 
-# Enzyme's derivative in `β` of `mul!(y, op, x, α, β)` at `β = 0` (gpena/Bramble.jl#1622).
+# Enzyme's derivative in `β` of `mul!(y, op, x, α, β)` at `β = 0` (gpena/Bramble.jl#1622),
+# and in `α` at `α = 0` for a `RankOneUpdate` and its adjoint (gpena/Bramble.jl#1623).
 # At `β = 0` the product overwrites `y` without reading it, yet `y_new` still moves with `β`
 # as `y_old` does. The operators here reach that shortcut through `_scale_only!`
 # (src/assembly/rank_one.jl) or `_kron_line_init!` (src/assembly/kronecker_kernels.jl),
 # whose rules are in ext/BrambleEnzymeExt/scale_rules.jl. Each case checks the gradient in
 # `y`, `x`, `α` and `β` in reverse mode and the directional derivative in forward mode
 # against ForwardDiff, at `β = 0` and at the control `β = 0.4`, and that a `NaN` in `y`
-# stays out of the product at `β = 0`.
+# stays out of the product at `β = 0`. A rank-one update at `α = 0` reads no `x`: its `α`
+# term comes from the rule on `_rank_one_alpha_zero!` in the same file, and an `Inf` in `x`
+# must stay out of its product.
 #
 # Enzyme is not in test/Project.toml: load it first, through a temporary environment
 # (test/ext/enzyme_policy_cases.jl says how). Without it the file runs nothing, and with it
@@ -18,7 +21,7 @@ using Bramble
 using Bramble: CpuSerial, CpuThreaded, D₋ₓ, kronecker_operator, KroneckerBlockOperator,
                RankOneUpdate
 using ForwardDiff
-using LinearAlgebra: mul!, dot
+using LinearAlgebra: Adjoint, mul!, dot
 using Polyester
 using ThreadTeams
 using ..TestUtils: _have, ghost_mesh, TEST_FILE
@@ -32,8 +35,8 @@ const POLICIES = (CpuSerial = CpuSerial(), CpuThreaded = CpuThreaded())
 _periodic(p, n) = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), n, (true, true);
     backend = backend(policy = p))
 
-# The four operators of one policy, by name, with the `α` values each case runs: the
-# rank-one update reaches `_scale_only!` only at `α = 0`.
+# The five operators of one policy, by name, with the `α` values each case runs: the
+# rank-one update and its adjoint reach `_scale_only!` only at `α = 0`.
 function _operators(p)
     Wg = gridspace(ghost_mesh(p, (2, 2)))
     mf = matrix_free_operator(form(Wg, Wg,
@@ -48,7 +51,8 @@ function _operators(p)
     r1 = assemble(form(Wr, Wr,
         (u, v) -> inner₊(∇ₕ(u), ∇ₕ(v)) + 2.0 * innerₕ(1, u) * innerₕ(1, v)))
     return ((:MatrixFreeOperator, mf, (0.0, 0.7)), (:kronecker_operator, kr, (0.0, 0.7)),
-        (:KroneckerBlockOperator, kb, (0.0, 0.7)), (:RankOneUpdate, r1, (0.0,)))
+        (:KroneckerBlockOperator, kb, (0.0, 0.7)), (:RankOneUpdate, r1, (0.0,)),
+        (:RankOneUpdate_adjoint, r1', (0.0,)))
 end
 
 @testset verbose=true "Enzyme dβ at β = 0 (#1622)" begin
@@ -60,6 +64,7 @@ end
             @test ops[2][2] isa Bramble.KroneckerLinearOperator
             @test ops[3][2] isa KroneckerBlockOperator && !isempty(ops[3][2].idle)
             @test ops[4][2] isa RankOneUpdate
+            @test parent(ops[5][2]) === ops[4][2]
             @testset "$name" for (name, op, αs) in ops
                 N = size(op, 1)
                 x0 = collect(range(0.1, 1.0; length = N))
@@ -77,14 +82,14 @@ end
                         Active(β))
                     @test isapprox(d[1][4], ref[end]; rtol = TOL)
                     @test isapprox([dy; dx], ref[1:(2N)]; rtol = TOL)
-                    # A rank-one update returns before its product at `α = 0`, so Enzyme
-                    # loses `dα = ⟨K x, ȳ⟩` there, a fault apart from `β`'s.
-                    lost = op isa RankOneUpdate && iszero(α)
-                    @test isapprox(d[1][3], ref[2N + 1]; rtol = TOL) broken=lost
+                    # A rank-one update returns before its product at `α = 0`; its rule
+                    # gives `dα = ⟨K x, ȳ⟩` there (#1623), which is not zero here.
+                    @test abs(ref[2N + 1]) > 1e-6
+                    @test isapprox(d[1][3], ref[2N + 1]; rtol = TOL)
                     fwd(tα) = only(Enzyme.autodiff(Enzyme.set_runtime_activity(Enzyme.Forward),
                         Const(g), Duplicated(copy(y0), copy(ty)), Duplicated(copy(x0), copy(tx)),
                         Duplicated(α, tα), Duplicated(β, 1.0)))
-                    @test isapprox(fwd(0.3), dot(ref, [ty; tx; 0.3; 1.0]); rtol = TOL) broken=lost
+                    @test isapprox(fwd(0.3), dot(ref, [ty; tx; 0.3; 1.0]); rtol = TOL)
                     # The same direction without `α`, so the case still checks `β` there.
                     @test isapprox(fwd(0.0), dot(ref, [ty; tx; 0.0; 1.0]); rtol = TOL)
                 end
@@ -93,6 +98,13 @@ end
                     mul!(yn, op, x0, α, 0.0)
                     @test !any(isnan, yn)
                     @test isapprox(yn, α * (op * x0); rtol = 1e-14, atol = 0)
+                end
+                if op isa Union{RankOneUpdate, Adjoint{<:Any, <:RankOneUpdate}}
+                    xi = copy(x0)
+                    xi[1] = Inf
+                    yb = copy(y0)
+                    mul!(yb, op, xi, 0.0, 0.4)
+                    @test yb == 0.4 .* y0
                 end
             end
         end

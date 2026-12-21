@@ -83,3 +83,78 @@ function EnzymeRules.reverse(config::RevConfig, func::Const{<:_ScaleStep}, ::Typ
     d_β = β isa Active ? _active_return(lanes, V) : nothing
     return (nothing, d_β, map(_ -> nothing, rest)...)
 end
+
+# A `RankOneUpdate`'s product at `α = 0` returns `β Y` through `_rank_one_alpha_zero!`
+# (src/assembly/rank_one.jl) and never forms `K X`, so Enzyme loses `Y_new`'s dependence on
+# `α`, which is `K X` (#1623). The rules below run the `β` step through the rules above and
+# add that term: forward, each lane's tangent gains `α̇ K X`; reverse, `dα += ⟨K X, Ȳ⟩`,
+# conjugated as `dβ` is, read before the `β` step scales `Ȳ`. `K X` is formed only when `α`
+# and `Y` both carry a derivative. Every other argument gets nothing: its term carries a
+# factor `α = 0`. As for `β`, a `Bool` or integer `α` keeps Enzyme's own code.
+
+const _AlphaZero = typeof(Bramble._rank_one_alpha_zero!)
+
+# `K X` for the operator `_rank_one_mul!` reads from these arguments.
+function _rank_one_kx(Y, A′, f, σ, wdot, wadd, X)
+    return Bramble._rank_one_mul!(similar(Y), A′, f, σ, wdot, wadd, X, true, false)
+end
+
+# The `β` step's annotation: a `Bool` or integer `β` never carries a derivative, and as a
+# float it scales `Y` the same way, so the rules above take it.
+_float_beta(β::_ScaleBeta) = β
+_float_beta(β::Annotation) = Const(float(β.val))
+
+# What an argument other than `α` and `β` gets back: zero if it is `Active`.
+_no_cotangent(a::Active, V::Val) = _active_return(ntuple(_ -> zero(a.val), V), V)
+_no_cotangent(_, ::Val) = nothing
+
+function EnzymeRules.forward(config::FwdConfig, ::Const{<:_AlphaZero}, ::Type{RT},
+        Y::Annotation{<:AbstractVecOrMat}, A′::Annotation, f::Annotation, σ::Annotation,
+        wdot::Annotation, wadd::Annotation, X::Annotation, α::_ScaleBeta,
+        β::Annotation{<:Number}) where {RT}
+    _entered!(:rank_one_alpha_zero)
+    W = Val(EnzymeRules.width(config))
+    d_Ys = _lanes(Y, W)
+    d_αs = ntuple(w -> _scalar_lane(α, w), W)
+    KX = all(isnothing, d_Ys) || all(isnothing, d_αs) ? nothing :
+         _rank_one_kx(Y.val, A′.val, f.val, σ.val, wdot.val, wadd.val, X.val)
+    res = EnzymeRules.forward(config, Const(Bramble._scale_only!), RT, Y, _float_beta(β))
+    for w in 1:EnzymeRules.width(config)
+        dY, dα = d_Ys[w], d_αs[w]
+        dY === nothing || dα === nothing || (dY .+= dα .* KX)
+    end
+    return res
+end
+
+function EnzymeRules.augmented_primal(config::RevConfig, ::Const{<:_AlphaZero}, ::Type{RT},
+        Y::Annotation{<:AbstractVecOrMat}, A′::Annotation, f::Annotation, σ::Annotation,
+        wdot::Annotation, wadd::Annotation, X::Annotation, α::_ScaleBeta,
+        β::Annotation{<:Number}) where {RT}
+    _entered!(:rank_one_alpha_zero)
+    W = Val(EnzymeRules.width(config))
+    live = !all(isnothing, _lanes(Y, W))
+    KX = live && α isa Active ?
+         _rank_one_kx(Y.val, A′.val, f.val, σ.val, wdot.val, wadd.val, X.val) : nothing
+    aug = EnzymeRules.augmented_primal(config, Const(Bramble._scale_only!), RT, Y,
+        _float_beta(β))
+    return AugmentedReturn(aug.primal, aug.shadow, (aug.tape, KX))
+end
+
+function EnzymeRules.reverse(config::RevConfig, ::Const{<:_AlphaZero}, ::Type{RT}, tape,
+        Y::Annotation{<:AbstractVecOrMat}, A′::Annotation, f::Annotation, σ::Annotation,
+        wdot::Annotation, wadd::Annotation, X::Annotation, α::_ScaleBeta,
+        β::Annotation{<:Number}) where {RT}
+    V = Val(EnzymeRules.width(config))
+    β_tape, KX = tape
+    lanes = ntuple(V) do w
+        dY = _shadow(Y, w)
+        d = dY === nothing || KX === nothing ? zero(α.val) : _scale_cotangent(α.val, KX, dY)
+        return d::typeof(α.val)
+    end
+    # `nothing` for a `Bool` or integer `β`, which the rules above see as a `Const` float.
+    d_β = EnzymeRules.reverse(config, Const(Bramble._scale_only!), RT, β_tape, Y,
+        _float_beta(β))[2]
+    d_α = α isa Active ? _active_return(lanes, V) : nothing
+    rest = map(a -> _no_cotangent(a, V), (A′, f, σ, wdot, wadd, X))
+    return (nothing, rest..., d_α, d_β)
+end

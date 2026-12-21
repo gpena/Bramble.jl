@@ -425,7 +425,7 @@ end
 function _rank_one_mul!(Y::AbstractVecOrMat, A′, f::F, σ, wdot::AbstractVector,
         wadd::AbstractVector, X::AbstractVecOrMat, α::Number, β::Number) where {F}
     _check_mul_dims(size(A′), Y, X)
-    iszero(α) && return _scale_only!(Y, β)
+    iszero(α) && return _rank_one_alpha_zero!(Y, A′, f, σ, wdot, wadd, X, α, β)
     mul!(Y, A′, X, α, β)
     for k in axes(X, 2)
         c = α * f(σ) * _tdot(f, wdot, X, k)
@@ -434,6 +434,14 @@ function _rank_one_mul!(Y::AbstractVecOrMat, A′, f::F, σ, wdot::AbstractVecto
         end
     end
     return Y
+end
+
+# `_rank_one_mul!` at `α = 0`: `Y = β Y` alone, so an `Inf` in `X` stays out of `Y`. It takes
+# all of `_rank_one_mul!`'s arguments and stays out of line for Enzyme's rule
+# (ext/BrambleEnzymeExt/scale_rules.jl), which adds the `α` term the shortcut drops (#1623).
+@noinline function _rank_one_alpha_zero!(Y::AbstractVecOrMat, A′, f::F, σ, wdot::AbstractVector,
+        wadd::AbstractVector, X::AbstractVecOrMat, α::Number, β::Number) where {F}
+    return _scale_only!(Y, β)
 end
 
 # Four signatures, not one on `AbstractVecOrMat`: they are as specific as LinearAlgebra's
