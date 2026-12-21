@@ -89,8 +89,9 @@ end
 # `α`, which is `K X` (#1623). The rules below run the `β` step through the rules above and
 # add that term: forward, each lane's tangent gains `α̇ K X`; reverse, `dα += ⟨K X, Ȳ⟩`,
 # conjugated as `dβ` is, read before the `β` step scales `Ȳ`. `K X` is formed only when `α`
-# and `Y` both carry a derivative. Every other argument gets nothing: its term carries a
-# factor `α = 0`. As for `β`, a `Bool` or integer `α` keeps Enzyme's own code.
+# and `Y` both carry a derivative, and a lane whose `α̇` is zero adds nothing, so an `Inf`
+# in `X` leaves its tangent as ForwardDiff does. Every other argument gets nothing: its term
+# carries a factor `α = 0`. As for `β`, a `Bool` or integer `α` keeps Enzyme's own code.
 
 const _AlphaZero = typeof(Bramble._rank_one_alpha_zero!)
 
@@ -115,7 +116,8 @@ function EnzymeRules.forward(config::FwdConfig, ::Const{<:_AlphaZero}, ::Type{RT
     _entered!(:rank_one_alpha_zero)
     W = Val(EnzymeRules.width(config))
     d_Ys = _lanes(Y, W)
-    d_αs = ntuple(w -> _scalar_lane(α, w), W)
+    # A zero `α̇` stands for no tangent: `0 * Inf` in `K X` would give a `NaN`.
+    d_αs = ntuple(w -> (d = _scalar_lane(α, w); d === nothing || iszero(d) ? nothing : d), W)
     KX = all(isnothing, d_Ys) || all(isnothing, d_αs) ? nothing :
          _rank_one_kx(Y.val, A′.val, f.val, σ.val, wdot.val, wadd.val, X.val)
     res = EnzymeRules.forward(config, Const(Bramble._scale_only!), RT, Y, _float_beta(β))

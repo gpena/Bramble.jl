@@ -10,7 +10,7 @@ module ExtEnzymeBetaZeroTests
 # against ForwardDiff, at `β = 0` and at the control `β = 0.4`, and that a `NaN` in `y`
 # stays out of the product at `β = 0`. A rank-one update at `α = 0` reads no `x`: its `α`
 # term comes from the rule on `_rank_one_alpha_zero!` in the same file, and an `Inf` in `x`
-# must stay out of its product.
+# must stay out of its product and, when `α̇ = 0`, out of its forward tangent.
 #
 # Enzyme is not in test/Project.toml: load it first, through a temporary environment
 # (test/ext/enzyme_policy_cases.jl says how). Without it the file runs nothing, and with it
@@ -105,6 +105,18 @@ end
                     yb = copy(y0)
                     mul!(yb, op, xi, 0.0, 0.4)
                     @test yb == 0.4 .* y0
+                    # A zero `α̇` adds no `α̇ K x` to the tangent in `y`: `0 * Inf` would be
+                    # a `NaN`. Batched, the lane that seeds only `y` stays finite too.
+                    gi = (y, α) -> g(y, xi, α, 0.4)
+                    ref = dot(ForwardDiff.gradient(y -> gi(y, 0.0), y0), ty)
+                    @test isfinite(ref)
+                    fw = only(Enzyme.autodiff(Enzyme.set_runtime_activity(Enzyme.Forward),
+                        Const(gi), Duplicated(copy(y0), copy(ty)), Duplicated(0.0, 0.0)))
+                    @test isapprox(fw, ref; rtol = TOL)
+                    fb = Enzyme.autodiff(Enzyme.set_runtime_activity(Enzyme.Forward), Const(gi),
+                        Enzyme.BatchDuplicated(copy(y0), (zero(y0), copy(ty))),
+                        Enzyme.BatchDuplicated(0.0, (1.0, 0.0)))
+                    @test isapprox(collect(values(only(fb)))[2], ref; rtol = TOL)
                 end
             end
         end
