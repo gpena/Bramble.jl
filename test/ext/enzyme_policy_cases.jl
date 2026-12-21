@@ -58,8 +58,7 @@ const MODES = (:reverse, :di_reverse, :forward)
 const BATCH_MODES = (:batch_forward, :batch_reverse)
 # Modes known to fail for a case, each with its issue. The threaded test files mark them
 # broken, so a release that fixes one turns the run red.
-const BROKEN_MODES = Dict(
-    ("_threaded_kron_inside", :batch_reverse) => "gpena/Bramble.jl#1610")
+const BROKEN_MODES = Dict{Tuple{String, Symbol}, String}()
 const NESTED_MODES = (:nested_reverse, :nested_forward)
 # `:di_gap` compares DifferentiationInterface's reverse gradient with direct Enzyme's, to
 # `DI_TOL`, rather than either with ForwardDiff.

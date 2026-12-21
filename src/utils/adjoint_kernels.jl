@@ -792,7 +792,7 @@ _lane_eltype(d::Tuple) = promote_type(map(_lane_eltype, d)...)
 
 # The slab's sum of `g(i)[k] * conj(d_mats[k][i])` over the live components, each value
 # converted to its destination's element type, as in `_slab_dot`.
-@inline function _dot_scatter(f::F, d_mats, r) where {F}
+@inline function _dot_scatter(f::F, d_mats::Tuple, r) where {F}
     k = _sweep_kernel(f)
     s = zero(_lane_eltype(d_mats))
     for i in r
