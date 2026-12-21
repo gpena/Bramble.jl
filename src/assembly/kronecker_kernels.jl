@@ -291,7 +291,7 @@ end
 @inline function _kron_line_apply!(y, ::Any, L::_KronBand, x, c, off::Int, xoff::Int, m::Int)
     b1, b2, b3, b4, b5 = L.band
     mask = L.mask
-    z = _kron_acc_zero(b1, x)
+    z = _kron_acc_zero(y, b1, x)
     lo = min(2, m)
     hi = max(lo, m - 2)
     _kron_band_ends!(y, L, x, c, off, xoff, m, 1:lo)
@@ -308,19 +308,22 @@ end
     end
     return y
 end
-# The zero a row sum starts from, in the type of its products `vals[k] * x[j]`, so the sum
-# keeps one type through the loop. Typed from `y`, it was a `Union` when `y` is `Float32`
-# and the factors `Float64`, which Enzyme's type analysis rejects (#1624); the row sum is
-# rounded once, when it is added to `y`. With `y`, `x` and the factors of one type it is
-# the same zero as before.
-@inline _kron_acc_zero(vals, x) = zero(eltype(vals)) * zero(eltype(x))
+# The zero a row sum starts from: in the type `y`, the factors and `x` promote to, so the
+# sum keeps one type through the loop and is rounded once, when it is added to `y`. Typed
+# from `y` alone, it was a `Union` when `y` is `Float32` and the factors `Float64`, which
+# Enzyme's type analysis rejects (#1624); from the factors and `x` alone, a `Float64` `y`
+# got a `Float32` sum. An abstract promotion (`x` of eltype `Any`) keeps `y`'s zero.
+@inline function _kron_acc_zero(y, vals, x)
+    T = promote_type(eltype(y), eltype(vals), eltype(x))
+    return isconcretetype(T) ? zero(T) : zero(eltype(y))
+end
 # Whether a row with mask `s` stores band `k`.
 @inline _kron_stores(s::UInt8, k::Int) = !iszero(s & (0x01 << (k - 1)))
 # Rows `is` of a band line, near an end: band `k` of row `i` reads column `i + k - 3`,
 # so only the stored bands whose column lies in `1:m`.
 @inline function _kron_band_ends!(y, L::_KronBand, x, c, off::Int, xoff::Int, m::Int, is::UnitRange{Int})
     @inbounds for i in is
-        acc = _kron_acc_zero(L.band[1], x)
+        acc = _kron_acc_zero(y, L.band[1], x)
         for k in max(1, 4 - i):min(5, m + 3 - i)
             _kron_stores(L.mask[i], k) && (acc += L.band[k][i] * x[xoff + i + k - 3])
         end
@@ -332,7 +335,7 @@ end
     rows = F1.rowval
     vals = F1.nzval
     @inbounds for i in 1:m
-        acc = _kron_acc_zero(vals, x)
+        acc = _kron_acc_zero(y, vals, x)
         for k in F1.colptr[i]:(F1.colptr[i + 1] - 1)
             acc += vals[k] * x[xoff + rows[k]]
         end
