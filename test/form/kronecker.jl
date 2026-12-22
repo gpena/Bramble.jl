@@ -596,6 +596,7 @@ _kron_invokes(ci) = [string(s.args[1]) for s in ci.code if s isa Expr && s.head 
                     c = Bramble._kron_scalar(Float32, Bramble._kron_coeff(Float32, t.scales))
                     A, d = t.factors[1], Bramble._kron_diag(t.factors[2])
                     for j in eachindex(d), i in 1:m
+
                         s = sum(Float64(A[i, k] * x[(j - 1) * m + k]) for k in 1:m)
                         ref[(j - 1) * m + i] += Float64(c * d[j]) * s
                     end
