@@ -154,7 +154,7 @@ function EnzymeRules.forward(
         _ghost_mf_forward!(yd, xd, ys, op, x, α, β, config)
     end
     RT <: Const && return EnzymeRules.needs_primal(config) ? y.val : nothing
-    return _forward_result(config, RT, y.val, y.dval)
+    return _forward_result(config, RT, y.val, y isa Const ? nothing : y.dval)
 end
 
 # The forward rule's lanes, under `busy`.

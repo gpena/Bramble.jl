@@ -166,6 +166,16 @@ function _forward_result(config::FwdConfig, ::Type{RT}, primal, shadow) where {R
     return RT(primal, shadow)
 end
 
+# A constant result has no shadow, but Enzyme may still ask for one: a `mul!` into a constant
+# `y` returns `y`, and under runtime activity the caller expects `y` with a shadow. That mode
+# marks an inactive value by a shadow that is the value itself; without it the shadow is zero.
+function _forward_result(config::FwdConfig, ::Type{RT}, primal, ::Nothing) where {RT}
+    RT <: Const && return EnzymeRules.needs_primal(config) ? primal : nothing
+    lane() = EnzymeRules.runtime_activity(config) ? primal : Enzyme.make_zero(primal)
+    W = EnzymeRules.width(config)
+    return _forward_result(config, RT, primal, W == 1 ? lane() : ntuple(_ -> lane(), Val(W)))
+end
+
 # `Ḟ − Ȧ u` for one lane; a lane with neither a shadow of `A` nor of `F` has a zero tangent.
 _tangent_rhs(::Nothing, ::Nothing, u) = zero(u)
 _tangent_rhs(Ȧ, ::Nothing, u) = -(Ȧ * u)

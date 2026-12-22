@@ -179,6 +179,12 @@ _central(f, p, h) = (f([p[1] + h]) - f([p[1] - h])) / (2h)
                 Duplicated(copy(x0), copy(tx)), Const(0.7), Const(0.0)))
             @test isapprox(fw, ForwardDiff.derivative(t -> g(y0 .+ 0t, x0 .+ t .* tx, 0.7, 0.0),
                     0.0); rtol = 1e-10)
+            # A constant `y` has no shadow to return: the product still runs.
+            hC = (y, x, α, β) -> (mul!(y, op, x, α, β); nothing)
+            yc = copy(y0)
+            Enzyme.autodiff(F, Const(hC), Const, Const(yc), Duplicated(copy(x0), copy(tx)),
+                Duplicated(0.7, 1.0), Duplicated(0.0, 1.0))
+            @test isapprox(yc, 0.7 .* Ax; rtol = 1e-14)
             @test !op.busy[]
         end
     end
