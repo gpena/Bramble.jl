@@ -918,6 +918,8 @@ isempty(TEST_FILE) || TEST_FILE in ENZYME_FILES ||
 # ext/enzyme_beta_zero.jl (#1622) went to `ad-1`, which held 87 minutes.
 # ext/enzyme_kron_mixed_precision.jl (#1624, 3.5 minutes and 2.2 GB at 2 threads locally)
 # went to `ad-3`, which held 87 minutes.
+# ext/enzyme_threadteams_one_thread.jl left `ad-9` for `ad-1`, the shortest at 59 to 80 minutes.
+# Its 59 minutes (95 on a slow runner) took `ad-9` past its 300 minutes on 2026-12-22.
 const AD_SHARDS = ("ad-1", "ad-2", "ad-3", "ad-4", "ad-5", "ad-6", "ad-7", "ad-8", "ad-9",
     "ad-10", "ad-11")
 const ENZYME_FILE_SHARDS = Dict(
@@ -939,7 +941,7 @@ const ENZYME_FILE_SHARDS = Dict(
     "ext/enzyme_relations_composite3.jl" => "ad-4",
     "ext/enzyme_relations.jl" => "ad-5",
     "ext/enzyme_threadteams_ext.jl" => ("ad-7", "ad-11"),
-    "ext/enzyme_threadteams_one_thread.jl" => "ad-9",
+    "ext/enzyme_threadteams_one_thread.jl" => "ad-1",
     "ext/enzyme_relations_threaded.jl" => "ad-8",
     "ext/enzyme_relations_composite.jl" => "ad-9",
     "ext/enzyme_gmg_solve.jl" => "ad-10",
