@@ -173,13 +173,18 @@ end
 function _forward_result(config::FwdConfig, ::Type{RT}, primal, ::Nothing) where {RT}
     RT <: Const && return EnzymeRules.needs_primal(config) ? primal : nothing
     EnzymeRules.needs_shadow(config) || return EnzymeRules.needs_primal(config) ? primal : nothing
+    return _forward_result(config, RT, primal, _constant_shadow(config, primal))
+end
+
+# The shadow of a result whose only storage is the constant `primal`, in either mode.
+function _constant_shadow(config, primal)
     EnzymeRules.runtime_activity(config) || _throw_constant_result()
     W = EnzymeRules.width(config)
-    return _forward_result(config, RT, primal, W == 1 ? primal : ntuple(_ -> primal, Val(W)))
+    return W == 1 ? primal : ntuple(_ -> primal, Val(W))
 end
 
 @noinline _throw_constant_result() = throw(ArgumentError(
-    "the result of this call is written into a constant argument, so it has no tangent to " *
+    "the result of this call is written into a constant argument, so it has no shadow to " *
     "return; annotate the destination as `Duplicated`, or use `Enzyme.set_runtime_activity`"))
 
 # `Ḟ − Ȧ u` for one lane; a lane with neither a shadow of `A` nor of `F` has a zero tangent.

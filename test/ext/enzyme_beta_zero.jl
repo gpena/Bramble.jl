@@ -117,6 +117,20 @@ end
                         Enzyme.BatchDuplicated(copy(y0), (zero(y0), copy(ty))),
                         Enzyme.BatchDuplicated(0.0, (1.0, 0.0)))
                     @test isapprox(collect(values(only(fb)))[2], ref; rtol = TOL)
+                    # A constant `y` has no shadow to hand back. Under runtime activity the
+                    # product runs and gives no derivative, as for a dense matrix; without
+                    # it the call is refused. Both hold in either mode.
+                    gc = (y, x, α, β) -> sum(abs2, mul!(y, op, x, α, β))
+                    for (md, act) in ((Enzyme.Reverse, v -> Active(v)),
+                        (Enzyme.Forward, v -> Duplicated(v, 1.0)))
+                        yc = copy(y0)
+                        run(m) = Enzyme.autodiff(m, Const(gc), Const(yc),
+                            Duplicated(copy(x0), copy(tx)), act(0.0), act(0.4))
+                        r = run(Enzyme.set_runtime_activity(md))
+                        @test yc == 0.4 .* y0
+                        @test all(iszero, md === Enzyme.Reverse ? r[1][3:4] : (only(r),))
+                        @test_throws "constant argument" run(md)
+                    end
                 end
             end
         end

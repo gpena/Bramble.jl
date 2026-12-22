@@ -62,7 +62,8 @@ function EnzymeRules.augmented_primal(config::RevConfig, func::Const{<:_ScaleSte
     y_old = live && β isa Active ? copy(_scaled_part(f, y.val, r...)) : nothing
     f(y.val, β.val, r...)
     p = EnzymeRules.needs_primal(config) ? y.val : nothing
-    s = EnzymeRules.needs_shadow(config) ? y.dval : nothing
+    s = !EnzymeRules.needs_shadow(config) ? nothing :
+        y isa Const ? _constant_shadow(config, y.val) : y.dval
     return AugmentedReturn(p, s, y_old)
 end
 
