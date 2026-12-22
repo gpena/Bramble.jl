@@ -12,10 +12,16 @@
 # CpuThreaded and CpuPolyester:
 #   `:time`               median r > 1.10 and minimum r > 1.10
 #   `:time_inconclusive`  median r > 1.10 but some r <= 1.10; measure again with more runs
-#   `:bytes`              team bytes > min(T, P) bytes
+#   `:bytes`              team bytes > min(T, P) bytes + 64 (`BYTES_ALLOWANCE`; ThreadTeams'
+#                         `notify` allocates up to that much per call)
 #   `:serial_fallback`    the team opened no region, at more than one thread
 # At one thread the reference is CpuSerial and the threshold 1.03 (the team-of-one question).
 # The ratio is paired inside one run, so it absorbs the drift across runs.
+#
+# A row is read when it has runs and CpuThreadTeams is "ok" in its `policy_status`, and only
+# the "ok" policies are its reference: a wrong gradient is timed, but is no yardstick. A row
+# with no `policy_status` (paths, workloads) counts as ok. A partial AD row is therefore
+# judged here and still listed under "Not measured" with its error.
 #
 # Does nothing on `include`: only a run as a script reads the command line.
 
@@ -33,6 +39,7 @@ const POLICIES = ("CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams")
 const SHORT = ("serial", "threaded", "polyester", "team")
 const THRESHOLD = 1.10
 const THRESHOLD_ONE = 1.03
+const BYTES_ALLOWANCE = 64
 const OS_NAMES = Dict("linux" => "Linux", "macos" => "macOS")
 
 # ---------------------------------------------------------------------------------------
@@ -95,16 +102,18 @@ _hasruns(r, p) = !isempty(_runs(r, p))
 _bytes(r, p) = get(get(r, "bytes", Dict()), p, nothing)
 _label(r) = haskey(r, "mode") ? string(r["case"], " [", r["mode"], "]") : string(r["case"])
 _isok(r) = string(get(r, "status", "ok")) == "ok" && haskey(r, "runs_us")
+_policy_ok(r, p) = get(get(r, "policy_status", Dict()), p, "ok") == "ok"
+_usable(r, p) = _hasruns(r, p) && _policy_ok(r, p)
 
-# The reference runs of a row: min(T, P) per run, or CpuSerial at one thread. `nothing` when
-# the team or the reference has no runs.
+# The reference runs of a row: min(T, P) per run, or CpuSerial at one thread, over the "ok"
+# policies only. `nothing` when the team or the reference has no runs.
 function _reference(r, threads::Integer)
     _hasruns(r, "CpuThreadTeams") || return nothing
     if threads <= 1
-        _hasruns(r, "CpuSerial") || return nothing
+        _usable(r, "CpuSerial") || return nothing
         return _runs(r, "CpuSerial")
     end
-    have = [_runs(r, p) for p in ("CpuThreaded", "CpuPolyester") if _hasruns(r, p)]
+    have = [_runs(r, p) for p in ("CpuThreaded", "CpuPolyester") if _usable(r, p)]
     isempty(have) && return nothing
     n = minimum(length, have)
     return [minimum(v[i] for v in have) for i in 1:n]
@@ -125,7 +134,7 @@ end
 
 function _reference_bytes(r, threads::Integer)
     names = threads <= 1 ? ("CpuSerial",) : ("CpuThreaded", "CpuPolyester")
-    v = [_bytes(r, p) for p in names if _bytes(r, p) !== nothing]
+    v = [_bytes(r, p) for p in names if _bytes(r, p) !== nothing && _policy_ok(r, p)]
     return isempty(v) ? nothing : minimum(v)
 end
 
@@ -144,7 +153,7 @@ function gaps(x)
     limit = n <= 1 ? THRESHOLD_ONE : THRESHOLD
     out = NamedTuple[]
     for r in _rows(t)
-        _isok(r) || continue
+        haskey(r, "runs_us") && _policy_ok(r, "CpuThreadTeams") || continue
         mk(kind, detail) = (; case = string(r["case"]), size = _size(r),
             mode = string(get(r, "mode", "")), kind, detail)
         rs = paired_ratios(r, n)
@@ -156,7 +165,7 @@ function gaps(x)
             end
         end
         tb, rb = _bytes(r, "CpuThreadTeams"), _reference_bytes(r, n)
-        if tb !== nothing && rb !== nothing && tb > rb
+        if tb !== nothing && rb !== nothing && tb > rb + BYTES_ALLOWANCE
             push!(out, mk(:bytes, string(tb, " B against ", rb, " B")))
         end
         if n > 1 && get(r, "team_regions", nothing) == 0
@@ -170,7 +179,7 @@ function _kind_text(k::Symbol, n::Integer)
     ref = n <= 1 ? "CpuSerial" : "the best of CpuThreaded and CpuPolyester"
     k == :time && return "slower than $ref in every run"
     k == :time_inconclusive && return "slower than $ref in the median but not in every run: measure again"
-    k == :bytes && return "allocates more than $ref"
+    k == :bytes && return "allocates more than $BYTES_ALLOWANCE B above $ref"
     return "opened no team region at more than one thread: it runs serially"
 end
 
