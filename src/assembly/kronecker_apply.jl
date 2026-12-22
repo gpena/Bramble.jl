@@ -50,10 +50,24 @@ end
 
 # The product with the locality given rather than read off `y`: a composite operator
 # (`kronecker_block.jl`) hands each block a view, whose type says host even on a device.
+# It returns what `_kron_fused!` returns, which is `y`, and not its own argument: Enzyme knows
+# an argument annotated `Const` is constant, so returning it gave a zero derivative in the
+# plain modes, where the call must be refused (gpena/Bramble.jl#1630).
 function _kron_apply!(loc, y, K::KroneckerLinearOperator{T}, x, α, β) where {T}
     cs = map(t -> _kron_scalar(T, α * _kron_coeff(T, t.scales)), K.terms)
-    _kron_fused!(loc, y, _kron_ruled(K), x, cs, β)
-    return y
+    return _kron_fused!(loc, y, _kron_ruled(K), x, cs, β)
+end
+
+# Where no Enzyme rule takes `_kron_fused!`, a `VectorElement` goes in as its data vector and
+# is rebuilt around the result, `===` to `y`. A struct with two or more boxed pointers that
+# comes back from a call gets, when it is constant, its own primal as shadow and no error, so
+# forward mode returned a wrong nonzero number. Out of line, so that Enzyme sees a product
+# with only constant arguments as one constant call: inlined, it refused that product too.
+@noinline function _kron_apply!(
+        loc, y::VectorElement,
+        K::KroneckerLinearOperator{T, <:Any, <:Tuple, <:Union{CpuSerial, CpuPolyester}}, x, α, β
+) where {T}
+    return VectorElement(_kron_apply!(loc, parent(y), K, x, α, β), y.space)
 end
 
 # Under `CpuThreaded` and `CpuThreadTeams` the operator reaches `_kron_fused!` behind a

@@ -298,8 +298,7 @@ function EnzymeRules.forward(
         Ḟ = _shadow(F, i)
         copyto!(parent(ẋ), _load_tangent(fact.val, Ḟ, parent(ẋ)))
     end
-    RT <: Const && return EnzymeRules.needs_primal(config) ? x.val : nothing
-    return _forward_result(config, RT, x.val, x.dval)
+    return _forward_destination(config, RT, x)
 end
 
 function EnzymeRules.augmented_primal(
@@ -318,7 +317,7 @@ function EnzymeRules.augmented_primal(
     ldiv!(x.val, fact.val, F.val)
 
     primal = EnzymeRules.needs_primal(config) ? x.val : nothing
-    shadow = EnzymeRules.needs_shadow(config) ? x.dval : nothing
+    shadow = _destination_shadow(config, x)
     return AugmentedReturn(primal, shadow, nothing)
 end
 
@@ -924,7 +923,7 @@ function EnzymeRules.augmented_primal(
     nz = P.val.nzval
     tape = _ilu_nz_shadow(P) === nothing ? similar(nz, 0) : copy(nz)
     primal = EnzymeRules.needs_primal(config) ? P.val : nothing
-    shadow = EnzymeRules.needs_shadow(config) ? P.dval : nothing
+    shadow = _destination_shadow(config, P)
     return AugmentedReturn(primal, shadow, tape)
 end
 
@@ -980,7 +979,7 @@ function EnzymeRules.augmented_primal(
     nz = keep ? copy(P.val.nzval) : similar(P.val.nzval, 0)
     yₜ = keep ? collect(y.val) : eltype(y.val)[]
     primal = EnzymeRules.needs_primal(config) ? y.val : nothing
-    shadow = EnzymeRules.needs_shadow(config) ? y.dval : nothing
+    shadow = _destination_shadow(config, y)
     return AugmentedReturn(primal, shadow, (nz, z, yₜ))
 end
 
