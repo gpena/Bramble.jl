@@ -167,14 +167,20 @@ function _forward_result(config::FwdConfig, ::Type{RT}, primal, shadow) where {R
 end
 
 # A constant result has no shadow, but Enzyme may still ask for one: a `mul!` into a constant
-# `y` returns `y`, and under runtime activity the caller expects `y` with a shadow. That mode
-# marks an inactive value by a shadow that is the value itself; without it the shadow is zero.
+# `y` returns `y`. Runtime activity marks an inactive value by a shadow that is the value
+# itself. Without that mode the call is refused, as Enzyme refuses it for a dense matrix: a
+# zero shadow would drop, without a word, what `y` now holds of the active arguments.
 function _forward_result(config::FwdConfig, ::Type{RT}, primal, ::Nothing) where {RT}
     RT <: Const && return EnzymeRules.needs_primal(config) ? primal : nothing
-    lane() = EnzymeRules.runtime_activity(config) ? primal : Enzyme.make_zero(primal)
+    EnzymeRules.needs_shadow(config) || return EnzymeRules.needs_primal(config) ? primal : nothing
+    EnzymeRules.runtime_activity(config) || _throw_constant_result()
     W = EnzymeRules.width(config)
-    return _forward_result(config, RT, primal, W == 1 ? lane() : ntuple(_ -> lane(), Val(W)))
+    return _forward_result(config, RT, primal, W == 1 ? primal : ntuple(_ -> primal, Val(W)))
 end
+
+@noinline _throw_constant_result() = throw(ArgumentError(
+    "the result of this call is written into a constant argument, so it has no tangent to " *
+    "return; annotate the destination as `Duplicated`, or use `Enzyme.set_runtime_activity`"))
 
 # `Ḟ − Ȧ u` for one lane; a lane with neither a shadow of `A` nor of `F` has a zero tangent.
 _tangent_rhs(::Nothing, ::Nothing, u) = zero(u)

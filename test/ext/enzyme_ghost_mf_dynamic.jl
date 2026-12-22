@@ -185,6 +185,11 @@ _central(f, p, h) = (f([p[1] + h]) - f([p[1] - h])) / (2h)
             Enzyme.autodiff(F, Const(hC), Const, Const(yc), Duplicated(copy(x0), copy(tx)),
                 Duplicated(0.7, 1.0), Duplicated(0.0, 1.0))
             @test isapprox(yc, 0.7 .* Ax; rtol = 1e-14)
+            # Without runtime activity the result's tangent through a constant `y` is refused,
+            # as it is for a dense matrix; a zero would be silently wrong.
+            kC = (y, x) -> sum(abs2, mul!(y, op, x, 0.7, 0.4))
+            @test_throws "constant argument" Enzyme.autodiff(Enzyme.Forward, Const(kC),
+                Const(yc), Duplicated(copy(x0), copy(tx)))
             @test !op.busy[]
         end
     end
