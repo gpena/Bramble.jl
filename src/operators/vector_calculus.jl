@@ -997,8 +997,13 @@ end
 @inline _strain_either(::DeviceLocality, _) = DeviceLocality()
 @inline _strain_either(::HostLocality, l) = l
 
+# Only `εₕ!` (`Backward()`) has device rows: the other strains have refused any device leaf by
+# now, so their route is the host's by type.
+@inline _strain_route(::Backward, dest) = _strain_locality(map(parent, _dest_leaves(dest)))
+@inline _strain_route(dir, dest) = HostLocality()
+
 # The host route runs the fused band; a host destination on a device space is refused.
-@inline _strain_run!(::DeviceLocality, pol, dest, comps, Ωₕ, dims, dir, vD::Val) = _strain_rows!(
+@inline _strain_run!(::DeviceLocality, pol, dest, comps, Ωₕ, dims, dir::Backward, vD::Val) = _strain_rows!(
     pol, dest, comps, Ωₕ, dims, dir, vD, vD)
 @inline function _strain_run!(::HostLocality, pol, dest, comps, Ωₕ, dims, dir, vD::Val)
     flat = map(parent, _dest_leaves(dest))
@@ -1083,7 +1088,7 @@ function _strain_entry!(dest::NTuple{D, NTuple{D, VectorElement}}, uₕ, dir, op
     _check_dest_alias(dest, comps)
     _check_dest_distinct(dest, op)
     _precheck_all(dir, Ωₕ, Val(D))
-    loc = _strain_locality(map(parent, _dest_leaves(dest)))
+    loc = _strain_route(dir, dest)
     _strain_run!(loc, execution_policy(Wₕ), dest, comps, Ωₕ, npoints(Ωₕ, Tuple), dir, Val(D))
     return dest
 end
