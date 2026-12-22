@@ -93,6 +93,11 @@ another leaf holds a `Ref` or an `Int`. Enzyme's reverse throws
 `IllegalTypeAnalysisException` on such a loop (#1529). `T` is the mesh's element type, the
 build's starting `T`.
 
+The scales tuples get one length too: a leaf with fewer scales than the longest is padded
+with `one(V)`, so a term with no coefficient, `()`, beside `(p[1],)` becomes `(1.0,)`. The
+reverse broke on that pair as well (#1593). A padded `1` changes no value: `_kron_coeff`
+multiplies it in.
+
 A `Ref` inside a side of a term, `innerₕ(u + Ref(a) * D₋ₓ(u), v)`, is a scale too: the
 build takes it out of the term (`_kron_live`) and puts it beside the leaf's own scales, so
 the generator collects such `Ref`s from each term's type (`_kron_type_refs!`) and counts
@@ -106,10 +111,12 @@ beside a `Ref{Float32}` on a Float64 mesh is not rounded to Float32, and a negat
 beside a `UInt` is not converted to an unsigned type.
 
   - With a `Ref` among the scales or inside a term, each number becomes a `Ref{V}` and
-    each user `Ref` stays the same object, so it is still read at every `mul!`. A leaf with
-    no scale stays as it is.
-  - With no `Ref` and number scales of more than one type, each becomes a plain `V`.
-  - Otherwise, or when `V` is not concrete, `leaves` comes back as it is.
+    each user `Ref` stays the same object, so it is still read at every `mul!`. A padded
+    scale is a `Ref{V}` too.
+  - With no `Ref` and number scales of more than one type, or leaves of different scale
+    counts, each scale becomes a plain `V`, a padded one included.
+  - Otherwise, when no leaf has a scale, or when `V` is not concrete, `leaves` comes back
+    as it is.
 
 The generator only picks the shape. `promote_type` runs in the emitted body, in the
 caller's world, so promotion rules from packages loaded after Bramble (ForwardDiff's
@@ -121,12 +128,16 @@ caller's world, so promotion rules from packages loaded after Bramble (ForwardDi
     inner = Any[]
     foreach(L -> _kron_type_refs!(inner, fieldtype(L, 2)), fieldtypes(leaves))
     anyref = any(S -> S <: Base.RefValue, Ss) || !isempty(inner)
-    !anyref && all(==(Ss[1]), Ss) && return :leaves
+    ns = Int[fieldcount(fieldtype(L, 1)) for L in fieldtypes(leaves)]
+    m = maximum(ns)
+    !anyref && all(==(Ss[1]), Ss) && all(==(m), ns) && return :leaves
     # `T` for a plain float, a `Ref`'s element type (its parameter), any other type as is.
     Vs = Any[S <: Base.RefValue ? S.parameters[1] : S <: AbstractFloat ? :T : S for S in Ss]
     append!(Vs, Any[S.parameters[1] for S in inner])
     f = anyref ? :_kron_live_scales : :_kron_number_scales
-    ex = [:(($f(V, leaves[$k][1]), leaves[$k][2])) for k in 1:fieldcount(leaves)]
+    pad = anyref ? :(Ref{V}(one(V))) : :(one(V))
+    ex = [:(((($f(V, leaves[$k][1]))..., $(fill(pad, m - ns[k])...)), leaves[$k][2]))
+          for k in 1:fieldcount(leaves)]
     return quote
         V = promote_type(T, $(Vs...))
         isconcretetype(V) || return leaves

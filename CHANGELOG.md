@@ -53,6 +53,11 @@ refactors that keep behaviour do not.
   band writes next to another array, under `CpuThreaded` and `CpuThreadTeams` (#1405).
 - Enzyme reverse through a scatter sweep over `CartesianIndices` reaches the scattered array
   under `CpuThreaded` and `CpuThreadTeams` (#1584).
+- Enzyme reverse mode no longer fails on a Kronecker operator whose terms carry different
+  numbers of scale factors (#1593), nor on a `Float32` product with a `Float64` one (#1624).
+- Enzyme returns the derivative in `β` of a five-argument `mul!` at `β = 0` (#1595, #1622),
+  and in `α` of a `RankOneUpdate` product at `α = 0` (#1623); both came back as zero.
+- `εcₕ!`, `ε₊ₕ!` and `ε̽ₕ!` refuse a destination with a device array in any entry (#1626).
 
 ## [4.4.0] - 2026-12-16
 

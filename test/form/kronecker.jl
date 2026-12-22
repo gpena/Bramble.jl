@@ -570,6 +570,50 @@ _kron_invokes(ci) = [string(s.args[1]) for s in ci.code if s isa Expr && s.head 
         end
     end
 
+    # A band and a gather line with operands of another eltype than `y` (#1624). A `Float32`
+    # operator and `x` into a `Float64` `y` sum each row in `Float64`. The reference forms
+    # each product `A[i, k] * x[k]` and the line weight `c * w` in `Float32`, as the kernel
+    # does, and sums in `Float64`, so only the summation order separates them (about 1e-16),
+    # where a `Float32` row sum is off by about 1e-7. An `x` of eltype `Any` runs as a
+    # `Float64` one does.
+    @testset "Kronecker: mixed eltypes (#1624)" begin
+        forms = (band = (u, v) -> innerₕ(D₋ₓ(u), v),
+            gather = (u, v) -> innerₕ(D₋ₓ(D₋ₓ(D₋ₓ(u))), v))
+        for P in (Bramble.CpuSerial(), Bramble.CpuThreaded(), Bramble.CpuPolyester())
+            Ω = mesh(domain(interval(0.0f0, 1.0f0) × interval(0.0f0, 1.0f0)), (9, 7), (true, true);
+                backend = backend(Float32; policy = P))
+            Bramble.change_points!(Ω, (Float32.(range(0.0, 1.0; length = 9) .^ 1.3),
+                Float32.(range(0.0, 1.0; length = 7) .^ 1.5)))
+            W = gridspace(Ω)
+            for (name, f) in pairs(forms)
+                K = kronecker_operator(form(W, W, f))
+                @test eltype(K) == Float32
+                @test (name === :band ? Bramble._kron_count_bands : Bramble._kron_count_gathers)(K.terms) == 1
+                x = Float32.(range(0.1, 1.3; length = ndofs(W))) .^ 1.7f0
+                ref = zeros(ndofs(W))
+                m = K.dims[1]
+                for t in K.terms
+                    c = Bramble._kron_scalar(Float32, Bramble._kron_coeff(Float32, t.scales))
+                    A, d = t.factors[1], Bramble._kron_diag(t.factors[2])
+                    for j in eachindex(d), i in 1:m
+
+                        s = sum(Float64(A[i, k] * x[(j - 1) * m + k]) for k in 1:m)
+                        ref[(j - 1) * m + i] += Float64(c * d[j]) * s
+                    end
+                end
+                y = mul!(fill(NaN, ndofs(W)), K, x)
+                @test isapprox(y, ref; rtol = 1e-13)
+                @test !isapprox(Float64.(Float32.(y)), ref; rtol = 1e-13)
+            end
+        end
+        W = gridspace(_graded_mesh((9, 7)))
+        x = rand(MersenneTwister(KRON_SEED + 14), ndofs(W))
+        for f in forms
+            K = kronecker_operator(form(W, W, f))
+            @test mul!(zeros(ndofs(W)), K, Vector{Any}(x)) == mul!(zeros(ndofs(W)), K, x)
+        end
+    end
+
     # 33 terms, one per distinct `Ref` (`simplify_ast` keeps them apart), past the 32 entries
     # inference splats: the build gathers every term, and terms with the same factor on an
     # axis share one object there.

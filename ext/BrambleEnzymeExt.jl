@@ -166,6 +166,27 @@ function _forward_result(config::FwdConfig, ::Type{RT}, primal, shadow) where {R
     return RT(primal, shadow)
 end
 
+# A constant result has no shadow, but Enzyme may still ask for one: a `mul!` into a constant
+# `y` returns `y`. Runtime activity marks an inactive value by a shadow that is the value
+# itself. Without that mode the call is refused, as Enzyme refuses it for a dense matrix: a
+# zero shadow would drop, without a word, what `y` now holds of the active arguments.
+function _forward_result(config::FwdConfig, ::Type{RT}, primal, ::Nothing) where {RT}
+    RT <: Const && return EnzymeRules.needs_primal(config) ? primal : nothing
+    EnzymeRules.needs_shadow(config) || return EnzymeRules.needs_primal(config) ? primal : nothing
+    return _forward_result(config, RT, primal, _constant_shadow(config, primal))
+end
+
+# The shadow of a result whose only storage is the constant `primal`, in either mode.
+function _constant_shadow(config, primal)
+    EnzymeRules.runtime_activity(config) || _throw_constant_result()
+    W = EnzymeRules.width(config)
+    return W == 1 ? primal : ntuple(_ -> primal, Val(W))
+end
+
+@noinline _throw_constant_result() = throw(ArgumentError(
+    "the result of this call is written into a constant argument, so it has no shadow to " *
+    "return; annotate the destination as `Duplicated`, or use `Enzyme.set_runtime_activity`"))
+
 # `Ḟ − Ȧ u` for one lane; a lane with neither a shadow of `A` nor of `F` has a zero tangent.
 _tangent_rhs(::Nothing, ::Nothing, u) = zero(u)
 _tangent_rhs(Ȧ, ::Nothing, u) = -(Ȧ * u)
@@ -216,6 +237,10 @@ EnzymeRules.inactive(::typeof(Bramble._copy_markers), args...) = nothing
 # The drivers of the fixed rules for the inner products and the compressed-row product, which
 # `BrambleEnzymePolyesterExt` and the team rules below give a runner.
 include("BrambleEnzymeExt/fixed_adjoints.jl")
+
+# The rules for the `y = β y` step of the five-argument products, which at `β = 0` drop
+# `y_old` from the derivative in `β` (#1622).
+include("BrambleEnzymeExt/scale_rules.jl")
 
 # The rules of the `CpuThreaded` entries that need one and of `CpuThreadTeams`'s runners.
 include("BrambleEnzymeExt/threaded.jl")

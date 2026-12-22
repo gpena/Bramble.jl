@@ -563,6 +563,27 @@ function _build_kron_inside(policy)
     return f, _start()
 end
 
+# `_build_kron_inside` with a term that has no coefficient, written first (gpena/Bramble.jl#1593):
+# its leaf has no scale beside two that hold one, so the build's loop over the leaves must still
+# see a single scale type.
+function _build_kron_bare(policy)
+    ns = (9, 7)
+    W = gridspace(_seeded_mesh(ns, policy))
+    B = randn(MersenneTwister(SEED), ns[1], NPARAM)
+    x = sin.(1:ndofs(W))
+    function f(p::AbstractVector{T}) where {T}
+        g = element(W, T)
+        parent(g) .= vec(repeat(1 .+ 0.1 .* (B * p), 1, ns[2]))
+        a = form(W, W,
+            (U, V) -> innerₕ(D₋ᵧ(U), V) + p[1] * innerₕ(g * D₋ₓ(U), V) + p[2]^2 * innerₕ(U, V))
+        K = kronecker_operator(a)
+        y = zeros(T, size(K, 1))
+        mul!(y, K, x)
+        return sum(abs2, y)
+    end
+    return f, _start()
+end
+
 # Scatter destinations that share memory. The primal writes `A[i] = g₁` and then `A[i] = g₂`, so
 # only the last component reaches the result and the first gets no cotangent. The third pair
 # is two objects over one buffer.
@@ -673,6 +694,8 @@ const CAPTURES = (
     (hook = "_batch_csr_values", kind = "fixed", build = _build_csr_values,
         rule = "_batch_csr_spmv!"),
     (hook = "_batch_kron_inside", kind = "fixed", build = _build_kron_inside,
+        rule = "_batch_kron_lines!"),
+    (hook = "_batch_kron_bare", kind = "fixed", build = _build_kron_bare,
         rule = "_batch_kron_lines!"),
     (hook = "_batch_mf_overwrite_coef", kind = "closure", build = _build_mf_overwrite_coef,
         rule = "_batch_mf_bands!"),
@@ -788,6 +811,8 @@ const THREADED_CASES = (
     (hook = "_threaded_nested_kron", kind = "fixed", build = _build_kron_scaled,
         rule = "_kron_fused!", team = "_team_kron_lines"),
     (hook = "_threaded_kron_inside", kind = "fixed", build = _build_kron_inside,
+        rule = "_kron_fused!", team = "_team_kron_lines"),
+    (hook = "_threaded_kron_bare", kind = "fixed", build = _build_kron_bare,
         rule = "_kron_fused!", team = "_team_kron_lines"),
     (hook = "_threaded_ghost_mf", kind = "fixed", build = _build_ghost_mf,
         rule = "_spawn_bands!", team = "_team_bands!"),
