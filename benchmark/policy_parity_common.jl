@@ -1,6 +1,8 @@
 # The pieces every policy-parity harness shares (#1395): the run's metadata, the output file
-# name, the paired timing of four policies in one process, the warm byte count and the
-# command-line parser. `policy_parity_paths.jl` is the first user.
+# name and folder, the paired timing of four policies in one process and the row entries made
+# from it, the warm byte count, the comparison of results, the Enzyme environment and the
+# command-line parser. It loads the standard library only, as the load and report scripts run
+# without packages.
 #
 # Portable by construction: nothing here runs an external tool for the machine's state, so
 # the same file gives the same keys on Linux and on macOS. `gethostname()`, `Sys` and
@@ -15,10 +17,12 @@
 # (about 47 ms) has ended. Every ratio is taken between the policies of one run.
 module PolicyParityCommon
 
+using SparseArrays: SparseMatrixCSC, nonzeros, rowvals
 using TOML: TOML
 
 export POLICY_NAMES, Call, bytes_of, time_us, paired_times, ratios, scale_params, meta,
-       output_path, write_toml, parse_args, os_name, machine_name
+       output_path, write_toml, parse_args, os_name, machine_name, default_dir, median,
+       by_policy, timing_entries, push_enzyme_env!
 
 # The four policies, in the order every table of this harness keeps.
 const POLICY_NAMES = ("CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams")
@@ -106,6 +110,40 @@ end
 ratios(times, a::Integer, b::Integer) = [t[a] / t[b] for t in times]
 
 """
+    by_policy(names, values) -> Dict
+
+`names[p] => values[p]`, the policy-keyed table of a row.
+"""
+by_policy(names, values) = Dict(names[p] => values[p] for p in eachindex(names))
+
+"""
+    timing_entries(names, times, order; idle_us = 0.0) -> Dict{String, Any}
+
+The `runs_us`, `order` and `ratios` entries of a row, from what `paired_times` returned for
+the policies `names`, with `idle_us` taken off every run first. `ratios` is CpuThreadTeams
+over each other policy, run by run, and is absent when the team is not among `names`.
+"""
+function timing_entries(names, times, order; idle_us::Real = 0.0)
+    runs = [t .- idle_us for t in times]
+    d = Dict{String, Any}(
+        "runs_us" => by_policy(names, [[t[p] for t in runs] for p in eachindex(names)]),
+        "order" => [[names[p] for p in o] for o in order])
+    team = findfirst(==("CpuThreadTeams"), names)
+    team === nothing || (d["ratios"] = Dict(
+        "team_over_" * lowercase(names[p][4:end]) => ratios(runs, team, p)
+    for p in eachindex(names) if p != team))
+    return d
+end
+
+# The middle value, or the mean of the two middle ones; NaN of no values.
+function median(v)
+    s = sort!(collect(Float64, v))
+    n = length(s)
+    n == 0 && return NaN
+    return isodd(n) ? s[(n + 1) ÷ 2] : (s[n ÷ 2] + s[n ÷ 2 + 1]) / 2
+end
+
+"""
     scale_params(scale) -> NamedTuple
 
 The protocol of a scale: `:full` is 5 runs of at least 5 samples and 0.3 s per policy;
@@ -115,6 +153,96 @@ function scale_params(scale::Symbol)
     scale === :full && return (; runs = 5, budget = 0.3, samples = 5)
     scale === :smoke && return (; runs = 3, budget = 0.02, samples = 5)
     throw(ArgumentError("scale must be :full or :smoke, got :$scale"))
+end
+
+# ---------------------------------------------------------------------------------------
+# How two results compare
+
+# 0 bitwise, 1 approximately (to `rtol` and `atol`), 2 different. `isequal` is `==` that also
+# tells the sign of a zero and treats a NaN as itself, which is what bitwise means for a
+# float result.
+function _level(a, b; rtol::Real, atol::Real = 0.0)
+    a isa Tuple && return b isa Tuple && length(a) == length(b) ?
+                          maximum(_level.(a, b; rtol, atol); init = 0) : 2
+    a === nothing && return b === nothing ? 0 : 2
+    (a isa Number || a isa AbstractArray) && (b isa Number || b isa AbstractArray) || return 2
+    size(a) == size(b) || return 2
+    isequal(a, b) && return 0
+    return isapprox(a, b; rtol, atol) ? 1 : 2
+end
+
+# `isapprox` on two sparse matrices takes minutes at 3D sizes: compare the pattern, then the
+# stored values.
+function _level(a::SparseMatrixCSC, b::SparseMatrixCSC; rtol::Real, atol::Real = 0.0)
+    size(a) == size(b) && a.colptr == b.colptr && rowvals(a) == rowvals(b) || return 2
+    return _level(nonzeros(a), nonzeros(b); rtol, atol)
+end
+
+_label(l) = l == 0 ? "bitwise" : l == 1 ? "approx" : "differs"
+
+"""
+    _first_line(err; cap = nothing, join_colon = false) -> AbstractString
+
+The first line of `err`'s message. With `cap`, it is the first line that is not blank,
+stripped, without unprintable characters and cut at `cap` characters, and an error that
+prints nothing or cannot be printed is named by its type. `join_colon`, which needs `cap`,
+adds the next line to one that ends in a colon, where Mooncake names the cause.
+"""
+function _first_line(err; cap::Union{Nothing, Integer} = nothing, join_colon::Bool = false)
+    cap === nothing && return first(split(sprint(showerror, err), '\n'))
+    text = try
+        sprint(showerror, err)
+    catch
+        return "$(typeof(err)) (its message could not be printed)"
+    end
+    lines = filter(!isempty, strip.(split(text, '\n')))
+    if isempty(lines)
+        # With `join_colon` the type's name is not cut.
+        join_colon && return string(typeof(err))
+        return first(filter(isprint, string(typeof(err))), cap)
+    end
+    joins = join_colon && endswith(lines[1], ":") && length(lines) > 1
+    return first(filter(isprint, joins ? lines[1] * " " * lines[2] : lines[1]), cap)
+end
+
+# ---------------------------------------------------------------------------------------
+# The Enzyme environment
+
+const ENZYME_UUID = "7da242da-08ed-463a-9acd-ee780be4f1d9"
+const ENZYME_ENV = Ref("")
+
+"""
+    push_enzyme_env!(dir = nothing; extra = ()) -> String
+
+Put an environment holding Enzyme and the packages of `extra` (name => UUID pairs) on
+`LOAD_PATH` and return its folder. A new folder gets a copy of the root Manifest, so Enzyme
+keeps the root's pin, and a child Julia adds `extra`, which the root does not pin. A `dir`
+with a `Project.toml` is reused as it is. Without `dir` the folder is temporary, and a
+second such call returns it again and pushes nothing.
+"""
+function push_enzyme_env!(dir::Union{Nothing, AbstractString} = nothing; extra = ())
+    cached = dir === nothing
+    if cached
+        old = ENZYME_ENV[]
+        !isempty(old) && old in LOAD_PATH && return old
+        dir = mktempdir()
+    end
+    if !isfile(joinpath(dir, "Project.toml"))
+        mkpath(dir)
+        deps = ["Enzyme" => ENZYME_UUID; collect(extra)]
+        write(joinpath(dir, "Project.toml"),
+            "[deps]\n" * join(("$n = \"$u\"" for (n, u) in deps), "\n") * "\n")
+        cp(joinpath(dirname(@__DIR__), "Manifest.toml"), joinpath(dir, "Manifest.toml");
+            force = true)
+        if !isempty(extra)
+            script = "using Pkg; Pkg.add($(repr(String[first(e) for e in extra]))); " *
+                     "Pkg.instantiate(); Pkg.precompile()"
+            run(`$(Base.julia_cmd()) --startup-file=no --project=$dir -e $script`)
+        end
+    end
+    dir in LOAD_PATH || push!(LOAD_PATH, String(dir))
+    cached && (ENZYME_ENV[] = String(dir))
+    return String(dir)
 end
 
 # ---------------------------------------------------------------------------------------
@@ -178,6 +306,9 @@ function meta(; script::AbstractString, phase::AbstractString, scale::Symbol,
         "governor" => _governor()
     )
 end
+
+# `benchmark/results`, where a run writes unless told otherwise.
+default_dir() = joinpath(@__DIR__, "results")
 
 """
     output_path(script, meta; dir) -> String

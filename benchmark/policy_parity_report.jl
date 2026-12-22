@@ -19,9 +19,13 @@
 #
 # Does nothing on `include`: only a run as a script reads the command line.
 
+isdefined(Main, :PolicyParityCommon) ||
+    Base.include(Main, joinpath(@__DIR__, "policy_parity_common.jl"))
+
 module PolicyParityReport
 
 using TOML: TOML
+using Main.PolicyParityCommon: median
 
 export gaps, render, verdict, compare, update_note!
 
@@ -69,13 +73,6 @@ end
 
 # ---------------------------------------------------------------------------------------
 # Numbers
-
-function _median(v)
-    s = sort(collect(Float64, v))
-    n = length(s)
-    n == 0 && return NaN
-    return isodd(n) ? s[(n + 1) ÷ 2] : (s[n ÷ 2] + s[n ÷ 2 + 1]) / 2
-end
 
 function _fmt(x::Real)
     isnan(x) && return "n/a"
@@ -152,7 +149,7 @@ function gaps(x)
             mode = string(get(r, "mode", "")), kind, detail)
         rs = paired_ratios(r, n)
         if !isempty(rs)
-            med, lo = _median(rs), minimum(rs)
+            med, lo = median(rs), minimum(rs)
             if med > limit
                 detail = string("median ", _ratio(med), ", minimum ", _ratio(lo))
                 push!(out, mk(lo > limit ? :time : :time_inconclusive, detail))
@@ -191,7 +188,7 @@ end
 
 function _median_us(r, p)
     v = _runs(r, p)
-    return isempty(v) ? NaN : _median(v)
+    return isempty(v) ? NaN : median(v)
 end
 
 function _gap_section(io, t)
@@ -222,7 +219,7 @@ function _row_tables(io, t)
     println(io)
     _table(io, vcat(head, ["size"], collect(POLICIES), [refname]),
         [vcat(lead(r), [_size(r)], [_fmt(_median_us(r, p)) for p in POLICIES],
-             [_ratio(_median(paired_ratios(r, n)))]) for r in rows])
+             [_ratio(median(paired_ratios(r, n)))]) for r in rows])
     withbytes = [r for r in rows if haskey(r, "bytes")]
     if !isempty(withbytes)
         println(io, "**Bytes**, per warm call.")
@@ -245,7 +242,7 @@ function _row_tables(io, t)
         println(io, "**Team of one**, CpuThreadTeams over CpuSerial.")
         println(io)
         _table(io, vcat(head, ["size", "team/serial", "team bytes"]),
-            [vcat(lead(r), [_size(r), _ratio(_median(paired_ratios(r, 1))),
+            [vcat(lead(r), [_size(r), _ratio(median(paired_ratios(r, 1))),
                  _fmt(something(_bytes(r, "CpuThreadTeams"), NaN))])
              for r in rows
              if _hasruns(r, "CpuSerial") && _hasruns(r, "CpuThreadTeams")])
@@ -462,7 +459,7 @@ function compare(a, b)
     gb = _gapkinds(tb)
     name(t) = string(get(_meta(t), "machine", "?"), " ", _threads(t), "t")
     ks = sort!(collect(union(keys(ra), keys(rb))))
-    cell(rs, t, k) = haskey(rs, k) ? _ratio(_median(paired_ratios(rs[k], _threads(t)))) : "absent"
+    cell(rs, t, k) = haskey(rs, k) ? _ratio(median(paired_ratios(rs[k], _threads(t)))) : "absent"
     gapcell(g, k) = join(get(g, k, String[]), ", ")
     io = IOBuffer()
     println(io, "**", name(ta), " against ", name(tb), "**, team over its reference.")

@@ -40,30 +40,20 @@ module AdBackendsTeam
 
 export push_env!, execute, BACKENDS, POLICIES
 
+using Main.PolicyParityCommon: push_enzyme_env!
+
 const ROOT = dirname(@__DIR__)
-const UUIDS = Dict("Enzyme" => "7da242da-08ed-463a-9acd-ee780be4f1d9",
-    "Zygote" => "e88e6eb3-aa80-5325-afca-941959d7151f",
-    "Mooncake" => "da2b9cff-9c12-43a0-ae48-6db2b0edb83b")
+# What `push_env!` adds beside Enzyme.
+const UUIDS = ("Zygote" => "e88e6eb3-aa80-5325-afca-941959d7151f",
+    "Mooncake" => "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6")
 
 """
     push_env!(dir = mktempdir()) -> String
 
-Put an environment holding Enzyme, Zygote and Mooncake on `LOAD_PATH` and return its folder.
-A folder with a `Project.toml` is reused as it is; otherwise the root Manifest is copied
-into it and a child Julia adds the two packages the root does not pin.
+Put an environment holding Enzyme, Zygote and Mooncake on `LOAD_PATH` and return its folder
+(`push_enzyme_env!` of `policy_parity_common.jl`).
 """
-function push_env!(dir::AbstractString = mktempdir())
-    if !isfile(joinpath(dir, "Project.toml"))
-        mkpath(dir)
-        write(joinpath(dir, "Project.toml"),
-            "[deps]\n" * join(("$n = \"$u\"" for (n, u) in UUIDS), "\n") * "\n")
-        cp(joinpath(ROOT, "Manifest.toml"), joinpath(dir, "Manifest.toml"); force = true)
-        script = "using Pkg; Pkg.add([\"Zygote\", \"Mooncake\"]); Pkg.instantiate(); Pkg.precompile()"
-        run(`$(Base.julia_cmd()) --startup-file=no --project=$dir -e $script`)
-    end
-    dir in LOAD_PATH || push!(LOAD_PATH, dir)
-    return String(dir)
-end
+push_env!(dir::AbstractString = mktempdir()) = push_enzyme_env!(dir; extra = UUIDS)
 
 const ENV_DIR = let a = findfirst(==("--env"), ARGS)
     push_env!(a === nothing || a == length(ARGS) ? mktempdir() : ARGS[a + 1])
@@ -80,6 +70,7 @@ import DifferentiationInterface as DI
 using Polyester: Polyester
 using ThreadTeams: ThreadTeams
 using Main.PolicyParityCommon
+using Main.PolicyParityCommon: _first_line
 
 Base.include(@__MODULE__, joinpath(ROOT, "test", "ext", "enzyme_policy_cases.jl"))
 const E = EnzymePolicyCases
@@ -136,19 +127,6 @@ end
 
 _relerr(g, ref) = maximum(abs, g .- ref) / max(maximum(abs, ref), floatmin(Float64))
 
-function _first_line(err)
-    text = try
-        sprint(showerror, err)
-    catch
-        return "$(typeof(err)) (its message could not be printed)"
-    end
-    lines = filter(!isempty, strip.(split(text, '\n')))
-    isempty(lines) && return string(typeof(err))
-    # A message that ends in a colon names its cause on the next line (Mooncake's).
-    line = endswith(lines[1], ":") && length(lines) > 1 ? lines[1] * " " * lines[2] : lines[1]
-    return first(filter(isprint, line), ERROR_CHARS)
-end
-
 _gradient(f, prep, ad, x) = DI.gradient(f, prep, ad, x)
 
 # A cell: the gradient of `c`'s function under `policy` by `backend`. `ref` is ForwardDiff's
@@ -176,7 +154,7 @@ function cell(backend::AbstractString, policy::AbstractString, c, ref; budget, s
         err isa InterruptException && rethrow()
         row["status"] = "throws"
         row["relerr"] = NaN
-        row["error"] = _first_line(err)
+        row["error"] = _first_line(err; cap = ERROR_CHARS, join_colon = true)
     end
     return row
 end
@@ -195,8 +173,6 @@ end
 
 # ---------------------------------------------------------------------------------------
 # The run
-
-default_dir() = joinpath(ROOT, "benchmark", "results")
 
 _key(r) = (r["backend"], r["policy"], r["case"])
 
