@@ -17,6 +17,7 @@ using Random: rand!
 
 using PrecompileTools: @setup_workload, @compile_workload
 using Preferences: @load_preference
+using EnzymeCore: EnzymeCore
 using QuadGK: gauss
 import GPUArraysCore
 

@@ -1902,4 +1902,27 @@ end
     end
 end
 
+# The serial sweep visits the points in `CartesianIndices` order, so its sums round as that
+# walk's do (#1597). The form is chosen so that another order changes the bits: a forward
+# difference along each axis, and in 2D a source that varies along both.
+@testset "Serial walk order, $(D)D" for D in 1:2
+    Ω₁ = mesh(domain(interval(0.0, 1.0)), 41, true)
+    Bramble.change_points!(Ω₁, range(0.0, 1.0; length = 41) .^ 1.25)
+    W = gridspace(D == 1 ? Ω₁ : _graded_mesh((17, 13)))
+    s = Rₕ(W, D == 1 ? _exp_x1 : x -> exp(x[1]) + sin(3x[2]) * x[2])
+    function forward(v)
+        D == 1 && return innerₕ(s, Bramble.D₊ₓ(v))
+        return innerₕ(s, Bramble.D₊ₓ(v)) + innerₕ(s, Bramble.D₊ᵧ(v))
+    end
+    l = form(W, v -> innerₕ(s, v) + inner₊(∇ₕ(s), ∇ₕ(v)) + forward(v))
+    R = Bramble.indices(mesh(W))
+    bound, mesh_markers = Bramble._bind_walk(l.ast, W)
+    expected = zeros(ndofs(W))
+    for I in R
+        Bramble._scatter_linear_point!(
+            expected, W, bound, I, LinearIndices(R), mesh_markers, 0, true)
+    end
+    @test isequal(assemble!(fill(NaN, ndofs(W)), l), expected)
+end
+
 end # module FormLinearTests

@@ -32,33 +32,16 @@
 
 isdefined(Main, :PolicyParityCommon) ||
     Base.include(Main, joinpath(@__DIR__, "policy_parity_common.jl"))
+isdefined(Main, :ZeroAllocationCases) ||
+    Base.include(Main, joinpath(@__DIR__, "..", "test", "zero_allocation_cases.jl"))
 
 module PolicyParityAD
 
 export push_enzyme_env!, check, measure, FAMILIES, MODES
 
 const ROOT = dirname(@__DIR__)
-const ENZYME_UUID = "7da242da-08ed-463a-9acd-ee780be4f1d9"
-const ENZYME_ENV = Ref("")
 
-"""
-    push_enzyme_env!() -> String
-
-Put a temporary environment holding Enzyme, with a copy of the root Manifest, on
-`LOAD_PATH`, and return its folder. A second call returns the same folder and pushes
-nothing.
-"""
-function push_enzyme_env!()
-    dir = ENZYME_ENV[]
-    !isempty(dir) && dir in LOAD_PATH && return dir
-    dir = mktempdir()
-    write(joinpath(dir, "Project.toml"), "[deps]\nEnzyme = \"$ENZYME_UUID\"\n")
-    cp(joinpath(ROOT, "Manifest.toml"), joinpath(dir, "Manifest.toml"))
-    push!(LOAD_PATH, dir)
-    ENZYME_ENV[] = dir
-    return dir
-end
-
+using Main.PolicyParityCommon: push_enzyme_env!
 push_enzyme_env!()
 
 using Bramble
@@ -70,6 +53,8 @@ using Polyester: Polyester
 using Random: MersenneTwister, randn
 using ThreadTeams: ThreadTeams
 using Main.PolicyParityCommon
+using Main.PolicyParityCommon: _first_line
+using Main.ZeroAllocationCases: graded_mesh
 
 Base.include(@__MODULE__, joinpath(ROOT, "test", "ext", "enzyme_policy_cases.jl"))
 const E = EnzymePolicyCases
@@ -104,15 +89,6 @@ _grad(::Val{:di_reverse}, f, x) = DI.gradient(f, _di(Enzyme.Reverse), x)
 # ---------------------------------------------------------------------------------------
 # Builders enzyme_policy_cases.jl has no case for
 
-# A 2D mesh whose axis d has the nodes t^(1 + d/4) on [0, 1], as the #854 table's
-# `graded_mesh`, on `policy`.
-function _graded(policy, n::NTuple{2, Int})
-    Ω = mesh(domain(interval(0.0, 1.0) × interval(0.0, 1.0)), n, (false, false);
-        backend = backend(policy = policy))
-    Bramble.change_points!(Ω, ntuple(d -> range(0.0, 1.0; length = n[d]) .^ (1 + 0.25d), 2))
-    return Ω
-end
-
 # `divₕ!` on a non-uniform 11 x 9 mesh, both components from the parameters: the harness's
 # `_divergence_case`, which adds both directions into one output.
 function build_divh(policy)
@@ -126,7 +102,7 @@ _diffusion_form(W) = form(W, W, (u, v) -> innerₕ(u, v) + inner₊(∇ₕ(u), �
 # One V-cycle from zero for a right-hand side of the parameters, on the table's 2D multigrid
 # mesh (17 x 9, graded, three levels). The preconditioner is built outside `f`.
 function build_vcycle(policy)
-    Ω = _graded(policy, (17, 9))
+    Ω = graded_mesh(policy, (17, 9))
     P = gmg_preconditioner(_diffusion_form, Ω; levels = 3)
     n = npoints(Ω)
     B = randn(MersenneTwister(E.SEED), n, E.NPARAM)
@@ -141,7 +117,7 @@ end
 # The gradient workload: κ = 2 + B p / 5 on an n x n graded mesh, the misfit of the solution
 # of -div(κ ∇u) = 1 + x y with homogeneous Dirichlet conditions against a fixed field.
 function build_gradient(policy, n::Int)
-    W = gridspace(_graded(policy, (n, n)))
+    W = gridspace(graded_mesh(policy, (n, n)))
     B = randn(MersenneTwister(E.SEED), ndofs(W), E.NPARAM)
     l = form(W, v -> innerₕ(Rₕ(W, x -> 1 + x[1] * x[2]), v))
     obs = [0.01 * cos(i) for i in 1:ndofs(W)]
@@ -186,17 +162,6 @@ end
 # One row
 
 _relerr(g, ref) = maximum(abs, g .- ref) / max(maximum(abs, ref), floatmin(Float64))
-
-function _first_line(err)
-    text = try
-        sprint(showerror, err)
-    catch
-        return "$(typeof(err)) (its message could not be printed)"
-    end
-    lines = filter(!isempty, strip.(split(text, '\n')))
-    return first(filter(isprint, isempty(lines) ? string(typeof(err)) : first(lines)),
-        ERROR_CHARS)
-end
 
 function _builder(hook::AbstractString; scale::Symbol = :full)
     hook == GRADIENT ? (p -> build_gradient(p, gradient_side(scale))) : E.case(hook).build
@@ -257,7 +222,7 @@ function measure_row(hook::AbstractString; policies = POLICY_NAMES,
         catch err
             err isa InterruptException && rethrow()
             relerr[name] = NaN
-            _first_line(err)
+            _first_line(err; cap = ERROR_CHARS)
         end
         status[name] = isempty(why) ? "ok" : "error"
         if !isempty(why) && isempty(first_error)
@@ -269,35 +234,28 @@ function measure_row(hook::AbstractString; policies = POLICY_NAMES,
     try
         GC.gc()
         thunks = Tuple(calls)
-        row["bytes"] = Dict(names[k] => bytes_of(thunks[k]) for k in eachindex(names))
+        row["bytes"] = by_policy(names, map(bytes_of, thunks))
         if !isempty(thunks)
             times, order = paired_times(thunks; params.runs, params.budget, params.samples)
-            row["runs_us"] = Dict(names[k] => [t[k] for t in times] for k in eachindex(names))
-            row["order"] = [[names[k] for k in o] for o in order]
+            merge!(row, timing_entries(names, times, order))
         else
             row["runs_us"] = Dict{String, Any}()
         end
     catch err
         err isa InterruptException && rethrow()
-        isempty(first_error) && (first_error = "timing: " * _first_line(err))
+        isempty(first_error) && (first_error = "timing: " * _first_line(err; cap = ERROR_CHARS))
         row["error"] = first_error
     end
     ok = isempty(first_error) && length(names) == length(policies)
     row["status"] = ok ? "ok" : "error"
     row["agrees_forwarddiff"] = ok
-    team = findfirst(==("CpuThreadTeams"), names)
-    if ok && team !== nothing && haskey(row, "runs_us")
-        t = row["runs_us"]
-        row["ratios"] = Dict("team_over_" * lowercase(n[4:end]) =>
-                                 t["CpuThreadTeams"] ./ t[n] for n in names if n != "CpuThreadTeams")
-    end
+    # A row with a failed policy states no ratio.
+    ok || delete!(row, "ratios")
     return row
 end
 
 # ---------------------------------------------------------------------------------------
 # The run
-
-default_dir() = joinpath(ROOT, "benchmark", "results")
 
 # The versions of the AD packages in this process, for `[meta]`.
 function _versions()
@@ -351,8 +309,9 @@ function run(; scale::Symbol = :full, phase::AbstractString = "run",
             measure_row(h; mode, scale)
         catch err
             err isa InterruptException && rethrow()
+            why = "build: " * _first_line(err; cap = ERROR_CHARS)
             Dict{String, Any}("case" => h, "mode" => String(mode), "status" => "error",
-                "error" => "build: " * _first_line(err), "agrees_forwarddiff" => false)
+                "error" => why, "agrees_forwarddiff" => false)
         end
         push!(rows, row)
         println(stderr, "[$k/$n] $h $mode ", row["status"], " ", round(t; digits = 1), " s",
@@ -394,7 +353,7 @@ function check(family::Symbol)
                     isfinite(r) && r <= TOL ? "" : "relerr $r"
                 catch err
                     err isa InterruptException && rethrow()
-                    _first_line(err)
+                    _first_line(err; cap = ERROR_CHARS)
                 end
                 isempty(why) ||
                     push!(failures, "$(c.name) under $(nameof(typeof(policy))), $mode: $why")

@@ -20,12 +20,13 @@ microseconds do not.
   order rotated from run to run, so the ratios are paired inside a run.
 - Gap rule, with r the paired ratio team over the best of `CpuThreaded` and `CpuPolyester`:
   `:time` if the median r and the minimum r are above 1.10; `:time_inconclusive` if only the
-  median is; `:bytes` if the team allocates more than the better of the two; and
+  median is; `:bytes` if the team allocates more than 64 B above the better of the two; and
   `:serial_fallback` if the team opened no region at more than one thread. At one thread
   the reference is `CpuSerial` and the threshold is 1.03.
 - Byte rows within 64 B of the reference count as matched. ThreadTeams' `notify` allocates up
-  to that much per call. `PolicyParityReport.gaps` has no such tolerance, so its `:bytes`
-  counts below are the strict ones, and the counts "over 64 B" are the ones this note uses.
+  to that much per call.
+- A row in which some policy failed is judged when `CpuThreadTeams` itself is ok, and only
+  against the policies that are ok.
 - Timing runs use `BRAMBLE_JULIA_TIMING=1` and `JULIA_EXCLUSIVE=1` and start only when the
   1-minute load is below 2.0. Every part of both runs printed `clean`.
 - Threads: paths at 1, 2 and 4; AD and workloads at 2 and 4; the launch harness at 2 and 4;
@@ -184,8 +185,8 @@ recommendation, not a decision. It holds under these conditions:
   nothing here shows that the macOS figures carry over to Linux. A second after-fix run is
   the check; sauron was dropped as too slow and the imac run was not made.
 - The team wins or ties Polyester on the paths at 2 and 4 threads, ties it on the explicit
-  workload and on AD in geometric mean, and allocates 0 B warm on every path row (no paths
-  `:bytes` gap at 1, 2 or 4 threads). It is behind Polyester on 52 and 38 paths rows at 2 and
+  workload and on AD in geometric mean, and allocates 0 B warm on every path row at 1, 2 and
+  4 threads. It is behind Polyester on 52 and 38 paths rows at 2 and
   4 threads, up to 1.5 on most and above 2 on 3 rows at 2 threads and 2 at 4 (see `swing` and `open`).
   Those rows, with their causes or the absence of one, are in "Remaining gaps".
 - On AD the team is level in time on average but heavier in bytes on 45 rows per thread count
@@ -210,21 +211,25 @@ measured; the table says so and does not offer one.
 
 Gap counts after the fixes, against the sauron baseline:
 
-| file | rows | gaps | `:time` | `:time_inconclusive` | `:bytes` (strict) | `:bytes` over 64 B | `:serial_fallback` |
-|---|---|---|---|---|---|---|---|
-| paths 1 thread | 678 | 101 | 79 | 22 | 0 | 0 | |
-| paths 2 threads | 690 | 175 | 52 | 2 | 0 | 0 | 121 |
-| paths 4 threads | 690 | 161 | 38 | 2 | 0 | 0 | 121 |
-| AD 2 threads | 163 | 79 | 16 | 0 | 63 | 45 | |
-| AD 4 threads | 162 | 75 | 15 | 1 | 59 | 45 | |
-| workloads 2 threads | 12 | 1 | | | 1 (16 B) | 0 | |
-| workloads 4 threads | 12 | 0 | | | | | |
-| launch 2 threads | 5 | 1 | 1 | | | | |
-| launch 4 threads | 5 | 1 | 1 | | | | |
+| file | rows | gaps | `:time` | `:time_inconclusive` | `:bytes` | `:serial_fallback` |
+|---|---|---|---|---|---|---|
+| paths 1 thread | 678 | 101 | 79 | 22 | 0 | |
+| paths 2 threads | 690 | 175 | 52 | 2 | 0 | 121 |
+| paths 4 threads | 690 | 161 | 38 | 2 | 0 | 121 |
+| AD 2 threads | 163 | 61 | 16 | 0 | 45 | |
+| AD 4 threads | 162 | 61 | 15 | 1 | 45 | |
+| workloads 2 threads | 12 | 0 | | | | |
+| workloads 4 threads | 12 | 0 | | | | |
+| launch 2 threads | 5 | 1 | 1 | | | |
+| launch 4 threads | 5 | 1 | 1 | | | |
+
+The AD `rows` are those in which every policy gave a gradient. Each AD file has 7 more, in
+which some policy failed, listed under "Not measured" in its generated section; none of them
+is a gap.
 
 The baseline counts are in "Gap list, sauron baseline": paths `:time` 209, 76 and 125 at 1, 2
-and 4 threads, 121 `:serial_fallback` at 2 and 4, AD `:time` 33 and 31 and `:bytes` 64 and
-63. At 1 thread 37 of the 101 rows are above 1.10 (the baseline had 127), 3 above 1.5 and none
+and 4 threads, 121 `:serial_fallback` at 2 and 4, AD `:time` 33 and 31 and `:bytes` 63 and
+62. At 1 thread 37 of the 101 rows are above 1.10 (the baseline had 127), 3 above 1.5 and none
 above 2; at 2 threads the largest ratio is 3.33 and 12 rows are above 1.5; at 4 threads the
 largest is 2.44.
 
@@ -443,7 +448,7 @@ by its own checks; no issue is closed by the run alone.
 | #1550 Kronecker, transfer, ghost | No fix subplan. Rows left: `mul! Kronecker 2D` 513×513 (1.45, 1.98, 1.86), `mul! kron stiffness` (`swing` and `wake` at 2 and 4 threads, `open` 1.39 at 1 thread), `mul! Kronecker 3D` 17×17×17 (1.12, `wake`), and 1 thread `call` rows on `prolongate!`, `lift!`, `update_ghosts!` (0.01 µs). |
 | #1546 row-wise ILU | S4.1 is in (natural order when no level threads; 513×513 `ldiv!` at 1 thread 4.06 ms by levels, 3.66 ms in natural order, serial 3.39 to 3.58). Left: `ilu0! rows 2D` and `ldiv! ilu rows 2D` at 33×33 (`ilu-grain`, 1.14 to 2.13, against a reference that runs inline) and `ilu0! 2D` 513×513 at 1 thread (`ilu-layout`, 1.38). One region for all levels stays rejected (deadlock under chunk stealing). The grain is the user's call. |
 | #1551 AD time | S6.1, S6.2, S6.6, S6.7 and S6.8 gave the team fixed reverse rules. 16 and 15 `:time` gaps against 33 and 31, all reverse except `_threaded_dot_line` forward (1.13, 1.14) and `_team_csr_spmv` forward (1.14 at 2 threads). Gone: `_batch_csr_spmv!` 7.0, `_threaded_dot_line` reverse 7.1, `_team_csr_spmv` reverse 3.5, `_batch_kron_lines!` 2.9, `_threaded_kron_scaled` 2.5, `_batch_dot` 2.4. Left: #1612 (reverse 1.11 to 1.99 on six of the seven hooks), #1613 (`_threaded_ghost_mf` 2.24 and 2.57), #1614. |
-| #1552 AD bytes | 63 and 59 rows over the strict rule, 45 and 45 over 64 B (baseline 64 and 63 under the strict rule). `_batch_kron_lines!` reverse is 101,200 B, 0.97 of Polyester (was 248,368 B, 3.66). `_batch_for!` reverse is 182,560 B, 3.9 KB over `CpuThreaded`, time 1.02 (S6.7). The table below lists the rest. S6.3 (copy less on the generic closure route) was abandoned: it cut 2 to 8% and needed a second merge path after two wrong gradients; S6.7 and S6.8 took three hooks off that route instead. |
+| #1552 AD bytes | 45 and 45 rows over 64 B (baseline 63 and 62). `_batch_kron_lines!` reverse is 101,200 B, 0.97 of Polyester (was 248,368 B, 3.66). `_batch_for!` reverse is 182,560 B, 3.9 KB over `CpuThreaded`, time 1.02 (S6.7). The table below lists the rest. S6.3 (copy less on the generic closure route) was abandoned: it cut 2 to 8% and needed a second merge path after two wrong gradients; S6.7 and S6.8 took three hooks off that route instead. |
 | #1553 `newton` bytes | 16 B at 17×17×17 and 2 threads (81,758,096 against 81,758,080), none at 4: within 64 B, matched. Abandoned in S2.3 as not a team allocation: broadcast, `assemble!` and `jacobian!` refill allocate 0 B, and the bytes are in UMFPACK `refactor!`, which moves by 16 to 32 B per call. The issue stays open with those figures. |
 | #1543 ghost matrix-free compile | Not measured after the fixes. S6.5 was abandoned; the per-branch change merged to main (#1596): on the imac probe 525.9 s and 4.57 GB became 477.4 s and 3.61 GB, and two thirds of the rest is differentiating `matrix_free_operator(a.padded)` in `src/assembly/matrix_free.jl`. Run-time: #1613. |
 | #1507 one-sided corner reverse | S5.3 was abandoned; stays open. The `relations.jl` cut dropped the serial corner reverse from 7.34 to 5.54 GB and 385 to 265 s; under `CpuThreaded` it still projects to about 11.7 GB. |
@@ -491,7 +496,7 @@ AD time gaps by issue, at 2 and 4 threads (median ratio over the better of the o
 - #1614: `_threaded_dot_line` Enzyme forward 1.13 and 1.14. `_team_csr_spmv` forward, 1.14 at 2
   threads, is in no issue.
 
-Three findings for readers of the AD rows:
+Two findings for readers of the AD rows:
 
 - `CpuThreaded`'s closure route drops lane 2 of a `BatchDuplicated` whose lanes share one
   shadow. That input is ill-posed (two lanes on one shadow), predates this plan, and is not a
@@ -500,8 +505,6 @@ Three findings for readers of the AD rows:
   drivers' forward ran 544 B over Polyester and the closure was already lighter. Only the
   reverse got a fixed rule (counter `:_team_linear_bands`): team reverse 886,128 B, 0.87 of
   Polyester's 971,040 B (was 1,174,784 B, 1.34).
-- Byte rows within 64 B count as matched, as in the Protocol; the `:bytes` figures of
-  `PolicyParityReport.gaps` are the strict ones.
 
 ## ILU grain
 
@@ -582,6 +585,21 @@ but the first region after an idle, which is the one `:time` gap in the launch f
 threads and 3.6 at 4). The workers sleep after `team_spin_s` = 0.0001 s. Inside
 `ThreadTeams.parallel_phase` the gap closes at 4 threads and falls to 1.1 at 2.
 
+## Loading Enzyme (gpena/Bramble.jl#1617)
+
+Measured on an iMac M4 with Julia 1.13.5 on 2026-12-22, outside the two runs above. A team
+has to know whether it is being differentiated. `BrambleEnzymeExt` used to answer that by
+adding a method, `_ad_active(::Val{:enzyme})`, to a hook in `src/`. With that method,
+`using Enzyme` after `using Bramble, ThreadTeams` invalidated 2992 compiled instances, 337 of
+them through it. The first calls of the team extension's own workload, in a fresh process at
+2 threads, took 2.19 s with Enzyme loaded against 1.50 s without (2.01 and 1.34 s at one
+thread).
+
+`src/` calls `EnzymeCore.within_autodiff()` itself, so the extension adds no method. The same
+calls take 1.54 s with Enzyme loaded and 1.50 s without at 2 threads, nothing is invalidated
+through Bramble, and `using Bramble` still takes 0.59 s. EnzymeCore is a dependency of Bramble
+for this.
+
 ## Gap list, sauron baseline
 
 Gap rows per file, by kind (`PolicyParityReport.gaps`); the full list is in the generated
@@ -592,10 +610,10 @@ sections below.
 | paths 1 thread | 669 | 214 | 209 | 5 | | |
 | paths 2 threads | 681 | 204 | 76 | 7 | | 121 |
 | paths 4 threads | 681 | 250 | 125 | 4 | | 121 |
-| AD 2 threads | 150 | 98 | 33 | 1 | 64 | |
-| AD 4 threads | 150 | 99 | 31 | 5 | 63 | |
+| AD 2 threads | 150 | 97 | 33 | 1 | 63 | |
+| AD 4 threads | 150 | 98 | 31 | 5 | 62 | |
 | workloads 2 threads | 12 | 0 | | | | |
-| workloads 4 threads | 12 | 1 | | | 1 | |
+| workloads 4 threads | 12 | 0 | | | | |
 
 At 1 thread the 214 gaps are team over `CpuSerial` above 1.03, so they are the team-of-one
 cost, not a missed speedup.
@@ -626,8 +644,8 @@ Paths at 4 threads (the 2 thread list differs in size, not in kind):
 
 AD (2 and 4 threads):
 
-- `:bytes` (64 and 63 rows): the team allocates more than the better of threaded and
-  Polyester, mostly in `enzyme_reverse`, `di_reverse` and the forward modes of the
+- `:bytes` (63 and 62 rows): the team allocates more than 64 B above the better of threaded
+  and Polyester, mostly in `enzyme_reverse`, `di_reverse` and the forward modes of the
   `_batch_*` and `_team_*` builders.
 - `:time` is almost all reverse mode: `_batch_csr_spmv!` 7.0 and `_threaded_dot_line` 7.1
   at 4 threads, `_team_csr_spmv` 3.5, `_batch_kron_lines!` 2.9, `_threaded_kron_scaled`
@@ -636,8 +654,8 @@ AD (2 and 4 threads):
   set (`enzyme_forward` 5273 s, `enzyme_reverse` 7205 s at 4 threads, first call). That is
   a compile-time finding, separate from the run-time gaps above.
 
-Workloads: no time gap at 2 or 4 threads; one `:bytes` gap at 4 threads (`newton`,
-17×17×17).
+Workloads: no gap at 2 or 4 threads. `newton` 17×17×17 at 4 threads allocates 16 B more than
+the better of threaded and Polyester, within the 64 B.
 
 The after-fix run is on one machine, so a baseline row is read against the macbook run above
 and not against a second sauron or imac run.
@@ -5622,7 +5640,6 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 | _threaded_kron_scaled [di_reverse] |  | time | median 3.181, minimum 2.677 |
 | _threaded_kron_scaled [di_reverse] |  | bytes | 221112 B against 126448 B |
 | _team_csr_spmv [forwarddiff] |  | time | median 1.142, minimum 1.128 |
-| _team_csr_spmv [forwarddiff] |  | bytes | 862168 B against 862104 B |
 | _team_csr_spmv [enzyme_forward] |  | bytes | 865736 B against 865160 B |
 | _team_csr_spmv [enzyme_reverse] |  | time | median 4.841, minimum 4.203 |
 | _team_csr_spmv [enzyme_reverse] |  | bytes | 840624 B against 345984 B |
@@ -5650,7 +5667,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0-dirty; 2
 
 - `:time`: slower than the best of CpuThreaded and CpuPolyester in every run
 - `:time_inconclusive`: slower than the best of CpuThreaded and CpuPolyester in the median but not in every run: measure again
-- `:bytes`: allocates more than the best of CpuThreaded and CpuPolyester
+- `:bytes`: allocates more than 64 B above the best of CpuThreaded and CpuPolyester
 
 **Omitted rows**
 
@@ -8452,7 +8469,6 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 | _threaded_ghost_backward [di_reverse] |  | time_inconclusive | median 1.122, minimum 0.844 |
 | _threaded_ghost_star [enzyme_reverse] |  | time_inconclusive | median 1.109, minimum 0.907 |
 | _team_csr_spmv [forwarddiff] |  | time | median 1.135, minimum 1.104 |
-| _team_csr_spmv [forwarddiff] |  | bytes | 862168 B against 862104 B |
 | _team_csr_spmv [enzyme_forward] |  | bytes | 865736 B against 865160 B |
 | _team_csr_spmv [enzyme_reverse] |  | time | median 3.549, minimum 3.41 |
 | _team_csr_spmv [enzyme_reverse] |  | bytes | 1011136 B against 345984 B |
@@ -8480,7 +8496,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 
 - `:time`: slower than the best of CpuThreaded and CpuPolyester in every run
 - `:time_inconclusive`: slower than the best of CpuThreaded and CpuPolyester in the median but not in every run: measure again
-- `:bytes`: allocates more than the best of CpuThreaded and CpuPolyester
+- `:bytes`: allocates more than 64 B above the best of CpuThreaded and CpuPolyester
 
 **Omitted rows**
 
@@ -8553,11 +8569,7 @@ Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz; Julia 1.13.5; commit d4d2f5e0; 2026-12
 
 **Gaps**
 
-| case | size | kind | detail |
-|---|---|---|---|
-| newton | 17×17×17 | bytes | 80921040 B against 80921024 B |
-
-- `:bytes`: allocates more than the best of CpuThreaded and CpuPolyester
+None: the team is within the threshold on every row.
 
 **Idle cost**, CPU time per second asleep and the first call after it.
 
@@ -10765,505 +10777,34 @@ Apple M2; Julia 1.13.5; commit 86654f7d; 2026-12-20T07:26:16; governor n/a; load
 | ldiv! ilu rows 2D | (33, 33): AssertionError: Bramble._ilu_threaded_levels(P) > 0; (129, 129): AssertionError: Bramble._ilu_threaded_levels(P) > 0; (513, 513): AssertionError: Bramble._ilu_threaded_levels(P) > 0 |
 | ldiv! ilu rows 3D | (17, 17, 17): AssertionError: Bramble._ilu_threaded_levels(P) > 0; (33, 33, 33): AssertionError: Bramble._ilu_threaded_levels(P) > 0; (65, 65, 65): AssertionError: Bramble._ilu_threaded_levels(P) > 0 |
 
+**Load cost**
+
+| package | load s | invalidations | image bytes |
+|---|---|---|---|
+| Polyester | 0.198 | 3280 | 93110707 |
+| ThreadTeams | 0.144 | 0 | 75168558 |
+
+**First call**, seconds in a fresh process.
+
+| policy | first call s |
+|---|---|
+| CpuSerial | 0.029 |
+| CpuThreaded | 0.598 |
+| CpuPolyester | 0.044 |
+| CpuThreadTeams | 0.398 |
+
+**Skipped**
+
+| what | reason |
+|---|---|
+| Metal | child load Metal BrambleMetalExt failed: |
+
 <!-- policy_parity: macbook-macos 1t v451 end -->
 
 <!-- policy_parity: macbook-macos 2t v451 begin -->
 ## macbook (macOS, aarch64), 2 threads, v451
 
-Apple M2; Julia 1.13.5; commit c501342b; 2026-12-20T12:44:22; governor n/a; load 2.04 to 2.15.
-
-**Time**, median of the runs in µs; team/min(T,P) is the median of the paired ratios.
-
-| case | mode | size | CpuSerial | CpuThreaded | CpuPolyester | CpuThreadTeams | team/min(T,P) |
-|---|---|---|---|---|---|---|---|
-| gradient workload | forwarddiff |  | 28044.0 | 29558.0 | 30373.0 | 29650.0 | 1.003 |
-| gradient workload | enzyme_forward |  | 28488.0 | 28675.0 | 28882.0 | 28963.0 | 1.014 |
-| gradient workload | enzyme_reverse |  | 58596.0 | 67396.0 | 71887.0 | 66701.0 | 1.043 |
-| gradient workload | di_forward |  | 29160.0 | 29236.0 | 29440.0 | 29483.0 | 1.006 |
-| gradient workload | di_reverse |  | 56298.0 | 63642 | 61767.0 | 64448.0 | 1.043 |
-| _batch_dot | forwarddiff |  | 13.1 | 26.1 | 10 | 10.5 | 1.048 |
-| _batch_dot | enzyme_forward |  | 13.7 | 29.4 | 15.8 | 15.7 | 0.997 |
-| _batch_dot | enzyme_reverse |  | 13.4 | 48.9 | 13.0 | 13.1 | 1.013 |
-| _batch_dot | di_forward |  | 15.9 | 32.1 | 18.1 | 18.1 | 0.998 |
-| _batch_dot | di_reverse |  | 13.5 | 48 | 13.0 | 13.2 | 1.01 |
-| _batch_dot_masked | forwarddiff |  | 7.02 | 21.8 | 7.29 | 7.29 | 0.997 |
-| _batch_dot_masked | enzyme_forward |  | 10.6 | 27.8 | 13.8 | 13.9 | 1.009 |
-| _batch_dot_masked | enzyme_reverse |  | 15.3 | 59.1 | 13 | 12.7 | 0.974 |
-| _batch_dot_masked | di_forward |  | 12.9 | 30.3 | 16 | 16.1 | 1.005 |
-| _batch_dot_masked | di_reverse |  | 15.2 | 60.0 | 13.0 | 12.7 | 0.971 |
-| _batch_for! | forwarddiff |  | 15.8 | 17.7 | 8.79 | 9.06 | 1.031 |
-| _batch_for! | enzyme_forward |  | 24.7 | 20.2 | 15.1 | 14.9 | 0.986 |
-| _batch_for! | enzyme_reverse |  | 34.7 | 97.9 | 53.0 | 54.2 | 1.018 |
-| _batch_for! | di_forward |  | 27.0 | 24.3 | 17.4 | 17.2 | 0.99 |
-| _batch_for! | di_reverse |  | 34.8 | 98.2 | 53.1 | 54.4 | 1.023 |
-| _batch_axis_for! | forwarddiff |  | 16.8 | 18.7 | 9.75 | 9.73 | 0.996 |
-| _batch_axis_for! | enzyme_forward |  | 19.4 | 20.2 | 11.9 | 11.2 | 0.947 |
-| _batch_axis_for! | enzyme_reverse |  | 31.2 | 114.0 | 34.5 | 36.3 | 1.047 |
-| _batch_axis_for! | di_forward |  | 21.6 | 22.7 | 14.1 | 13.5 | 0.959 |
-| _batch_axis_for! | di_reverse |  | 31.2 | 113.0 | 34.6 | 36.4 | 1.052 |
-| _batch_scatter_for! | forwarddiff |  | 24.8 | 20.4 | 15 | 15.4 | 1.025 |
-| _batch_scatter_for! | enzyme_forward |  | 39.1 | 29.8 | 25.2 | 25 | 0.992 |
-| _batch_scatter_for! | enzyme_reverse |  | 63.6 | 134.0 | 75.1 | 78 | 1.04 |
-| _batch_scatter_for! | di_forward |  | 41.3 | 32.4 | 27.4 | 27.2 | 0.992 |
-| _batch_scatter_for! | di_reverse |  | 63.6 | 134.0 | 75 | 77.9 | 1.038 |
-| _batch_bilinear_band_replay! | forwarddiff |  | 287.0 | 563.0 | 424.0 | 433.0 | 1.021 |
-| _batch_bilinear_band_replay! | enzyme_forward |  | 601.0 | 686.0 | 557.0 | 562.0 | 1.008 |
-| _batch_bilinear_band_replay! | enzyme_reverse |  | 3403.0 | 3761.0 | 3049.0 | 3296.0 | 1.08 |
-| _batch_bilinear_band_replay! | di_forward |  | 605.0 | 691.0 | 563.0 | 566.0 | 1.006 |
-| _batch_bilinear_band_replay! | di_reverse |  | 3400.0 | 3726.0 | 3048.0 | 3312.0 | 1.086 |
-| _batch_bilinear_colour_replay! | forwarddiff |  | 21.0 | 167.0 | 33.2 | 32.5 | 0.976 |
-| _batch_bilinear_colour_replay! | enzyme_forward |  | 41.9 | 180.0 | 46.8 | 43.3 | 0.925 |
-| _batch_bilinear_colour_replay! | enzyme_reverse |  | 295.0 | 1119.0 | 480.0 | 704.0 | 1.465 |
-| _batch_bilinear_colour_replay! | di_forward |  | 44.0 | 184.0 | 49.0 | 45.5 | 0.929 |
-| _batch_bilinear_colour_replay! | di_reverse |  | 295.0 | 1129.0 | 481.0 | 703.0 | 1.462 |
-| _batch_linear_colour_sweep! | forwarddiff |  | 1.39 | 30.3 | 2.88 | 1.78 | 0.62 |
-| _batch_linear_colour_sweep! | enzyme_forward |  | 2.2 | 33.3 | 4.93 | 3.41 | 0.691 |
-| _batch_linear_colour_sweep! | enzyme_reverse |  | 2.78 | 345.0 | 133.0 | 264.0 | 1.988 |
-| _batch_linear_colour_sweep! | di_forward |  | 4.35 | 35.9 | 7.19 | 5.58 | 0.779 |
-| _batch_linear_colour_sweep! | di_reverse |  | 2.78 | 345.0 | 133.0 | 264.0 | 1.981 |
-| _batch_linear_band_sweep! | forwarddiff |  | 10.8 | 25.4 | 10.3 | 10.4 | 1.0 |
-| _batch_linear_band_sweep! | enzyme_forward |  | 16.0 | 34.5 | 20.2 | 19.0 | 0.942 |
-| _batch_linear_band_sweep! | enzyme_reverse |  | 21.9 | 480.0 | 324.0 | 279.0 | 0.862 |
-| _batch_linear_band_sweep! | di_forward |  | 18.5 | 37.2 | 22.8 | 21.3 | 0.932 |
-| _batch_linear_band_sweep! | di_reverse |  | 22.2 | 476.0 | 323.0 | 280.0 | 0.867 |
-| _batch_difference_engine! | forwarddiff |  | 9.88 | 24.7 | 9.5 | 9.6 | 1.013 |
-| _batch_difference_engine! | enzyme_forward |  | 14.8 | 30.2 | 14.3 | 14.5 | 1.012 |
-| _batch_difference_engine! | enzyme_reverse |  | 18 | 73.5 | 15.7 | 15.8 | 1.011 |
-| _batch_difference_engine! | di_forward |  | 17.1 | 32.6 | 16.7 | 16.9 | 1.01 |
-| _batch_difference_engine! | di_reverse |  | 18 | 74.6 | 15.7 | 15.9 | 1.003 |
-| _batch_average_engine! | forwarddiff |  | 12.2 | 43.7 | 11.4 | 11.5 | 1.011 |
-| _batch_average_engine! | enzyme_forward |  | 18.4 | 49.5 | 17.3 | 17.7 | 1.022 |
-| _batch_average_engine! | enzyme_reverse |  | 23.4 | 140.0 | 19.2 | 19.6 | 1.02 |
-| _batch_average_engine! | di_forward |  | 20.7 | 52.3 | 20.0 | 20.0 | 1.004 |
-| _batch_average_engine! | di_reverse |  | 23.6 | 143.0 | 19.1 | 19.6 | 1.031 |
-| _batch_centered_average_engine! | forwarddiff |  | 14.3 | 43.9 | 12.6 | 12.8 | 1.007 |
-| _batch_centered_average_engine! | enzyme_forward |  | 18.2 | 49.7 | 17.5 | 18.2 | 1.038 |
-| _batch_centered_average_engine! | enzyme_reverse |  | 25.6 | 143.0 | 19.3 | 19.7 | 1.017 |
-| _batch_centered_average_engine! | di_forward |  | 20.6 | 52.0 | 20.0 | 20.5 | 1.029 |
-| _batch_centered_average_engine! | di_reverse |  | 26.1 | 146.0 | 19.3 | 19.6 | 1.019 |
-| _batch_run_bands! | forwarddiff |  | 9.67 | 24.8 | 9.44 | 9.52 | 1.007 |
-| _batch_run_bands! | enzyme_forward |  | 14.2 | 30.0 | 13.9 | 14.2 | 1.03 |
-| _batch_run_bands! | enzyme_reverse |  | 15.8 | 74.8 | 24.3 | 15 | 0.613 |
-| _batch_run_bands! | di_forward |  | 16.5 | 32.2 | 16.5 | 16.5 | 1.01 |
-| _batch_run_bands! | di_reverse |  | 15.8 | 73.5 | 24.5 | 15 | 0.615 |
-| _batch_mf_bands! | forwarddiff |  | 22.7 | 17.5 | 16.7 | 16.9 | 1.01 |
-| _batch_mf_bands! | enzyme_forward |  | 35.2 | 32.8 | 28.3 | 26.8 | 0.953 |
-| _batch_mf_bands! | enzyme_reverse |  | 120.0 | 155.0 | 191.0 | 139.0 | 0.896 |
-| _batch_mf_bands! | di_forward |  | 37 | 34.8 | 29.7 | 28.8 | 0.971 |
-| _batch_mf_bands! | di_reverse |  | 120.0 | 152.0 | 191.0 | 138.0 | 0.905 |
-| _batch_broadcast! | forwarddiff |  | 11.3 | 25.0 | 10.3 | 10.3 | 1.002 |
-| _batch_broadcast! | enzyme_forward |  | 13.0 | 29.4 | 13.5 | 13.9 | 1.025 |
-| _batch_broadcast! | enzyme_reverse |  | 15.4 | 77.2 | 29.4 | 43.6 | 1.487 |
-| _batch_broadcast! | di_forward |  | 15.4 | 31.9 | 16 | 16.0 | 1.0 |
-| _batch_broadcast! | di_reverse |  | 15.4 | 77.3 | 29.6 | 44 | 1.478 |
-| _batch_kron_lines! | forwarddiff |  | 21.9 | 25.6 | 16.1 | 16.2 | 1.005 |
-| _batch_kron_lines! | enzyme_forward |  | 28.9 | 31.2 | 22.2 | 22.6 | 1.021 |
-| _batch_kron_lines! | enzyme_reverse |  | 50.1 | 123.0 | 21.5 | 21.1 | 0.986 |
-| _batch_kron_lines! | di_forward |  | 31 | 33.6 | 24.2 | 24.8 | 1.022 |
-| _batch_kron_lines! | di_reverse |  | 50.7 | 124.0 | 21.5 | 21.0 | 0.981 |
-| _batch_csr_spmv! | forwarddiff |  | 20.3 | 37.7 | 16.8 | 17.1 | 1.02 |
-| _batch_csr_spmv! | enzyme_forward |  | 28.2 | 45.1 | 34.5 | 33.8 | 0.981 |
-| _batch_csr_spmv! | enzyme_reverse |  | 26.6 | 43.3 | 22.9 | 22.8 | 0.996 |
-| _batch_csr_spmv! | di_forward |  | 30.3 | 47.7 | 36.6 | 35.8 | 0.981 |
-| _batch_csr_spmv! | di_reverse |  | 26.7 | 42.8 | 23.1 | 23.0 | 0.995 |
-| _threaded_broadcast_overwrite | forwarddiff |  | 17.3 | 32.5 | 17.0 | 17.1 | 1.01 |
-| _threaded_broadcast_overwrite | enzyme_forward |  | 26 | 42.4 | 26.2 | 25.8 | 0.986 |
-| _threaded_broadcast_overwrite | enzyme_reverse |  | 29.9 | 104.0 | 48.8 | 67.6 | 1.384 |
-| _threaded_broadcast_overwrite | di_forward |  | 28.2 | 45.1 | 28.8 | 28.4 | 0.985 |
-| _threaded_broadcast_overwrite | di_reverse |  | 29.9 | 103.0 | 49.0 | 68.2 | 1.388 |
-| _threaded_unit_overwrite_x | forwarddiff |  | 32.1 | 138.0 | 32.9 | 34.2 | 1.042 |
-| _threaded_unit_overwrite_x | enzyme_forward |  | 39.9 | 161.0 | 79.5 | 77.5 | 0.974 |
-| _threaded_unit_overwrite_x | enzyme_reverse |  | 317.0 | 2253.0 | 1575.0 | 2047.0 | 1.301 |
-| _threaded_unit_overwrite_x | di_forward |  | 43.5 | 168.0 | 83.6 | 81 | 0.968 |
-| _threaded_unit_overwrite_x | di_reverse |  | 283.0 | 1940.0 | 1381.0 | 1641.0 | 1.187 |
-| _threaded_kron_scaled | forwarddiff |  | 27.6 | 24.2 | 18.8 | 19.4 | 1.029 |
-| _threaded_kron_scaled | enzyme_forward |  | 30.7 | 29.8 | 31 | 32.0 | 1.067 |
-| _threaded_kron_scaled | enzyme_reverse |  | 62.7 | 133.0 | 29.6 | 30.2 | 1.02 |
-| _threaded_kron_scaled | di_forward |  | 32.9 | 32.2 | 33.3 | 34.4 | 1.068 |
-| _threaded_kron_scaled | di_reverse |  | 63.0 | 135.0 | 29.6 | 30.4 | 1.028 |
-| _threaded_ghost_backward | forwarddiff |  | 1.38 | 30.5 | 1.67 | 1.68 | 1.006 |
-| _threaded_ghost_backward | enzyme_forward |  | 2.64 | 33 | 3.49 | 3.22 | 0.921 |
-| _threaded_ghost_backward | enzyme_reverse |  | 3.74 | 126.0 | 15.9 | 16.7 | 1.047 |
-| _threaded_ghost_backward | di_forward |  | 4.17 | 34.9 | 5.08 | 4.78 | 0.94 |
-| _threaded_ghost_backward | di_reverse |  | 3.74 | 129.0 | 15.8 | 16.6 | 1.05 |
-| _threaded_ghost_star | forwarddiff |  | 1.38 | 30.3 | 1.66 | 1.78 | 1.08 |
-| _threaded_ghost_star | enzyme_forward |  | 2.69 | 32.8 | 3.5 | 3.24 | 0.92 |
-| _threaded_ghost_star | enzyme_reverse |  | 3.66 | 126.0 | 16.3 | 17.2 | 1.045 |
-| _threaded_ghost_star | di_forward |  | 4.38 | 35.1 | 5.17 | 4.78 | 0.927 |
-| _threaded_ghost_star | di_reverse |  | 3.61 | 127.0 | 16.4 | 17.1 | 1.046 |
-| _threaded_mf_scalar_param | forwarddiff |  | 53.0 | 38.5 | 35.8 | 37.0 | 1.033 |
-| _threaded_mf_scalar_param | enzyme_forward |  | 90.4 | 71.2 | 61.6 | 60.2 | 0.978 |
-| _threaded_mf_scalar_param | enzyme_reverse |  | 830.0 | 682.0 | 611.0 | 654.0 | 1.07 |
-| _threaded_mf_scalar_param | di_forward |  | 92.2 | 73.1 | 63.2 | 62 | 0.982 |
-| _threaded_mf_scalar_param | di_reverse |  | 843.0 | 684.0 | 614.0 | 658.0 | 1.073 |
-| _threaded_kron_inside | forwarddiff |  | 20.0 | 37.3 | 20.7 | 21.0 | 1.012 |
-| _threaded_kron_inside | enzyme_forward |  | 36.1 | 55.7 | 42.1 | 43.0 | 1.021 |
-| _threaded_kron_inside | enzyme_reverse |  | 99.4 | 376.0 | 99.9 | 99.8 | 1.0 |
-| _threaded_kron_inside | di_forward |  | 35.8 | 55.5 | 41.3 | 42.1 | 1.021 |
-| _threaded_kron_inside | di_reverse |  | 99.4 | 375.0 | 99.9 | 100 | 1.001 |
-| _threaded_ghost_mf | forwarddiff |  | 7.33 | 10.5 | 7.25 | 8.54 | 1.178 |
-| _threaded_ghost_mf | enzyme_forward |  | 21.4 | 34.8 | 24.4 | 25.5 | 1.041 |
-| _threaded_ghost_mf | enzyme_reverse |  | 258.0 | 704.0 | 296.0 | 662.0 | 2.235 |
-| _threaded_ghost_mf | di_forward |  | 22.8 | 37.3 | 25.8 | 27.3 | 1.063 |
-| _threaded_ghost_mf | di_reverse |  | 258.0 | 699.0 | 295.0 | 662.0 | 2.239 |
-| _threaded_dot_line | forwarddiff |  | 0.807 | 7.42 | 0.958 | 0.972 | 1.011 |
-| _threaded_dot_line | enzyme_forward |  | 1.59 | 16.4 | 2.33 | 2.62 | 1.13 |
-| _threaded_dot_line | enzyme_reverse |  | 0.819 | 33.3 | 1.59 | 1.49 | 0.936 |
-| _threaded_dot_line | di_forward |  | 3.65 | 18.4 | 4.53 | 4.6 | 1.015 |
-| _threaded_dot_line | di_reverse |  | 0.802 | 34.5 | 1.53 | 1.47 | 0.964 |
-| _team_for_mixed_capture | forwarddiff |  | 0.633 | 9.21 | 0.678 | 0.663 | 0.975 |
-| _team_for_mixed_capture | enzyme_forward |  | 0.933 | 6 | 1.29 | 1.15 | 0.882 |
-| _team_for_mixed_capture | enzyme_reverse |  | 0.583 | 43.2 | 5.79 | 5.79 | 1.004 |
-| _team_for_mixed_capture | di_forward |  | 3.04 | 17.7 | 3.47 | 3.33 | 0.96 |
-| _team_for_mixed_capture | di_reverse |  | 0.583 | 43.5 | 5.79 | 5.81 | 1.004 |
-| _team_csr_spmv | forwarddiff |  | 58.9 | 58.9 | 54.2 | 55.3 | 1.019 |
-| _team_csr_spmv | enzyme_forward |  | 94.0 | 94.1 | 103.0 | 107.0 | 1.136 |
-| _team_csr_spmv | enzyme_reverse |  | 153.0 | 152.0 | 68.5 | 66.8 | 0.974 |
-| _team_csr_spmv | di_forward |  | 96.2 | 96.5 | 106.0 | 109.0 | 1.136 |
-| _team_csr_spmv | di_reverse |  | 152.0 | 155.0 | 68.1 | 66.5 | 0.976 |
-| _team_for_const_capture | forwarddiff |  | 0.628 | 8.83 | 0.663 | 0.637 | 0.955 |
-| _team_for_const_capture | enzyme_reverse |  | 0.576 | 43.4 | 5.75 | 5.71 | 0.996 |
-| _team_for_const_capture | di_reverse |  | 0.576 | 43.0 | 5.58 | 5.71 | 1.022 |
-| _team_scatter_capture | forwarddiff |  | 0.958 | 13.4 | 0.848 | 0.833 | 0.986 |
-| _team_scatter_capture | enzyme_reverse |  | 1.19 | 55.2 | 6.44 | 6.67 | 1.036 |
-| _team_scatter_capture | di_reverse |  | 1.18 | 54.8 | 6.6 | 6.71 | 1.016 |
-| _threaded_scatter_alias | forwarddiff |  | 0.25 | 10.5 | 0.452 | 0.349 | 0.773 |
-| _threaded_scatter_alias | enzyme_reverse |  | 0.016 | 49.2 | 4.28 | 4.07 | 0.954 |
-| _threaded_scatter_alias | di_reverse |  | 0.015 | 49.7 | 4.42 | 4.19 | 0.943 |
-| _threaded_scatter_alias_cart | forwarddiff |  | 0.267 | 6.29 | 0.477 | 0.363 | 0.764 |
-| _threaded_scatter_alias_cart | enzyme_reverse |  | 0.193 | 52.7 | 4.64 | 4.49 | 0.97 |
-| _threaded_scatter_alias_cart | di_reverse |  | 0.189 | 52.5 | 4.83 | 4.6 | 0.945 |
-| _threaded_scatter_alias_view | forwarddiff |  | 0.25 | 14.6 | 0.446 | 0.348 | 0.771 |
-| _threaded_scatter_alias_view | enzyme_reverse |  | 0.016 | 51.0 | 4.29 | 3.98 | 0.926 |
-| _threaded_scatter_alias_view | di_reverse |  | 0.017 | 51.6 | 4.65 | 4.44 | 0.957 |
-| _threaded_scatter_alias_index | forwarddiff |  | 0.266 | 14 | 0.452 | 0.425 | 0.936 |
-| _threaded_scatter_alias_index | di_forward |  | 2.62 | 15.7 | 3.26 | 3.04 | 0.933 |
-| _threaded_scatter_alias_wrapped | forwarddiff |  | 0.258 | 14.5 | 0.464 | 0.369 | 0.791 |
-
-**Bytes**, per warm call.
-
-| case | mode | size | CpuSerial | CpuThreaded | CpuPolyester | CpuThreadTeams |
-|---|---|---|---|---|---|---|
-| gradient workload | forwarddiff |  | 61949200 | 60253920 | 60249216 | 61265168 |
-| gradient workload | enzyme_forward |  | 52687520 | 47435232 | 47434816 | 47430704 |
-| gradient workload | enzyme_reverse |  | 88635472 | 124094656 | 120356016 | 121396576 |
-| gradient workload | di_forward |  | 52589104 | 47336896 | 47336480 | 47332336 |
-| gradient workload | di_reverse |  | 88553472 | 124006464 | 120274032 | 125601072 |
-| _batch_dot | forwarddiff |  | 164560 | 165600 | 164560 | 164560 |
-| _batch_dot | enzyme_forward |  | 144912 | 146592 | 145216 | 145232 |
-| _batch_dot | enzyme_reverse |  | 57696 | 62784 | 57808 | 57824 |
-| _batch_dot | di_forward |  | 144960 | 146640 | 145264 | 145280 |
-| _batch_dot | di_reverse |  | 57696 | 62784 | 57808 | 57824 |
-| _batch_dot_masked | forwarddiff |  | 164624 | 165664 | 164624 | 164624 |
-| _batch_dot_masked | enzyme_forward |  | 145008 | 147296 | 145312 | 145328 |
-| _batch_dot_masked | enzyme_reverse |  | 57696 | 76800 | 57808 | 57824 |
-| _batch_dot_masked | di_forward |  | 144992 | 147280 | 145296 | 145312 |
-| _batch_dot_masked | di_reverse |  | 57696 | 76800 | 57808 | 57824 |
-| _batch_for! | forwarddiff |  | 82512 | 83376 | 82512 | 82512 |
-| _batch_for! | enzyme_forward |  | 72816 | 74144 | 73520 | 73168 |
-| _batch_for! | enzyme_reverse |  | 28896 | 178656 | 182624 | 182560 |
-| _batch_for! | di_forward |  | 72928 | 74256 | 73632 | 73280 |
-| _batch_for! | di_reverse |  | 28896 | 178656 | 182624 | 182560 |
-| _batch_axis_for! | forwarddiff |  | 82560 | 83440 | 82560 | 82560 |
-| _batch_axis_for! | enzyme_forward |  | 72704 | 74224 | 73520 | 73136 |
-| _batch_axis_for! | enzyme_reverse |  | 28832 | 193792 | 62384 | 62368 |
-| _batch_axis_for! | di_forward |  | 72784 | 74304 | 73600 | 73216 |
-| _batch_axis_for! | di_reverse |  | 28832 | 193792 | 62384 | 62368 |
-| _batch_scatter_for! | forwarddiff |  | 148080 | 149008 | 148080 | 148080 |
-| _batch_scatter_for! | enzyme_forward |  | 144544 | 146256 | 145984 | 144896 |
-| _batch_scatter_for! | enzyme_reverse |  | 57568 | 308320 | 240992 | 240992 |
-| _batch_scatter_for! | di_forward |  | 144624 | 146336 | 146064 | 144976 |
-| _batch_scatter_for! | di_reverse |  | 57568 | 308320 | 240992 | 240992 |
-| _batch_bilinear_band_replay! | forwarddiff |  | 2648304 | 2477216 | 2469952 | 2469952 |
-| _batch_bilinear_band_replay! | enzyme_forward |  | 3017952 | 2391360 | 2387888 | 2384256 |
-| _batch_bilinear_band_replay! | enzyme_reverse |  | 2778800 | 4785328 | 3842816 | 4615024 |
-| _batch_bilinear_band_replay! | di_forward |  | 3018064 | 2391472 | 2388000 | 2384368 |
-| _batch_bilinear_band_replay! | di_reverse |  | 2778800 | 4785328 | 3867776 | 4615024 |
-| _batch_bilinear_colour_replay! | forwarddiff |  | 205152 | 202032 | 194768 | 194768 |
-| _batch_bilinear_colour_replay! | enzyme_forward |  | 202704 | 174096 | 170176 | 166992 |
-| _batch_bilinear_colour_replay! | enzyme_reverse |  | 197472 | 845600 | 567536 | 823040 |
-| _batch_bilinear_colour_replay! | di_forward |  | 202816 | 174208 | 170288 | 167104 |
-| _batch_bilinear_colour_replay! | di_reverse |  | 197472 | 862240 | 567536 | 823040 |
-| _batch_linear_colour_sweep! | forwarddiff |  | 16080 | 17936 | 16080 | 16080 |
-| _batch_linear_colour_sweep! | enzyme_forward |  | 16416 | 19520 | 19136 | 17696 |
-| _batch_linear_colour_sweep! | enzyme_reverse |  | 6336 | 319152 | 215840 | 312832 |
-| _batch_linear_colour_sweep! | di_forward |  | 16528 | 19632 | 19248 | 17808 |
-| _batch_linear_colour_sweep! | di_reverse |  | 6336 | 306672 | 215840 | 312832 |
-| _batch_linear_band_sweep! | forwarddiff |  | 246480 | 247408 | 246480 | 246480 |
-| _batch_linear_band_sweep! | enzyme_forward |  | 216816 | 218368 | 218208 | 217456 |
-| _batch_linear_band_sweep! | enzyme_reverse |  | 86496 | 1176784 | 981440 | 886128 |
-| _batch_linear_band_sweep! | di_forward |  | 216928 | 218480 | 218320 | 217568 |
-| _batch_linear_band_sweep! | di_reverse |  | 86496 | 1176784 | 971040 | 886128 |
-| _batch_difference_engine! | forwarddiff |  | 246480 | 247344 | 246480 | 246480 |
-| _batch_difference_engine! | enzyme_forward |  | 216816 | 217952 | 216952 | 217104 |
-| _batch_difference_engine! | enzyme_reverse |  | 86496 | 167392 | 86584 | 86768 |
-| _batch_difference_engine! | di_forward |  | 216928 | 218064 | 217064 | 217216 |
-| _batch_difference_engine! | di_reverse |  | 86496 | 167392 | 86584 | 86768 |
-| _batch_average_engine! | forwarddiff |  | 328464 | 330160 | 328464 | 328464 |
-| _batch_average_engine! | enzyme_forward |  | 288816 | 290992 | 289088 | 289392 |
-| _batch_average_engine! | enzyme_reverse |  | 115296 | 274464 | 115472 | 115840 |
-| _batch_average_engine! | di_forward |  | 288928 | 291104 | 289200 | 289504 |
-| _batch_average_engine! | di_reverse |  | 115296 | 274464 | 115472 | 115840 |
-| _batch_centered_average_engine! | forwarddiff |  | 328464 | 330160 | 328464 | 328464 |
-| _batch_centered_average_engine! | enzyme_forward |  | 288816 | 290992 | 289088 | 289392 |
-| _batch_centered_average_engine! | enzyme_reverse |  | 115296 | 274144 | 115472 | 115840 |
-| _batch_centered_average_engine! | di_forward |  | 288928 | 291104 | 289200 | 289504 |
-| _batch_centered_average_engine! | di_reverse |  | 115296 | 274144 | 115472 | 115840 |
-| _batch_run_bands! | forwarddiff |  | 246480 | 247328 | 246480 | 246480 |
-| _batch_run_bands! | enzyme_forward |  | 216816 | 217904 | 217304 | 217104 |
-| _batch_run_bands! | enzyme_reverse |  | 86496 | 166256 | 177392 | 86768 |
-| _batch_run_bands! | di_forward |  | 216928 | 218016 | 217416 | 217216 |
-| _batch_run_bands! | di_reverse |  | 86496 | 166256 | 177392 | 86768 |
-| _batch_mf_bands! | forwarddiff |  | 246512 | 247392 | 246512 | 246512 |
-| _batch_mf_bands! | enzyme_forward |  | 216864 | 218288 | 217792 | 217392 |
-| _batch_mf_bands! | enzyme_reverse |  | 276000 | 418816 | 735584 | 417008 |
-| _batch_mf_bands! | di_forward |  | 216944 | 218368 | 217872 | 217472 |
-| _batch_mf_bands! | di_reverse |  | 276000 | 418816 | 735584 | 417008 |
-| _batch_broadcast! | forwarddiff |  | 246480 | 247376 | 246480 | 246480 |
-| _batch_broadcast! | enzyme_forward |  | 216656 | 218144 | 217488 | 217216 |
-| _batch_broadcast! | enzyme_reverse |  | 86432 | 186192 | 176640 | 184368 |
-| _batch_broadcast! | di_forward |  | 216768 | 218256 | 217600 | 217328 |
-| _batch_broadcast! | di_reverse |  | 86432 | 186192 | 176640 | 184368 |
-| _batch_kron_lines! | forwarddiff |  | 247408 | 248688 | 247408 | 247408 |
-| _batch_kron_lines! | enzyme_forward |  | 218208 | 219808 | 218736 | 218752 |
-| _batch_kron_lines! | enzyme_reverse |  | 89184 | 251488 | 102832 | 101200 |
-| _batch_kron_lines! | di_forward |  | 217392 | 218992 | 217920 | 218096 |
-| _batch_kron_lines! | di_reverse |  | 89184 | 251488 | 102832 | 101200 |
-| _batch_csr_spmv! | forwarddiff |  | 246896 | 247824 | 246960 | 246960 |
-| _batch_csr_spmv! | enzyme_forward |  | 145440 | 146560 | 145712 | 145728 |
-| _batch_csr_spmv! | enzyme_reverse |  | 236064 | 237184 | 140000 | 140016 |
-| _batch_csr_spmv! | di_forward |  | 145136 | 146256 | 145344 | 145392 |
-| _batch_csr_spmv! | di_reverse |  | 236064 | 237184 | 140000 | 140016 |
-| _threaded_broadcast_overwrite | forwarddiff |  | 410480 | 411392 | 410480 | 410480 |
-| _threaded_broadcast_overwrite | enzyme_forward |  | 360704 | 362272 | 361616 | 361344 |
-| _threaded_broadcast_overwrite | enzyme_reverse |  | 144032 | 308640 | 282944 | 306752 |
-| _threaded_broadcast_overwrite | di_forward |  | 360784 | 362352 | 361696 | 361424 |
-| _threaded_broadcast_overwrite | di_reverse |  | 144032 | 308640 | 282944 | 306752 |
-| _threaded_unit_overwrite_x | forwarddiff |  | 164592 | 170256 | 164592 | 164592 |
-| _threaded_unit_overwrite_x | enzyme_forward |  | 144960 | 153792 | 154944 | 148320 |
-| _threaded_unit_overwrite_x | enzyme_reverse |  | 397088 | 4721136 | 4314672 | 4705744 |
-| _threaded_unit_overwrite_x | di_forward |  | 144976 | 153808 | 154960 | 148336 |
-| _threaded_unit_overwrite_x | di_reverse |  | 397088 | 4683696 | 4277232 | 4709904 |
-| _threaded_kron_scaled | forwarddiff |  | 247504 | 248912 | 247504 | 247504 |
-| _threaded_kron_scaled | enzyme_forward |  | 218352 | 220080 | 233408 | 233296 |
-| _threaded_kron_scaled | enzyme_reverse |  | 89184 | 255792 | 130272 | 130368 |
-| _threaded_kron_scaled | di_forward |  | 217440 | 219168 | 232496 | 232800 |
-| _threaded_kron_scaled | di_reverse |  | 89184 | 255792 | 130272 | 130368 |
-| _threaded_ghost_backward | forwarddiff |  | 15184 | 17024 | 15184 | 15184 |
-| _threaded_ghost_backward | enzyme_forward |  | 16144 | 18560 | 18512 | 16464 |
-| _threaded_ghost_backward | enzyme_reverse |  | 6112 | 46304 | 42712 | 38800 |
-| _threaded_ghost_backward | di_forward |  | 15744 | 18160 | 18112 | 16064 |
-| _threaded_ghost_backward | di_reverse |  | 6112 | 46304 | 42712 | 38800 |
-| _threaded_ghost_star | forwarddiff |  | 15184 | 17024 | 15184 | 15184 |
-| _threaded_ghost_star | enzyme_forward |  | 16144 | 18560 | 18512 | 16464 |
-| _threaded_ghost_star | enzyme_reverse |  | 6112 | 46304 | 42712 | 38800 |
-| _threaded_ghost_star | di_forward |  | 15744 | 18160 | 18112 | 16064 |
-| _threaded_ghost_star | di_reverse |  | 6112 | 46304 | 42712 | 38800 |
-| _threaded_mf_scalar_param | forwarddiff |  | 165664 | 168528 | 167568 | 167568 |
-| _threaded_mf_scalar_param | enzyme_forward |  | 149824 | 154704 | 153920 | 153776 |
-| _threaded_mf_scalar_param | enzyme_reverse |  | 1425472 | 1826720 | 1780464 | 1824896 |
-| _threaded_mf_scalar_param | di_forward |  | 149904 | 154784 | 154000 | 153856 |
-| _threaded_mf_scalar_param | di_reverse |  | 1425472 | 1826720 | 1780464 | 1824896 |
-| _threaded_kron_inside | forwarddiff |  | 63520 | 66272 | 64992 | 64992 |
-| _threaded_kron_inside | enzyme_forward |  | 105568 | 114496 | 119600 | 121168 |
-| _threaded_kron_inside | enzyme_reverse |  | 179440 | 515216 | 181936 | 182224 |
-| _threaded_kron_inside | di_forward |  | 105616 | 114544 | 119648 | 121216 |
-| _threaded_kron_inside | di_reverse |  | 179440 | 515216 | 181936 | 182224 |
-| _threaded_ghost_mf | forwarddiff |  | 146448 | 149584 | 148352 | 148720 |
-| _threaded_ghost_mf | enzyme_forward |  | 117824 | 130016 | 128384 | 126160 |
-| _threaded_ghost_mf | enzyme_reverse |  | 248688 | 1223952 | 561280 | 1218400 |
-| _threaded_ghost_mf | di_forward |  | 116528 | 128720 | 127088 | 124864 |
-| _threaded_ghost_mf | di_reverse |  | 248688 | 1223952 | 561280 | 1217920 |
-| _threaded_dot_line | forwarddiff |  | 7920 | 8944 | 7920 | 7920 |
-| _threaded_dot_line | enzyme_forward |  | 8864 | 10496 | 9200 | 9216 |
-| _threaded_dot_line | enzyme_reverse |  | 3296 | 6752 | 3408 | 3424 |
-| _threaded_dot_line | di_forward |  | 8944 | 10576 | 9280 | 9296 |
-| _threaded_dot_line | di_reverse |  | 3296 | 6752 | 3408 | 3424 |
-| _team_for_mixed_capture | forwarddiff |  | 2304 | 3168 | 2304 | 2304 |
-| _team_for_mixed_capture | enzyme_forward |  | 720 | 4032 | 3344 | 2992 |
-| _team_for_mixed_capture | enzyme_reverse |  | 96 | 15312 | 8352 | 8288 |
-| _team_for_mixed_capture | di_forward |  | 896 | 4208 | 3520 | 3168 |
-| _team_for_mixed_capture | di_reverse |  | 96 | 15312 | 8352 | 8288 |
-| _team_csr_spmv | forwarddiff |  | 934832 | 934832 | 934896 | 934896 |
-| _team_csr_spmv | enzyme_forward |  | 1036800 | 1036800 | 1037040 | 1037040 |
-| _team_csr_spmv | enzyme_reverse |  | 660384 | 660384 | 414640 | 414640 |
-| _team_csr_spmv | di_forward |  | 1036816 | 1036816 | 1036992 | 1036992 |
-| _team_csr_spmv | di_reverse |  | 660384 | 660384 | 414640 | 414640 |
-| _team_for_const_capture | forwarddiff |  | 2304 | 3136 | 2304 | 2304 |
-| _team_for_const_capture | enzyme_reverse |  | 96 | 15040 | 8352 | 8288 |
-| _team_for_const_capture | di_reverse |  | 96 | 15040 | 8352 | 8288 |
-| _team_scatter_capture | forwarddiff |  | 4144 | 5024 | 4144 | 4144 |
-| _team_scatter_capture | enzyme_reverse |  | 96 | 25344 | 10176 | 10128 |
-| _team_scatter_capture | di_reverse |  | 96 | 25344 | 10176 | 10128 |
-| _threaded_scatter_alias | forwarddiff |  | 768 | 1600 | 768 | 768 |
-| _threaded_scatter_alias | enzyme_reverse |  | 96 | 18928 | 6144 | 5856 |
-| _threaded_scatter_alias | di_reverse |  | 96 | 18928 | 6144 | 5856 |
-| _threaded_scatter_alias_cart | forwarddiff |  | 784 | 1648 | 784 | 784 |
-| _threaded_scatter_alias_cart | enzyme_reverse |  | 96 | 23456 | 6272 | 6016 |
-| _threaded_scatter_alias_cart | di_reverse |  | 96 | 23456 | 6272 | 6016 |
-| _threaded_scatter_alias_view | forwarddiff |  | 768 | 1632 | 800 | 800 |
-| _threaded_scatter_alias_view | enzyme_reverse |  | 96 | 19280 | 6208 | 5920 |
-| _threaded_scatter_alias_view | di_reverse |  | 96 | 19280 | 6208 | 5920 |
-| _threaded_scatter_alias_index | forwarddiff |  | 880 | 1744 | 880 | 880 |
-| _threaded_scatter_alias_index | di_forward |  | 896 | 2928 | 2432 | 1760 |
-| _threaded_scatter_alias_wrapped | forwarddiff |  | 768 | 1600 | 768 | 768 |
-
-**Gaps**
-
-| case | size | kind | detail |
-|---|---|---|---|
-| gradient workload [forwarddiff] |  | bytes | 61265168 B against 60249216 B |
-| gradient workload [enzyme_reverse] |  | bytes | 121396576 B against 120356016 B |
-| gradient workload [di_reverse] |  | bytes | 125601072 B against 120274032 B |
-| _batch_dot [enzyme_forward] |  | bytes | 145232 B against 145216 B |
-| _batch_dot [enzyme_reverse] |  | bytes | 57824 B against 57808 B |
-| _batch_dot [di_forward] |  | bytes | 145280 B against 145264 B |
-| _batch_dot [di_reverse] |  | bytes | 57824 B against 57808 B |
-| _batch_dot_masked [enzyme_forward] |  | bytes | 145328 B against 145312 B |
-| _batch_dot_masked [enzyme_reverse] |  | bytes | 57824 B against 57808 B |
-| _batch_dot_masked [di_forward] |  | bytes | 145312 B against 145296 B |
-| _batch_dot_masked [di_reverse] |  | bytes | 57824 B against 57808 B |
-| _batch_for! [enzyme_reverse] |  | bytes | 182560 B against 178656 B |
-| _batch_for! [di_reverse] |  | bytes | 182560 B against 178656 B |
-| _batch_bilinear_band_replay! [enzyme_reverse] |  | bytes | 4615024 B against 3842816 B |
-| _batch_bilinear_band_replay! [di_reverse] |  | bytes | 4615024 B against 3867776 B |
-| _batch_bilinear_colour_replay! [enzyme_reverse] |  | time | median 1.465, minimum 1.413 |
-| _batch_bilinear_colour_replay! [enzyme_reverse] |  | bytes | 823040 B against 567536 B |
-| _batch_bilinear_colour_replay! [di_reverse] |  | time | median 1.462, minimum 1.451 |
-| _batch_bilinear_colour_replay! [di_reverse] |  | bytes | 823040 B against 567536 B |
-| _batch_linear_colour_sweep! [enzyme_reverse] |  | time | median 1.988, minimum 1.975 |
-| _batch_linear_colour_sweep! [enzyme_reverse] |  | bytes | 312832 B against 215840 B |
-| _batch_linear_colour_sweep! [di_reverse] |  | time | median 1.981, minimum 1.957 |
-| _batch_linear_colour_sweep! [di_reverse] |  | bytes | 312832 B against 215840 B |
-| _batch_difference_engine! [enzyme_forward] |  | bytes | 217104 B against 216952 B |
-| _batch_difference_engine! [enzyme_reverse] |  | bytes | 86768 B against 86584 B |
-| _batch_difference_engine! [di_forward] |  | bytes | 217216 B against 217064 B |
-| _batch_difference_engine! [di_reverse] |  | bytes | 86768 B against 86584 B |
-| _batch_average_engine! [enzyme_forward] |  | bytes | 289392 B against 289088 B |
-| _batch_average_engine! [enzyme_reverse] |  | bytes | 115840 B against 115472 B |
-| _batch_average_engine! [di_forward] |  | bytes | 289504 B against 289200 B |
-| _batch_average_engine! [di_reverse] |  | bytes | 115840 B against 115472 B |
-| _batch_centered_average_engine! [enzyme_forward] |  | bytes | 289392 B against 289088 B |
-| _batch_centered_average_engine! [enzyme_reverse] |  | bytes | 115840 B against 115472 B |
-| _batch_centered_average_engine! [di_forward] |  | bytes | 289504 B against 289200 B |
-| _batch_centered_average_engine! [di_reverse] |  | bytes | 115840 B against 115472 B |
-| _batch_broadcast! [enzyme_reverse] |  | time | median 1.487, minimum 1.361 |
-| _batch_broadcast! [enzyme_reverse] |  | bytes | 184368 B against 176640 B |
-| _batch_broadcast! [di_reverse] |  | time | median 1.478, minimum 1.465 |
-| _batch_broadcast! [di_reverse] |  | bytes | 184368 B against 176640 B |
-| _batch_kron_lines! [enzyme_forward] |  | bytes | 218752 B against 218736 B |
-| _batch_kron_lines! [di_forward] |  | bytes | 218096 B against 217920 B |
-| _batch_csr_spmv! [enzyme_forward] |  | bytes | 145728 B against 145712 B |
-| _batch_csr_spmv! [enzyme_reverse] |  | bytes | 140016 B against 140000 B |
-| _batch_csr_spmv! [di_forward] |  | bytes | 145392 B against 145344 B |
-| _batch_csr_spmv! [di_reverse] |  | bytes | 140016 B against 140000 B |
-| _threaded_broadcast_overwrite [enzyme_reverse] |  | time | median 1.384, minimum 1.355 |
-| _threaded_broadcast_overwrite [enzyme_reverse] |  | bytes | 306752 B against 282944 B |
-| _threaded_broadcast_overwrite [di_reverse] |  | time | median 1.388, minimum 1.369 |
-| _threaded_broadcast_overwrite [di_reverse] |  | bytes | 306752 B against 282944 B |
-| _threaded_unit_overwrite_x [enzyme_reverse] |  | time | median 1.301, minimum 1.299 |
-| _threaded_unit_overwrite_x [enzyme_reverse] |  | bytes | 4705744 B against 4314672 B |
-| _threaded_unit_overwrite_x [di_reverse] |  | time | median 1.187, minimum 1.146 |
-| _threaded_unit_overwrite_x [di_reverse] |  | bytes | 4709904 B against 4277232 B |
-| _threaded_kron_scaled [enzyme_forward] |  | bytes | 233296 B against 220080 B |
-| _threaded_kron_scaled [enzyme_reverse] |  | bytes | 130368 B against 130272 B |
-| _threaded_kron_scaled [di_forward] |  | bytes | 232800 B against 219168 B |
-| _threaded_kron_scaled [di_reverse] |  | bytes | 130368 B against 130272 B |
-| _threaded_mf_scalar_param [enzyme_reverse] |  | bytes | 1824896 B against 1780464 B |
-| _threaded_mf_scalar_param [di_reverse] |  | bytes | 1824896 B against 1780464 B |
-| _threaded_kron_inside [enzyme_forward] |  | bytes | 121168 B against 114496 B |
-| _threaded_kron_inside [enzyme_reverse] |  | bytes | 182224 B against 181936 B |
-| _threaded_kron_inside [di_forward] |  | bytes | 121216 B against 114544 B |
-| _threaded_kron_inside [di_reverse] |  | bytes | 182224 B against 181936 B |
-| _threaded_ghost_mf [forwarddiff] |  | time | median 1.178, minimum 1.159 |
-| _threaded_ghost_mf [forwarddiff] |  | bytes | 148720 B against 148352 B |
-| _threaded_ghost_mf [enzyme_reverse] |  | time | median 2.235, minimum 2.224 |
-| _threaded_ghost_mf [enzyme_reverse] |  | bytes | 1218400 B against 561280 B |
-| _threaded_ghost_mf [di_reverse] |  | time | median 2.239, minimum 2.159 |
-| _threaded_ghost_mf [di_reverse] |  | bytes | 1217920 B against 561280 B |
-| _threaded_dot_line [enzyme_forward] |  | time | median 1.13, minimum 1.108 |
-| _threaded_dot_line [enzyme_forward] |  | bytes | 9216 B against 9200 B |
-| _threaded_dot_line [enzyme_reverse] |  | bytes | 3424 B against 3408 B |
-| _threaded_dot_line [di_forward] |  | bytes | 9296 B against 9280 B |
-| _threaded_dot_line [di_reverse] |  | bytes | 3424 B against 3408 B |
-| _team_csr_spmv [forwarddiff] |  | bytes | 934896 B against 934832 B |
-| _team_csr_spmv [enzyme_forward] |  | time | median 1.136, minimum 1.133 |
-| _team_csr_spmv [enzyme_forward] |  | bytes | 1037040 B against 1036800 B |
-| _team_csr_spmv [di_forward] |  | time | median 1.136, minimum 1.132 |
-| _team_csr_spmv [di_forward] |  | bytes | 1036992 B against 1036816 B |
-
-- `:time`: slower than the best of CpuThreaded and CpuPolyester in every run
-- `:bytes`: allocates more than the best of CpuThreaded and CpuPolyester
-
-**Not measured**
-
-| case | mode | status | reason |
-|---|---|---|---|
-| _threaded_scatter_alias_index | enzyme_reverse | error | CpuPolyester: ArgumentError: scatter destinations that may share memory need strided arrays to differentiate in reverse mode: the memory of a Vector{Float64} and a SubArray{Float64, 1, Vector{Float64}, Tuple{Vector{Int64}}, false} cannot be compared |
-| _threaded_scatter_alias_index | di_reverse | error | CpuPolyester: ArgumentError: scatter destinations that may share memory need strided arrays to differentiate in reverse mode: the memory of a Vector{Float64} and a SubArray{Float64, 1, Vector{Float64}, Tuple{Vector{Int64}}, false} cannot be compared |
-| _threaded_scatter_alias_wrapped | enzyme_reverse | error | CpuPolyester: ArgumentError: scatter destinations that may share memory need strided arrays to differentiate in reverse mode: the memory of a Vector{Float64} and a Main.PolicyParityAD.EnzymePolicyCases._Wrapped{Float64} cannot be compared |
-| _threaded_scatter_alias_wrapped | di_reverse | error | CpuPolyester: ArgumentError: scatter destinations that may share memory need strided arrays to differentiate in reverse mode: the memory of a Vector{Float64} and a Main.PolicyParityAD.EnzymePolicyCases._Wrapped{Float64} cannot be compared |
-| _threaded_scatter_alias_sizes | forwarddiff | error | CpuPolyester: gradient off ForwardDiff by 0.4858548394080095 relative |
-| _threaded_scatter_alias_sizes | enzyme_reverse | error | CpuThreaded: gradient off ForwardDiff by 0.4858548394080095 relative |
-| _threaded_scatter_alias_sizes | di_reverse | error | CpuThreaded: gradient off ForwardDiff by 0.4858548394080095 relative |
-
-**Omitted rows**
-
-| case | reason |
-|---|---|
-| _team_for_const_capture di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _team_for_const_capture enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _team_scatter_capture di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _team_scatter_capture enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _threaded_scatter_alias di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _threaded_scatter_alias enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _threaded_scatter_alias_cart di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _threaded_scatter_alias_cart enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _threaded_scatter_alias_index enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _threaded_scatter_alias_sizes di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _threaded_scatter_alias_sizes enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _threaded_scatter_alias_view di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _threaded_scatter_alias_view enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _threaded_scatter_alias_wrapped di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _threaded_scatter_alias_wrapped enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-
-**Time**, median of the runs in µs; team/min(T,P) is the median of the paired ratios.
-
-| case | size | CpuSerial | CpuThreaded | CpuPolyester | CpuThreadTeams | team/min(T,P) |
-|---|---|---|---|---|---|---|
-| empty region | 2 | n/a | 5.62 | 0.072 | 0.032 | 0.437 |
-| small stencil band | 2 | n/a | 6.04 | 0.484 | 0.392 | 0.817 |
-| 100 regions back to back | 2 | n/a | 2143.0 | 43.8 | 40.8 | 0.91 |
-| first region after 1 ms idle | 2 | n/a | 18.0 | 0.541 | 1.38 | 2.542 |
-| first region after 1 ms idle in parallel_phase | 2 | n/a | 17.1 | 0.583 | 0.667 | 1.078 |
-
-**Bytes**, per warm call.
-
-| case | size | CpuSerial | CpuThreaded | CpuPolyester | CpuThreadTeams |
-|---|---|---|---|---|---|
-| empty region | 2 | n/a | 816 | 0 | 0 |
-| small stencil band | 2 | n/a | 832 | 32 | 0 |
-| 100 regions back to back | 2 | n/a | 83200 | 3200 | 0 |
-| first region after 1 ms idle | 2 | n/a | 832 | 32 | 0 |
-| first region after 1 ms idle in parallel_phase | 2 | n/a | 832 | 32 | 0 |
-
-**Regions**, team regions one call opens.
-
-| case | size | regions |
-|---|---|---|
-| empty region | 2 | 1 |
-| small stencil band | 2 | 1 |
-| 100 regions back to back | 2 | 100 |
-| first region after 1 ms idle | 2 | 1 |
-| first region after 1 ms idle in parallel_phase | 2 | 1 |
-
-**Gaps**
-
-| case | size | kind | detail |
-|---|---|---|---|
-| first region after 1 ms idle | 2 | time | median 2.542, minimum 1.79 |
-
-- `:time`: slower than the best of CpuThreaded and CpuPolyester in every run
+Apple M2; Julia 1.13.5; commit 86654f7d; 2026-12-20T09:19:33; governor n/a; load 2.2 to 2.13.
 
 **Time**, median of the runs in µs; team/min(T,P) is the median of the paired ratios.
 
@@ -13542,6 +13083,443 @@ Apple M2; Julia 1.13.5; commit c501342b; 2026-12-20T12:44:22; governor n/a; load
 
 **Time**, median of the runs in µs; team/min(T,P) is the median of the paired ratios.
 
+| case | mode | size | CpuSerial | CpuThreaded | CpuPolyester | CpuThreadTeams | team/min(T,P) |
+|---|---|---|---|---|---|---|---|
+| gradient workload | forwarddiff |  | 28044.0 | 29558.0 | 30373.0 | 29650.0 | 1.003 |
+| gradient workload | enzyme_forward |  | 28488.0 | 28675.0 | 28882.0 | 28963.0 | 1.014 |
+| gradient workload | enzyme_reverse |  | 58596.0 | 67396.0 | 71887.0 | 66701.0 | 1.043 |
+| gradient workload | di_forward |  | 29160.0 | 29236.0 | 29440.0 | 29483.0 | 1.006 |
+| gradient workload | di_reverse |  | 56298.0 | 63642 | 61767.0 | 64448.0 | 1.043 |
+| _batch_dot | forwarddiff |  | 13.1 | 26.1 | 10 | 10.5 | 1.048 |
+| _batch_dot | enzyme_forward |  | 13.7 | 29.4 | 15.8 | 15.7 | 0.997 |
+| _batch_dot | enzyme_reverse |  | 13.4 | 48.9 | 13.0 | 13.1 | 1.013 |
+| _batch_dot | di_forward |  | 15.9 | 32.1 | 18.1 | 18.1 | 0.998 |
+| _batch_dot | di_reverse |  | 13.5 | 48 | 13.0 | 13.2 | 1.01 |
+| _batch_dot_masked | forwarddiff |  | 7.02 | 21.8 | 7.29 | 7.29 | 0.997 |
+| _batch_dot_masked | enzyme_forward |  | 10.6 | 27.8 | 13.8 | 13.9 | 1.009 |
+| _batch_dot_masked | enzyme_reverse |  | 15.3 | 59.1 | 13 | 12.7 | 0.974 |
+| _batch_dot_masked | di_forward |  | 12.9 | 30.3 | 16 | 16.1 | 1.005 |
+| _batch_dot_masked | di_reverse |  | 15.2 | 60.0 | 13.0 | 12.7 | 0.971 |
+| _batch_for! | forwarddiff |  | 15.8 | 17.7 | 8.79 | 9.06 | 1.031 |
+| _batch_for! | enzyme_forward |  | 24.7 | 20.2 | 15.1 | 14.9 | 0.986 |
+| _batch_for! | enzyme_reverse |  | 34.7 | 97.9 | 53.0 | 54.2 | 1.018 |
+| _batch_for! | di_forward |  | 27.0 | 24.3 | 17.4 | 17.2 | 0.99 |
+| _batch_for! | di_reverse |  | 34.8 | 98.2 | 53.1 | 54.4 | 1.023 |
+| _batch_axis_for! | forwarddiff |  | 16.8 | 18.7 | 9.75 | 9.73 | 0.996 |
+| _batch_axis_for! | enzyme_forward |  | 19.4 | 20.2 | 11.9 | 11.2 | 0.947 |
+| _batch_axis_for! | enzyme_reverse |  | 31.2 | 114.0 | 34.5 | 36.3 | 1.047 |
+| _batch_axis_for! | di_forward |  | 21.6 | 22.7 | 14.1 | 13.5 | 0.959 |
+| _batch_axis_for! | di_reverse |  | 31.2 | 113.0 | 34.6 | 36.4 | 1.052 |
+| _batch_scatter_for! | forwarddiff |  | 24.8 | 20.4 | 15 | 15.4 | 1.025 |
+| _batch_scatter_for! | enzyme_forward |  | 39.1 | 29.8 | 25.2 | 25 | 0.992 |
+| _batch_scatter_for! | enzyme_reverse |  | 63.6 | 134.0 | 75.1 | 78 | 1.04 |
+| _batch_scatter_for! | di_forward |  | 41.3 | 32.4 | 27.4 | 27.2 | 0.992 |
+| _batch_scatter_for! | di_reverse |  | 63.6 | 134.0 | 75 | 77.9 | 1.038 |
+| _batch_bilinear_band_replay! | forwarddiff |  | 287.0 | 563.0 | 424.0 | 433.0 | 1.021 |
+| _batch_bilinear_band_replay! | enzyme_forward |  | 601.0 | 686.0 | 557.0 | 562.0 | 1.008 |
+| _batch_bilinear_band_replay! | enzyme_reverse |  | 3403.0 | 3761.0 | 3049.0 | 3296.0 | 1.08 |
+| _batch_bilinear_band_replay! | di_forward |  | 605.0 | 691.0 | 563.0 | 566.0 | 1.006 |
+| _batch_bilinear_band_replay! | di_reverse |  | 3400.0 | 3726.0 | 3048.0 | 3312.0 | 1.086 |
+| _batch_bilinear_colour_replay! | forwarddiff |  | 21.0 | 167.0 | 33.2 | 32.5 | 0.976 |
+| _batch_bilinear_colour_replay! | enzyme_forward |  | 41.9 | 180.0 | 46.8 | 43.3 | 0.925 |
+| _batch_bilinear_colour_replay! | enzyme_reverse |  | 295.0 | 1119.0 | 480.0 | 704.0 | 1.465 |
+| _batch_bilinear_colour_replay! | di_forward |  | 44.0 | 184.0 | 49.0 | 45.5 | 0.929 |
+| _batch_bilinear_colour_replay! | di_reverse |  | 295.0 | 1129.0 | 481.0 | 703.0 | 1.462 |
+| _batch_linear_colour_sweep! | forwarddiff |  | 1.39 | 30.3 | 2.88 | 1.78 | 0.62 |
+| _batch_linear_colour_sweep! | enzyme_forward |  | 2.2 | 33.3 | 4.93 | 3.41 | 0.691 |
+| _batch_linear_colour_sweep! | enzyme_reverse |  | 2.78 | 345.0 | 133.0 | 264.0 | 1.988 |
+| _batch_linear_colour_sweep! | di_forward |  | 4.35 | 35.9 | 7.19 | 5.58 | 0.779 |
+| _batch_linear_colour_sweep! | di_reverse |  | 2.78 | 345.0 | 133.0 | 264.0 | 1.981 |
+| _batch_linear_band_sweep! | forwarddiff |  | 10.8 | 25.4 | 10.3 | 10.4 | 1.0 |
+| _batch_linear_band_sweep! | enzyme_forward |  | 16.0 | 34.5 | 20.2 | 19.0 | 0.942 |
+| _batch_linear_band_sweep! | enzyme_reverse |  | 21.9 | 480.0 | 324.0 | 279.0 | 0.862 |
+| _batch_linear_band_sweep! | di_forward |  | 18.5 | 37.2 | 22.8 | 21.3 | 0.932 |
+| _batch_linear_band_sweep! | di_reverse |  | 22.2 | 476.0 | 323.0 | 280.0 | 0.867 |
+| _batch_difference_engine! | forwarddiff |  | 9.88 | 24.7 | 9.5 | 9.6 | 1.013 |
+| _batch_difference_engine! | enzyme_forward |  | 14.8 | 30.2 | 14.3 | 14.5 | 1.012 |
+| _batch_difference_engine! | enzyme_reverse |  | 18 | 73.5 | 15.7 | 15.8 | 1.011 |
+| _batch_difference_engine! | di_forward |  | 17.1 | 32.6 | 16.7 | 16.9 | 1.01 |
+| _batch_difference_engine! | di_reverse |  | 18 | 74.6 | 15.7 | 15.9 | 1.003 |
+| _batch_average_engine! | forwarddiff |  | 12.2 | 43.7 | 11.4 | 11.5 | 1.011 |
+| _batch_average_engine! | enzyme_forward |  | 18.4 | 49.5 | 17.3 | 17.7 | 1.022 |
+| _batch_average_engine! | enzyme_reverse |  | 23.4 | 140.0 | 19.2 | 19.6 | 1.02 |
+| _batch_average_engine! | di_forward |  | 20.7 | 52.3 | 20.0 | 20.0 | 1.004 |
+| _batch_average_engine! | di_reverse |  | 23.6 | 143.0 | 19.1 | 19.6 | 1.031 |
+| _batch_centered_average_engine! | forwarddiff |  | 14.3 | 43.9 | 12.6 | 12.8 | 1.007 |
+| _batch_centered_average_engine! | enzyme_forward |  | 18.2 | 49.7 | 17.5 | 18.2 | 1.038 |
+| _batch_centered_average_engine! | enzyme_reverse |  | 25.6 | 143.0 | 19.3 | 19.7 | 1.017 |
+| _batch_centered_average_engine! | di_forward |  | 20.6 | 52.0 | 20.0 | 20.5 | 1.029 |
+| _batch_centered_average_engine! | di_reverse |  | 26.1 | 146.0 | 19.3 | 19.6 | 1.019 |
+| _batch_run_bands! | forwarddiff |  | 9.67 | 24.8 | 9.44 | 9.52 | 1.007 |
+| _batch_run_bands! | enzyme_forward |  | 14.2 | 30.0 | 13.9 | 14.2 | 1.03 |
+| _batch_run_bands! | enzyme_reverse |  | 15.8 | 74.8 | 24.3 | 15 | 0.613 |
+| _batch_run_bands! | di_forward |  | 16.5 | 32.2 | 16.5 | 16.5 | 1.01 |
+| _batch_run_bands! | di_reverse |  | 15.8 | 73.5 | 24.5 | 15 | 0.615 |
+| _batch_mf_bands! | forwarddiff |  | 22.7 | 17.5 | 16.7 | 16.9 | 1.01 |
+| _batch_mf_bands! | enzyme_forward |  | 35.2 | 32.8 | 28.3 | 26.8 | 0.953 |
+| _batch_mf_bands! | enzyme_reverse |  | 120.0 | 155.0 | 191.0 | 139.0 | 0.896 |
+| _batch_mf_bands! | di_forward |  | 37 | 34.8 | 29.7 | 28.8 | 0.971 |
+| _batch_mf_bands! | di_reverse |  | 120.0 | 152.0 | 191.0 | 138.0 | 0.905 |
+| _batch_broadcast! | forwarddiff |  | 11.3 | 25.0 | 10.3 | 10.3 | 1.002 |
+| _batch_broadcast! | enzyme_forward |  | 13.0 | 29.4 | 13.5 | 13.9 | 1.025 |
+| _batch_broadcast! | enzyme_reverse |  | 15.4 | 77.2 | 29.4 | 43.6 | 1.487 |
+| _batch_broadcast! | di_forward |  | 15.4 | 31.9 | 16 | 16.0 | 1.0 |
+| _batch_broadcast! | di_reverse |  | 15.4 | 77.3 | 29.6 | 44 | 1.478 |
+| _batch_kron_lines! | forwarddiff |  | 21.9 | 25.6 | 16.1 | 16.2 | 1.005 |
+| _batch_kron_lines! | enzyme_forward |  | 28.9 | 31.2 | 22.2 | 22.6 | 1.021 |
+| _batch_kron_lines! | enzyme_reverse |  | 50.1 | 123.0 | 21.5 | 21.1 | 0.986 |
+| _batch_kron_lines! | di_forward |  | 31 | 33.6 | 24.2 | 24.8 | 1.022 |
+| _batch_kron_lines! | di_reverse |  | 50.7 | 124.0 | 21.5 | 21.0 | 0.981 |
+| _batch_csr_spmv! | forwarddiff |  | 20.3 | 37.7 | 16.8 | 17.1 | 1.02 |
+| _batch_csr_spmv! | enzyme_forward |  | 28.2 | 45.1 | 34.5 | 33.8 | 0.981 |
+| _batch_csr_spmv! | enzyme_reverse |  | 26.6 | 43.3 | 22.9 | 22.8 | 0.996 |
+| _batch_csr_spmv! | di_forward |  | 30.3 | 47.7 | 36.6 | 35.8 | 0.981 |
+| _batch_csr_spmv! | di_reverse |  | 26.7 | 42.8 | 23.1 | 23.0 | 0.995 |
+| _threaded_broadcast_overwrite | forwarddiff |  | 17.3 | 32.5 | 17.0 | 17.1 | 1.01 |
+| _threaded_broadcast_overwrite | enzyme_forward |  | 26 | 42.4 | 26.2 | 25.8 | 0.986 |
+| _threaded_broadcast_overwrite | enzyme_reverse |  | 29.9 | 104.0 | 48.8 | 67.6 | 1.384 |
+| _threaded_broadcast_overwrite | di_forward |  | 28.2 | 45.1 | 28.8 | 28.4 | 0.985 |
+| _threaded_broadcast_overwrite | di_reverse |  | 29.9 | 103.0 | 49.0 | 68.2 | 1.388 |
+| _threaded_unit_overwrite_x | forwarddiff |  | 32.1 | 138.0 | 32.9 | 34.2 | 1.042 |
+| _threaded_unit_overwrite_x | enzyme_forward |  | 39.9 | 161.0 | 79.5 | 77.5 | 0.974 |
+| _threaded_unit_overwrite_x | enzyme_reverse |  | 317.0 | 2253.0 | 1575.0 | 2047.0 | 1.301 |
+| _threaded_unit_overwrite_x | di_forward |  | 43.5 | 168.0 | 83.6 | 81 | 0.968 |
+| _threaded_unit_overwrite_x | di_reverse |  | 283.0 | 1940.0 | 1381.0 | 1641.0 | 1.187 |
+| _threaded_kron_scaled | forwarddiff |  | 27.6 | 24.2 | 18.8 | 19.4 | 1.029 |
+| _threaded_kron_scaled | enzyme_forward |  | 30.7 | 29.8 | 31 | 32.0 | 1.067 |
+| _threaded_kron_scaled | enzyme_reverse |  | 62.7 | 133.0 | 29.6 | 30.2 | 1.02 |
+| _threaded_kron_scaled | di_forward |  | 32.9 | 32.2 | 33.3 | 34.4 | 1.068 |
+| _threaded_kron_scaled | di_reverse |  | 63.0 | 135.0 | 29.6 | 30.4 | 1.028 |
+| _threaded_ghost_backward | forwarddiff |  | 1.38 | 30.5 | 1.67 | 1.68 | 1.006 |
+| _threaded_ghost_backward | enzyme_forward |  | 2.64 | 33 | 3.49 | 3.22 | 0.921 |
+| _threaded_ghost_backward | enzyme_reverse |  | 3.74 | 126.0 | 15.9 | 16.7 | 1.047 |
+| _threaded_ghost_backward | di_forward |  | 4.17 | 34.9 | 5.08 | 4.78 | 0.94 |
+| _threaded_ghost_backward | di_reverse |  | 3.74 | 129.0 | 15.8 | 16.6 | 1.05 |
+| _threaded_ghost_star | forwarddiff |  | 1.38 | 30.3 | 1.66 | 1.78 | 1.08 |
+| _threaded_ghost_star | enzyme_forward |  | 2.69 | 32.8 | 3.5 | 3.24 | 0.92 |
+| _threaded_ghost_star | enzyme_reverse |  | 3.66 | 126.0 | 16.3 | 17.2 | 1.045 |
+| _threaded_ghost_star | di_forward |  | 4.38 | 35.1 | 5.17 | 4.78 | 0.927 |
+| _threaded_ghost_star | di_reverse |  | 3.61 | 127.0 | 16.4 | 17.1 | 1.046 |
+| _threaded_mf_scalar_param | forwarddiff |  | 53.0 | 38.5 | 35.8 | 37.0 | 1.033 |
+| _threaded_mf_scalar_param | enzyme_forward |  | 90.4 | 71.2 | 61.6 | 60.2 | 0.978 |
+| _threaded_mf_scalar_param | enzyme_reverse |  | 830.0 | 682.0 | 611.0 | 654.0 | 1.07 |
+| _threaded_mf_scalar_param | di_forward |  | 92.2 | 73.1 | 63.2 | 62 | 0.982 |
+| _threaded_mf_scalar_param | di_reverse |  | 843.0 | 684.0 | 614.0 | 658.0 | 1.073 |
+| _threaded_kron_inside | forwarddiff |  | 20.0 | 37.3 | 20.7 | 21.0 | 1.012 |
+| _threaded_kron_inside | enzyme_forward |  | 36.1 | 55.7 | 42.1 | 43.0 | 1.021 |
+| _threaded_kron_inside | enzyme_reverse |  | 99.4 | 376.0 | 99.9 | 99.8 | 1.0 |
+| _threaded_kron_inside | di_forward |  | 35.8 | 55.5 | 41.3 | 42.1 | 1.021 |
+| _threaded_kron_inside | di_reverse |  | 99.4 | 375.0 | 99.9 | 100 | 1.001 |
+| _threaded_ghost_mf | forwarddiff |  | 7.33 | 10.5 | 7.25 | 8.54 | 1.178 |
+| _threaded_ghost_mf | enzyme_forward |  | 21.4 | 34.8 | 24.4 | 25.5 | 1.041 |
+| _threaded_ghost_mf | enzyme_reverse |  | 258.0 | 704.0 | 296.0 | 662.0 | 2.235 |
+| _threaded_ghost_mf | di_forward |  | 22.8 | 37.3 | 25.8 | 27.3 | 1.063 |
+| _threaded_ghost_mf | di_reverse |  | 258.0 | 699.0 | 295.0 | 662.0 | 2.239 |
+| _threaded_dot_line | forwarddiff |  | 0.807 | 7.42 | 0.958 | 0.972 | 1.011 |
+| _threaded_dot_line | enzyme_forward |  | 1.59 | 16.4 | 2.33 | 2.62 | 1.13 |
+| _threaded_dot_line | enzyme_reverse |  | 0.819 | 33.3 | 1.59 | 1.49 | 0.936 |
+| _threaded_dot_line | di_forward |  | 3.65 | 18.4 | 4.53 | 4.6 | 1.015 |
+| _threaded_dot_line | di_reverse |  | 0.802 | 34.5 | 1.53 | 1.47 | 0.964 |
+| _team_for_mixed_capture | forwarddiff |  | 0.633 | 9.21 | 0.678 | 0.663 | 0.975 |
+| _team_for_mixed_capture | enzyme_forward |  | 0.933 | 6 | 1.29 | 1.15 | 0.882 |
+| _team_for_mixed_capture | enzyme_reverse |  | 0.583 | 43.2 | 5.79 | 5.79 | 1.004 |
+| _team_for_mixed_capture | di_forward |  | 3.04 | 17.7 | 3.47 | 3.33 | 0.96 |
+| _team_for_mixed_capture | di_reverse |  | 0.583 | 43.5 | 5.79 | 5.81 | 1.004 |
+| _team_csr_spmv | forwarddiff |  | 58.9 | 58.9 | 54.2 | 55.3 | 1.019 |
+| _team_csr_spmv | enzyme_forward |  | 94.0 | 94.1 | 103.0 | 107.0 | 1.136 |
+| _team_csr_spmv | enzyme_reverse |  | 153.0 | 152.0 | 68.5 | 66.8 | 0.974 |
+| _team_csr_spmv | di_forward |  | 96.2 | 96.5 | 106.0 | 109.0 | 1.136 |
+| _team_csr_spmv | di_reverse |  | 152.0 | 155.0 | 68.1 | 66.5 | 0.976 |
+| _team_for_const_capture | forwarddiff |  | 0.628 | 8.83 | 0.663 | 0.637 | 0.955 |
+| _team_for_const_capture | enzyme_reverse |  | 0.576 | 43.4 | 5.75 | 5.71 | 0.996 |
+| _team_for_const_capture | di_reverse |  | 0.576 | 43.0 | 5.58 | 5.71 | 1.022 |
+| _team_scatter_capture | forwarddiff |  | 0.958 | 13.4 | 0.848 | 0.833 | 0.986 |
+| _team_scatter_capture | enzyme_reverse |  | 1.19 | 55.2 | 6.44 | 6.67 | 1.036 |
+| _team_scatter_capture | di_reverse |  | 1.18 | 54.8 | 6.6 | 6.71 | 1.016 |
+| _threaded_scatter_alias | forwarddiff |  | 0.25 | 10.5 | 0.452 | 0.349 | 0.773 |
+| _threaded_scatter_alias | enzyme_reverse |  | 0.016 | 49.2 | 4.28 | 4.07 | 0.954 |
+| _threaded_scatter_alias | di_reverse |  | 0.015 | 49.7 | 4.42 | 4.19 | 0.943 |
+| _threaded_scatter_alias_cart | forwarddiff |  | 0.267 | 6.29 | 0.477 | 0.363 | 0.764 |
+| _threaded_scatter_alias_cart | enzyme_reverse |  | 0.193 | 52.7 | 4.64 | 4.49 | 0.97 |
+| _threaded_scatter_alias_cart | di_reverse |  | 0.189 | 52.5 | 4.83 | 4.6 | 0.945 |
+| _threaded_scatter_alias_view | forwarddiff |  | 0.25 | 14.6 | 0.446 | 0.348 | 0.771 |
+| _threaded_scatter_alias_view | enzyme_reverse |  | 0.016 | 51.0 | 4.29 | 3.98 | 0.926 |
+| _threaded_scatter_alias_view | di_reverse |  | 0.017 | 51.6 | 4.65 | 4.44 | 0.957 |
+| _threaded_scatter_alias_index | forwarddiff |  | 0.266 | 14 | 0.452 | 0.425 | 0.936 |
+| _threaded_scatter_alias_index | di_forward |  | 2.62 | 15.7 | 3.26 | 3.04 | 0.933 |
+| _threaded_scatter_alias_wrapped | forwarddiff |  | 0.258 | 14.5 | 0.464 | 0.369 | 0.791 |
+
+**Bytes**, per warm call.
+
+| case | mode | size | CpuSerial | CpuThreaded | CpuPolyester | CpuThreadTeams |
+|---|---|---|---|---|---|---|
+| gradient workload | forwarddiff |  | 61949200 | 60253920 | 60249216 | 61265168 |
+| gradient workload | enzyme_forward |  | 52687520 | 47435232 | 47434816 | 47430704 |
+| gradient workload | enzyme_reverse |  | 88635472 | 124094656 | 120356016 | 121396576 |
+| gradient workload | di_forward |  | 52589104 | 47336896 | 47336480 | 47332336 |
+| gradient workload | di_reverse |  | 88553472 | 124006464 | 120274032 | 125601072 |
+| _batch_dot | forwarddiff |  | 164560 | 165600 | 164560 | 164560 |
+| _batch_dot | enzyme_forward |  | 144912 | 146592 | 145216 | 145232 |
+| _batch_dot | enzyme_reverse |  | 57696 | 62784 | 57808 | 57824 |
+| _batch_dot | di_forward |  | 144960 | 146640 | 145264 | 145280 |
+| _batch_dot | di_reverse |  | 57696 | 62784 | 57808 | 57824 |
+| _batch_dot_masked | forwarddiff |  | 164624 | 165664 | 164624 | 164624 |
+| _batch_dot_masked | enzyme_forward |  | 145008 | 147296 | 145312 | 145328 |
+| _batch_dot_masked | enzyme_reverse |  | 57696 | 76800 | 57808 | 57824 |
+| _batch_dot_masked | di_forward |  | 144992 | 147280 | 145296 | 145312 |
+| _batch_dot_masked | di_reverse |  | 57696 | 76800 | 57808 | 57824 |
+| _batch_for! | forwarddiff |  | 82512 | 83376 | 82512 | 82512 |
+| _batch_for! | enzyme_forward |  | 72816 | 74144 | 73520 | 73168 |
+| _batch_for! | enzyme_reverse |  | 28896 | 178656 | 182624 | 182560 |
+| _batch_for! | di_forward |  | 72928 | 74256 | 73632 | 73280 |
+| _batch_for! | di_reverse |  | 28896 | 178656 | 182624 | 182560 |
+| _batch_axis_for! | forwarddiff |  | 82560 | 83440 | 82560 | 82560 |
+| _batch_axis_for! | enzyme_forward |  | 72704 | 74224 | 73520 | 73136 |
+| _batch_axis_for! | enzyme_reverse |  | 28832 | 193792 | 62384 | 62368 |
+| _batch_axis_for! | di_forward |  | 72784 | 74304 | 73600 | 73216 |
+| _batch_axis_for! | di_reverse |  | 28832 | 193792 | 62384 | 62368 |
+| _batch_scatter_for! | forwarddiff |  | 148080 | 149008 | 148080 | 148080 |
+| _batch_scatter_for! | enzyme_forward |  | 144544 | 146256 | 145984 | 144896 |
+| _batch_scatter_for! | enzyme_reverse |  | 57568 | 308320 | 240992 | 240992 |
+| _batch_scatter_for! | di_forward |  | 144624 | 146336 | 146064 | 144976 |
+| _batch_scatter_for! | di_reverse |  | 57568 | 308320 | 240992 | 240992 |
+| _batch_bilinear_band_replay! | forwarddiff |  | 2648304 | 2477216 | 2469952 | 2469952 |
+| _batch_bilinear_band_replay! | enzyme_forward |  | 3017952 | 2391360 | 2387888 | 2384256 |
+| _batch_bilinear_band_replay! | enzyme_reverse |  | 2778800 | 4785328 | 3842816 | 4615024 |
+| _batch_bilinear_band_replay! | di_forward |  | 3018064 | 2391472 | 2388000 | 2384368 |
+| _batch_bilinear_band_replay! | di_reverse |  | 2778800 | 4785328 | 3867776 | 4615024 |
+| _batch_bilinear_colour_replay! | forwarddiff |  | 205152 | 202032 | 194768 | 194768 |
+| _batch_bilinear_colour_replay! | enzyme_forward |  | 202704 | 174096 | 170176 | 166992 |
+| _batch_bilinear_colour_replay! | enzyme_reverse |  | 197472 | 845600 | 567536 | 823040 |
+| _batch_bilinear_colour_replay! | di_forward |  | 202816 | 174208 | 170288 | 167104 |
+| _batch_bilinear_colour_replay! | di_reverse |  | 197472 | 862240 | 567536 | 823040 |
+| _batch_linear_colour_sweep! | forwarddiff |  | 16080 | 17936 | 16080 | 16080 |
+| _batch_linear_colour_sweep! | enzyme_forward |  | 16416 | 19520 | 19136 | 17696 |
+| _batch_linear_colour_sweep! | enzyme_reverse |  | 6336 | 319152 | 215840 | 312832 |
+| _batch_linear_colour_sweep! | di_forward |  | 16528 | 19632 | 19248 | 17808 |
+| _batch_linear_colour_sweep! | di_reverse |  | 6336 | 306672 | 215840 | 312832 |
+| _batch_linear_band_sweep! | forwarddiff |  | 246480 | 247408 | 246480 | 246480 |
+| _batch_linear_band_sweep! | enzyme_forward |  | 216816 | 218368 | 218208 | 217456 |
+| _batch_linear_band_sweep! | enzyme_reverse |  | 86496 | 1176784 | 981440 | 886128 |
+| _batch_linear_band_sweep! | di_forward |  | 216928 | 218480 | 218320 | 217568 |
+| _batch_linear_band_sweep! | di_reverse |  | 86496 | 1176784 | 971040 | 886128 |
+| _batch_difference_engine! | forwarddiff |  | 246480 | 247344 | 246480 | 246480 |
+| _batch_difference_engine! | enzyme_forward |  | 216816 | 217952 | 216952 | 217104 |
+| _batch_difference_engine! | enzyme_reverse |  | 86496 | 167392 | 86584 | 86768 |
+| _batch_difference_engine! | di_forward |  | 216928 | 218064 | 217064 | 217216 |
+| _batch_difference_engine! | di_reverse |  | 86496 | 167392 | 86584 | 86768 |
+| _batch_average_engine! | forwarddiff |  | 328464 | 330160 | 328464 | 328464 |
+| _batch_average_engine! | enzyme_forward |  | 288816 | 290992 | 289088 | 289392 |
+| _batch_average_engine! | enzyme_reverse |  | 115296 | 274464 | 115472 | 115840 |
+| _batch_average_engine! | di_forward |  | 288928 | 291104 | 289200 | 289504 |
+| _batch_average_engine! | di_reverse |  | 115296 | 274464 | 115472 | 115840 |
+| _batch_centered_average_engine! | forwarddiff |  | 328464 | 330160 | 328464 | 328464 |
+| _batch_centered_average_engine! | enzyme_forward |  | 288816 | 290992 | 289088 | 289392 |
+| _batch_centered_average_engine! | enzyme_reverse |  | 115296 | 274144 | 115472 | 115840 |
+| _batch_centered_average_engine! | di_forward |  | 288928 | 291104 | 289200 | 289504 |
+| _batch_centered_average_engine! | di_reverse |  | 115296 | 274144 | 115472 | 115840 |
+| _batch_run_bands! | forwarddiff |  | 246480 | 247328 | 246480 | 246480 |
+| _batch_run_bands! | enzyme_forward |  | 216816 | 217904 | 217304 | 217104 |
+| _batch_run_bands! | enzyme_reverse |  | 86496 | 166256 | 177392 | 86768 |
+| _batch_run_bands! | di_forward |  | 216928 | 218016 | 217416 | 217216 |
+| _batch_run_bands! | di_reverse |  | 86496 | 166256 | 177392 | 86768 |
+| _batch_mf_bands! | forwarddiff |  | 246512 | 247392 | 246512 | 246512 |
+| _batch_mf_bands! | enzyme_forward |  | 216864 | 218288 | 217792 | 217392 |
+| _batch_mf_bands! | enzyme_reverse |  | 276000 | 418816 | 735584 | 417008 |
+| _batch_mf_bands! | di_forward |  | 216944 | 218368 | 217872 | 217472 |
+| _batch_mf_bands! | di_reverse |  | 276000 | 418816 | 735584 | 417008 |
+| _batch_broadcast! | forwarddiff |  | 246480 | 247376 | 246480 | 246480 |
+| _batch_broadcast! | enzyme_forward |  | 216656 | 218144 | 217488 | 217216 |
+| _batch_broadcast! | enzyme_reverse |  | 86432 | 186192 | 176640 | 184368 |
+| _batch_broadcast! | di_forward |  | 216768 | 218256 | 217600 | 217328 |
+| _batch_broadcast! | di_reverse |  | 86432 | 186192 | 176640 | 184368 |
+| _batch_kron_lines! | forwarddiff |  | 247408 | 248688 | 247408 | 247408 |
+| _batch_kron_lines! | enzyme_forward |  | 218208 | 219808 | 218736 | 218752 |
+| _batch_kron_lines! | enzyme_reverse |  | 89184 | 251488 | 102832 | 101200 |
+| _batch_kron_lines! | di_forward |  | 217392 | 218992 | 217920 | 218096 |
+| _batch_kron_lines! | di_reverse |  | 89184 | 251488 | 102832 | 101200 |
+| _batch_csr_spmv! | forwarddiff |  | 246896 | 247824 | 246960 | 246960 |
+| _batch_csr_spmv! | enzyme_forward |  | 145440 | 146560 | 145712 | 145728 |
+| _batch_csr_spmv! | enzyme_reverse |  | 236064 | 237184 | 140000 | 140016 |
+| _batch_csr_spmv! | di_forward |  | 145136 | 146256 | 145344 | 145392 |
+| _batch_csr_spmv! | di_reverse |  | 236064 | 237184 | 140000 | 140016 |
+| _threaded_broadcast_overwrite | forwarddiff |  | 410480 | 411392 | 410480 | 410480 |
+| _threaded_broadcast_overwrite | enzyme_forward |  | 360704 | 362272 | 361616 | 361344 |
+| _threaded_broadcast_overwrite | enzyme_reverse |  | 144032 | 308640 | 282944 | 306752 |
+| _threaded_broadcast_overwrite | di_forward |  | 360784 | 362352 | 361696 | 361424 |
+| _threaded_broadcast_overwrite | di_reverse |  | 144032 | 308640 | 282944 | 306752 |
+| _threaded_unit_overwrite_x | forwarddiff |  | 164592 | 170256 | 164592 | 164592 |
+| _threaded_unit_overwrite_x | enzyme_forward |  | 144960 | 153792 | 154944 | 148320 |
+| _threaded_unit_overwrite_x | enzyme_reverse |  | 397088 | 4721136 | 4314672 | 4705744 |
+| _threaded_unit_overwrite_x | di_forward |  | 144976 | 153808 | 154960 | 148336 |
+| _threaded_unit_overwrite_x | di_reverse |  | 397088 | 4683696 | 4277232 | 4709904 |
+| _threaded_kron_scaled | forwarddiff |  | 247504 | 248912 | 247504 | 247504 |
+| _threaded_kron_scaled | enzyme_forward |  | 218352 | 220080 | 233408 | 233296 |
+| _threaded_kron_scaled | enzyme_reverse |  | 89184 | 255792 | 130272 | 130368 |
+| _threaded_kron_scaled | di_forward |  | 217440 | 219168 | 232496 | 232800 |
+| _threaded_kron_scaled | di_reverse |  | 89184 | 255792 | 130272 | 130368 |
+| _threaded_ghost_backward | forwarddiff |  | 15184 | 17024 | 15184 | 15184 |
+| _threaded_ghost_backward | enzyme_forward |  | 16144 | 18560 | 18512 | 16464 |
+| _threaded_ghost_backward | enzyme_reverse |  | 6112 | 46304 | 42712 | 38800 |
+| _threaded_ghost_backward | di_forward |  | 15744 | 18160 | 18112 | 16064 |
+| _threaded_ghost_backward | di_reverse |  | 6112 | 46304 | 42712 | 38800 |
+| _threaded_ghost_star | forwarddiff |  | 15184 | 17024 | 15184 | 15184 |
+| _threaded_ghost_star | enzyme_forward |  | 16144 | 18560 | 18512 | 16464 |
+| _threaded_ghost_star | enzyme_reverse |  | 6112 | 46304 | 42712 | 38800 |
+| _threaded_ghost_star | di_forward |  | 15744 | 18160 | 18112 | 16064 |
+| _threaded_ghost_star | di_reverse |  | 6112 | 46304 | 42712 | 38800 |
+| _threaded_mf_scalar_param | forwarddiff |  | 165664 | 168528 | 167568 | 167568 |
+| _threaded_mf_scalar_param | enzyme_forward |  | 149824 | 154704 | 153920 | 153776 |
+| _threaded_mf_scalar_param | enzyme_reverse |  | 1425472 | 1826720 | 1780464 | 1824896 |
+| _threaded_mf_scalar_param | di_forward |  | 149904 | 154784 | 154000 | 153856 |
+| _threaded_mf_scalar_param | di_reverse |  | 1425472 | 1826720 | 1780464 | 1824896 |
+| _threaded_kron_inside | forwarddiff |  | 63520 | 66272 | 64992 | 64992 |
+| _threaded_kron_inside | enzyme_forward |  | 105568 | 114496 | 119600 | 121168 |
+| _threaded_kron_inside | enzyme_reverse |  | 179440 | 515216 | 181936 | 182224 |
+| _threaded_kron_inside | di_forward |  | 105616 | 114544 | 119648 | 121216 |
+| _threaded_kron_inside | di_reverse |  | 179440 | 515216 | 181936 | 182224 |
+| _threaded_ghost_mf | forwarddiff |  | 146448 | 149584 | 148352 | 148720 |
+| _threaded_ghost_mf | enzyme_forward |  | 117824 | 130016 | 128384 | 126160 |
+| _threaded_ghost_mf | enzyme_reverse |  | 248688 | 1223952 | 561280 | 1218400 |
+| _threaded_ghost_mf | di_forward |  | 116528 | 128720 | 127088 | 124864 |
+| _threaded_ghost_mf | di_reverse |  | 248688 | 1223952 | 561280 | 1217920 |
+| _threaded_dot_line | forwarddiff |  | 7920 | 8944 | 7920 | 7920 |
+| _threaded_dot_line | enzyme_forward |  | 8864 | 10496 | 9200 | 9216 |
+| _threaded_dot_line | enzyme_reverse |  | 3296 | 6752 | 3408 | 3424 |
+| _threaded_dot_line | di_forward |  | 8944 | 10576 | 9280 | 9296 |
+| _threaded_dot_line | di_reverse |  | 3296 | 6752 | 3408 | 3424 |
+| _team_for_mixed_capture | forwarddiff |  | 2304 | 3168 | 2304 | 2304 |
+| _team_for_mixed_capture | enzyme_forward |  | 720 | 4032 | 3344 | 2992 |
+| _team_for_mixed_capture | enzyme_reverse |  | 96 | 15312 | 8352 | 8288 |
+| _team_for_mixed_capture | di_forward |  | 896 | 4208 | 3520 | 3168 |
+| _team_for_mixed_capture | di_reverse |  | 96 | 15312 | 8352 | 8288 |
+| _team_csr_spmv | forwarddiff |  | 934832 | 934832 | 934896 | 934896 |
+| _team_csr_spmv | enzyme_forward |  | 1036800 | 1036800 | 1037040 | 1037040 |
+| _team_csr_spmv | enzyme_reverse |  | 660384 | 660384 | 414640 | 414640 |
+| _team_csr_spmv | di_forward |  | 1036816 | 1036816 | 1036992 | 1036992 |
+| _team_csr_spmv | di_reverse |  | 660384 | 660384 | 414640 | 414640 |
+| _team_for_const_capture | forwarddiff |  | 2304 | 3136 | 2304 | 2304 |
+| _team_for_const_capture | enzyme_reverse |  | 96 | 15040 | 8352 | 8288 |
+| _team_for_const_capture | di_reverse |  | 96 | 15040 | 8352 | 8288 |
+| _team_scatter_capture | forwarddiff |  | 4144 | 5024 | 4144 | 4144 |
+| _team_scatter_capture | enzyme_reverse |  | 96 | 25344 | 10176 | 10128 |
+| _team_scatter_capture | di_reverse |  | 96 | 25344 | 10176 | 10128 |
+| _threaded_scatter_alias | forwarddiff |  | 768 | 1600 | 768 | 768 |
+| _threaded_scatter_alias | enzyme_reverse |  | 96 | 18928 | 6144 | 5856 |
+| _threaded_scatter_alias | di_reverse |  | 96 | 18928 | 6144 | 5856 |
+| _threaded_scatter_alias_cart | forwarddiff |  | 784 | 1648 | 784 | 784 |
+| _threaded_scatter_alias_cart | enzyme_reverse |  | 96 | 23456 | 6272 | 6016 |
+| _threaded_scatter_alias_cart | di_reverse |  | 96 | 23456 | 6272 | 6016 |
+| _threaded_scatter_alias_view | forwarddiff |  | 768 | 1632 | 800 | 800 |
+| _threaded_scatter_alias_view | enzyme_reverse |  | 96 | 19280 | 6208 | 5920 |
+| _threaded_scatter_alias_view | di_reverse |  | 96 | 19280 | 6208 | 5920 |
+| _threaded_scatter_alias_index | forwarddiff |  | 880 | 1744 | 880 | 880 |
+| _threaded_scatter_alias_index | di_forward |  | 896 | 2928 | 2432 | 1760 |
+| _threaded_scatter_alias_wrapped | forwarddiff |  | 768 | 1600 | 768 | 768 |
+
+**Gaps**
+
+| case | size | kind | detail |
+|---|---|---|---|
+| gradient workload [forwarddiff] |  | bytes | 61265168 B against 60249216 B |
+| gradient workload [enzyme_reverse] |  | bytes | 121396576 B against 120356016 B |
+| gradient workload [di_reverse] |  | bytes | 125601072 B against 120274032 B |
+| _batch_for! [enzyme_reverse] |  | bytes | 182560 B against 178656 B |
+| _batch_for! [di_reverse] |  | bytes | 182560 B against 178656 B |
+| _batch_bilinear_band_replay! [enzyme_reverse] |  | bytes | 4615024 B against 3842816 B |
+| _batch_bilinear_band_replay! [di_reverse] |  | bytes | 4615024 B against 3867776 B |
+| _batch_bilinear_colour_replay! [enzyme_reverse] |  | time | median 1.465, minimum 1.413 |
+| _batch_bilinear_colour_replay! [enzyme_reverse] |  | bytes | 823040 B against 567536 B |
+| _batch_bilinear_colour_replay! [di_reverse] |  | time | median 1.462, minimum 1.451 |
+| _batch_bilinear_colour_replay! [di_reverse] |  | bytes | 823040 B against 567536 B |
+| _batch_linear_colour_sweep! [enzyme_reverse] |  | time | median 1.988, minimum 1.975 |
+| _batch_linear_colour_sweep! [enzyme_reverse] |  | bytes | 312832 B against 215840 B |
+| _batch_linear_colour_sweep! [di_reverse] |  | time | median 1.981, minimum 1.957 |
+| _batch_linear_colour_sweep! [di_reverse] |  | bytes | 312832 B against 215840 B |
+| _batch_difference_engine! [enzyme_forward] |  | bytes | 217104 B against 216952 B |
+| _batch_difference_engine! [enzyme_reverse] |  | bytes | 86768 B against 86584 B |
+| _batch_difference_engine! [di_forward] |  | bytes | 217216 B against 217064 B |
+| _batch_difference_engine! [di_reverse] |  | bytes | 86768 B against 86584 B |
+| _batch_average_engine! [enzyme_forward] |  | bytes | 289392 B against 289088 B |
+| _batch_average_engine! [enzyme_reverse] |  | bytes | 115840 B against 115472 B |
+| _batch_average_engine! [di_forward] |  | bytes | 289504 B against 289200 B |
+| _batch_average_engine! [di_reverse] |  | bytes | 115840 B against 115472 B |
+| _batch_centered_average_engine! [enzyme_forward] |  | bytes | 289392 B against 289088 B |
+| _batch_centered_average_engine! [enzyme_reverse] |  | bytes | 115840 B against 115472 B |
+| _batch_centered_average_engine! [di_forward] |  | bytes | 289504 B against 289200 B |
+| _batch_centered_average_engine! [di_reverse] |  | bytes | 115840 B against 115472 B |
+| _batch_broadcast! [enzyme_reverse] |  | time | median 1.487, minimum 1.361 |
+| _batch_broadcast! [enzyme_reverse] |  | bytes | 184368 B against 176640 B |
+| _batch_broadcast! [di_reverse] |  | time | median 1.478, minimum 1.465 |
+| _batch_broadcast! [di_reverse] |  | bytes | 184368 B against 176640 B |
+| _batch_kron_lines! [di_forward] |  | bytes | 218096 B against 217920 B |
+| _threaded_broadcast_overwrite [enzyme_reverse] |  | time | median 1.384, minimum 1.355 |
+| _threaded_broadcast_overwrite [enzyme_reverse] |  | bytes | 306752 B against 282944 B |
+| _threaded_broadcast_overwrite [di_reverse] |  | time | median 1.388, minimum 1.369 |
+| _threaded_broadcast_overwrite [di_reverse] |  | bytes | 306752 B against 282944 B |
+| _threaded_unit_overwrite_x [enzyme_reverse] |  | time | median 1.301, minimum 1.299 |
+| _threaded_unit_overwrite_x [enzyme_reverse] |  | bytes | 4705744 B against 4314672 B |
+| _threaded_unit_overwrite_x [di_reverse] |  | time | median 1.187, minimum 1.146 |
+| _threaded_unit_overwrite_x [di_reverse] |  | bytes | 4709904 B against 4277232 B |
+| _threaded_kron_scaled [enzyme_forward] |  | bytes | 233296 B against 220080 B |
+| _threaded_kron_scaled [enzyme_reverse] |  | bytes | 130368 B against 130272 B |
+| _threaded_kron_scaled [di_forward] |  | bytes | 232800 B against 219168 B |
+| _threaded_kron_scaled [di_reverse] |  | bytes | 130368 B against 130272 B |
+| _threaded_mf_scalar_param [enzyme_reverse] |  | bytes | 1824896 B against 1780464 B |
+| _threaded_mf_scalar_param [di_reverse] |  | bytes | 1824896 B against 1780464 B |
+| _threaded_kron_inside [enzyme_forward] |  | bytes | 121168 B against 114496 B |
+| _threaded_kron_inside [enzyme_reverse] |  | bytes | 182224 B against 181936 B |
+| _threaded_kron_inside [di_forward] |  | bytes | 121216 B against 114544 B |
+| _threaded_kron_inside [di_reverse] |  | bytes | 182224 B against 181936 B |
+| _threaded_ghost_mf [forwarddiff] |  | time | median 1.178, minimum 1.159 |
+| _threaded_ghost_mf [forwarddiff] |  | bytes | 148720 B against 148352 B |
+| _threaded_ghost_mf [enzyme_reverse] |  | time | median 2.235, minimum 2.224 |
+| _threaded_ghost_mf [enzyme_reverse] |  | bytes | 1218400 B against 561280 B |
+| _threaded_ghost_mf [di_reverse] |  | time | median 2.239, minimum 2.159 |
+| _threaded_ghost_mf [di_reverse] |  | bytes | 1217920 B against 561280 B |
+| _threaded_dot_line [enzyme_forward] |  | time | median 1.13, minimum 1.108 |
+| _team_csr_spmv [enzyme_forward] |  | time | median 1.136, minimum 1.133 |
+| _team_csr_spmv [enzyme_forward] |  | bytes | 1037040 B against 1036800 B |
+| _team_csr_spmv [di_forward] |  | time | median 1.136, minimum 1.132 |
+| _team_csr_spmv [di_forward] |  | bytes | 1036992 B against 1036816 B |
+
+- `:time`: slower than the best of CpuThreaded and CpuPolyester in every run
+- `:bytes`: allocates more than 64 B above the best of CpuThreaded and CpuPolyester
+
+**Not measured**
+
+| case | mode | status | reason |
+|---|---|---|---|
+| _threaded_scatter_alias_index | enzyme_reverse | error | CpuPolyester: ArgumentError: scatter destinations that may share memory need strided arrays to differentiate in reverse mode: the memory of a Vector{Float64} and a SubArray{Float64, 1, Vector{Float64}, Tuple{Vector{Int64}}, false} cannot be compared |
+| _threaded_scatter_alias_index | di_reverse | error | CpuPolyester: ArgumentError: scatter destinations that may share memory need strided arrays to differentiate in reverse mode: the memory of a Vector{Float64} and a SubArray{Float64, 1, Vector{Float64}, Tuple{Vector{Int64}}, false} cannot be compared |
+| _threaded_scatter_alias_wrapped | enzyme_reverse | error | CpuPolyester: ArgumentError: scatter destinations that may share memory need strided arrays to differentiate in reverse mode: the memory of a Vector{Float64} and a Main.PolicyParityAD.EnzymePolicyCases._Wrapped{Float64} cannot be compared |
+| _threaded_scatter_alias_wrapped | di_reverse | error | CpuPolyester: ArgumentError: scatter destinations that may share memory need strided arrays to differentiate in reverse mode: the memory of a Vector{Float64} and a Main.PolicyParityAD.EnzymePolicyCases._Wrapped{Float64} cannot be compared |
+| _threaded_scatter_alias_sizes | forwarddiff | error | CpuPolyester: gradient off ForwardDiff by 0.4858548394080095 relative |
+| _threaded_scatter_alias_sizes | enzyme_reverse | error | CpuThreaded: gradient off ForwardDiff by 0.4858548394080095 relative |
+| _threaded_scatter_alias_sizes | di_reverse | error | CpuThreaded: gradient off ForwardDiff by 0.4858548394080095 relative |
+
+**Omitted rows**
+
+| case | reason |
+|---|---|
+| _team_for_const_capture di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _team_for_const_capture enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _team_scatter_capture di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _team_scatter_capture enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _threaded_scatter_alias di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _threaded_scatter_alias enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _threaded_scatter_alias_cart di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _threaded_scatter_alias_cart enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _threaded_scatter_alias_index enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _threaded_scatter_alias_sizes di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _threaded_scatter_alias_sizes enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _threaded_scatter_alias_view di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _threaded_scatter_alias_view enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _threaded_scatter_alias_wrapped di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _threaded_scatter_alias_wrapped enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+
+**Time**, median of the runs in µs; team/min(T,P) is the median of the paired ratios.
+
 | case | size | CpuSerial | CpuThreaded | CpuPolyester | CpuThreadTeams | team/min(T,P) |
 |---|---|---|---|---|---|---|
 | implicit | 65×65 | 6633.0 | 7157.0 | 6747.0 | 6678.0 | 0.99 |
@@ -13593,11 +13571,7 @@ Apple M2; Julia 1.13.5; commit c501342b; 2026-12-20T12:44:22; governor n/a; load
 
 **Gaps**
 
-| case | size | kind | detail |
-|---|---|---|---|
-| newton | 17×17×17 | bytes | 81758096 B against 81758080 B |
-
-- `:bytes`: allocates more than the best of CpuThreaded and CpuPolyester
+None: the team is within the threshold on every row.
 
 **Idle cost**, CPU time per second asleep and the first call after it.
 
@@ -13608,501 +13582,50 @@ Apple M2; Julia 1.13.5; commit c501342b; 2026-12-20T12:44:22; governor n/a; load
 | CpuPolyester | 22.8 | 1102.0 |
 | CpuThreadTeams | 25.2 | 1109.0 |
 
-<!-- policy_parity: macbook-macos 2t v451 end -->
-
-<!-- policy_parity: macbook-macos 4t v451 begin -->
-## macbook (macOS, aarch64), 4 threads, v451
-
-Apple M2; Julia 1.13.5; commit c501342b; 2026-12-20T16:09:34; governor n/a; load 2.31 to 1.74.
-
-**Time**, median of the runs in µs; team/min(T,P) is the median of the paired ratios.
-
-| case | mode | size | CpuSerial | CpuThreaded | CpuPolyester | CpuThreadTeams | team/min(T,P) |
-|---|---|---|---|---|---|---|---|
-| gradient workload | forwarddiff |  | 28237.0 | 29646.0 | 30650.0 | 29534.0 | 0.998 |
-| gradient workload | enzyme_forward |  | 28890.0 | 28600.0 | 28647.0 | 28928.0 | 1.012 |
-| gradient workload | enzyme_reverse |  | 57210.0 | 61629 | 70175.0 | 60015.0 | 0.997 |
-| gradient workload | di_forward |  | 29510.0 | 29243.0 | 29233.0 | 29317.0 | 1.004 |
-| gradient workload | di_reverse |  | 57675.0 | 59201.0 | 64509.0 | 56758.0 | 0.956 |
-| _batch_dot | forwarddiff |  | 13.0 | 30.0 | 9.23 | 9.4 | 1.02 |
-| _batch_dot | enzyme_forward |  | 13.5 | 35.6 | 14.3 | 14.2 | 0.988 |
-| _batch_dot | enzyme_reverse |  | 13.5 | 79.5 | 13.3 | 13.6 | 1.019 |
-| _batch_dot | di_forward |  | 15.9 | 37.2 | 16.7 | 16.6 | 1.0 |
-| _batch_dot | di_reverse |  | 13.6 | 79.2 | 13.4 | 13.5 | 1.005 |
-| _batch_dot_masked | forwarddiff |  | 7.08 | 14.6 | 7.58 | 7.52 | 0.989 |
-| _batch_dot_masked | enzyme_forward |  | 10.9 | 24.2 | 13.4 | 13.2 | 0.994 |
-| _batch_dot_masked | enzyme_reverse |  | 15.5 | 80.7 | 13.5 | 13.3 | 0.994 |
-| _batch_dot_masked | di_forward |  | 13.1 | 33.7 | 15.8 | 15.9 | 1.005 |
-| _batch_dot_masked | di_reverse |  | 15.9 | 79.8 | 13.5 | 13.5 | 1.003 |
-| _batch_for! | forwarddiff |  | 15.8 | 22.9 | 5.71 | 5.81 | 1.012 |
-| _batch_for! | enzyme_forward |  | 24.7 | 33.1 | 9.38 | 9.21 | 0.982 |
-| _batch_for! | enzyme_reverse |  | 34.8 | 122.0 | 43.2 | 44.0 | 1.019 |
-| _batch_for! | di_forward |  | 26.9 | 34.8 | 11.7 | 11.4 | 0.975 |
-| _batch_for! | di_reverse |  | 34.8 | 120.0 | 43.2 | 44.3 | 1.024 |
-| _batch_axis_for! | forwarddiff |  | 16.3 | 24.4 | 6.5 | 6.35 | 0.975 |
-| _batch_axis_for! | enzyme_forward |  | 19.5 | 32.1 | 8.5 | 7.9 | 0.929 |
-| _batch_axis_for! | enzyme_reverse |  | 30.9 | 121.0 | 25.4 | 25.9 | 1.02 |
-| _batch_axis_for! | di_forward |  | 21.8 | 36.3 | 10.9 | 10.3 | 0.945 |
-| _batch_axis_for! | di_reverse |  | 31.0 | 121.0 | 25.3 | 26.1 | 1.033 |
-| _batch_scatter_for! | forwarddiff |  | 24.8 | 28.5 | 9.83 | 10.1 | 1.03 |
-| _batch_scatter_for! | enzyme_forward |  | 39.2 | 40.9 | 15.8 | 15.6 | 0.987 |
-| _batch_scatter_for! | enzyme_reverse |  | 63.6 | 172.0 | 58.8 | 60.4 | 1.028 |
-| _batch_scatter_for! | di_forward |  | 41.2 | 44.1 | 18.0 | 18.0 | 0.995 |
-| _batch_scatter_for! | di_reverse |  | 63.5 | 172.0 | 59.0 | 60.1 | 1.024 |
-| _batch_bilinear_band_replay! | forwarddiff |  | 290.0 | 715.0 | 435.0 | 444 | 1.02 |
-| _batch_bilinear_band_replay! | enzyme_forward |  | 599.0 | 825.0 | 566.0 | 560.0 | 0.989 |
-| _batch_bilinear_band_replay! | enzyme_reverse |  | 3413.0 | 4434.0 | 3154.0 | 3434.0 | 1.087 |
-| _batch_bilinear_band_replay! | di_forward |  | 605.0 | 829.0 | 567.0 | 565.0 | 0.996 |
-| _batch_bilinear_band_replay! | di_reverse |  | 3408.0 | 4433.0 | 3153.0 | 3449.0 | 1.095 |
-| _batch_bilinear_colour_replay! | forwarddiff |  | 21.3 | 266.0 | 35.1 | 33.3 | 0.949 |
-| _batch_bilinear_colour_replay! | enzyme_forward |  | 42.1 | 267.0 | 49.5 | 45.1 | 0.912 |
-| _batch_bilinear_colour_replay! | enzyme_reverse |  | 294.0 | 1772.0 | 602.0 | 875 | 1.456 |
-| _batch_bilinear_colour_replay! | di_forward |  | 44.4 | 277.0 | 51.8 | 47.1 | 0.91 |
-| _batch_bilinear_colour_replay! | di_reverse |  | 294.0 | 1718.0 | 603.0 | 878.0 | 1.456 |
-| _batch_linear_colour_sweep! | forwarddiff |  | 1.41 | 27.4 | 2.92 | 1.82 | 0.624 |
-| _batch_linear_colour_sweep! | enzyme_forward |  | 2.22 | 43.9 | 4.78 | 3.28 | 0.685 |
-| _batch_linear_colour_sweep! | enzyme_reverse |  | 2.79 | 563.0 | 222.0 | 391.0 | 1.761 |
-| _batch_linear_colour_sweep! | di_forward |  | 4.4 | 47.1 | 7.15 | 5.54 | 0.775 |
-| _batch_linear_colour_sweep! | di_reverse |  | 2.79 | 608 | 223.0 | 398.0 | 1.785 |
-| _batch_linear_band_sweep! | forwarddiff |  | 11 | 30.3 | 10.4 | 10.5 | 1.004 |
-| _batch_linear_band_sweep! | enzyme_forward |  | 16.2 | 40.9 | 18.7 | 17.5 | 0.937 |
-| _batch_linear_band_sweep! | enzyme_reverse |  | 22.3 | 511.0 | 324.0 | 243.0 | 0.749 |
-| _batch_linear_band_sweep! | di_forward |  | 18.9 | 46.5 | 21.7 | 20.0 | 0.923 |
-| _batch_linear_band_sweep! | di_reverse |  | 22.3 | 506.0 | 325.0 | 242.0 | 0.747 |
-| _batch_difference_engine! | forwarddiff |  | 9.92 | 28.8 | 9.73 | 9.79 | 1.004 |
-| _batch_difference_engine! | enzyme_forward |  | 14.9 | 35.1 | 14.8 | 14.7 | 1.003 |
-| _batch_difference_engine! | enzyme_reverse |  | 18.0 | 108.0 | 15.7 | 15.9 | 1.008 |
-| _batch_difference_engine! | di_forward |  | 17.2 | 38.7 | 17.5 | 17.4 | 0.993 |
-| _batch_difference_engine! | di_reverse |  | 18.0 | 114.0 | 15.6 | 15.8 | 1.008 |
-| _batch_average_engine! | forwarddiff |  | 12.3 | 58.2 | 11.3 | 11.5 | 1.011 |
-| _batch_average_engine! | enzyme_forward |  | 18.2 | 72.3 | 19.0 | 18.2 | 0.941 |
-| _batch_average_engine! | enzyme_reverse |  | 23.5 | 240.0 | 19.5 | 19.7 | 1.026 |
-| _batch_average_engine! | di_forward |  | 20.8 | 74.1 | 20.8 | 20.7 | 0.998 |
-| _batch_average_engine! | di_reverse |  | 23.6 | 246.0 | 19.7 | 19.8 | 1.004 |
-| _batch_centered_average_engine! | forwarddiff |  | 14.3 | 63.6 | 12.4 | 12.5 | 1.017 |
-| _batch_centered_average_engine! | enzyme_forward |  | 18.2 | 79.5 | 18.1 | 18.2 | 1.007 |
-| _batch_centered_average_engine! | enzyme_reverse |  | 26.1 | 243.0 | 19.8 | 19.8 | 0.996 |
-| _batch_centered_average_engine! | di_forward |  | 20.5 | 74.8 | 22.3 | 21.0 | 0.933 |
-| _batch_centered_average_engine! | di_reverse |  | 26.2 | 247.0 | 19.3 | 19.8 | 1.022 |
-| _batch_run_bands! | forwarddiff |  | 9.75 | 20.9 | 9.54 | 9.52 | 1.002 |
-| _batch_run_bands! | enzyme_forward |  | 14.3 | 34.2 | 14.1 | 14.7 | 1.021 |
-| _batch_run_bands! | enzyme_reverse |  | 15.7 | 107.0 | 25.0 | 15.4 | 0.612 |
-| _batch_run_bands! | di_forward |  | 16.8 | 37 | 16.6 | 17.2 | 1.035 |
-| _batch_run_bands! | di_reverse |  | 15.6 | 115.0 | 25.2 | 15.3 | 0.609 |
-| _batch_mf_bands! | forwarddiff |  | 22.7 | 15.2 | 14.5 | 14.5 | 1.0 |
-| _batch_mf_bands! | enzyme_forward |  | 35.1 | 49.3 | 24.3 | 22.8 | 0.942 |
-| _batch_mf_bands! | enzyme_reverse |  | 120.0 | 146.0 | 203.0 | 131.0 | 0.894 |
-| _batch_mf_bands! | di_forward |  | 36.8 | 49.3 | 25.9 | 25.0 | 0.971 |
-| _batch_mf_bands! | di_reverse |  | 120.0 | 149.0 | 205.0 | 131.0 | 0.872 |
-| _batch_broadcast! | forwarddiff |  | 11.7 | 28.9 | 9.79 | 9.73 | 0.994 |
-| _batch_broadcast! | enzyme_forward |  | 13.4 | 32.5 | 14.6 | 13.9 | 0.947 |
-| _batch_broadcast! | enzyme_reverse |  | 15.6 | 108.0 | 38.2 | 57.2 | 1.496 |
-| _batch_broadcast! | di_forward |  | 15.6 | 34.9 | 16.7 | 16.5 | 0.978 |
-| _batch_broadcast! | di_reverse |  | 15.7 | 111.0 | 38.7 | 56.5 | 1.463 |
-| _batch_kron_lines! | forwarddiff |  | 22.0 | 35.7 | 13.8 | 13.9 | 1.009 |
-| _batch_kron_lines! | enzyme_forward |  | 28.9 | 45.2 | 20.3 | 20.8 | 1.023 |
-| _batch_kron_lines! | enzyme_reverse |  | 50.8 | 156.0 | 21.1 | 20.6 | 0.98 |
-| _batch_kron_lines! | di_forward |  | 31.1 | 45.4 | 22.5 | 23 | 1.02 |
-| _batch_kron_lines! | di_reverse |  | 50.8 | 155.0 | 21.2 | 20.6 | 0.98 |
-| _batch_csr_spmv! | forwarddiff |  | 20.6 | 37.0 | 15.3 | 15.5 | 1.008 |
-| _batch_csr_spmv! | enzyme_forward |  | 28.4 | 38.4 | 25.9 | 25.7 | 0.992 |
-| _batch_csr_spmv! | enzyme_reverse |  | 26.9 | 38.0 | 20.5 | 21.0 | 1.018 |
-| _batch_csr_spmv! | di_forward |  | 30.5 | 41.8 | 28.0 | 27.9 | 0.997 |
-| _batch_csr_spmv! | di_reverse |  | 26.9 | 37.5 | 20.5 | 21.3 | 1.039 |
-| _threaded_broadcast_overwrite | forwarddiff |  | 17.4 | 34.4 | 17.5 | 17.4 | 0.995 |
-| _threaded_broadcast_overwrite | enzyme_forward |  | 26.0 | 49.2 | 26.9 | 26.1 | 0.971 |
-| _threaded_broadcast_overwrite | enzyme_reverse |  | 30.0 | 153.0 | 61.5 | 86.7 | 1.411 |
-| _threaded_broadcast_overwrite | di_forward |  | 28.3 | 51.2 | 29.3 | 28.7 | 0.983 |
-| _threaded_broadcast_overwrite | di_reverse |  | 30.0 | 150.0 | 60.9 | 86.6 | 1.423 |
-| _threaded_unit_overwrite_x | forwarddiff |  | 32.1 | 214.0 | 29.2 | 29.0 | 0.993 |
-| _threaded_unit_overwrite_x | enzyme_forward |  | 40 | 226.0 | 56.0 | 53.7 | 0.959 |
-| _threaded_unit_overwrite_x | enzyme_reverse |  | 338.0 | 2522.0 | 1448.0 | 2162.0 | 1.494 |
-| _threaded_unit_overwrite_x | di_forward |  | 42.2 | 228.0 | 58.1 | 56 | 0.965 |
-| _threaded_unit_overwrite_x | di_reverse |  | 286.0 | 2199.0 | 1193.0 | 1537.0 | 1.288 |
-| _threaded_kron_scaled | forwarddiff |  | 27.5 | 37.1 | 16 | 16.1 | 1.005 |
-| _threaded_kron_scaled | enzyme_forward |  | 30.6 | 46.8 | 27 | 28.2 | 1.034 |
-| _threaded_kron_scaled | enzyme_reverse |  | 61.4 | 188.0 | 27.4 | 28.7 | 1.052 |
-| _threaded_kron_scaled | di_forward |  | 33.1 | 48.8 | 29.5 | 30.6 | 1.037 |
-| _threaded_kron_scaled | di_reverse |  | 61.5 | 180.0 | 27.4 | 29.3 | 1.075 |
-| _threaded_ghost_backward | forwarddiff |  | 1.38 | 27.5 | 1.75 | 1.78 | 1.015 |
-| _threaded_ghost_backward | enzyme_forward |  | 2.75 | 39.0 | 3.72 | 3.52 | 0.946 |
-| _threaded_ghost_backward | enzyme_reverse |  | 3.68 | 223.0 | 19.2 | 18.7 | 0.978 |
-| _threaded_ghost_backward | di_forward |  | 4.21 | 43.2 | 5.31 | 5.17 | 0.973 |
-| _threaded_ghost_backward | di_reverse |  | 3.67 | 242.0 | 19.2 | 18.8 | 0.978 |
-| _threaded_ghost_star | forwarddiff |  | 1.39 | 29.6 | 1.81 | 1.83 | 1.012 |
-| _threaded_ghost_star | enzyme_forward |  | 2.86 | 44.8 | 3.89 | 3.49 | 0.902 |
-| _threaded_ghost_star | enzyme_reverse |  | 3.69 | 221.0 | 19.4 | 18.7 | 0.968 |
-| _threaded_ghost_star | di_forward |  | 4.36 | 47.2 | 5.31 | 5.07 | 0.95 |
-| _threaded_ghost_star | di_reverse |  | 3.69 | 232.0 | 19.2 | 18.7 | 0.976 |
-| _threaded_mf_scalar_param | forwarddiff |  | 53.0 | 27.2 | 26.2 | 26.6 | 1.016 |
-| _threaded_mf_scalar_param | enzyme_forward |  | 90.3 | 66.2 | 45.9 | 44.5 | 0.97 |
-| _threaded_mf_scalar_param | enzyme_reverse |  | 870 | 631.0 | 536.0 | 612.0 | 1.141 |
-| _threaded_mf_scalar_param | di_forward |  | 92.1 | 66.5 | 47.3 | 46.2 | 0.976 |
-| _threaded_mf_scalar_param | di_reverse |  | 845.0 | 585.0 | 498.0 | 555.0 | 1.115 |
-| _threaded_kron_inside | forwarddiff |  | 20.0 | 32.7 | 21.7 | 21.6 | 0.996 |
-| _threaded_kron_inside | enzyme_forward |  | 35.8 | 55.8 | 43.8 | 44.6 | 1.017 |
-| _threaded_kron_inside | enzyme_reverse |  | 99.8 | 524 | 103 | 104.0 | 1.011 |
-| _threaded_kron_inside | di_forward |  | 35.7 | 61.0 | 43.2 | 44.2 | 1.024 |
-| _threaded_kron_inside | di_reverse |  | 100.0 | 557.0 | 103.0 | 104.0 | 1.008 |
-| _threaded_ghost_mf | forwarddiff |  | 7.31 | 9.21 | 6.56 | 7.33 | 1.117 |
-| _threaded_ghost_mf | enzyme_forward |  | 21.3 | 48.8 | 21.5 | 23.2 | 1.079 |
-| _threaded_ghost_mf | enzyme_reverse |  | 257.0 | 870.0 | 334.0 | 853.0 | 2.565 |
-| _threaded_ghost_mf | di_forward |  | 22.7 | 50.1 | 23.1 | 24.9 | 1.074 |
-| _threaded_ghost_mf | di_reverse |  | 257.0 | 893.0 | 334.0 | 859.0 | 2.569 |
-| _threaded_dot_line | forwarddiff |  | 0.812 | 7.42 | 1.01 | 1.03 | 1.031 |
-| _threaded_dot_line | enzyme_forward |  | 1.6 | 8.42 | 2.47 | 2.82 | 1.143 |
-| _threaded_dot_line | enzyme_reverse |  | 0.815 | 44.2 | 1.82 | 1.84 | 1.007 |
-| _threaded_dot_line | di_forward |  | 3.68 | 12.1 | 4.83 | 5.07 | 1.049 |
-| _threaded_dot_line | di_reverse |  | 0.815 | 53.5 | 1.8 | 1.9 | 1.059 |
-| _team_csr_spmv | forwarddiff |  | 58.8 | 58.8 | 54.5 | 54.1 | 0.995 |
-| _team_csr_spmv | enzyme_forward |  | 93.6 | 93.9 | 94.7 | 94.7 | 1.01 |
-| _team_csr_spmv | enzyme_reverse |  | 153.0 | 152.0 | 68.1 | 63.8 | 0.933 |
-| _team_csr_spmv | di_forward |  | 96.5 | 96 | 97.0 | 97.8 | 1.015 |
-| _team_csr_spmv | di_reverse |  | 152.0 | 154.0 | 67.1 | 63.9 | 0.963 |
-| _team_for_const_capture | forwarddiff |  | 0.611 | 7.17 | 0.64 | 0.6 | 0.929 |
-| _team_for_const_capture | enzyme_reverse |  | 0.576 | 57 | 7.62 | 7.69 | 1.008 |
-| _team_for_const_capture | di_reverse |  | 0.57 | 59.6 | 7.58 | 7.65 | 1.005 |
-| _team_for_mixed_capture | forwarddiff |  | 0.653 | 6.96 | 0.681 | 0.648 | 0.952 |
-| _team_for_mixed_capture | enzyme_reverse |  | 0.583 | 59.8 | 7.65 | 7.75 | 1.011 |
-| _team_for_mixed_capture | di_reverse |  | 0.583 | 59.5 | 7.81 | 7.83 | 1.005 |
-| _team_scatter_capture | forwarddiff |  | 0.948 | 7.17 | 0.788 | 0.775 | 0.987 |
-| _team_scatter_capture | enzyme_reverse |  | 1.19 | 78.3 | 8.19 | 8.23 | 1.003 |
-| _team_scatter_capture | di_reverse |  | 1.18 | 77.8 | 8.21 | 8.21 | 1.0 |
-| _threaded_scatter_alias | forwarddiff |  | 0.258 | 6.46 | 0.524 | 0.442 | 0.841 |
-| _threaded_scatter_alias | enzyme_reverse |  | 0.016 | 73.9 | 6.23 | 6.12 | 0.983 |
-| _threaded_scatter_alias | di_reverse |  | 0.015 | 71.9 | 6.5 | 6.69 | 1.029 |
-| _threaded_scatter_alias_cart | forwarddiff |  | 0.263 | 6.58 | 0.539 | 0.45 | 0.835 |
-| _threaded_scatter_alias_cart | enzyme_reverse |  | 0.189 | 64.6 | 6.62 | 6.38 | 0.965 |
-| _threaded_scatter_alias_cart | di_forward |  | 2.6 | 9.62 | 3.46 | 3.23 | 0.934 |
-| _threaded_scatter_alias_cart | di_reverse |  | 0.188 | 73.3 | 6.42 | 6.26 | 0.974 |
-| _threaded_scatter_alias_view | forwarddiff |  | 0.285 | 6.71 | 0.505 | 0.417 | 0.828 |
-| _threaded_scatter_alias_view | enzyme_reverse |  | 0.017 | 68.3 | 6.21 | 6.15 | 0.993 |
-| _threaded_scatter_alias_view | di_reverse |  | 0.018 | 70.4 | 6.21 | 6.1 | 0.987 |
-| _threaded_scatter_alias_index | forwarddiff |  | 0.254 | 6.54 | 0.532 | 0.417 | 0.783 |
-| _threaded_scatter_alias_index | enzyme_forward |  | 0.583 | 7.58 | 1.29 | 1.07 | 0.835 |
-| _threaded_scatter_alias_wrapped | forwarddiff |  | 0.277 | 6.71 | 0.51 | 0.417 | 0.814 |
-
-**Bytes**, per warm call.
-
-| case | mode | size | CpuSerial | CpuThreaded | CpuPolyester | CpuThreadTeams |
-|---|---|---|---|---|---|---|
-| gradient workload | forwarddiff |  | 61982048 | 60257568 | 61265072 | 62280976 |
-| gradient workload | enzyme_forward |  | 52671136 | 47422480 | 47418528 | 47414288 |
-| gradient workload | enzyme_reverse |  | 88766544 | 126350736 | 122535376 | 123259808 |
-| gradient workload | di_forward |  | 52589104 | 47340496 | 47336576 | 47332336 |
-| gradient workload | di_reverse |  | 88553472 | 126319760 | 122504368 | 127536080 |
-| _batch_dot | forwarddiff |  | 164560 | 166400 | 164560 | 164560 |
-| _batch_dot | enzyme_forward |  | 144912 | 147392 | 145312 | 145328 |
-| _batch_dot | enzyme_reverse |  | 57696 | 65408 | 57840 | 57856 |
-| _batch_dot | di_forward |  | 144960 | 147440 | 145360 | 145376 |
-| _batch_dot | di_reverse |  | 57696 | 65408 | 57840 | 57856 |
-| _batch_dot_masked | forwarddiff |  | 164624 | 166464 | 164624 | 164624 |
-| _batch_dot_masked | enzyme_forward |  | 145008 | 148096 | 145408 | 145424 |
-| _batch_dot_masked | enzyme_reverse |  | 57696 | 78944 | 57840 | 57856 |
-| _batch_dot_masked | di_forward |  | 144992 | 148080 | 145392 | 145408 |
-| _batch_dot_masked | di_reverse |  | 57696 | 78944 | 57840 | 57856 |
-| _batch_for! | forwarddiff |  | 82512 | 84096 | 82512 | 82512 |
-| _batch_for! | enzyme_forward |  | 72816 | 74864 | 73536 | 73216 |
-| _batch_for! | enzyme_reverse |  | 28896 | 190304 | 194944 | 194848 |
-| _batch_for! | di_forward |  | 72928 | 74976 | 73648 | 73328 |
-| _batch_for! | di_reverse |  | 28896 | 190304 | 194944 | 194848 |
-| _batch_axis_for! | forwarddiff |  | 82560 | 84160 | 82560 | 82560 |
-| _batch_axis_for! | enzyme_forward |  | 72704 | 74944 | 73536 | 73184 |
-| _batch_axis_for! | enzyme_reverse |  | 28832 | 199216 | 65136 | 65088 |
-| _batch_axis_for! | di_forward |  | 72784 | 75024 | 73616 | 73264 |
-| _batch_axis_for! | di_reverse |  | 28832 | 199216 | 65136 | 65024 |
-| _batch_scatter_for! | forwarddiff |  | 148080 | 149728 | 148080 | 148080 |
-| _batch_scatter_for! | enzyme_forward |  | 144544 | 146976 | 146000 | 144944 |
-| _batch_scatter_for! | enzyme_reverse |  | 57568 | 333648 | 253312 | 253280 |
-| _batch_scatter_for! | di_forward |  | 144624 | 147056 | 146080 | 145024 |
-| _batch_scatter_for! | di_reverse |  | 57568 | 333648 | 253312 | 253280 |
-| _batch_bilinear_band_replay! | forwarddiff |  | 2648304 | 2482976 | 2469952 | 2469952 |
-| _batch_bilinear_band_replay! | enzyme_forward |  | 3017952 | 2397120 | 2387984 | 2384256 |
-| _batch_bilinear_band_replay! | enzyme_reverse |  | 2778800 | 5268144 | 4276192 | 5022704 |
-| _batch_bilinear_band_replay! | di_forward |  | 3018064 | 2397232 | 2388096 | 2384368 |
-| _batch_bilinear_band_replay! | di_reverse |  | 2778800 | 5268144 | 4286592 | 5026864 |
-| _batch_bilinear_colour_replay! | forwarddiff |  | 205152 | 207792 | 194768 | 194768 |
-| _batch_bilinear_colour_replay! | enzyme_forward |  | 202704 | 179856 | 170240 | 166992 |
-| _batch_bilinear_colour_replay! | enzyme_reverse |  | 197472 | 1037184 | 736752 | 988640 |
-| _batch_bilinear_colour_replay! | di_forward |  | 202816 | 179968 | 170352 | 167104 |
-| _batch_bilinear_colour_replay! | di_reverse |  | 197472 | 1045504 | 736752 | 988640 |
-| _batch_linear_colour_sweep! | forwarddiff |  | 16080 | 19376 | 16080 | 16080 |
-| _batch_linear_colour_sweep! | enzyme_forward |  | 16416 | 20960 | 19168 | 17696 |
-| _batch_linear_colour_sweep! | enzyme_reverse |  | 6336 | 456112 | 347680 | 446912 |
-| _batch_linear_colour_sweep! | di_forward |  | 16528 | 21072 | 19280 | 17808 |
-| _batch_linear_colour_sweep! | di_reverse |  | 6336 | 456112 | 347680 | 446912 |
-| _batch_linear_band_sweep! | forwarddiff |  | 246480 | 248128 | 246480 | 246480 |
-| _batch_linear_band_sweep! | enzyme_forward |  | 216816 | 219088 | 218240 | 217456 |
-| _batch_linear_band_sweep! | enzyme_reverse |  | 86496 | 1332672 | 1122048 | 950160 |
-| _batch_linear_band_sweep! | di_forward |  | 216928 | 219200 | 218352 | 217568 |
-| _batch_linear_band_sweep! | di_reverse |  | 86496 | 1332672 | 1122048 | 950160 |
-| _batch_difference_engine! | forwarddiff |  | 246480 | 248064 | 246480 | 246480 |
-| _batch_difference_engine! | enzyme_forward |  | 216816 | 218672 | 216952 | 217104 |
-| _batch_difference_engine! | enzyme_reverse |  | 86496 | 198560 | 86616 | 86800 |
-| _batch_difference_engine! | di_forward |  | 216928 | 218784 | 217064 | 217216 |
-| _batch_difference_engine! | di_reverse |  | 86496 | 198560 | 86616 | 86800 |
-| _batch_average_engine! | forwarddiff |  | 328464 | 331600 | 328464 | 328464 |
-| _batch_average_engine! | enzyme_forward |  | 288816 | 292432 | 289088 | 289392 |
-| _batch_average_engine! | enzyme_reverse |  | 115296 | 336800 | 115536 | 115904 |
-| _batch_average_engine! | di_forward |  | 288928 | 292544 | 289200 | 289504 |
-| _batch_average_engine! | di_reverse |  | 115296 | 336800 | 115536 | 115904 |
-| _batch_centered_average_engine! | forwarddiff |  | 328464 | 331600 | 328464 | 328464 |
-| _batch_centered_average_engine! | enzyme_forward |  | 288816 | 292432 | 289088 | 289392 |
-| _batch_centered_average_engine! | enzyme_reverse |  | 115296 | 336480 | 115536 | 115904 |
-| _batch_centered_average_engine! | di_forward |  | 288928 | 292544 | 289200 | 289504 |
-| _batch_centered_average_engine! | di_reverse |  | 115296 | 336480 | 115536 | 115904 |
-| _batch_run_bands! | forwarddiff |  | 246480 | 248048 | 246480 | 246480 |
-| _batch_run_bands! | enzyme_forward |  | 216816 | 218624 | 217320 | 217104 |
-| _batch_run_bands! | enzyme_reverse |  | 86496 | 197424 | 206288 | 86800 |
-| _batch_run_bands! | di_forward |  | 216928 | 218736 | 217432 | 217216 |
-| _batch_run_bands! | di_reverse |  | 86496 | 197424 | 206288 | 86800 |
-| _batch_mf_bands! | forwarddiff |  | 246512 | 248096 | 246512 | 246512 |
-| _batch_mf_bands! | enzyme_forward |  | 216864 | 219008 | 217808 | 217392 |
-| _batch_mf_bands! | enzyme_reverse |  | 276000 | 468832 | 863088 | 465632 |
-| _batch_mf_bands! | di_forward |  | 216944 | 219088 | 217888 | 217472 |
-| _batch_mf_bands! | di_reverse |  | 276000 | 468832 | 871408 | 465632 |
-| _batch_broadcast! | forwarddiff |  | 246480 | 248096 | 246480 | 246480 |
-| _batch_broadcast! | enzyme_forward |  | 216656 | 218864 | 217504 | 217216 |
-| _batch_broadcast! | enzyme_reverse |  | 86432 | 225984 | 220320 | 222752 |
-| _batch_broadcast! | di_forward |  | 216768 | 218976 | 217616 | 217328 |
-| _batch_broadcast! | di_reverse |  | 86432 | 225984 | 220320 | 222752 |
-| _batch_kron_lines! | forwarddiff |  | 247408 | 249408 | 247408 | 247408 |
-| _batch_kron_lines! | enzyme_forward |  | 218208 | 220528 | 218896 | 218752 |
-| _batch_kron_lines! | enzyme_reverse |  | 89184 | 283296 | 102896 | 101200 |
-| _batch_kron_lines! | di_forward |  | 217392 | 219712 | 218080 | 218256 |
-| _batch_kron_lines! | di_reverse |  | 89184 | 283296 | 102896 | 101200 |
-| _batch_csr_spmv! | forwarddiff |  | 246896 | 248544 | 246960 | 246960 |
-| _batch_csr_spmv! | enzyme_forward |  | 145440 | 147280 | 145744 | 145728 |
-| _batch_csr_spmv! | enzyme_reverse |  | 236064 | 237904 | 140032 | 140016 |
-| _batch_csr_spmv! | di_forward |  | 145136 | 146976 | 145376 | 145424 |
-| _batch_csr_spmv! | di_reverse |  | 236064 | 237904 | 140032 | 140016 |
-| _threaded_broadcast_overwrite | forwarddiff |  | 410480 | 412112 | 410480 | 410480 |
-| _threaded_broadcast_overwrite | enzyme_forward |  | 360704 | 362992 | 361632 | 361344 |
-| _threaded_broadcast_overwrite | enzyme_reverse |  | 144032 | 380144 | 360544 | 376848 |
-| _threaded_broadcast_overwrite | di_forward |  | 360784 | 363072 | 361712 | 361424 |
-| _threaded_broadcast_overwrite | di_reverse |  | 144032 | 380144 | 360544 | 376848 |
-| _threaded_unit_overwrite_x | forwarddiff |  | 164592 | 174576 | 164592 | 164592 |
-| _threaded_unit_overwrite_x | enzyme_forward |  | 144960 | 158112 | 155040 | 148320 |
-| _threaded_unit_overwrite_x | enzyme_reverse |  | 397088 | 5207824 | 4683888 | 5187952 |
-| _threaded_unit_overwrite_x | di_forward |  | 144976 | 158128 | 155056 | 148336 |
-| _threaded_unit_overwrite_x | di_reverse |  | 397088 | 5207824 | 4746288 | 5187952 |
-| _threaded_kron_scaled | forwarddiff |  | 247504 | 249632 | 247504 | 247504 |
-| _threaded_kron_scaled | enzyme_forward |  | 218352 | 220800 | 233824 | 233296 |
-| _threaded_kron_scaled | enzyme_reverse |  | 89184 | 288336 | 130336 | 130432 |
-| _threaded_kron_scaled | di_forward |  | 217440 | 219888 | 232912 | 233216 |
-| _threaded_kron_scaled | di_reverse |  | 89184 | 288336 | 130336 | 130432 |
-| _threaded_ghost_backward | forwarddiff |  | 15184 | 18464 | 15184 | 15184 |
-| _threaded_ghost_backward | enzyme_forward |  | 16144 | 20000 | 18544 | 16464 |
-| _threaded_ghost_backward | enzyme_reverse |  | 6112 | 56048 | 53080 | 43504 |
-| _threaded_ghost_backward | di_forward |  | 15744 | 19600 | 18144 | 16064 |
-| _threaded_ghost_backward | di_reverse |  | 6112 | 56048 | 53080 | 43504 |
-| _threaded_ghost_star | forwarddiff |  | 15184 | 18464 | 15184 | 15184 |
-| _threaded_ghost_star | enzyme_forward |  | 16144 | 20000 | 18544 | 16464 |
-| _threaded_ghost_star | enzyme_reverse |  | 6112 | 56048 | 53080 | 43504 |
-| _threaded_ghost_star | di_forward |  | 15744 | 19600 | 18144 | 16064 |
-| _threaded_ghost_star | di_reverse |  | 6112 | 56048 | 53080 | 43504 |
-| _threaded_mf_scalar_param | forwarddiff |  | 165664 | 169232 | 167568 | 167568 |
-| _threaded_mf_scalar_param | enzyme_forward |  | 149824 | 155424 | 153936 | 153776 |
-| _threaded_mf_scalar_param | enzyme_reverse |  | 1425472 | 2238016 | 2192128 | 2234864 |
-| _threaded_mf_scalar_param | di_forward |  | 149904 | 155504 | 154016 | 153856 |
-| _threaded_mf_scalar_param | di_reverse |  | 1425472 | 2238144 | 2192768 | 2224560 |
-| _threaded_kron_inside | forwarddiff |  | 63520 | 66992 | 64992 | 64992 |
-| _threaded_kron_inside | enzyme_forward |  | 105568 | 115216 | 119888 | 121456 |
-| _threaded_kron_inside | enzyme_reverse |  | 179440 | 663168 | 182160 | 182384 |
-| _threaded_kron_inside | di_forward |  | 105616 | 115264 | 119936 | 121504 |
-| _threaded_kron_inside | di_reverse |  | 179440 | 663168 | 182160 | 182384 |
-| _threaded_ghost_mf | forwarddiff |  | 146448 | 150304 | 148352 | 148736 |
-| _threaded_ghost_mf | enzyme_forward |  | 117824 | 130752 | 128432 | 126176 |
-| _threaded_ghost_mf | enzyme_reverse |  | 248688 | 1643120 | 713056 | 1634960 |
-| _threaded_ghost_mf | di_forward |  | 116528 | 129456 | 127136 | 124880 |
-| _threaded_ghost_mf | di_reverse |  | 248688 | 1643920 | 713056 | 1634960 |
-| _threaded_dot_line | forwarddiff |  | 7920 | 9744 | 7920 | 7920 |
-| _threaded_dot_line | enzyme_forward |  | 8864 | 11296 | 9296 | 9312 |
-| _threaded_dot_line | enzyme_reverse |  | 3296 | 9184 | 3440 | 3456 |
-| _threaded_dot_line | di_forward |  | 8944 | 11376 | 9376 | 9392 |
-| _threaded_dot_line | di_reverse |  | 3296 | 9184 | 3440 | 3456 |
-| _team_csr_spmv | forwarddiff |  | 934832 | 934832 | 934896 | 934896 |
-| _team_csr_spmv | enzyme_forward |  | 1036800 | 1036800 | 1037040 | 1037040 |
-| _team_csr_spmv | enzyme_reverse |  | 660384 | 660384 | 414640 | 414640 |
-| _team_csr_spmv | di_forward |  | 1036816 | 1036816 | 1036992 | 1036992 |
-| _team_csr_spmv | di_reverse |  | 660384 | 660384 | 414640 | 414640 |
-| _team_for_const_capture | forwarddiff |  | 2304 | 3856 | 2304 | 2304 |
-| _team_for_const_capture | enzyme_reverse |  | 96 | 20336 | 12384 | 12288 |
-| _team_for_const_capture | di_reverse |  | 96 | 20336 | 12384 | 12288 |
-| _team_for_mixed_capture | forwarddiff |  | 2304 | 3888 | 2304 | 2304 |
-| _team_for_mixed_capture | enzyme_reverse |  | 96 | 20608 | 12384 | 12288 |
-| _team_for_mixed_capture | di_reverse |  | 96 | 20608 | 12384 | 12288 |
-| _team_scatter_capture | forwarddiff |  | 4144 | 5744 | 4144 | 4144 |
-| _team_scatter_capture | enzyme_reverse |  | 96 | 34256 | 14208 | 14128 |
-| _team_scatter_capture | di_reverse |  | 96 | 34256 | 14208 | 14128 |
-| _threaded_scatter_alias | forwarddiff |  | 768 | 2320 | 768 | 768 |
-| _threaded_scatter_alias | enzyme_reverse |  | 96 | 26784 | 8896 | 8576 |
-| _threaded_scatter_alias | di_reverse |  | 96 | 26784 | 8896 | 8576 |
-| _threaded_scatter_alias_cart | forwarddiff |  | 784 | 2368 | 784 | 784 |
-| _threaded_scatter_alias_cart | enzyme_reverse |  | 96 | 28832 | 9024 | 8736 |
-| _threaded_scatter_alias_cart | di_forward |  | 896 | 3520 | 2160 | 1776 |
-| _threaded_scatter_alias_cart | di_reverse |  | 96 | 28832 | 9024 | 8736 |
-| _threaded_scatter_alias_view | forwarddiff |  | 768 | 2352 | 800 | 800 |
-| _threaded_scatter_alias_view | enzyme_reverse |  | 96 | 27200 | 8960 | 8640 |
-| _threaded_scatter_alias_view | di_reverse |  | 96 | 27200 | 8960 | 8640 |
-| _threaded_scatter_alias_index | forwarddiff |  | 880 | 2464 | 880 | 880 |
-| _threaded_scatter_alias_index | enzyme_forward |  | 720 | 3472 | 2272 | 1632 |
-| _threaded_scatter_alias_wrapped | forwarddiff |  | 768 | 2320 | 768 | 768 |
-
-**Gaps**
-
-| case | size | kind | detail |
-|---|---|---|---|
-| gradient workload [forwarddiff] |  | bytes | 62280976 B against 60257568 B |
-| gradient workload [enzyme_reverse] |  | bytes | 123259808 B against 122535376 B |
-| gradient workload [di_reverse] |  | bytes | 127536080 B against 122504368 B |
-| _batch_dot [enzyme_forward] |  | bytes | 145328 B against 145312 B |
-| _batch_dot [enzyme_reverse] |  | bytes | 57856 B against 57840 B |
-| _batch_dot [di_forward] |  | bytes | 145376 B against 145360 B |
-| _batch_dot [di_reverse] |  | bytes | 57856 B against 57840 B |
-| _batch_dot_masked [enzyme_forward] |  | bytes | 145424 B against 145408 B |
-| _batch_dot_masked [enzyme_reverse] |  | bytes | 57856 B against 57840 B |
-| _batch_dot_masked [di_forward] |  | bytes | 145408 B against 145392 B |
-| _batch_dot_masked [di_reverse] |  | bytes | 57856 B against 57840 B |
-| _batch_for! [enzyme_reverse] |  | bytes | 194848 B against 190304 B |
-| _batch_for! [di_reverse] |  | bytes | 194848 B against 190304 B |
-| _batch_bilinear_band_replay! [enzyme_reverse] |  | bytes | 5022704 B against 4276192 B |
-| _batch_bilinear_band_replay! [di_reverse] |  | bytes | 5026864 B against 4286592 B |
-| _batch_bilinear_colour_replay! [enzyme_reverse] |  | time | median 1.456, minimum 1.44 |
-| _batch_bilinear_colour_replay! [enzyme_reverse] |  | bytes | 988640 B against 736752 B |
-| _batch_bilinear_colour_replay! [di_reverse] |  | time | median 1.456, minimum 1.425 |
-| _batch_bilinear_colour_replay! [di_reverse] |  | bytes | 988640 B against 736752 B |
-| _batch_linear_colour_sweep! [enzyme_reverse] |  | time | median 1.761, minimum 1.753 |
-| _batch_linear_colour_sweep! [enzyme_reverse] |  | bytes | 446912 B against 347680 B |
-| _batch_linear_colour_sweep! [di_reverse] |  | time | median 1.785, minimum 1.776 |
-| _batch_linear_colour_sweep! [di_reverse] |  | bytes | 446912 B against 347680 B |
-| _batch_difference_engine! [enzyme_forward] |  | bytes | 217104 B against 216952 B |
-| _batch_difference_engine! [enzyme_reverse] |  | bytes | 86800 B against 86616 B |
-| _batch_difference_engine! [di_forward] |  | bytes | 217216 B against 217064 B |
-| _batch_difference_engine! [di_reverse] |  | bytes | 86800 B against 86616 B |
-| _batch_average_engine! [enzyme_forward] |  | bytes | 289392 B against 289088 B |
-| _batch_average_engine! [enzyme_reverse] |  | bytes | 115904 B against 115536 B |
-| _batch_average_engine! [di_forward] |  | bytes | 289504 B against 289200 B |
-| _batch_average_engine! [di_reverse] |  | bytes | 115904 B against 115536 B |
-| _batch_centered_average_engine! [enzyme_forward] |  | bytes | 289392 B against 289088 B |
-| _batch_centered_average_engine! [enzyme_reverse] |  | bytes | 115904 B against 115536 B |
-| _batch_centered_average_engine! [di_forward] |  | bytes | 289504 B against 289200 B |
-| _batch_centered_average_engine! [di_reverse] |  | bytes | 115904 B against 115536 B |
-| _batch_broadcast! [enzyme_reverse] |  | time | median 1.496, minimum 1.341 |
-| _batch_broadcast! [enzyme_reverse] |  | bytes | 222752 B against 220320 B |
-| _batch_broadcast! [di_reverse] |  | time | median 1.463, minimum 1.441 |
-| _batch_broadcast! [di_reverse] |  | bytes | 222752 B against 220320 B |
-| _batch_kron_lines! [di_forward] |  | bytes | 218256 B against 218080 B |
-| _batch_csr_spmv! [di_forward] |  | bytes | 145424 B against 145376 B |
-| _threaded_broadcast_overwrite [enzyme_reverse] |  | time | median 1.411, minimum 1.381 |
-| _threaded_broadcast_overwrite [enzyme_reverse] |  | bytes | 376848 B against 360544 B |
-| _threaded_broadcast_overwrite [di_reverse] |  | time | median 1.423, minimum 1.406 |
-| _threaded_broadcast_overwrite [di_reverse] |  | bytes | 376848 B against 360544 B |
-| _threaded_unit_overwrite_x [enzyme_reverse] |  | time | median 1.494, minimum 1.487 |
-| _threaded_unit_overwrite_x [enzyme_reverse] |  | bytes | 5187952 B against 4683888 B |
-| _threaded_unit_overwrite_x [di_reverse] |  | time | median 1.288, minimum 1.28 |
-| _threaded_unit_overwrite_x [di_reverse] |  | bytes | 5187952 B against 4746288 B |
-| _threaded_kron_scaled [enzyme_forward] |  | bytes | 233296 B against 220800 B |
-| _threaded_kron_scaled [enzyme_reverse] |  | bytes | 130432 B against 130336 B |
-| _threaded_kron_scaled [di_forward] |  | bytes | 233216 B against 219888 B |
-| _threaded_kron_scaled [di_reverse] |  | bytes | 130432 B against 130336 B |
-| _threaded_mf_scalar_param [enzyme_reverse] |  | time | median 1.141, minimum 1.127 |
-| _threaded_mf_scalar_param [enzyme_reverse] |  | bytes | 2234864 B against 2192128 B |
-| _threaded_mf_scalar_param [di_reverse] |  | time | median 1.115, minimum 1.106 |
-| _threaded_mf_scalar_param [di_reverse] |  | bytes | 2224560 B against 2192768 B |
-| _threaded_kron_inside [enzyme_forward] |  | bytes | 121456 B against 115216 B |
-| _threaded_kron_inside [enzyme_reverse] |  | bytes | 182384 B against 182160 B |
-| _threaded_kron_inside [di_forward] |  | bytes | 121504 B against 115264 B |
-| _threaded_kron_inside [di_reverse] |  | bytes | 182384 B against 182160 B |
-| _threaded_ghost_mf [forwarddiff] |  | time_inconclusive | median 1.117, minimum 1.023 |
-| _threaded_ghost_mf [forwarddiff] |  | bytes | 148736 B against 148352 B |
-| _threaded_ghost_mf [enzyme_reverse] |  | time | median 2.565, minimum 2.535 |
-| _threaded_ghost_mf [enzyme_reverse] |  | bytes | 1634960 B against 713056 B |
-| _threaded_ghost_mf [di_reverse] |  | time | median 2.569, minimum 2.554 |
-| _threaded_ghost_mf [di_reverse] |  | bytes | 1634960 B against 713056 B |
-| _threaded_dot_line [enzyme_forward] |  | time | median 1.143, minimum 1.131 |
-| _threaded_dot_line [enzyme_forward] |  | bytes | 9312 B against 9296 B |
-| _threaded_dot_line [enzyme_reverse] |  | bytes | 3456 B against 3440 B |
-| _threaded_dot_line [di_forward] |  | bytes | 9392 B against 9376 B |
-| _threaded_dot_line [di_reverse] |  | bytes | 3456 B against 3440 B |
-| _team_csr_spmv [forwarddiff] |  | bytes | 934896 B against 934832 B |
-| _team_csr_spmv [enzyme_forward] |  | bytes | 1037040 B against 1036800 B |
-| _team_csr_spmv [di_forward] |  | bytes | 1036992 B against 1036816 B |
-
-- `:time`: slower than the best of CpuThreaded and CpuPolyester in every run
-- `:time_inconclusive`: slower than the best of CpuThreaded and CpuPolyester in the median but not in every run: measure again
-- `:bytes`: allocates more than the best of CpuThreaded and CpuPolyester
-
-**Not measured**
-
-| case | mode | status | reason |
-|---|---|---|---|
-| _threaded_scatter_alias_index | enzyme_reverse | error | CpuPolyester: ArgumentError: scatter destinations that may share memory need strided arrays to differentiate in reverse mode: the memory of a Vector{Float64} and a SubArray{Float64, 1, Vector{Float64}, Tuple{Vector{Int64}}, false} cannot be compared |
-| _threaded_scatter_alias_index | di_reverse | error | CpuPolyester: ArgumentError: scatter destinations that may share memory need strided arrays to differentiate in reverse mode: the memory of a Vector{Float64} and a SubArray{Float64, 1, Vector{Float64}, Tuple{Vector{Int64}}, false} cannot be compared |
-| _threaded_scatter_alias_wrapped | enzyme_reverse | error | CpuPolyester: ArgumentError: scatter destinations that may share memory need strided arrays to differentiate in reverse mode: the memory of a Vector{Float64} and a Main.PolicyParityAD.EnzymePolicyCases._Wrapped{Float64} cannot be compared |
-| _threaded_scatter_alias_wrapped | di_reverse | error | CpuPolyester: ArgumentError: scatter destinations that may share memory need strided arrays to differentiate in reverse mode: the memory of a Vector{Float64} and a Main.PolicyParityAD.EnzymePolicyCases._Wrapped{Float64} cannot be compared |
-| _threaded_scatter_alias_sizes | forwarddiff | error | CpuThreaded: gradient off ForwardDiff by 0.21593548418133757 relative |
-| _threaded_scatter_alias_sizes | enzyme_reverse | error | CpuPolyester: ArgumentError: scatter destinations that share memory need one element size to differentiate in reverse mode, got 16 and 8 bytes |
-| _threaded_scatter_alias_sizes | di_reverse | error | CpuPolyester: ArgumentError: scatter destinations that share memory need one element size to differentiate in reverse mode, got 16 and 8 bytes |
-
-**Omitted rows**
-
-| case | reason |
-|---|---|
-| _team_for_const_capture di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _team_for_const_capture enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _team_for_mixed_capture di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _team_for_mixed_capture enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _team_scatter_capture di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _team_scatter_capture enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _threaded_scatter_alias di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _threaded_scatter_alias enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _threaded_scatter_alias_cart enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _threaded_scatter_alias_index di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _threaded_scatter_alias_sizes di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _threaded_scatter_alias_sizes enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _threaded_scatter_alias_view di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _threaded_scatter_alias_view enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _threaded_scatter_alias_wrapped di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-| _threaded_scatter_alias_wrapped enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
-
 **Time**, median of the runs in µs; team/min(T,P) is the median of the paired ratios.
 
 | case | size | CpuSerial | CpuThreaded | CpuPolyester | CpuThreadTeams | team/min(T,P) |
 |---|---|---|---|---|---|---|
-| empty region | 4 | n/a | 6.08 | 0.113 | 0.056 | 0.49 |
-| small stencil band | 4 | n/a | 7.04 | 0.5 | 0.442 | 0.921 |
-| 100 regions back to back | 4 | n/a | 5003.0 | 51.6 | 49.0 | 0.918 |
-| first region after 1 ms idle | 4 | n/a | 27.5 | 0.833 | 3 | 3.552 |
-| first region after 1 ms idle in parallel_phase | 4 | n/a | 24.2 | 1.33 | 1.08 | 1.094 |
+| empty region | 2 | n/a | 5.62 | 0.072 | 0.032 | 0.437 |
+| small stencil band | 2 | n/a | 6.04 | 0.484 | 0.392 | 0.817 |
+| 100 regions back to back | 2 | n/a | 2143.0 | 43.8 | 40.8 | 0.91 |
+| first region after 1 ms idle | 2 | n/a | 18.0 | 0.541 | 1.38 | 2.542 |
+| first region after 1 ms idle in parallel_phase | 2 | n/a | 17.1 | 0.583 | 0.667 | 1.078 |
 
 **Bytes**, per warm call.
 
 | case | size | CpuSerial | CpuThreaded | CpuPolyester | CpuThreadTeams |
 |---|---|---|---|---|---|
-| empty region | 4 | n/a | 1536 | 0 | 0 |
-| small stencil band | 4 | n/a | 1552 | 32 | 0 |
-| 100 regions back to back | 4 | n/a | 155200 | 3200 | 0 |
-| first region after 1 ms idle | 4 | n/a | 1552 | 32 | 0 |
-| first region after 1 ms idle in parallel_phase | 4 | n/a | 1552 | 32 | 0 |
+| empty region | 2 | n/a | 816 | 0 | 0 |
+| small stencil band | 2 | n/a | 832 | 32 | 0 |
+| 100 regions back to back | 2 | n/a | 83200 | 3200 | 0 |
+| first region after 1 ms idle | 2 | n/a | 832 | 32 | 0 |
+| first region after 1 ms idle in parallel_phase | 2 | n/a | 832 | 32 | 0 |
 
 **Regions**, team regions one call opens.
 
 | case | size | regions |
 |---|---|---|
-| empty region | 4 | 1 |
-| small stencil band | 4 | 1 |
-| 100 regions back to back | 4 | 100 |
-| first region after 1 ms idle | 4 | 1 |
-| first region after 1 ms idle in parallel_phase | 4 | 1 |
+| empty region | 2 | 1 |
+| small stencil band | 2 | 1 |
+| 100 regions back to back | 2 | 100 |
+| first region after 1 ms idle | 2 | 1 |
+| first region after 1 ms idle in parallel_phase | 2 | 1 |
 
 **Gaps**
 
 | case | size | kind | detail |
 |---|---|---|---|
-| first region after 1 ms idle | 4 | time | median 3.552, minimum 2.251 |
+| first region after 1 ms idle | 2 | time | median 2.542, minimum 1.79 |
 
 - `:time`: slower than the best of CpuThreaded and CpuPolyester in every run
+
+<!-- policy_parity: macbook-macos 2t v451 end -->
+
+<!-- policy_parity: macbook-macos 4t v451 begin -->
+## macbook (macOS, aarch64), 4 threads, v451
+
+Apple M2; Julia 1.13.5; commit 86654f7d; 2026-12-20T11:00:03; governor n/a; load 2.05 to 2.04.
 
 **Time**, median of the runs in µs; team/min(T,P) is the median of the paired ratios.
 
@@ -16367,6 +15890,443 @@ Apple M2; Julia 1.13.5; commit c501342b; 2026-12-20T16:09:34; governor n/a; load
 
 **Time**, median of the runs in µs; team/min(T,P) is the median of the paired ratios.
 
+| case | mode | size | CpuSerial | CpuThreaded | CpuPolyester | CpuThreadTeams | team/min(T,P) |
+|---|---|---|---|---|---|---|---|
+| gradient workload | forwarddiff |  | 28237.0 | 29646.0 | 30650.0 | 29534.0 | 0.998 |
+| gradient workload | enzyme_forward |  | 28890.0 | 28600.0 | 28647.0 | 28928.0 | 1.012 |
+| gradient workload | enzyme_reverse |  | 57210.0 | 61629 | 70175.0 | 60015.0 | 0.997 |
+| gradient workload | di_forward |  | 29510.0 | 29243.0 | 29233.0 | 29317.0 | 1.004 |
+| gradient workload | di_reverse |  | 57675.0 | 59201.0 | 64509.0 | 56758.0 | 0.956 |
+| _batch_dot | forwarddiff |  | 13.0 | 30.0 | 9.23 | 9.4 | 1.02 |
+| _batch_dot | enzyme_forward |  | 13.5 | 35.6 | 14.3 | 14.2 | 0.988 |
+| _batch_dot | enzyme_reverse |  | 13.5 | 79.5 | 13.3 | 13.6 | 1.019 |
+| _batch_dot | di_forward |  | 15.9 | 37.2 | 16.7 | 16.6 | 1.0 |
+| _batch_dot | di_reverse |  | 13.6 | 79.2 | 13.4 | 13.5 | 1.005 |
+| _batch_dot_masked | forwarddiff |  | 7.08 | 14.6 | 7.58 | 7.52 | 0.989 |
+| _batch_dot_masked | enzyme_forward |  | 10.9 | 24.2 | 13.4 | 13.2 | 0.994 |
+| _batch_dot_masked | enzyme_reverse |  | 15.5 | 80.7 | 13.5 | 13.3 | 0.994 |
+| _batch_dot_masked | di_forward |  | 13.1 | 33.7 | 15.8 | 15.9 | 1.005 |
+| _batch_dot_masked | di_reverse |  | 15.9 | 79.8 | 13.5 | 13.5 | 1.003 |
+| _batch_for! | forwarddiff |  | 15.8 | 22.9 | 5.71 | 5.81 | 1.012 |
+| _batch_for! | enzyme_forward |  | 24.7 | 33.1 | 9.38 | 9.21 | 0.982 |
+| _batch_for! | enzyme_reverse |  | 34.8 | 122.0 | 43.2 | 44.0 | 1.019 |
+| _batch_for! | di_forward |  | 26.9 | 34.8 | 11.7 | 11.4 | 0.975 |
+| _batch_for! | di_reverse |  | 34.8 | 120.0 | 43.2 | 44.3 | 1.024 |
+| _batch_axis_for! | forwarddiff |  | 16.3 | 24.4 | 6.5 | 6.35 | 0.975 |
+| _batch_axis_for! | enzyme_forward |  | 19.5 | 32.1 | 8.5 | 7.9 | 0.929 |
+| _batch_axis_for! | enzyme_reverse |  | 30.9 | 121.0 | 25.4 | 25.9 | 1.02 |
+| _batch_axis_for! | di_forward |  | 21.8 | 36.3 | 10.9 | 10.3 | 0.945 |
+| _batch_axis_for! | di_reverse |  | 31.0 | 121.0 | 25.3 | 26.1 | 1.033 |
+| _batch_scatter_for! | forwarddiff |  | 24.8 | 28.5 | 9.83 | 10.1 | 1.03 |
+| _batch_scatter_for! | enzyme_forward |  | 39.2 | 40.9 | 15.8 | 15.6 | 0.987 |
+| _batch_scatter_for! | enzyme_reverse |  | 63.6 | 172.0 | 58.8 | 60.4 | 1.028 |
+| _batch_scatter_for! | di_forward |  | 41.2 | 44.1 | 18.0 | 18.0 | 0.995 |
+| _batch_scatter_for! | di_reverse |  | 63.5 | 172.0 | 59.0 | 60.1 | 1.024 |
+| _batch_bilinear_band_replay! | forwarddiff |  | 290.0 | 715.0 | 435.0 | 444 | 1.02 |
+| _batch_bilinear_band_replay! | enzyme_forward |  | 599.0 | 825.0 | 566.0 | 560.0 | 0.989 |
+| _batch_bilinear_band_replay! | enzyme_reverse |  | 3413.0 | 4434.0 | 3154.0 | 3434.0 | 1.087 |
+| _batch_bilinear_band_replay! | di_forward |  | 605.0 | 829.0 | 567.0 | 565.0 | 0.996 |
+| _batch_bilinear_band_replay! | di_reverse |  | 3408.0 | 4433.0 | 3153.0 | 3449.0 | 1.095 |
+| _batch_bilinear_colour_replay! | forwarddiff |  | 21.3 | 266.0 | 35.1 | 33.3 | 0.949 |
+| _batch_bilinear_colour_replay! | enzyme_forward |  | 42.1 | 267.0 | 49.5 | 45.1 | 0.912 |
+| _batch_bilinear_colour_replay! | enzyme_reverse |  | 294.0 | 1772.0 | 602.0 | 875 | 1.456 |
+| _batch_bilinear_colour_replay! | di_forward |  | 44.4 | 277.0 | 51.8 | 47.1 | 0.91 |
+| _batch_bilinear_colour_replay! | di_reverse |  | 294.0 | 1718.0 | 603.0 | 878.0 | 1.456 |
+| _batch_linear_colour_sweep! | forwarddiff |  | 1.41 | 27.4 | 2.92 | 1.82 | 0.624 |
+| _batch_linear_colour_sweep! | enzyme_forward |  | 2.22 | 43.9 | 4.78 | 3.28 | 0.685 |
+| _batch_linear_colour_sweep! | enzyme_reverse |  | 2.79 | 563.0 | 222.0 | 391.0 | 1.761 |
+| _batch_linear_colour_sweep! | di_forward |  | 4.4 | 47.1 | 7.15 | 5.54 | 0.775 |
+| _batch_linear_colour_sweep! | di_reverse |  | 2.79 | 608 | 223.0 | 398.0 | 1.785 |
+| _batch_linear_band_sweep! | forwarddiff |  | 11 | 30.3 | 10.4 | 10.5 | 1.004 |
+| _batch_linear_band_sweep! | enzyme_forward |  | 16.2 | 40.9 | 18.7 | 17.5 | 0.937 |
+| _batch_linear_band_sweep! | enzyme_reverse |  | 22.3 | 511.0 | 324.0 | 243.0 | 0.749 |
+| _batch_linear_band_sweep! | di_forward |  | 18.9 | 46.5 | 21.7 | 20.0 | 0.923 |
+| _batch_linear_band_sweep! | di_reverse |  | 22.3 | 506.0 | 325.0 | 242.0 | 0.747 |
+| _batch_difference_engine! | forwarddiff |  | 9.92 | 28.8 | 9.73 | 9.79 | 1.004 |
+| _batch_difference_engine! | enzyme_forward |  | 14.9 | 35.1 | 14.8 | 14.7 | 1.003 |
+| _batch_difference_engine! | enzyme_reverse |  | 18.0 | 108.0 | 15.7 | 15.9 | 1.008 |
+| _batch_difference_engine! | di_forward |  | 17.2 | 38.7 | 17.5 | 17.4 | 0.993 |
+| _batch_difference_engine! | di_reverse |  | 18.0 | 114.0 | 15.6 | 15.8 | 1.008 |
+| _batch_average_engine! | forwarddiff |  | 12.3 | 58.2 | 11.3 | 11.5 | 1.011 |
+| _batch_average_engine! | enzyme_forward |  | 18.2 | 72.3 | 19.0 | 18.2 | 0.941 |
+| _batch_average_engine! | enzyme_reverse |  | 23.5 | 240.0 | 19.5 | 19.7 | 1.026 |
+| _batch_average_engine! | di_forward |  | 20.8 | 74.1 | 20.8 | 20.7 | 0.998 |
+| _batch_average_engine! | di_reverse |  | 23.6 | 246.0 | 19.7 | 19.8 | 1.004 |
+| _batch_centered_average_engine! | forwarddiff |  | 14.3 | 63.6 | 12.4 | 12.5 | 1.017 |
+| _batch_centered_average_engine! | enzyme_forward |  | 18.2 | 79.5 | 18.1 | 18.2 | 1.007 |
+| _batch_centered_average_engine! | enzyme_reverse |  | 26.1 | 243.0 | 19.8 | 19.8 | 0.996 |
+| _batch_centered_average_engine! | di_forward |  | 20.5 | 74.8 | 22.3 | 21.0 | 0.933 |
+| _batch_centered_average_engine! | di_reverse |  | 26.2 | 247.0 | 19.3 | 19.8 | 1.022 |
+| _batch_run_bands! | forwarddiff |  | 9.75 | 20.9 | 9.54 | 9.52 | 1.002 |
+| _batch_run_bands! | enzyme_forward |  | 14.3 | 34.2 | 14.1 | 14.7 | 1.021 |
+| _batch_run_bands! | enzyme_reverse |  | 15.7 | 107.0 | 25.0 | 15.4 | 0.612 |
+| _batch_run_bands! | di_forward |  | 16.8 | 37 | 16.6 | 17.2 | 1.035 |
+| _batch_run_bands! | di_reverse |  | 15.6 | 115.0 | 25.2 | 15.3 | 0.609 |
+| _batch_mf_bands! | forwarddiff |  | 22.7 | 15.2 | 14.5 | 14.5 | 1.0 |
+| _batch_mf_bands! | enzyme_forward |  | 35.1 | 49.3 | 24.3 | 22.8 | 0.942 |
+| _batch_mf_bands! | enzyme_reverse |  | 120.0 | 146.0 | 203.0 | 131.0 | 0.894 |
+| _batch_mf_bands! | di_forward |  | 36.8 | 49.3 | 25.9 | 25.0 | 0.971 |
+| _batch_mf_bands! | di_reverse |  | 120.0 | 149.0 | 205.0 | 131.0 | 0.872 |
+| _batch_broadcast! | forwarddiff |  | 11.7 | 28.9 | 9.79 | 9.73 | 0.994 |
+| _batch_broadcast! | enzyme_forward |  | 13.4 | 32.5 | 14.6 | 13.9 | 0.947 |
+| _batch_broadcast! | enzyme_reverse |  | 15.6 | 108.0 | 38.2 | 57.2 | 1.496 |
+| _batch_broadcast! | di_forward |  | 15.6 | 34.9 | 16.7 | 16.5 | 0.978 |
+| _batch_broadcast! | di_reverse |  | 15.7 | 111.0 | 38.7 | 56.5 | 1.463 |
+| _batch_kron_lines! | forwarddiff |  | 22.0 | 35.7 | 13.8 | 13.9 | 1.009 |
+| _batch_kron_lines! | enzyme_forward |  | 28.9 | 45.2 | 20.3 | 20.8 | 1.023 |
+| _batch_kron_lines! | enzyme_reverse |  | 50.8 | 156.0 | 21.1 | 20.6 | 0.98 |
+| _batch_kron_lines! | di_forward |  | 31.1 | 45.4 | 22.5 | 23 | 1.02 |
+| _batch_kron_lines! | di_reverse |  | 50.8 | 155.0 | 21.2 | 20.6 | 0.98 |
+| _batch_csr_spmv! | forwarddiff |  | 20.6 | 37.0 | 15.3 | 15.5 | 1.008 |
+| _batch_csr_spmv! | enzyme_forward |  | 28.4 | 38.4 | 25.9 | 25.7 | 0.992 |
+| _batch_csr_spmv! | enzyme_reverse |  | 26.9 | 38.0 | 20.5 | 21.0 | 1.018 |
+| _batch_csr_spmv! | di_forward |  | 30.5 | 41.8 | 28.0 | 27.9 | 0.997 |
+| _batch_csr_spmv! | di_reverse |  | 26.9 | 37.5 | 20.5 | 21.3 | 1.039 |
+| _threaded_broadcast_overwrite | forwarddiff |  | 17.4 | 34.4 | 17.5 | 17.4 | 0.995 |
+| _threaded_broadcast_overwrite | enzyme_forward |  | 26.0 | 49.2 | 26.9 | 26.1 | 0.971 |
+| _threaded_broadcast_overwrite | enzyme_reverse |  | 30.0 | 153.0 | 61.5 | 86.7 | 1.411 |
+| _threaded_broadcast_overwrite | di_forward |  | 28.3 | 51.2 | 29.3 | 28.7 | 0.983 |
+| _threaded_broadcast_overwrite | di_reverse |  | 30.0 | 150.0 | 60.9 | 86.6 | 1.423 |
+| _threaded_unit_overwrite_x | forwarddiff |  | 32.1 | 214.0 | 29.2 | 29.0 | 0.993 |
+| _threaded_unit_overwrite_x | enzyme_forward |  | 40 | 226.0 | 56.0 | 53.7 | 0.959 |
+| _threaded_unit_overwrite_x | enzyme_reverse |  | 338.0 | 2522.0 | 1448.0 | 2162.0 | 1.494 |
+| _threaded_unit_overwrite_x | di_forward |  | 42.2 | 228.0 | 58.1 | 56 | 0.965 |
+| _threaded_unit_overwrite_x | di_reverse |  | 286.0 | 2199.0 | 1193.0 | 1537.0 | 1.288 |
+| _threaded_kron_scaled | forwarddiff |  | 27.5 | 37.1 | 16 | 16.1 | 1.005 |
+| _threaded_kron_scaled | enzyme_forward |  | 30.6 | 46.8 | 27 | 28.2 | 1.034 |
+| _threaded_kron_scaled | enzyme_reverse |  | 61.4 | 188.0 | 27.4 | 28.7 | 1.052 |
+| _threaded_kron_scaled | di_forward |  | 33.1 | 48.8 | 29.5 | 30.6 | 1.037 |
+| _threaded_kron_scaled | di_reverse |  | 61.5 | 180.0 | 27.4 | 29.3 | 1.075 |
+| _threaded_ghost_backward | forwarddiff |  | 1.38 | 27.5 | 1.75 | 1.78 | 1.015 |
+| _threaded_ghost_backward | enzyme_forward |  | 2.75 | 39.0 | 3.72 | 3.52 | 0.946 |
+| _threaded_ghost_backward | enzyme_reverse |  | 3.68 | 223.0 | 19.2 | 18.7 | 0.978 |
+| _threaded_ghost_backward | di_forward |  | 4.21 | 43.2 | 5.31 | 5.17 | 0.973 |
+| _threaded_ghost_backward | di_reverse |  | 3.67 | 242.0 | 19.2 | 18.8 | 0.978 |
+| _threaded_ghost_star | forwarddiff |  | 1.39 | 29.6 | 1.81 | 1.83 | 1.012 |
+| _threaded_ghost_star | enzyme_forward |  | 2.86 | 44.8 | 3.89 | 3.49 | 0.902 |
+| _threaded_ghost_star | enzyme_reverse |  | 3.69 | 221.0 | 19.4 | 18.7 | 0.968 |
+| _threaded_ghost_star | di_forward |  | 4.36 | 47.2 | 5.31 | 5.07 | 0.95 |
+| _threaded_ghost_star | di_reverse |  | 3.69 | 232.0 | 19.2 | 18.7 | 0.976 |
+| _threaded_mf_scalar_param | forwarddiff |  | 53.0 | 27.2 | 26.2 | 26.6 | 1.016 |
+| _threaded_mf_scalar_param | enzyme_forward |  | 90.3 | 66.2 | 45.9 | 44.5 | 0.97 |
+| _threaded_mf_scalar_param | enzyme_reverse |  | 870 | 631.0 | 536.0 | 612.0 | 1.141 |
+| _threaded_mf_scalar_param | di_forward |  | 92.1 | 66.5 | 47.3 | 46.2 | 0.976 |
+| _threaded_mf_scalar_param | di_reverse |  | 845.0 | 585.0 | 498.0 | 555.0 | 1.115 |
+| _threaded_kron_inside | forwarddiff |  | 20.0 | 32.7 | 21.7 | 21.6 | 0.996 |
+| _threaded_kron_inside | enzyme_forward |  | 35.8 | 55.8 | 43.8 | 44.6 | 1.017 |
+| _threaded_kron_inside | enzyme_reverse |  | 99.8 | 524 | 103 | 104.0 | 1.011 |
+| _threaded_kron_inside | di_forward |  | 35.7 | 61.0 | 43.2 | 44.2 | 1.024 |
+| _threaded_kron_inside | di_reverse |  | 100.0 | 557.0 | 103.0 | 104.0 | 1.008 |
+| _threaded_ghost_mf | forwarddiff |  | 7.31 | 9.21 | 6.56 | 7.33 | 1.117 |
+| _threaded_ghost_mf | enzyme_forward |  | 21.3 | 48.8 | 21.5 | 23.2 | 1.079 |
+| _threaded_ghost_mf | enzyme_reverse |  | 257.0 | 870.0 | 334.0 | 853.0 | 2.565 |
+| _threaded_ghost_mf | di_forward |  | 22.7 | 50.1 | 23.1 | 24.9 | 1.074 |
+| _threaded_ghost_mf | di_reverse |  | 257.0 | 893.0 | 334.0 | 859.0 | 2.569 |
+| _threaded_dot_line | forwarddiff |  | 0.812 | 7.42 | 1.01 | 1.03 | 1.031 |
+| _threaded_dot_line | enzyme_forward |  | 1.6 | 8.42 | 2.47 | 2.82 | 1.143 |
+| _threaded_dot_line | enzyme_reverse |  | 0.815 | 44.2 | 1.82 | 1.84 | 1.007 |
+| _threaded_dot_line | di_forward |  | 3.68 | 12.1 | 4.83 | 5.07 | 1.049 |
+| _threaded_dot_line | di_reverse |  | 0.815 | 53.5 | 1.8 | 1.9 | 1.059 |
+| _team_csr_spmv | forwarddiff |  | 58.8 | 58.8 | 54.5 | 54.1 | 0.995 |
+| _team_csr_spmv | enzyme_forward |  | 93.6 | 93.9 | 94.7 | 94.7 | 1.01 |
+| _team_csr_spmv | enzyme_reverse |  | 153.0 | 152.0 | 68.1 | 63.8 | 0.933 |
+| _team_csr_spmv | di_forward |  | 96.5 | 96 | 97.0 | 97.8 | 1.015 |
+| _team_csr_spmv | di_reverse |  | 152.0 | 154.0 | 67.1 | 63.9 | 0.963 |
+| _team_for_const_capture | forwarddiff |  | 0.611 | 7.17 | 0.64 | 0.6 | 0.929 |
+| _team_for_const_capture | enzyme_reverse |  | 0.576 | 57 | 7.62 | 7.69 | 1.008 |
+| _team_for_const_capture | di_reverse |  | 0.57 | 59.6 | 7.58 | 7.65 | 1.005 |
+| _team_for_mixed_capture | forwarddiff |  | 0.653 | 6.96 | 0.681 | 0.648 | 0.952 |
+| _team_for_mixed_capture | enzyme_reverse |  | 0.583 | 59.8 | 7.65 | 7.75 | 1.011 |
+| _team_for_mixed_capture | di_reverse |  | 0.583 | 59.5 | 7.81 | 7.83 | 1.005 |
+| _team_scatter_capture | forwarddiff |  | 0.948 | 7.17 | 0.788 | 0.775 | 0.987 |
+| _team_scatter_capture | enzyme_reverse |  | 1.19 | 78.3 | 8.19 | 8.23 | 1.003 |
+| _team_scatter_capture | di_reverse |  | 1.18 | 77.8 | 8.21 | 8.21 | 1.0 |
+| _threaded_scatter_alias | forwarddiff |  | 0.258 | 6.46 | 0.524 | 0.442 | 0.841 |
+| _threaded_scatter_alias | enzyme_reverse |  | 0.016 | 73.9 | 6.23 | 6.12 | 0.983 |
+| _threaded_scatter_alias | di_reverse |  | 0.015 | 71.9 | 6.5 | 6.69 | 1.029 |
+| _threaded_scatter_alias_cart | forwarddiff |  | 0.263 | 6.58 | 0.539 | 0.45 | 0.835 |
+| _threaded_scatter_alias_cart | enzyme_reverse |  | 0.189 | 64.6 | 6.62 | 6.38 | 0.965 |
+| _threaded_scatter_alias_cart | di_forward |  | 2.6 | 9.62 | 3.46 | 3.23 | 0.934 |
+| _threaded_scatter_alias_cart | di_reverse |  | 0.188 | 73.3 | 6.42 | 6.26 | 0.974 |
+| _threaded_scatter_alias_view | forwarddiff |  | 0.285 | 6.71 | 0.505 | 0.417 | 0.828 |
+| _threaded_scatter_alias_view | enzyme_reverse |  | 0.017 | 68.3 | 6.21 | 6.15 | 0.993 |
+| _threaded_scatter_alias_view | di_reverse |  | 0.018 | 70.4 | 6.21 | 6.1 | 0.987 |
+| _threaded_scatter_alias_index | forwarddiff |  | 0.254 | 6.54 | 0.532 | 0.417 | 0.783 |
+| _threaded_scatter_alias_index | enzyme_forward |  | 0.583 | 7.58 | 1.29 | 1.07 | 0.835 |
+| _threaded_scatter_alias_wrapped | forwarddiff |  | 0.277 | 6.71 | 0.51 | 0.417 | 0.814 |
+
+**Bytes**, per warm call.
+
+| case | mode | size | CpuSerial | CpuThreaded | CpuPolyester | CpuThreadTeams |
+|---|---|---|---|---|---|---|
+| gradient workload | forwarddiff |  | 61982048 | 60257568 | 61265072 | 62280976 |
+| gradient workload | enzyme_forward |  | 52671136 | 47422480 | 47418528 | 47414288 |
+| gradient workload | enzyme_reverse |  | 88766544 | 126350736 | 122535376 | 123259808 |
+| gradient workload | di_forward |  | 52589104 | 47340496 | 47336576 | 47332336 |
+| gradient workload | di_reverse |  | 88553472 | 126319760 | 122504368 | 127536080 |
+| _batch_dot | forwarddiff |  | 164560 | 166400 | 164560 | 164560 |
+| _batch_dot | enzyme_forward |  | 144912 | 147392 | 145312 | 145328 |
+| _batch_dot | enzyme_reverse |  | 57696 | 65408 | 57840 | 57856 |
+| _batch_dot | di_forward |  | 144960 | 147440 | 145360 | 145376 |
+| _batch_dot | di_reverse |  | 57696 | 65408 | 57840 | 57856 |
+| _batch_dot_masked | forwarddiff |  | 164624 | 166464 | 164624 | 164624 |
+| _batch_dot_masked | enzyme_forward |  | 145008 | 148096 | 145408 | 145424 |
+| _batch_dot_masked | enzyme_reverse |  | 57696 | 78944 | 57840 | 57856 |
+| _batch_dot_masked | di_forward |  | 144992 | 148080 | 145392 | 145408 |
+| _batch_dot_masked | di_reverse |  | 57696 | 78944 | 57840 | 57856 |
+| _batch_for! | forwarddiff |  | 82512 | 84096 | 82512 | 82512 |
+| _batch_for! | enzyme_forward |  | 72816 | 74864 | 73536 | 73216 |
+| _batch_for! | enzyme_reverse |  | 28896 | 190304 | 194944 | 194848 |
+| _batch_for! | di_forward |  | 72928 | 74976 | 73648 | 73328 |
+| _batch_for! | di_reverse |  | 28896 | 190304 | 194944 | 194848 |
+| _batch_axis_for! | forwarddiff |  | 82560 | 84160 | 82560 | 82560 |
+| _batch_axis_for! | enzyme_forward |  | 72704 | 74944 | 73536 | 73184 |
+| _batch_axis_for! | enzyme_reverse |  | 28832 | 199216 | 65136 | 65088 |
+| _batch_axis_for! | di_forward |  | 72784 | 75024 | 73616 | 73264 |
+| _batch_axis_for! | di_reverse |  | 28832 | 199216 | 65136 | 65024 |
+| _batch_scatter_for! | forwarddiff |  | 148080 | 149728 | 148080 | 148080 |
+| _batch_scatter_for! | enzyme_forward |  | 144544 | 146976 | 146000 | 144944 |
+| _batch_scatter_for! | enzyme_reverse |  | 57568 | 333648 | 253312 | 253280 |
+| _batch_scatter_for! | di_forward |  | 144624 | 147056 | 146080 | 145024 |
+| _batch_scatter_for! | di_reverse |  | 57568 | 333648 | 253312 | 253280 |
+| _batch_bilinear_band_replay! | forwarddiff |  | 2648304 | 2482976 | 2469952 | 2469952 |
+| _batch_bilinear_band_replay! | enzyme_forward |  | 3017952 | 2397120 | 2387984 | 2384256 |
+| _batch_bilinear_band_replay! | enzyme_reverse |  | 2778800 | 5268144 | 4276192 | 5022704 |
+| _batch_bilinear_band_replay! | di_forward |  | 3018064 | 2397232 | 2388096 | 2384368 |
+| _batch_bilinear_band_replay! | di_reverse |  | 2778800 | 5268144 | 4286592 | 5026864 |
+| _batch_bilinear_colour_replay! | forwarddiff |  | 205152 | 207792 | 194768 | 194768 |
+| _batch_bilinear_colour_replay! | enzyme_forward |  | 202704 | 179856 | 170240 | 166992 |
+| _batch_bilinear_colour_replay! | enzyme_reverse |  | 197472 | 1037184 | 736752 | 988640 |
+| _batch_bilinear_colour_replay! | di_forward |  | 202816 | 179968 | 170352 | 167104 |
+| _batch_bilinear_colour_replay! | di_reverse |  | 197472 | 1045504 | 736752 | 988640 |
+| _batch_linear_colour_sweep! | forwarddiff |  | 16080 | 19376 | 16080 | 16080 |
+| _batch_linear_colour_sweep! | enzyme_forward |  | 16416 | 20960 | 19168 | 17696 |
+| _batch_linear_colour_sweep! | enzyme_reverse |  | 6336 | 456112 | 347680 | 446912 |
+| _batch_linear_colour_sweep! | di_forward |  | 16528 | 21072 | 19280 | 17808 |
+| _batch_linear_colour_sweep! | di_reverse |  | 6336 | 456112 | 347680 | 446912 |
+| _batch_linear_band_sweep! | forwarddiff |  | 246480 | 248128 | 246480 | 246480 |
+| _batch_linear_band_sweep! | enzyme_forward |  | 216816 | 219088 | 218240 | 217456 |
+| _batch_linear_band_sweep! | enzyme_reverse |  | 86496 | 1332672 | 1122048 | 950160 |
+| _batch_linear_band_sweep! | di_forward |  | 216928 | 219200 | 218352 | 217568 |
+| _batch_linear_band_sweep! | di_reverse |  | 86496 | 1332672 | 1122048 | 950160 |
+| _batch_difference_engine! | forwarddiff |  | 246480 | 248064 | 246480 | 246480 |
+| _batch_difference_engine! | enzyme_forward |  | 216816 | 218672 | 216952 | 217104 |
+| _batch_difference_engine! | enzyme_reverse |  | 86496 | 198560 | 86616 | 86800 |
+| _batch_difference_engine! | di_forward |  | 216928 | 218784 | 217064 | 217216 |
+| _batch_difference_engine! | di_reverse |  | 86496 | 198560 | 86616 | 86800 |
+| _batch_average_engine! | forwarddiff |  | 328464 | 331600 | 328464 | 328464 |
+| _batch_average_engine! | enzyme_forward |  | 288816 | 292432 | 289088 | 289392 |
+| _batch_average_engine! | enzyme_reverse |  | 115296 | 336800 | 115536 | 115904 |
+| _batch_average_engine! | di_forward |  | 288928 | 292544 | 289200 | 289504 |
+| _batch_average_engine! | di_reverse |  | 115296 | 336800 | 115536 | 115904 |
+| _batch_centered_average_engine! | forwarddiff |  | 328464 | 331600 | 328464 | 328464 |
+| _batch_centered_average_engine! | enzyme_forward |  | 288816 | 292432 | 289088 | 289392 |
+| _batch_centered_average_engine! | enzyme_reverse |  | 115296 | 336480 | 115536 | 115904 |
+| _batch_centered_average_engine! | di_forward |  | 288928 | 292544 | 289200 | 289504 |
+| _batch_centered_average_engine! | di_reverse |  | 115296 | 336480 | 115536 | 115904 |
+| _batch_run_bands! | forwarddiff |  | 246480 | 248048 | 246480 | 246480 |
+| _batch_run_bands! | enzyme_forward |  | 216816 | 218624 | 217320 | 217104 |
+| _batch_run_bands! | enzyme_reverse |  | 86496 | 197424 | 206288 | 86800 |
+| _batch_run_bands! | di_forward |  | 216928 | 218736 | 217432 | 217216 |
+| _batch_run_bands! | di_reverse |  | 86496 | 197424 | 206288 | 86800 |
+| _batch_mf_bands! | forwarddiff |  | 246512 | 248096 | 246512 | 246512 |
+| _batch_mf_bands! | enzyme_forward |  | 216864 | 219008 | 217808 | 217392 |
+| _batch_mf_bands! | enzyme_reverse |  | 276000 | 468832 | 863088 | 465632 |
+| _batch_mf_bands! | di_forward |  | 216944 | 219088 | 217888 | 217472 |
+| _batch_mf_bands! | di_reverse |  | 276000 | 468832 | 871408 | 465632 |
+| _batch_broadcast! | forwarddiff |  | 246480 | 248096 | 246480 | 246480 |
+| _batch_broadcast! | enzyme_forward |  | 216656 | 218864 | 217504 | 217216 |
+| _batch_broadcast! | enzyme_reverse |  | 86432 | 225984 | 220320 | 222752 |
+| _batch_broadcast! | di_forward |  | 216768 | 218976 | 217616 | 217328 |
+| _batch_broadcast! | di_reverse |  | 86432 | 225984 | 220320 | 222752 |
+| _batch_kron_lines! | forwarddiff |  | 247408 | 249408 | 247408 | 247408 |
+| _batch_kron_lines! | enzyme_forward |  | 218208 | 220528 | 218896 | 218752 |
+| _batch_kron_lines! | enzyme_reverse |  | 89184 | 283296 | 102896 | 101200 |
+| _batch_kron_lines! | di_forward |  | 217392 | 219712 | 218080 | 218256 |
+| _batch_kron_lines! | di_reverse |  | 89184 | 283296 | 102896 | 101200 |
+| _batch_csr_spmv! | forwarddiff |  | 246896 | 248544 | 246960 | 246960 |
+| _batch_csr_spmv! | enzyme_forward |  | 145440 | 147280 | 145744 | 145728 |
+| _batch_csr_spmv! | enzyme_reverse |  | 236064 | 237904 | 140032 | 140016 |
+| _batch_csr_spmv! | di_forward |  | 145136 | 146976 | 145376 | 145424 |
+| _batch_csr_spmv! | di_reverse |  | 236064 | 237904 | 140032 | 140016 |
+| _threaded_broadcast_overwrite | forwarddiff |  | 410480 | 412112 | 410480 | 410480 |
+| _threaded_broadcast_overwrite | enzyme_forward |  | 360704 | 362992 | 361632 | 361344 |
+| _threaded_broadcast_overwrite | enzyme_reverse |  | 144032 | 380144 | 360544 | 376848 |
+| _threaded_broadcast_overwrite | di_forward |  | 360784 | 363072 | 361712 | 361424 |
+| _threaded_broadcast_overwrite | di_reverse |  | 144032 | 380144 | 360544 | 376848 |
+| _threaded_unit_overwrite_x | forwarddiff |  | 164592 | 174576 | 164592 | 164592 |
+| _threaded_unit_overwrite_x | enzyme_forward |  | 144960 | 158112 | 155040 | 148320 |
+| _threaded_unit_overwrite_x | enzyme_reverse |  | 397088 | 5207824 | 4683888 | 5187952 |
+| _threaded_unit_overwrite_x | di_forward |  | 144976 | 158128 | 155056 | 148336 |
+| _threaded_unit_overwrite_x | di_reverse |  | 397088 | 5207824 | 4746288 | 5187952 |
+| _threaded_kron_scaled | forwarddiff |  | 247504 | 249632 | 247504 | 247504 |
+| _threaded_kron_scaled | enzyme_forward |  | 218352 | 220800 | 233824 | 233296 |
+| _threaded_kron_scaled | enzyme_reverse |  | 89184 | 288336 | 130336 | 130432 |
+| _threaded_kron_scaled | di_forward |  | 217440 | 219888 | 232912 | 233216 |
+| _threaded_kron_scaled | di_reverse |  | 89184 | 288336 | 130336 | 130432 |
+| _threaded_ghost_backward | forwarddiff |  | 15184 | 18464 | 15184 | 15184 |
+| _threaded_ghost_backward | enzyme_forward |  | 16144 | 20000 | 18544 | 16464 |
+| _threaded_ghost_backward | enzyme_reverse |  | 6112 | 56048 | 53080 | 43504 |
+| _threaded_ghost_backward | di_forward |  | 15744 | 19600 | 18144 | 16064 |
+| _threaded_ghost_backward | di_reverse |  | 6112 | 56048 | 53080 | 43504 |
+| _threaded_ghost_star | forwarddiff |  | 15184 | 18464 | 15184 | 15184 |
+| _threaded_ghost_star | enzyme_forward |  | 16144 | 20000 | 18544 | 16464 |
+| _threaded_ghost_star | enzyme_reverse |  | 6112 | 56048 | 53080 | 43504 |
+| _threaded_ghost_star | di_forward |  | 15744 | 19600 | 18144 | 16064 |
+| _threaded_ghost_star | di_reverse |  | 6112 | 56048 | 53080 | 43504 |
+| _threaded_mf_scalar_param | forwarddiff |  | 165664 | 169232 | 167568 | 167568 |
+| _threaded_mf_scalar_param | enzyme_forward |  | 149824 | 155424 | 153936 | 153776 |
+| _threaded_mf_scalar_param | enzyme_reverse |  | 1425472 | 2238016 | 2192128 | 2234864 |
+| _threaded_mf_scalar_param | di_forward |  | 149904 | 155504 | 154016 | 153856 |
+| _threaded_mf_scalar_param | di_reverse |  | 1425472 | 2238144 | 2192768 | 2224560 |
+| _threaded_kron_inside | forwarddiff |  | 63520 | 66992 | 64992 | 64992 |
+| _threaded_kron_inside | enzyme_forward |  | 105568 | 115216 | 119888 | 121456 |
+| _threaded_kron_inside | enzyme_reverse |  | 179440 | 663168 | 182160 | 182384 |
+| _threaded_kron_inside | di_forward |  | 105616 | 115264 | 119936 | 121504 |
+| _threaded_kron_inside | di_reverse |  | 179440 | 663168 | 182160 | 182384 |
+| _threaded_ghost_mf | forwarddiff |  | 146448 | 150304 | 148352 | 148736 |
+| _threaded_ghost_mf | enzyme_forward |  | 117824 | 130752 | 128432 | 126176 |
+| _threaded_ghost_mf | enzyme_reverse |  | 248688 | 1643120 | 713056 | 1634960 |
+| _threaded_ghost_mf | di_forward |  | 116528 | 129456 | 127136 | 124880 |
+| _threaded_ghost_mf | di_reverse |  | 248688 | 1643920 | 713056 | 1634960 |
+| _threaded_dot_line | forwarddiff |  | 7920 | 9744 | 7920 | 7920 |
+| _threaded_dot_line | enzyme_forward |  | 8864 | 11296 | 9296 | 9312 |
+| _threaded_dot_line | enzyme_reverse |  | 3296 | 9184 | 3440 | 3456 |
+| _threaded_dot_line | di_forward |  | 8944 | 11376 | 9376 | 9392 |
+| _threaded_dot_line | di_reverse |  | 3296 | 9184 | 3440 | 3456 |
+| _team_csr_spmv | forwarddiff |  | 934832 | 934832 | 934896 | 934896 |
+| _team_csr_spmv | enzyme_forward |  | 1036800 | 1036800 | 1037040 | 1037040 |
+| _team_csr_spmv | enzyme_reverse |  | 660384 | 660384 | 414640 | 414640 |
+| _team_csr_spmv | di_forward |  | 1036816 | 1036816 | 1036992 | 1036992 |
+| _team_csr_spmv | di_reverse |  | 660384 | 660384 | 414640 | 414640 |
+| _team_for_const_capture | forwarddiff |  | 2304 | 3856 | 2304 | 2304 |
+| _team_for_const_capture | enzyme_reverse |  | 96 | 20336 | 12384 | 12288 |
+| _team_for_const_capture | di_reverse |  | 96 | 20336 | 12384 | 12288 |
+| _team_for_mixed_capture | forwarddiff |  | 2304 | 3888 | 2304 | 2304 |
+| _team_for_mixed_capture | enzyme_reverse |  | 96 | 20608 | 12384 | 12288 |
+| _team_for_mixed_capture | di_reverse |  | 96 | 20608 | 12384 | 12288 |
+| _team_scatter_capture | forwarddiff |  | 4144 | 5744 | 4144 | 4144 |
+| _team_scatter_capture | enzyme_reverse |  | 96 | 34256 | 14208 | 14128 |
+| _team_scatter_capture | di_reverse |  | 96 | 34256 | 14208 | 14128 |
+| _threaded_scatter_alias | forwarddiff |  | 768 | 2320 | 768 | 768 |
+| _threaded_scatter_alias | enzyme_reverse |  | 96 | 26784 | 8896 | 8576 |
+| _threaded_scatter_alias | di_reverse |  | 96 | 26784 | 8896 | 8576 |
+| _threaded_scatter_alias_cart | forwarddiff |  | 784 | 2368 | 784 | 784 |
+| _threaded_scatter_alias_cart | enzyme_reverse |  | 96 | 28832 | 9024 | 8736 |
+| _threaded_scatter_alias_cart | di_forward |  | 896 | 3520 | 2160 | 1776 |
+| _threaded_scatter_alias_cart | di_reverse |  | 96 | 28832 | 9024 | 8736 |
+| _threaded_scatter_alias_view | forwarddiff |  | 768 | 2352 | 800 | 800 |
+| _threaded_scatter_alias_view | enzyme_reverse |  | 96 | 27200 | 8960 | 8640 |
+| _threaded_scatter_alias_view | di_reverse |  | 96 | 27200 | 8960 | 8640 |
+| _threaded_scatter_alias_index | forwarddiff |  | 880 | 2464 | 880 | 880 |
+| _threaded_scatter_alias_index | enzyme_forward |  | 720 | 3472 | 2272 | 1632 |
+| _threaded_scatter_alias_wrapped | forwarddiff |  | 768 | 2320 | 768 | 768 |
+
+**Gaps**
+
+| case | size | kind | detail |
+|---|---|---|---|
+| gradient workload [forwarddiff] |  | bytes | 62280976 B against 60257568 B |
+| gradient workload [enzyme_reverse] |  | bytes | 123259808 B against 122535376 B |
+| gradient workload [di_reverse] |  | bytes | 127536080 B against 122504368 B |
+| _batch_for! [enzyme_reverse] |  | bytes | 194848 B against 190304 B |
+| _batch_for! [di_reverse] |  | bytes | 194848 B against 190304 B |
+| _batch_bilinear_band_replay! [enzyme_reverse] |  | bytes | 5022704 B against 4276192 B |
+| _batch_bilinear_band_replay! [di_reverse] |  | bytes | 5026864 B against 4286592 B |
+| _batch_bilinear_colour_replay! [enzyme_reverse] |  | time | median 1.456, minimum 1.44 |
+| _batch_bilinear_colour_replay! [enzyme_reverse] |  | bytes | 988640 B against 736752 B |
+| _batch_bilinear_colour_replay! [di_reverse] |  | time | median 1.456, minimum 1.425 |
+| _batch_bilinear_colour_replay! [di_reverse] |  | bytes | 988640 B against 736752 B |
+| _batch_linear_colour_sweep! [enzyme_reverse] |  | time | median 1.761, minimum 1.753 |
+| _batch_linear_colour_sweep! [enzyme_reverse] |  | bytes | 446912 B against 347680 B |
+| _batch_linear_colour_sweep! [di_reverse] |  | time | median 1.785, minimum 1.776 |
+| _batch_linear_colour_sweep! [di_reverse] |  | bytes | 446912 B against 347680 B |
+| _batch_difference_engine! [enzyme_forward] |  | bytes | 217104 B against 216952 B |
+| _batch_difference_engine! [enzyme_reverse] |  | bytes | 86800 B against 86616 B |
+| _batch_difference_engine! [di_forward] |  | bytes | 217216 B against 217064 B |
+| _batch_difference_engine! [di_reverse] |  | bytes | 86800 B against 86616 B |
+| _batch_average_engine! [enzyme_forward] |  | bytes | 289392 B against 289088 B |
+| _batch_average_engine! [enzyme_reverse] |  | bytes | 115904 B against 115536 B |
+| _batch_average_engine! [di_forward] |  | bytes | 289504 B against 289200 B |
+| _batch_average_engine! [di_reverse] |  | bytes | 115904 B against 115536 B |
+| _batch_centered_average_engine! [enzyme_forward] |  | bytes | 289392 B against 289088 B |
+| _batch_centered_average_engine! [enzyme_reverse] |  | bytes | 115904 B against 115536 B |
+| _batch_centered_average_engine! [di_forward] |  | bytes | 289504 B against 289200 B |
+| _batch_centered_average_engine! [di_reverse] |  | bytes | 115904 B against 115536 B |
+| _batch_broadcast! [enzyme_reverse] |  | time | median 1.496, minimum 1.341 |
+| _batch_broadcast! [enzyme_reverse] |  | bytes | 222752 B against 220320 B |
+| _batch_broadcast! [di_reverse] |  | time | median 1.463, minimum 1.441 |
+| _batch_broadcast! [di_reverse] |  | bytes | 222752 B against 220320 B |
+| _batch_kron_lines! [di_forward] |  | bytes | 218256 B against 218080 B |
+| _threaded_broadcast_overwrite [enzyme_reverse] |  | time | median 1.411, minimum 1.381 |
+| _threaded_broadcast_overwrite [enzyme_reverse] |  | bytes | 376848 B against 360544 B |
+| _threaded_broadcast_overwrite [di_reverse] |  | time | median 1.423, minimum 1.406 |
+| _threaded_broadcast_overwrite [di_reverse] |  | bytes | 376848 B against 360544 B |
+| _threaded_unit_overwrite_x [enzyme_reverse] |  | time | median 1.494, minimum 1.487 |
+| _threaded_unit_overwrite_x [enzyme_reverse] |  | bytes | 5187952 B against 4683888 B |
+| _threaded_unit_overwrite_x [di_reverse] |  | time | median 1.288, minimum 1.28 |
+| _threaded_unit_overwrite_x [di_reverse] |  | bytes | 5187952 B against 4746288 B |
+| _threaded_kron_scaled [enzyme_forward] |  | bytes | 233296 B against 220800 B |
+| _threaded_kron_scaled [enzyme_reverse] |  | bytes | 130432 B against 130336 B |
+| _threaded_kron_scaled [di_forward] |  | bytes | 233216 B against 219888 B |
+| _threaded_kron_scaled [di_reverse] |  | bytes | 130432 B against 130336 B |
+| _threaded_mf_scalar_param [enzyme_reverse] |  | time | median 1.141, minimum 1.127 |
+| _threaded_mf_scalar_param [enzyme_reverse] |  | bytes | 2234864 B against 2192128 B |
+| _threaded_mf_scalar_param [di_reverse] |  | time | median 1.115, minimum 1.106 |
+| _threaded_mf_scalar_param [di_reverse] |  | bytes | 2224560 B against 2192768 B |
+| _threaded_kron_inside [enzyme_forward] |  | bytes | 121456 B against 115216 B |
+| _threaded_kron_inside [enzyme_reverse] |  | bytes | 182384 B against 182160 B |
+| _threaded_kron_inside [di_forward] |  | bytes | 121504 B against 115264 B |
+| _threaded_kron_inside [di_reverse] |  | bytes | 182384 B against 182160 B |
+| _threaded_ghost_mf [forwarddiff] |  | time_inconclusive | median 1.117, minimum 1.023 |
+| _threaded_ghost_mf [forwarddiff] |  | bytes | 148736 B against 148352 B |
+| _threaded_ghost_mf [enzyme_reverse] |  | time | median 2.565, minimum 2.535 |
+| _threaded_ghost_mf [enzyme_reverse] |  | bytes | 1634960 B against 713056 B |
+| _threaded_ghost_mf [di_reverse] |  | time | median 2.569, minimum 2.554 |
+| _threaded_ghost_mf [di_reverse] |  | bytes | 1634960 B against 713056 B |
+| _threaded_dot_line [enzyme_forward] |  | time | median 1.143, minimum 1.131 |
+| _team_csr_spmv [enzyme_forward] |  | bytes | 1037040 B against 1036800 B |
+| _team_csr_spmv [di_forward] |  | bytes | 1036992 B against 1036816 B |
+
+- `:time`: slower than the best of CpuThreaded and CpuPolyester in every run
+- `:time_inconclusive`: slower than the best of CpuThreaded and CpuPolyester in the median but not in every run: measure again
+- `:bytes`: allocates more than 64 B above the best of CpuThreaded and CpuPolyester
+
+**Not measured**
+
+| case | mode | status | reason |
+|---|---|---|---|
+| _threaded_scatter_alias_index | enzyme_reverse | error | CpuPolyester: ArgumentError: scatter destinations that may share memory need strided arrays to differentiate in reverse mode: the memory of a Vector{Float64} and a SubArray{Float64, 1, Vector{Float64}, Tuple{Vector{Int64}}, false} cannot be compared |
+| _threaded_scatter_alias_index | di_reverse | error | CpuPolyester: ArgumentError: scatter destinations that may share memory need strided arrays to differentiate in reverse mode: the memory of a Vector{Float64} and a SubArray{Float64, 1, Vector{Float64}, Tuple{Vector{Int64}}, false} cannot be compared |
+| _threaded_scatter_alias_wrapped | enzyme_reverse | error | CpuPolyester: ArgumentError: scatter destinations that may share memory need strided arrays to differentiate in reverse mode: the memory of a Vector{Float64} and a Main.PolicyParityAD.EnzymePolicyCases._Wrapped{Float64} cannot be compared |
+| _threaded_scatter_alias_wrapped | di_reverse | error | CpuPolyester: ArgumentError: scatter destinations that may share memory need strided arrays to differentiate in reverse mode: the memory of a Vector{Float64} and a Main.PolicyParityAD.EnzymePolicyCases._Wrapped{Float64} cannot be compared |
+| _threaded_scatter_alias_sizes | forwarddiff | error | CpuThreaded: gradient off ForwardDiff by 0.21593548418133757 relative |
+| _threaded_scatter_alias_sizes | enzyme_reverse | error | CpuPolyester: ArgumentError: scatter destinations that share memory need one element size to differentiate in reverse mode, got 16 and 8 bytes |
+| _threaded_scatter_alias_sizes | di_reverse | error | CpuPolyester: ArgumentError: scatter destinations that share memory need one element size to differentiate in reverse mode, got 16 and 8 bytes |
+
+**Omitted rows**
+
+| case | reason |
+|---|---|
+| _team_for_const_capture di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _team_for_const_capture enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _team_for_mixed_capture di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _team_for_mixed_capture enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _team_scatter_capture di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _team_scatter_capture enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _threaded_scatter_alias di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _threaded_scatter_alias enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _threaded_scatter_alias_cart enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _threaded_scatter_alias_index di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _threaded_scatter_alias_sizes di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _threaded_scatter_alias_sizes enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _threaded_scatter_alias_view di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _threaded_scatter_alias_view enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _threaded_scatter_alias_wrapped di_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+| _threaded_scatter_alias_wrapped enzyme_forward | crashed alone in its process (heap corruption on macOS, gpena/Bramble.jl#1611) |
+
+**Time**, median of the runs in µs; team/min(T,P) is the median of the paired ratios.
+
 | case | size | CpuSerial | CpuThreaded | CpuPolyester | CpuThreadTeams | team/min(T,P) |
 |---|---|---|---|---|---|---|
 | implicit | 65×65 | 6634.0 | 8237 | 6982.0 | 6727.0 | 0.962 |
@@ -16428,5 +16388,43 @@ None: the team is within the threshold on every row.
 | CpuThreaded | 0.488 | 4374.0 |
 | CpuPolyester | 53.1 | 861.0 |
 | CpuThreadTeams | 63.3 | 789.0 |
+
+**Time**, median of the runs in µs; team/min(T,P) is the median of the paired ratios.
+
+| case | size | CpuSerial | CpuThreaded | CpuPolyester | CpuThreadTeams | team/min(T,P) |
+|---|---|---|---|---|---|---|
+| empty region | 4 | n/a | 6.08 | 0.113 | 0.056 | 0.49 |
+| small stencil band | 4 | n/a | 7.04 | 0.5 | 0.442 | 0.921 |
+| 100 regions back to back | 4 | n/a | 5003.0 | 51.6 | 49.0 | 0.918 |
+| first region after 1 ms idle | 4 | n/a | 27.5 | 0.833 | 3 | 3.552 |
+| first region after 1 ms idle in parallel_phase | 4 | n/a | 24.2 | 1.33 | 1.08 | 1.094 |
+
+**Bytes**, per warm call.
+
+| case | size | CpuSerial | CpuThreaded | CpuPolyester | CpuThreadTeams |
+|---|---|---|---|---|---|
+| empty region | 4 | n/a | 1536 | 0 | 0 |
+| small stencil band | 4 | n/a | 1552 | 32 | 0 |
+| 100 regions back to back | 4 | n/a | 155200 | 3200 | 0 |
+| first region after 1 ms idle | 4 | n/a | 1552 | 32 | 0 |
+| first region after 1 ms idle in parallel_phase | 4 | n/a | 1552 | 32 | 0 |
+
+**Regions**, team regions one call opens.
+
+| case | size | regions |
+|---|---|---|
+| empty region | 4 | 1 |
+| small stencil band | 4 | 1 |
+| 100 regions back to back | 4 | 100 |
+| first region after 1 ms idle | 4 | 1 |
+| first region after 1 ms idle in parallel_phase | 4 | 1 |
+
+**Gaps**
+
+| case | size | kind | detail |
+|---|---|---|---|
+| first region after 1 ms idle | 4 | time | median 3.552, minimum 2.251 |
+
+- `:time`: slower than the best of CpuThreaded and CpuPolyester in every run
 
 <!-- policy_parity: macbook-macos 4t v451 end -->

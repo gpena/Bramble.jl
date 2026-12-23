@@ -37,10 +37,11 @@ using Bramble: CpuSerial, CpuThreaded, CpuPolyester, CpuThreadTeams, VectorEleme
 using LinearAlgebra: ldiv!, mul!
 using Polyester: Polyester
 using Random: Random, Xoshiro, randn
-using SparseArrays: SparseMatrixCSC, nonzeros, rowvals
+using SparseArrays: SparseMatrixCSC
 using ThreadTeams: ThreadTeams
 using TOML: TOML
 using Main.PolicyParityCommon
+using Main.PolicyParityCommon: _first_line, _label, _level
 
 export check, team_regions, FAMILIES
 
@@ -49,6 +50,9 @@ const Z = ZeroAllocationCases
 const Case = Z.Case
 
 const SCRIPT = "policy_parity_paths"
+
+# `_level`'s tolerance for "approximately equal".
+const RTOL = 1.0e-12
 
 # ---------------------------------------------------------------------------------------
 # Cases the #854 table lacks: reductions, broadcasts, the gradient as axis stencils, the
@@ -300,27 +304,6 @@ _state(x::Number) = x
 _state(x::Tuple) = map(_state, x)
 _state(_) = nothing
 
-# 0 bitwise, 1 approximately, 2 different. `isequal` is `==` that also tells the sign of a
-# zero and treats a NaN as itself, which is what bitwise means for a float result.
-function _level(a, b)
-    a isa Tuple && return b isa Tuple && length(a) == length(b) ?
-                          maximum(_level.(a, b); init = 0) : 2
-    a === nothing && return b === nothing ? 0 : 2
-    (a isa Number || a isa AbstractArray) && (b isa Number || b isa AbstractArray) || return 2
-    size(a) == size(b) || return 2
-    isequal(a, b) && return 0
-    return isapprox(a, b; rtol = 1.0e-12) ? 1 : 2
-end
-
-# `isapprox` on two sparse matrices takes minutes at 3D sizes: compare the pattern, then the
-# stored values.
-function _level(a::SparseMatrixCSC, b::SparseMatrixCSC)
-    size(a) == size(b) && a.colptr == b.colptr && rowvals(a) == rowvals(b) || return 2
-    return _level(nonzeros(a), nonzeros(b))
-end
-
-_label(l) = l == 0 ? "bitwise" : l == 1 ? "approx" : "differs"
-
 # ---------------------------------------------------------------------------------------
 # One row
 
@@ -345,23 +328,18 @@ function measure_row(c::Case, size::Tuple, params)
     GC.gc()
     bytes = map(bytes_of, calls)
     times, order = paired_times(calls; params.runs, params.budget, params.samples)
-    eq = [_level(states[1], states[p]) for p in 2:4]
+    eq = [_level(states[1], states[p]; rtol = RTOL) for p in 2:4]
     names = POLICY_NAMES
-    return Dict{String, Any}(
+    row = Dict{String, Any}(
         "case" => c.name,
         "family" => String(family_of(c.name)),
         "dim" => c.dim,
         "size" => collect(size),
-        "runs_us" => Dict(names[p] => [t[p] for t in times] for p in 1:4),
-        "order" => [[names[p] for p in o] for o in order],
-        "ratios" => Dict(
-            "team_over_threaded" => ratios(times, 4, 2),
-            "team_over_polyester" => ratios(times, 4, 3),
-            "team_over_serial" => ratios(times, 4, 1)),
-        "bytes" => Dict(names[p] => bytes[p] for p in 1:4),
+        "bytes" => by_policy(names, bytes),
         "eq_serial" => Dict(names[p + 1] => _label(eq[p]) for p in 1:3),
-        "eq_threaded" => _label(_level(states[2], states[4])),
+        "eq_threaded" => _label(_level(states[2], states[4]; rtol = RTOL)),
         "team_regions" => -1)
+    return merge!(row, timing_entries(names, times, order))
 end
 
 # ---------------------------------------------------------------------------------------
@@ -451,10 +429,6 @@ team_regions(case::AbstractString, size::Tuple) = only(team_regions([(case, size
 # ---------------------------------------------------------------------------------------
 # The run
 
-default_dir() = joinpath(dirname(@__DIR__), "benchmark", "results")
-
-_first_line(err) = first(split(sprint(showerror, err), '\n'))
-
 """
     run(; scale = :full, phase = "run", machine = nothing, families = nothing, dir, select = nothing) -> path
 
@@ -526,12 +500,12 @@ function check(family::Symbol; sizes = DEFAULT_SIZES)
             c = CASE_BY_NAME[name]
             for s in (name in FIXED_SIZE ? [DEFAULT_SIZES[c.dim]] : wanted(c))
                 calls, states = prepare(c, Tuple(s), policies)
-                serial = _level(states[1], states[2])
-                team = _level(states[2], states[4])
+                serial = _level(states[1], states[2]; rtol = RTOL)
+                team = _level(states[2], states[4]; rtol = RTOL)
                 # `CpuThreaded` leaves the compressed-row product to the generic `mul!`, so
                 # its sums can be ordered differently from the team's, which are
                 # `CpuPolyester`'s to the bit (the oracle of `test/ext/threadteams_ext.jl`).
-                poly = _level(states[3], states[4])
+                poly = _level(states[3], states[4]; rtol = RTOL)
                 bytes = bytes_of(calls[4])
                 (team == 0 || (team == 1 && (serial >= 1 || poly == 0))) || push!(failures,
                     "$name $s: team is $(_label(team)) to CpuThreaded (CpuThreaded is $(_label(serial)) to CpuSerial)")

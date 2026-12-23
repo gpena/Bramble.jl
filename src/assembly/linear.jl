@@ -665,8 +665,18 @@ function _walk_term!(b::AbstractVector, sp, term::TERM, offset::Int, α) where {
     Ωsp = mesh(sp)
     lin_indices = LinearIndices(indices(Ωsp))
     bound, mesh_markers = _bind_walk(term, sp)
-    for I in indices(Ωsp)
-        _scatter_linear_point!(b, sp, bound, I, lin_indices, mesh_markers, offset, α)
+    # `CartesianIndices` order, with the first axis as a loop of its own. Time against one
+    # loop over `indices(Ωsp)` (M4, Julia 1.13.5) is about 0.6 for a source at 129², 0.4 at
+    # 33³, 0.93 to 1 for a source plus a gradient, and unchanged in 1D. Two slower cases are
+    # accepted, a source plus a `D₋ₓ` term at 129² (1.18) and 3D meshes with 2 or 3 points
+    # on the first axis (a source 1.2 to 1.5, a source plus a gradient up to 1.2).
+    # `_contract_term` keeps the single loop, since this shape took 1.2 to 1.34 of its time
+    # on 2D gradient terms (#1597).
+    axs = indices(Ωsp).indices
+    for J in CartesianIndices(Base.tail(axs)), i in first(axs)
+
+        _scatter_linear_point!(
+            b, sp, bound, CartesianIndex(i, J), lin_indices, mesh_markers, offset, α)
     end
     return b
 end

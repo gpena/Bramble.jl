@@ -269,9 +269,6 @@ const ENZYME_EXT_IGNORE = (
     :_ilu_forward_band!,
     :_ilu_backward_band!,
     :_ldiv_start!,
-    # `_ad_active` (BrambleEnzymeExt): the hook that folds the team's one-thread branches
-    # under Enzyme (src/utils/team.jl). Not public.
-    :_ad_active,
     # `_ghost_mf_route`, `_ghost_mf_route_mul!` (BrambleEnzymeExt): the branch a ghost
     # matrix-free product takes and the product restricted to it, so the reverse rule
     # differentiates one branch (gpena/Bramble.jl#1543). Not public.
