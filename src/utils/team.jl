@@ -34,16 +34,16 @@ end
 # Not while Enzyme compiles a derivative. It compiles both sides of a run-time branch, so a
 # differentiated assembly would carry the serial replay as well as the threaded one (2.6
 # times the compile time of a three-summand form, and a `jacobian!` form that does not
-# finish). `_differentiating()` is `EnzymeCore.within_autodiff()` there, which Enzyme's
-# interpreter folds to `true`, so a differentiated team keeps its threaded route at one
-# thread, the one its rules cover.
+# finish). Enzyme's interpreter folds `_differentiating()` to `true`, so a differentiated
+# team keeps its threaded route at one thread, the one its rules cover.
 @inline _team_serial() = !_differentiating() && Threads.nthreads() == 1
 
-# Whether the code being compiled is a derivative. `BrambleEnzymeExt` defines the
-# `_ad_active(::Val{:enzyme})` method as `EnzymeCore.within_autodiff()`; without it the
-# answer is `false`.
-@inline _differentiating() = _ad_active(Val(:enzyme))
-@inline _ad_active(::Val) = false
+# Whether the code being compiled is a derivative. `src/` calls `EnzymeCore` itself, so that
+# `BrambleEnzymeExt` adds no hook method. Such a method took first calls of the team
+# extension's workload from 1.50 s to 2.19 s with Enzyme loaded, against 1.54 s without the
+# method, and invalidated 337 of the 2992 instances `using Enzyme` threw away (iMac M4,
+# Julia 1.13.5, 2 threads).
+@inline _differentiating() = EnzymeCore.within_autodiff()
 
 # Run `f(args..., nbands, b)` for every band `b in 1:nbands`: `_static_bands!` on the team.
 @inline function _team_bands!(f::F, nbands::Int, args::Vararg{Any, N}) where {F, N}
