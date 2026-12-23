@@ -49,7 +49,6 @@ using ThreadTeams: ThreadTeams
 using Main.PolicyParityCommon
 
 const SCRIPT = "policy_parity_launch"
-const ROOT = dirname(@__DIR__)
 
 # The policies timed, in the order of `paired_times`' thunks.
 const POLICIES = POLICY_NAMES[2:4]
@@ -147,25 +146,18 @@ function measure_row(name::AbstractString, thunks::Tuple, params; regions::Int, 
     GC.gc()
     bytes = map(bytes_of, thunks)
     times, order = paired_times(thunks; params.runs, params.budget, params.samples)
-    runs = [[t[p] - idle_us for t in times] for p in 1:3]
-    return Dict{String, Any}(
+    row = Dict{String, Any}(
         "case" => name,
         "family" => "launch",
         "dim" => 0,
         "size" => [Threads.nthreads()],
-        "runs_us" => Dict(POLICIES[p] => runs[p] for p in 1:3),
-        "order" => [[POLICIES[p] for p in o] for o in order],
-        "ratios" => Dict(
-            "team_over_threaded" => [runs[3][k] / runs[1][k] for k in eachindex(times)],
-            "team_over_polyester" => [runs[3][k] / runs[2][k] for k in eachindex(times)]),
-        "bytes" => Dict(POLICIES[p] => bytes[p] for p in 1:3),
+        "bytes" => by_policy(POLICIES, bytes),
         "team_regions" => regions,
         "regions" => regions,
         "body_us" => Float64(body_us),
         "idle_us" => Float64(idle_us))
+    return merge!(row, timing_entries(POLICIES, times, order; idle_us))
 end
-
-default_dir() = joinpath(ROOT, "benchmark", "results")
 
 """
     run(; scale = :full, phase = "run", machine = nothing, dir) -> path

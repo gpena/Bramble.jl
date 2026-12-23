@@ -12,6 +12,10 @@ refactors that keep behaviour do not.
 
 ### Changed
 
+- Serial `assemble!` of a source takes about 0.6 of the old time at 129² and 0.4 at 33³ (M4), with
+  bitwise the same result; a source plus a `D₋ₓ` term at 129² takes 1.18 (#1597).
+- Loading Enzyme no longer invalidates compiled `CpuThreadTeams` code: with it, first team calls
+  take 1.54 s, down from 2.19 s (M4, 2 threads). EnzymeCore is a new dependency (#1617).
 - The AppleAccelerate extension supports AppleAccelerate 0.9 (#1573).
 - Compat floors raised: Enzyme 0.13.226, whose forward mode no longer segfaults on ghost
   spaces, and AppleAccelerate 0.8.2, which works on Julia 1.14.

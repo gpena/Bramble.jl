@@ -38,6 +38,8 @@
 
 isdefined(Main, :PolicyParityCommon) ||
     Base.include(Main, joinpath(@__DIR__, "policy_parity_common.jl"))
+isdefined(Main, :ZeroAllocationCases) ||
+    Base.include(Main, joinpath(@__DIR__, "..", "test", "zero_allocation_cases.jl"))
 
 module PolicyParityWorkloads
 
@@ -50,14 +52,20 @@ using OrdinaryDiffEqTsit5: Tsit5
 using Polyester: Polyester
 using SciMLBase: SciMLBase, solve
 using SparseArrays: SparseMatrixCSC
-using Statistics: median
 using ThreadTeams: ThreadTeams
 using ForwardDiff: ForwardDiff
 using Main.PolicyParityCommon
+using Main.PolicyParityCommon: _first_line, _label, _level
+using Main.ZeroAllocationCases: graded_mesh
 
 export run, WORKLOADS, SIZES
 
 const SCRIPT = "policy_parity_workloads"
+
+# `_level`'s tolerances for "approximately equal": the direct solves of the four policies sum
+# in the same order, the explicit stage may not.
+const RTOL = 1.0e-10
+const ATOL = 1.0e-12
 
 # Steps of one call: whole workloads are long, so a few steps make one call.
 const STEPS = 4
@@ -77,16 +85,7 @@ const SIZES = Dict(
         "explicit" => Dict(2 => [(11, 9), (17, 13)], 3 => [(7, 6, 5), (9, 8, 7)])))
 
 # ---------------------------------------------------------------------------------------
-# Meshes
-
-# The unit box of `n` points per axis, moved by `change_points!` to `t^(1 + d/4)` along axis
-# `d` (the graded mesh of `test/zero_allocation_cases.jl`), on the policy's backend.
-function graded_mesh(policy, n::NTuple{D, Int}) where {D}
-    Ωd = domain(reduce(×, ntuple(_ -> interval(0.0, 1.0), D)))
-    Ω = mesh(Ωd, n, ntuple(_ -> false, D); backend = backend(policy = policy))
-    Bramble.change_points!(Ω, ntuple(d -> range(0.0, 1.0; length = n[d]) .^ (1 + 0.25d), D))
-    return Ω
-end
+# Data of the workloads
 
 # Named functions of a point: a closure over a local would be a new type per call.
 kappa(x) = 1 + sum(abs2, x)
@@ -236,15 +235,6 @@ const ALL_POLICIES = (CpuSerial(), CpuThreaded(), CpuPolyester(), CpuThreadTeams
 # The result of one call as a plain vector: the call writes into its own buffers.
 _state(x::AbstractVector) = collect(x)
 
-# 0 bitwise, 1 approximately, 2 different: the direct solves of the four policies sum in the
-# same order, the explicit stage may not.
-function _level(a, b)
-    size(a) == size(b) || return 2
-    isequal(a, b) && return 0
-    return isapprox(a, b; rtol = 1.0e-10, atol = 1.0e-12) ? 1 : 2
-end
-_label(l) = l == 0 ? "bitwise" : l == 1 ? "approx" : "differs"
-
 function measure_row(name::AbstractString, n::Tuple, params)
     D = length(n)
     calls = map(p -> Call((BUILDERS[name](p, n),)), ALL_POLICIES)
@@ -253,22 +243,18 @@ function measure_row(name::AbstractString, n::Tuple, params)
     bytes = map(bytes_of, calls)
     times, order = paired_times(calls; params.runs, params.budget, params.samples)
     names = POLICY_NAMES
-    return Dict{String, Any}(
+    level(a, b) = _label(_level(a, b; rtol = RTOL, atol = ATOL))
+    row = Dict{String, Any}(
         "case" => name,
         "family" => "workload",
         "dim" => D,
         "size" => collect(n),
         "steps" => STEPS,
-        "runs_us" => Dict(names[p] => [t[p] for t in times] for p in 1:4),
-        "order" => [[names[p] for p in o] for o in order],
-        "ratios" => Dict(
-            "team_over_threaded" => ratios(times, 4, 2),
-            "team_over_polyester" => ratios(times, 4, 3),
-            "team_over_serial" => ratios(times, 4, 1)),
-        "bytes" => Dict(names[p] => bytes[p] for p in 1:4),
-        "eq_serial" => Dict(names[p] => _label(_level(states[1], states[p])) for p in 2:4),
-        "eq_threaded" => _label(_level(states[2], states[4])),
+        "bytes" => by_policy(names, bytes),
+        "eq_serial" => Dict(names[p] => level(states[1], states[p]) for p in 2:4),
+        "eq_threaded" => level(states[2], states[4]),
         "team_regions" => -1)
+    return merge!(row, timing_entries(names, times, order))
 end
 
 # ---------------------------------------------------------------------------------------
@@ -321,10 +307,6 @@ end
 
 # ---------------------------------------------------------------------------------------
 # The run
-
-default_dir() = joinpath(dirname(@__DIR__), "benchmark", "results")
-
-_first_line(err) = first(split(sprint(showerror, err), '\n'))
 
 """
     run(; scale = :full, phase = "run", machine = nothing, dir, workloads = WORKLOADS) -> path

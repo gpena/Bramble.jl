@@ -12,6 +12,13 @@ second backend could do the same job, and compares Enzyme, Zygote and Mooncake u
 `benchmark/ad_backends_team.jl`. The earlier evaluation of the backends is
 `docs/notes/internals/ad_backend_evaluation.md` (2026-10-31).
 
+The figures below are older than gpena/Bramble.jl#1618. The script that produced them timed
+each cell on its own, while the one in the tree times a case's policies paired, in rotating
+order, and counts team regions in a child process. `first gradient s` depends on the order in
+which the policies compile. The script records that order as `first_rank`. On the tree of
+2026-12-23, `_threaded_dot_line` opens 3 regions where the table below has 4, and
+`_team_csr_spmv` 3 where it has 2.
+
 ## What was measured
 
 The harness runs 15 cases, the distinct builders of `THREADED_CASES` in
@@ -26,9 +33,9 @@ each backend. The 45 cells of a backend are one row each: 133 rows in all.
   relative, `wrong` when it does not, and `throws` when the backend errors. The error's
   first line is stored; nothing is retried.
 - `regions` counts the calls to `Bramble._team_chunks!` during one warm gradient, the hook
-  every team runner and every Enzyme rule on the team goes through. The harness wraps that
-  method with a counter, so every team timing carries one atomic add per region. It is 0
-  off the team by construction.
+  every team runner and every Enzyme rule on the team goes through. The run behind this page
+  wrapped that method with a counter, so every team timing carries one atomic add per region.
+  The count is 0 off the team by construction.
 - `warm µs` is the minimum over at least 5 batches of 0.3 s, `warm bytes` the allocation of
   one call, `first gradient s` the preparation plus the first gradient, compilation
   included.

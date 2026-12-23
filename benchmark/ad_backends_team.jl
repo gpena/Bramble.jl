@@ -16,19 +16,31 @@
 # activity and a `Const` function, as test/ext/enzyme_policy_cases.jl calls it; `AutoZygote()`;
 # `AutoMooncake(config = nothing)`.
 #
-# A row is one backend, one policy and one case:
+# A row is one backend, one policy and one case. The rows of one backend and case form a
+# group. Every policy's gradient is prepared, in the order asked for, and then those that did
+# not throw are timed together, the policy that goes first rotating from run to run
+# (`paired_times`, policy_parity_common.jl). A row holds
 #   status        "ok", "wrong" (off ForwardDiff under CpuSerial by more than `TOL` relative)
 #                 or "throws" (`error` holds the first line);
 #   relerr        the worst relative error against ForwardDiff (NaN when it threw);
-#   regions       the calls `Bramble._team_chunks!` took during one warm gradient: 0 off the
-#                 team, and on it the regions the gradient opened (see `count_regions!`);
-#   warm_us       the minimum time of one gradient call, `bytes` its warm allocation;
-#   first_s       prepare plus the first gradient, compilation included.
-# A cell that throws has no timing keys. The file is rewritten after every cell and `--skip-done`
-# skips the cells already in it, so a run in parts, or after a crash, continues.
+#   runs_us       the time of one gradient call in each run, a minimum over its samples;
+#   order         the policies in the order each run timed them, the same in a group's rows;
+#   warm_us       the minimum of `runs_us`; `bytes` the warm allocation of one call;
+#   first_rank    1 for the first policy of the group to be prepared, 2 for the next;
+#   first_s       prepare plus the first gradient, compilation included. It depends on
+#                 `first_rank`: a later policy reuses what an earlier one compiled;
+#   regions       the calls `Bramble._team_chunks!` takes during one warm gradient: 0 off the
+#                 team by construction, and on it counted in a child process, because the
+#                 redefinition that counts them invalidates compiled code (-1 until counted);
+#   meta          the commit, date, load1_start, julia and versions of the run that timed it.
+# A policy that throws keeps no timing keys, and the rest of its group is still timed. The
+# file is rewritten after every group, and the regions are counted once all groups are done.
+# `--skip-done` skips a group only when every policy asked for is already in the file, so a
+# run in parts, or after a crash, continues. A row read from a file whose rows have no `meta`
+# of their own takes that file's `[meta]`.
 #
-# The timings are from the machine in `[meta]`, at the load it records: they say how the
-# backends compare there, not what they cost elsewhere.
+# The timings are from the machine in `[meta]`, at the load each row's `meta` records: they
+# say how the backends compare there, not what they cost elsewhere.
 #
 # Does nothing on `include` beyond loading the three backends: only a run as a script reads the
 # command line.
@@ -40,30 +52,20 @@ module AdBackendsTeam
 
 export push_env!, execute, BACKENDS, POLICIES
 
+using Main.PolicyParityCommon: push_enzyme_env!
+
 const ROOT = dirname(@__DIR__)
-const UUIDS = Dict("Enzyme" => "7da242da-08ed-463a-9acd-ee780be4f1d9",
-    "Zygote" => "e88e6eb3-aa80-5325-afca-941959d7151f",
-    "Mooncake" => "da2b9cff-9c12-43a0-ae48-6db2b0edb83b")
+# What `push_env!` adds beside Enzyme.
+const UUIDS = ("Zygote" => "e88e6eb3-aa80-5325-afca-941959d7151f",
+    "Mooncake" => "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6")
 
 """
     push_env!(dir = mktempdir()) -> String
 
-Put an environment holding Enzyme, Zygote and Mooncake on `LOAD_PATH` and return its folder.
-A folder with a `Project.toml` is reused as it is; otherwise the root Manifest is copied
-into it and a child Julia adds the two packages the root does not pin.
+Put an environment holding Enzyme, Zygote and Mooncake on `LOAD_PATH` and return its folder
+(`push_enzyme_env!` of `policy_parity_common.jl`).
 """
-function push_env!(dir::AbstractString = mktempdir())
-    if !isfile(joinpath(dir, "Project.toml"))
-        mkpath(dir)
-        write(joinpath(dir, "Project.toml"),
-            "[deps]\n" * join(("$n = \"$u\"" for (n, u) in UUIDS), "\n") * "\n")
-        cp(joinpath(ROOT, "Manifest.toml"), joinpath(dir, "Manifest.toml"); force = true)
-        script = "using Pkg; Pkg.add([\"Zygote\", \"Mooncake\"]); Pkg.instantiate(); Pkg.precompile()"
-        run(`$(Base.julia_cmd()) --startup-file=no --project=$dir -e $script`)
-    end
-    dir in LOAD_PATH || push!(LOAD_PATH, dir)
-    return String(dir)
-end
+push_env!(dir::AbstractString = mktempdir()) = push_enzyme_env!(dir; extra = UUIDS)
 
 const ENV_DIR = let a = findfirst(==("--env"), ARGS)
     push_env!(a === nothing || a == length(ARGS) ? mktempdir() : ARGS[a + 1])
@@ -80,6 +82,7 @@ import DifferentiationInterface as DI
 using Polyester: Polyester
 using ThreadTeams: ThreadTeams
 using Main.PolicyParityCommon
+using Main.PolicyParityCommon: _first_line
 
 Base.include(@__MODULE__, joinpath(ROOT, "test", "ext", "enzyme_policy_cases.jl"))
 const E = EnzymePolicyCases
@@ -101,60 +104,28 @@ function _autodiff(name::AbstractString)
 end
 
 # ---------------------------------------------------------------------------------------
-# The team's regions
-
-const REGIONS = Threads.Atomic{Int}(0)
-
-"""
-    count_regions!()
-
-Replace the `_team_chunks!` method of `BrambleThreadTeamsExt` by a copy that adds one to
-`REGIONS` before it runs the chunks as the original does. Every team runner and every Enzyme
-rule on the team goes through that hook, so the counter sees the primal sweeps and the
-reverse ones alike. One atomic add per region stays in every team timing below.
-"""
-function count_regions!()
-    ext = Base.get_extension(Bramble, :BrambleThreadTeamsExt)
-    ext === nothing && error("BrambleThreadTeamsExt is not loaded")
-    blocks, sched = ext._Blocks, ext._SCHED
-    @eval function Bramble._team_chunks!(g::G, n::Int) where {G}
-        n <= 0 && return nothing
-        Threads.atomic_add!($REGIONS, 1)
-        p = $ThreadTeams.nworkers()
-        if n <= p
-            $ThreadTeams.run_chunks(g, n, $sched)
-        else
-            $ThreadTeams.run_chunks($blocks(g, n, p), p, $sched)
-        end
-        return nothing
-    end
-    return nothing
-end
-
-# ---------------------------------------------------------------------------------------
-# One cell
+# One group
 
 _relerr(g, ref) = maximum(abs, g .- ref) / max(maximum(abs, ref), floatmin(Float64))
 
-function _first_line(err)
-    text = try
-        sprint(showerror, err)
-    catch
-        return "$(typeof(err)) (its message could not be printed)"
-    end
-    lines = filter(!isempty, strip.(split(text, '\n')))
-    isempty(lines) && return string(typeof(err))
-    # A message that ends in a colon names its cause on the next line (Mooncake's).
-    line = endswith(lines[1], ":") && length(lines) > 1 ? lines[1] * " " * lines[2] : lines[1]
-    return first(filter(isprint, line), ERROR_CHARS)
-end
-
 _gradient(f, prep, ad, x) = DI.gradient(f, prep, ad, x)
 
-# A cell: the gradient of `c`'s function under `policy` by `backend`. `ref` is ForwardDiff's
-# gradient under CpuSerial.
-function cell(backend::AbstractString, policy::AbstractString, c, ref; budget, samples)
-    row = Dict{String, Any}("backend" => backend, "policy" => policy, "case" => c.hook)
+# A row whose policy threw: the error, and none of the timing keys.
+function _thrown!(row, err)
+    delete!(row, "first_s")
+    delete!(row, "bytes")
+    row["status"] = "throws"
+    row["relerr"] = NaN
+    row["error"] = _first_line(err; cap = ERROR_CHARS, join_colon = true)
+    return row
+end
+
+# The gradient of `c`'s function under `policy` by `backend`, prepared and run once: the row
+# so far and the call to time, `nothing` when it threw. `ref` is ForwardDiff's gradient under
+# CpuSerial.
+function prepare_cell(backend, policy, c, ref, rank::Int)
+    row = Dict{String, Any}("backend" => backend, "policy" => policy, "case" => c.hook,
+        "first_rank" => rank)
     try
         f, x = c.build(_policy(policy))
         ad = _autodiff(backend)
@@ -168,17 +139,129 @@ function cell(backend::AbstractString, policy::AbstractString, c, ref; budget, s
         call = Call((_gradient, f, prep, ad, x))
         GC.gc()
         row["bytes"] = bytes_of(call)
-        row["warm_us"] = time_us(call; budget, samples)
-        n0 = REGIONS[]
-        call()
-        row["regions"] = REGIONS[] - n0
+        return row, call
     catch err
         err isa InterruptException && rethrow()
-        row["status"] = "throws"
-        row["relerr"] = NaN
-        row["error"] = _first_line(err)
+        return _thrown!(row, err), nothing
     end
-    return row
+end
+
+# A policy's call that records its place in the group, so that a throw inside `paired_times`
+# names the policy that raised it.
+struct Marked{C}
+    call::C
+    place::Int
+    last::Base.RefValue{Int}
+end
+(m::Marked)() = (m.last[] = m.place; m.call())
+
+# The rows of one backend on one case, one per policy of `policies`.
+function group(backend, policies, c, ref; runs, budget, samples)
+    cells = [prepare_cell(backend, p, c, ref, k) for (k, p) in enumerate(policies)]
+    rows = map(first, cells)
+    live = [k for k in eachindex(cells) if last(cells[k]) !== nothing]
+    raised = Ref(0)
+    while !isempty(live)
+        thunks = Tuple(Marked(last(cells[k]), k, raised) for k in live)
+        raised[] = 0
+        GC.gc()
+        times, order = try
+            paired_times(thunks; runs, budget, samples)
+        catch err
+            (err isa InterruptException || raised[] == 0) && rethrow()
+            # Time the others again, together.
+            _thrown!(rows[raised[]], err)
+            filter!(!=(raised[]), live)
+            continue
+        end
+        names = [policies[k] for k in live]
+        entries = timing_entries(names, times, order)
+        for (k, name) in zip(live, names)
+            us = entries["runs_us"][name]
+            rows[k]["runs_us"] = us
+            rows[k]["warm_us"] = minimum(us)
+            rows[k]["order"] = entries["order"]
+            rows[k]["regions"] = name == "CpuThreadTeams" ? -1 : 0
+        end
+        break
+    end
+    return rows
+end
+
+# ---------------------------------------------------------------------------------------
+# The team's regions, counted in a child process
+
+const REGIONS = Ref(0)
+
+# The count of `test/ext/threadteams_ext.jl`: a method on `Function` is more specific than
+# the extension's, counts the region and hands the chunks on to it.
+function install_counter!()
+    @eval Bramble function _team_chunks!(g::Function, n::Int)
+        $(REGIONS)[] += 1
+        return invoke(_team_chunks!, Tuple{Any, Int}, g, n)
+    end
+    return nothing
+end
+
+function count_regions(backend::AbstractString, hook::AbstractString)
+    c = only(c for c in cases() if c.hook == hook)
+    f, x = c.build(CpuThreadTeams())
+    ad = _autodiff(backend)
+    prep = DI.prepare_gradient(f, ad, x)
+    _gradient(f, prep, ad, x)
+    before = REGIONS[]
+    _gradient(f, prep, ad, x)
+    return REGIONS[] - before
+end
+
+# The child's body: read `backend<TAB>hook` lines, print `REGIONS<TAB>i<TAB>count`, or -1 for
+# a line the child could not run.
+function child_main(path::AbstractString)
+    install_counter!()
+    for (i, line) in enumerate(eachline(path))
+        backend, hook = split(line, '\t')
+        n = try
+            Base.invokelatest(count_regions, backend, hook)
+        catch err
+            @warn "team_regions: $backend $hook failed" exception = err
+            -1
+        end
+        println("REGIONS\t", i, "\t", n)
+        flush(stdout)
+    end
+    return nothing
+end
+
+"""
+    team_regions(cells) -> Vector{Int}
+
+For `cells`, pairs of a backend and a case name, the number of `ThreadTeams` regions one warm
+gradient opens under `CpuThreadTeams`, counted in one child `julia --project=test` with this
+process's thread count and environment folder. A cell the child cannot run is `-1`.
+"""
+function team_regions(cells::AbstractVector)
+    file = tempname()
+    open(file, "w") do io
+        for (backend, hook) in cells
+            println(io, backend, '\t', hook)
+        end
+    end
+    code = "append!(ARGS, [\"--env\", $(repr(ENV_DIR))]); include($(repr(@__FILE__))); " *
+           "AdBackendsTeam.child_main($(repr(file)))"
+    cmd = `$(Base.julia_cmd()) --startup-file=no --project=$(joinpath(ROOT, "test")) --threads=$(Threads.nthreads()) -e $code`
+    out = try
+        # A child that dies keeps the counts it printed.
+        read(ignorestatus(cmd), String)
+    finally
+        rm(file; force = true)
+    end
+    counts = fill(-1, length(cells))
+    for line in eachline(IOBuffer(out))
+        startswith(line, "REGIONS\t") || continue
+        _, i, n = split(line, '\t')
+        counts[parse(Int, i)] = parse(Int, n)
+    end
+    return counts
 end
 
 # The distinct builders of `THREADED_CASES`, each under the first hook that names it.
@@ -196,8 +279,6 @@ end
 # ---------------------------------------------------------------------------------------
 # The run
 
-default_dir() = joinpath(ROOT, "benchmark", "results")
-
 _key(r) = (r["backend"], r["policy"], r["case"])
 
 function _versions()
@@ -206,9 +287,19 @@ function _versions()
     return Dict{String, Any}(String(k) => string(pkgversion(v)) for (k, v) in pairs(pkgs))
 end
 
+# What a row keeps of the `[meta]` of the run that timed it.
+const ROW_META = ("commit", "date", "load1_start", "julia", "versions")
+
+_row_meta(m) = Dict{String, Any}(k => m[k] for k in ROW_META if haskey(m, k))
+
+# The rows of an earlier run. A row without a `meta` of its own takes the file's.
 function _read_rows(path)
     isfile(path) || return Dict{String, Any}[]
-    return Dict{String, Any}[r for r in PolicyParityCommon.TOML.parsefile(path)["rows"]]
+    data = PolicyParityCommon.TOML.parsefile(path)
+    rows = Dict{String, Any}[r for r in data["rows"]]
+    own = _row_meta(data["meta"])
+    foreach(r -> get!(r, "meta", own), rows)
+    return rows
 end
 
 """
@@ -217,8 +308,9 @@ end
 
 Measure every case under every backend and policy asked for and write
 `ad_backends_team_<machine>-<os>_<n>t_<phase>.toml` into `dir`, returning its path. Rows
-already in that file under other keys stay; a cell it already holds is run again unless
-`skip_done`. `hooks` (names) keeps part of the cases.
+already in that file under other keys stay. A group (one backend and case) is timed again
+unless `skip_done` and the file holds every policy of `policies` for it. `hooks` (names)
+keeps part of the cases.
 """
 function execute(; scale::Symbol = :full, phase::AbstractString = "run",
         machine::Union{Nothing, AbstractString} = nothing, backends = BACKENDS,
@@ -228,7 +320,6 @@ function execute(; scale::Symbol = :full, phase::AbstractString = "run",
         error("the harness runs at 2 threads or more, got $(Threads.nthreads())")
     params = scale_params(scale)
     load1 = Sys.loadavg()[1]
-    count_regions!()
     todo = [c for c in cases() if hooks === nothing || c.hook in hooks]
     isempty(todo) && error("no case selected; the cases are $([c.hook for c in cases()])")
     m = meta(; script = SCRIPT, phase, scale, load1_start = load1, machine)
@@ -238,14 +329,15 @@ function execute(; scale::Symbol = :full, phase::AbstractString = "run",
     rows = _read_rows(path)
     done = Set(_key(r) for r in rows)
     refs = Dict{String, Any}()
-    n = length(backends) * length(todo) * length(policies)
+    n = length(backends) * length(todo)
     k = 0
+    save() = write_toml(path,
+        Dict{String, Any}("meta" => m, "rows" => sort!(rows; by = _key)))
     for b in backends
         warm = false
-        for c in todo, p in policies
-
+        for c in todo
             k += 1
-            skip_done && (b, p, c.hook) in done && continue
+            skip_done && all(p -> (b, p, c.hook) in done, policies) && continue
             if !warm
                 # Pay the backend's own load-time compilation outside the cells.
                 f0 = q -> sum(abs2, q)
@@ -256,18 +348,25 @@ function execute(; scale::Symbol = :full, phase::AbstractString = "run",
                 f0, x0 = Base.invokelatest(c.build, CpuSerial())
                 Base.invokelatest(ForwardDiff.gradient, f0, x0)
             end
-            # `invokelatest`: `execute`'s own world age predates the counting method.
-            t = @elapsed row = Base.invokelatest(cell, b, p, c, ref;
-                budget = params.budget, samples = params.samples)
-            filter!(r -> _key(r) != _key(row), rows)
-            push!(rows, row)
-            println(stderr, "[$k/$n] $b $p $(c.hook) ", row["status"], " ", round(t; digits = 1),
-                " s", haskey(row, "error") ? ": " * row["error"] : "")
+            t = @elapsed new = Base.invokelatest(group, b, policies, c, ref; params...)
+            for row in new
+                row["meta"] = _row_meta(m)
+                filter!(r -> _key(r) != _key(row), rows)
+                push!(rows, row)
+                println(stderr, "[$k/$n] $b $(row["policy"]) $(c.hook) ", row["status"],
+                    haskey(row, "error") ? ": " * row["error"] : "")
+            end
+            println(stderr, "[$k/$n] $b $(c.hook) ", round(t; digits = 1), " s")
             flush(stderr)
-            sort!(rows; by = r -> (r["backend"], r["policy"], r["case"]))
-            data = Dict{String, Any}("meta" => m, "rows" => rows)
-            write_toml(path, data)
+            save()
         end
+    end
+    # Rows an interrupted run left uncounted are counted too.
+    uncounted = [r for r in rows if get(r, "regions", 0) == -1]
+    if !isempty(uncounted)
+        counts = team_regions([(r["backend"], r["case"]) for r in uncounted])
+        foreach((r, c) -> r["regions"] = c, uncounted, counts)
+        save()
     end
     return path
 end

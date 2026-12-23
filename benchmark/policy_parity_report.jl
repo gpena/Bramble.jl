@@ -12,16 +12,26 @@
 # CpuThreaded and CpuPolyester:
 #   `:time`               median r > 1.10 and minimum r > 1.10
 #   `:time_inconclusive`  median r > 1.10 but some r <= 1.10; measure again with more runs
-#   `:bytes`              team bytes > min(T, P) bytes
+#   `:bytes`              team bytes > min(T, P) bytes + 64 (`BYTES_ALLOWANCE`; ThreadTeams'
+#                         `notify` allocates up to that much per call)
 #   `:serial_fallback`    the team opened no region, at more than one thread
 # At one thread the reference is CpuSerial and the threshold 1.03 (the team-of-one question).
 # The ratio is paired inside one run, so it absorbs the drift across runs.
 #
+# A row is read when it has runs and CpuThreadTeams is "ok" in its `policy_status`, and only
+# the "ok" policies are its reference: a wrong gradient is timed, but is no yardstick. A row
+# with no `policy_status` (paths, workloads) counts as ok. A partial AD row is therefore
+# judged here and still listed under "Not measured" with its error.
+#
 # Does nothing on `include`: only a run as a script reads the command line.
+
+isdefined(Main, :PolicyParityCommon) ||
+    Base.include(Main, joinpath(@__DIR__, "policy_parity_common.jl"))
 
 module PolicyParityReport
 
 using TOML: TOML
+using Main.PolicyParityCommon: median
 
 export gaps, render, verdict, compare, update_note!
 
@@ -29,6 +39,7 @@ const POLICIES = ("CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams")
 const SHORT = ("serial", "threaded", "polyester", "team")
 const THRESHOLD = 1.10
 const THRESHOLD_ONE = 1.03
+const BYTES_ALLOWANCE = 64
 const OS_NAMES = Dict("linux" => "Linux", "macos" => "macOS")
 
 # ---------------------------------------------------------------------------------------
@@ -70,13 +81,6 @@ end
 # ---------------------------------------------------------------------------------------
 # Numbers
 
-function _median(v)
-    s = sort(collect(Float64, v))
-    n = length(s)
-    n == 0 && return NaN
-    return isodd(n) ? s[(n + 1) ÷ 2] : (s[n ÷ 2] + s[n ÷ 2 + 1]) / 2
-end
-
 function _fmt(x::Real)
     isnan(x) && return "n/a"
     isinteger(x) && abs(x) < 1.0e15 && return string(Int(x))
@@ -98,16 +102,18 @@ _hasruns(r, p) = !isempty(_runs(r, p))
 _bytes(r, p) = get(get(r, "bytes", Dict()), p, nothing)
 _label(r) = haskey(r, "mode") ? string(r["case"], " [", r["mode"], "]") : string(r["case"])
 _isok(r) = string(get(r, "status", "ok")) == "ok" && haskey(r, "runs_us")
+_policy_ok(r, p) = get(get(r, "policy_status", Dict()), p, "ok") == "ok"
+_usable(r, p) = _hasruns(r, p) && _policy_ok(r, p)
 
-# The reference runs of a row: min(T, P) per run, or CpuSerial at one thread. `nothing` when
-# the team or the reference has no runs.
+# The reference runs of a row: min(T, P) per run, or CpuSerial at one thread, over the "ok"
+# policies only. `nothing` when the team or the reference has no runs.
 function _reference(r, threads::Integer)
     _hasruns(r, "CpuThreadTeams") || return nothing
     if threads <= 1
-        _hasruns(r, "CpuSerial") || return nothing
+        _usable(r, "CpuSerial") || return nothing
         return _runs(r, "CpuSerial")
     end
-    have = [_runs(r, p) for p in ("CpuThreaded", "CpuPolyester") if _hasruns(r, p)]
+    have = [_runs(r, p) for p in ("CpuThreaded", "CpuPolyester") if _usable(r, p)]
     isempty(have) && return nothing
     n = minimum(length, have)
     return [minimum(v[i] for v in have) for i in 1:n]
@@ -128,7 +134,7 @@ end
 
 function _reference_bytes(r, threads::Integer)
     names = threads <= 1 ? ("CpuSerial",) : ("CpuThreaded", "CpuPolyester")
-    v = [_bytes(r, p) for p in names if _bytes(r, p) !== nothing]
+    v = [_bytes(r, p) for p in names if _bytes(r, p) !== nothing && _policy_ok(r, p)]
     return isempty(v) ? nothing : minimum(v)
 end
 
@@ -147,19 +153,19 @@ function gaps(x)
     limit = n <= 1 ? THRESHOLD_ONE : THRESHOLD
     out = NamedTuple[]
     for r in _rows(t)
-        _isok(r) || continue
+        haskey(r, "runs_us") && _policy_ok(r, "CpuThreadTeams") || continue
         mk(kind, detail) = (; case = string(r["case"]), size = _size(r),
             mode = string(get(r, "mode", "")), kind, detail)
         rs = paired_ratios(r, n)
         if !isempty(rs)
-            med, lo = _median(rs), minimum(rs)
+            med, lo = median(rs), minimum(rs)
             if med > limit
                 detail = string("median ", _ratio(med), ", minimum ", _ratio(lo))
                 push!(out, mk(lo > limit ? :time : :time_inconclusive, detail))
             end
         end
         tb, rb = _bytes(r, "CpuThreadTeams"), _reference_bytes(r, n)
-        if tb !== nothing && rb !== nothing && tb > rb
+        if tb !== nothing && rb !== nothing && tb > rb + BYTES_ALLOWANCE
             push!(out, mk(:bytes, string(tb, " B against ", rb, " B")))
         end
         if n > 1 && get(r, "team_regions", nothing) == 0
@@ -173,7 +179,7 @@ function _kind_text(k::Symbol, n::Integer)
     ref = n <= 1 ? "CpuSerial" : "the best of CpuThreaded and CpuPolyester"
     k == :time && return "slower than $ref in every run"
     k == :time_inconclusive && return "slower than $ref in the median but not in every run: measure again"
-    k == :bytes && return "allocates more than $ref"
+    k == :bytes && return "allocates more than $BYTES_ALLOWANCE B above $ref"
     return "opened no team region at more than one thread: it runs serially"
 end
 
@@ -191,7 +197,7 @@ end
 
 function _median_us(r, p)
     v = _runs(r, p)
-    return isempty(v) ? NaN : _median(v)
+    return isempty(v) ? NaN : median(v)
 end
 
 function _gap_section(io, t)
@@ -222,7 +228,7 @@ function _row_tables(io, t)
     println(io)
     _table(io, vcat(head, ["size"], collect(POLICIES), [refname]),
         [vcat(lead(r), [_size(r)], [_fmt(_median_us(r, p)) for p in POLICIES],
-             [_ratio(_median(paired_ratios(r, n)))]) for r in rows])
+             [_ratio(median(paired_ratios(r, n)))]) for r in rows])
     withbytes = [r for r in rows if haskey(r, "bytes")]
     if !isempty(withbytes)
         println(io, "**Bytes**, per warm call.")
@@ -245,7 +251,7 @@ function _row_tables(io, t)
         println(io, "**Team of one**, CpuThreadTeams over CpuSerial.")
         println(io)
         _table(io, vcat(head, ["size", "team/serial", "team bytes"]),
-            [vcat(lead(r), [_size(r), _ratio(_median(paired_ratios(r, 1))),
+            [vcat(lead(r), [_size(r), _ratio(median(paired_ratios(r, 1))),
                  _fmt(something(_bytes(r, "CpuThreadTeams"), NaN))])
              for r in rows
              if _hasruns(r, "CpuSerial") && _hasruns(r, "CpuThreadTeams")])
@@ -462,7 +468,7 @@ function compare(a, b)
     gb = _gapkinds(tb)
     name(t) = string(get(_meta(t), "machine", "?"), " ", _threads(t), "t")
     ks = sort!(collect(union(keys(ra), keys(rb))))
-    cell(rs, t, k) = haskey(rs, k) ? _ratio(_median(paired_ratios(rs[k], _threads(t)))) : "absent"
+    cell(rs, t, k) = haskey(rs, k) ? _ratio(median(paired_ratios(rs[k], _threads(t)))) : "absent"
     gapcell(g, k) = join(get(g, k, String[]), ", ")
     io = IOBuffer()
     println(io, "**", name(ta), " against ", name(tb), "**, team over its reference.")

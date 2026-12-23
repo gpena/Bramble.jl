@@ -6,7 +6,8 @@
 #
 # Plain Julia, Base and stdlib only, as `benchmark/threadteams_first_call.jl` is. It starts
 # child `julia` processes from `Base.julia_cmd()` against the `test` environment (`--project`,
-# default `<tree>/test`; it has Polyester, ThreadTeams, SnoopCompileCore and SnoopCompile)
+# default `<tree>/test`; it has Polyester and ThreadTeams) with `test/snoop` behind it for
+# SnoopCompileCore and SnoopCompile (#1574; instantiate that project once), and
 # with `--threads` threads (by default, this process's). Nothing is timed in the parent, whose
 # packages are already loaded. Every number comes from a fresh child that did
 # `using Bramble` first:
@@ -36,6 +37,7 @@ isdefined(Main, :PolicyParityCommon) ||
 module PolicyParityLoad
 
 using Main.PolicyParityCommon
+using Main.PolicyParityCommon: _first_line
 
 const SCRIPT = "policy_parity_load"
 const ROOT = dirname(@__DIR__)
@@ -54,6 +56,9 @@ const POLICY_PACKAGE = Dict("CpuSerial" => nothing, "CpuThreaded" => nothing,
 const CHILD = raw"""
 using Bramble
 mode = ARGS[1]
+
+# SnoopCompile is in test/snoop only: behind the project, which keeps supplying the rest.
+mode in ("warm", "inval") && insert!(LOAD_PATH, 2, joinpath(pkgdir(Bramble), "test", "snoop"))
 
 # The size of the extension image this process loaded: the `.ji` file it came from plus the
 # library beside it (`.so` or `.dylib`), 0 when there is none.
@@ -135,12 +140,6 @@ function child(project, threads, args...)
     ok || error("child $(join(args, ' ')) failed:\n" * String(take!(err)))
     return results(String(take!(out)))
 end
-
-median(v) = (s = sort(v); n = length(s); isodd(n) ? s[(n + 1) ÷ 2] : (s[n ÷ 2] + s[n ÷ 2 + 1]) / 2)
-
-_first_line(err) = first(split(sprint(showerror, err), '\n'))
-
-default_dir() = joinpath(ROOT, "benchmark", "results")
 
 """
     run(; scale = :full, phase = "run", machine = nothing, dir, project, threads) -> path

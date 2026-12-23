@@ -2,8 +2,9 @@ module ExtEnzymeThreadTeamsOneThreadTests
 
 # `CpuThreadTeams` at one thread under Enzyme and DifferentiationInterface (gpena/Bramble.jl
 # #1555). At one thread a plain run takes the serial algorithm, but under Enzyme
-# `_ad_active` (`Enzyme.within_autodiff()`, ext/BrambleEnzymeExt.jl) folds the one-thread
-# branches to the threaded route, so a gradient still goes through the team hooks' rules.
+# `EnzymeCore.within_autodiff()` (`_differentiating`, src/utils/team.jl) folds the
+# one-thread branches to the threaded route, so a gradient still goes through the team
+# hooks' rules.
 # Each `THREADED_CASES` entry of test/ext/enzyme_policy_cases.jl runs in a child process at
 # `--threads=1` under the team, in reverse, forward and `:di_reverse`, and must match
 # ForwardDiff to 1e-10. Which rule ran is not asserted: test/ext/enzyme_threadteams_ext.jl
