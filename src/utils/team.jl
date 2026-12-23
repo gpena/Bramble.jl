@@ -38,11 +38,11 @@ end
 # team keeps its threaded route at one thread, the one its rules cover.
 @inline _team_serial() = !_differentiating() && Threads.nthreads() == 1
 
-# Whether the code being compiled is a derivative. `src/` calls `EnzymeCore` itself, so that
-# `BrambleEnzymeExt` adds no hook method. Such a method took first calls of the team
-# extension's workload from 1.50 s to 2.19 s with Enzyme loaded, against 1.54 s without the
-# method, and invalidated 337 of the 2992 instances `using Enzyme` threw away (iMac M4,
-# Julia 1.13.5, 2 threads).
+# Whether the code being compiled is a derivative. `src/` asks `EnzymeCore` itself: a hook
+# method added by `BrambleEnzymeExt` would invalidate the team's compiled code when Enzyme
+# loads. It did so for 337 instances, and with Enzyme loaded the first calls of the team
+# extension's workload took 2.19 s. They take 1.54 s this way, and 1.50 s without Enzyme
+# (iMac M4, Julia 1.13.5, 2 threads; #1617).
 @inline _differentiating() = EnzymeCore.within_autodiff()
 
 # Run `f(args..., nbands, b)` for every band `b in 1:nbands`: `_static_bands!` on the team.
