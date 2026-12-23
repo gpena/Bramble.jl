@@ -346,8 +346,9 @@ const __BRAMBLE_ENZYME_FAILS_114 = ("space/ad_coverage.jl", "space/autodiff_poli
 # Each Enzyme file in a Julia process of its own, never all in one: one rule file alone peaks
 # near 7 GB and what it compiles stays resident (TestUtils, `ENZYME_FILES`). The child is this
 # script again, with `BRAMBLE_TEST_FILE` set and the group `ad`, so it runs that one file and
-# nothing else. `Base.julia_cmd()` carries this process's flags (coverage, `--optimize`,
-# `--check-bounds`, threads), and `--project` its test environment.
+# nothing else. `Base.julia_cmd()` carries this process's coverage, `--optimize` and
+# `--check-bounds` flags; the thread count is passed beside it, and `--project` carries the
+# test environment.
 function __bramble_run_enzyme_files()
     script = @__FILE__
     for file in __bramble_shard_enzyme_files()
@@ -357,7 +358,8 @@ function __bramble_run_enzyme_files()
             end
             continue
         end
-        cmd = `$(Base.julia_cmd()) --project=$(Base.active_project()) -e "include(ARGS[1])" $script`
+        julia = `$(Base.julia_cmd()) --threads=$(Threads.nthreads())`
+        cmd = `$julia --project=$(Base.active_project()) -e "include(ARGS[1])" $script`
         cmd = addenv(cmd, "BRAMBLE_TEST_GROUP" => "ad", "BRAMBLE_TEST_CHILD" => "true",
             "BRAMBLE_TEST_SHARD" => (isempty(TestUtils.TEST_SHARD) ? nothing : TestUtils.TEST_SHARD),
             "BRAMBLE_TEST_FILE" => file)
