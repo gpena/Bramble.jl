@@ -354,7 +354,7 @@ end
     F = terms[1].rows::Tuple
     w, sp = _kron_line_fold(Base.tail(F), Js, ss)
     _kron_line_product!(y, F[1], terms[1].line, _kron_nbs(sp), x, cs[1] * w, off, off, m)
-    return _kron_line_terms!(y, Base.tail(terms), Base.tail(cs), x, Js, ss, off, m)
+    return _kron_line_terms!(y, _kron_tail(terms), _kron_tail(cs), x, Js, ss, off, m)
 end
 
 # `β == 0` overwrites the line (a `NaN` in `y` does not survive), `β == 1` leaves it.
@@ -390,22 +390,32 @@ end
 # The number of `_KronTridiag` lines, a constant once inferred, of those with five bands,
 # and of those with no bands at all.
 @inline _kron_count_lines(::Tuple{}) = 0
-@inline _kron_count_lines(t::Tuple) = (t[1].line isa _KronTridiag) + _kron_count_lines(Base.tail(t))
+@inline _kron_count_lines(t::Tuple) = (t[1].line isa _KronTridiag) + _kron_count_lines(_kron_tail(t))
 @inline _kron_count_bands(::Tuple{}) = 0
 @inline function _kron_count_bands(t::Tuple)
     L = t[1].line
-    return (L isa _KronTridiag && _kron_has_band(L)) + _kron_count_bands(Base.tail(t))
+    return (L isa _KronTridiag && _kron_has_band(L)) + _kron_count_bands(_kron_tail(t))
 end
 @inline _kron_count_gathers(::Tuple{}) = 0
 @inline function _kron_count_gathers(t::Tuple)
     L = t[1].line
     return (L isa _KronTridiag && !_kron_has_sweep(L) && !_kron_has_band(L)) +
-           _kron_count_gathers(Base.tail(t))
+           _kron_count_gathers(_kron_tail(t))
 end
 
-# `map` that stays a tuple past 32 terms.
-@inline _kron_map_terms(::Any, ::Tuple{}) = ()
-@inline _kron_map_terms(f::F, t::Tuple) where {F} = (f(t[1]), _kron_map_terms(f, Base.tail(t))...)
+# `map` and `Base.tail` for tuples of any length. From 32 terms on `map` is not inferred, and
+# `tail`, which splats, is a dynamic call from 33: a product then allocated, and Enzyme failed
+# on it once `mul!` was inlined. (Under `CpuPolyester` it still allocates, through a `map` in
+# `BramblePolyesterExt`.) Shorter tuples keep Base's functions, which compile faster than a
+# generated one.
+@inline _kron_map_terms(f::F, t::Tuple) where {F} = length(t) < 32 ? map(f, t) : _kron_map_long(f, t)
+@inline _kron_tail(t::Tuple) = length(t) < 32 ? Base.tail(t) : _kron_tail_long(t)
+@inline @generated function _kron_map_long(f::F, t::Tuple) where {F}
+    return Expr(:tuple, (:(f(getfield(t, $i))) for i in 1:fieldcount(t))...)
+end
+@inline @generated function _kron_tail_long(t::Tuple)
+    return Expr(:tuple, (:(getfield(t, $i)) for i in 2:fieldcount(t))...)
+end
 
 @inline function _kron_with_line(t::KroneckerTerm, L)
     return KroneckerTerm{typeof(t.scales), typeof(t.factors), typeof(L), typeof(t.rows)}(
@@ -471,8 +481,9 @@ end
 
 # Under `CpuPolyester` the lines run as `Polyester.@batch` tasks (`_batch_kron_lines!`,
 # filled by `BramblePolyesterExt`). Each line writes only its own slice of `y` and reads `x`,
-# so the result is bitwise the serial loop's.
-@noinline function _kron_fused!(
+# so the result is bitwise the serial loop's. Inlined so that Enzyme meets `_batch_kron_lines!`,
+# which has the rule, and not this method, which has none (`mul!`, `kronecker_apply.jl`).
+@inline function _kron_fused!(
         ::HostLocality, y, K::KroneckerLinearOperator{<:Any, <:Any, <:Tuple, CpuPolyester}, x,
         cs::Tuple, β
 )

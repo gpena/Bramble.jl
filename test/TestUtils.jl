@@ -919,7 +919,7 @@ isempty(TEST_FILE) || TEST_FILE in ENZYME_FILES ||
 # ext/enzyme_beta_zero.jl (#1622) went to `ad-1`, which held 87 minutes.
 # ext/enzyme_kron_mixed_precision.jl (#1624, 3.5 minutes and 2.2 GB at 2 threads locally)
 # went to `ad-3`, which held 87 minutes.
-# ext/enzyme_constant_destination.jl (#1630, about 4 minutes at 2 threads locally) joined it.
+# ext/enzyme_constant_destination.jl (#1630, about 8 minutes at 2 threads locally) joined it.
 # ext/enzyme_threadteams_one_thread.jl left `ad-9` for `ad-1`, the shortest at 59 to 80 minutes.
 # Its 59 minutes (95 on a slow runner) took `ad-9` past its 300 minutes on 2026-12-22.
 const AD_SHARDS = ("ad-1", "ad-2", "ad-3", "ad-4", "ad-5", "ad-6", "ad-7", "ad-8", "ad-9",

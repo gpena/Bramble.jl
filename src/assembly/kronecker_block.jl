@@ -163,19 +163,23 @@ Base.size(K::KroneckerBlockOperator) = (K.nrows, K.ncols)
 
 # --- The product --------------------------------------------------------------------- #
 
-@inline _kron_blocks_apply!(loc, y, ::Tuple{}, x, α, β) = y
+@inline _kron_blocks_apply!(loc, y, ::Tuple{}, x, α, β) = nothing
 @inline function _kron_blocks_apply!(loc, y, bs::Tuple, x, α, β)
     b = bs[1]
-    _kron_apply!(loc, view(y, b.rows), b.op, view(x, b.cols), α, b.first ? β : one(β))
+    _kron_apply!(loc, view(y, b.rows), b.op, _kron_block_x(x, b.cols), α, b.first ? β : one(β))
     return _kron_blocks_apply!(loc, y, Base.tail(bs), x, α, β)
 end
+# A `view` of a range is a new range. Of a floating-point one, Enzyme's plain modes then refused
+# a product with every argument constant.
+@inline _kron_block_x(x, r) = view(x, r)
+@inline _kron_block_x(x::AbstractRange, r) = SubArray(x, (r,))
 
 # `y = α * K * x + β * y` with `LinearAlgebra`'s semantics. Rows no block reaches are scaled
 # by `β` here; the first block on a test leaf's rows applies `β` to them and every later one
 # accumulates. The locality is `y`'s, passed down because each block sees a view
-# (`_kron_apply!`). No three-argument method: `LinearAlgebra`'s own forwards here with
-# `α = true, β = false`.
-function mul!(
+# (`_kron_apply!`). Inlined, and returning through `_kron_returned`, for Enzyme, as the
+# single operator's `mul!` is (`kronecker_apply.jl`).
+@inline function mul!(
         y::AbstractVector, K::KroneckerBlockOperator, x::AbstractVector, α::Number, β::Number
 )
     # Every block, before the size check (a refined mesh changes the sizes) and before any
@@ -184,10 +188,31 @@ function mul!(
     # Each block views `y` and `x` from 1.
     Base.require_one_based_indexing(y, x)
     (length(x) == K.ncols && length(y) == K.nrows) || _throw_mul_dimmismatch("KroneckerBlockOperator", K, x, y)
+    # A view of a grid function is no strided array, so `Polyester.@batch` would box it.
+    yd = _mf_data(y)
     for r in K.idle
-        _scale_only!(view(y, r), β)
+        _scale_only!(view(yd, r), β)
     end
-    return _kron_blocks_apply!(locality(typeof(y)), y, K.blocks, x, α, β)
+    _kron_blocks_apply!(locality(typeof(y)), yd, K.blocks, x, α, β)
+    return _kron_returned(y)
+end
+
+# `LinearAlgebra`'s own three-argument method is not inlined.
+@inline function mul!(y::AbstractVector, K::KroneckerBlockOperator, x::AbstractVector)
+    return _kron_mul3!(y, K, x)
+end
+
+# `K * x` for both Kronecker operators, as `LinearAlgebra` writes it, but with the product out of
+# line, for Enzyme (the five-argument `mul!`, `kronecker_apply.jl`). Not for every
+# `AbstractVector`: that would be ambiguous with a package that defines `*` on its own vector
+# type, such as `NamedDims`' `*(::AbstractMatrix, ::NamedDimsArray{_, _, 1})`, which the
+# extension ambiguity gate reports.
+@inline function Base.:*(
+        K::Union{KroneckerLinearOperator{T}, KroneckerBlockOperator{T}}, x::_KronVector) where {T}
+    y = similar(x, Base.promote_op(*, T, eltype(x)), axes(K, 1))
+    # Before `mul!` looks for a stale operator, as `LinearAlgebra` does.
+    length(x) == size(K, 2) || _throw_mul_dimmismatch("A Kronecker operator", K, x, y)
+    return @noinline mul!(y, K, x, true, false)
 end
 
 # Whether every block's factors still describe the mesh (`kronecker.jl`).

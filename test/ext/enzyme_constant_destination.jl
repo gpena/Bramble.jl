@@ -1,10 +1,10 @@
 module ExtEnzymeConstantDestinationTests
 
 # Enzyme through a call that returns its destination, with that destination annotated `Const`
-# (gpena/Bramble.jl#1630, gpena/Bramble.jl#1631). It has nowhere to put a derivative: the
-# plain modes must refuse the call and runtime activity must give 0. A Kronecker `mul!`
-# returned 0 in the plain modes, and the reverse rules of the row-wise ILU(0) failed with
-# `FieldError: Const has no field dval` in both.
+# (gpena/Bramble.jl#1630, gpena/Bramble.jl#1631, gpena/Bramble.jl#1634). It has nowhere to put
+# a derivative: the plain modes must refuse the call and runtime activity must give 0. A
+# Kronecker `mul!` returned 0 in the plain modes, and the reverse rules of the row-wise ILU(0)
+# failed with `FieldError: Const has no field dval` in both.
 #
 # Two constant destinations reach the rules, or skip them, in a form of their own. A
 # `VectorElement` holds several pointers, and Enzyme gives such a returned constant its own
@@ -19,7 +19,7 @@ module ExtEnzymeConstantDestinationTests
 using Test
 using Bramble
 using Bramble: CpuSerial, CpuThreaded, CpuPolyester, CpuThreadTeams, D₋ₓ, kronecker_operator,
-               KroneckerLinearOperator, ILU0RowPreconditioner, ilu_preconditioner
+               KroneckerLinearOperator, KroneckerBlockOperator, ILU0RowPreconditioner, ilu_preconditioner
 using ForwardDiff
 using LinearAlgebra: mul!, ldiv!, lu, dot, I
 using SparseArrays: nonzeros
@@ -42,7 +42,20 @@ function _element(W, v)
     copyto!(parent(u), v)
     return u
 end
-_form(W) = form(W, W, (u, v) -> innerₕ(D₋ₓ(u), v) + innerₕ(u, v))
+_a(u, v) = innerₕ(D₋ₓ(u), v) + innerₕ(u, v)
+_form(W) = form(W, W, _a)
+# Large enough that the compiler does not inline `mul!` on its own: two blocks of one term
+# each are not, and hide #1634 under `CpuThreaded` and `CpuThreadTeams`.
+_block_form(V) = form(V, V, (u, v) -> _a(u[1], v[1]) + innerₕ(u[2], v[1]) + _a(u[2], v[2]))
+
+# A vector type Bramble knows nothing about.
+struct _Wrapped <: AbstractVector{Float64}
+    data::Vector{Float64}
+    tag::Vector{Float64}
+end
+Base.size(w::_Wrapped) = size(w.data)
+Base.getindex(w::_Wrapped, i::Int) = w.data[i]
+Base.setindex!(w::_Wrapped, v, i::Int) = (w.data[i] = v)
 
 # What `f()` did: `:refused` for Enzyme's own refusal or the rules' `ArgumentError`,
 # `:returned`, or the type of any other error (a `FieldError` is a failure, not a refusal).
@@ -55,6 +68,32 @@ function _outcome(f)
         return typeof(e)
     end
     return :returned
+end
+
+# `y`, `x` and `K` constant, with `x` and `K` captured: the product is inactive and its value
+# is right. Reverse failed under every policy that starts tasks, with an
+# `EnzymeNoDerivativeError` (#1634). Into a grid function the plain modes may refuse instead:
+# a returned constant `VectorElement` can carry its own primal as shadow, so `mul!` returns
+# through its data vector, and Enzyme then no longer sees that the result is constant. A
+# refusal is allowed there and a wrong number, which forward mode gave, is not.
+#
+# `forward = false` leaves out the forward mode into a `Vector`. Each call here compiles for
+# several seconds, more for a block operator.
+function _test_inactive(K, x0, y0, S; forward = true)
+    h = (y, p) -> p^2 * sum(mul!(y, K, x0, 0.7, 0.4))
+    fwd(m, y) = only(Enzyme.autodiff(m, Const(h), Const(y), Duplicated(1.5, 1.0)))
+    rev(m, y) = Enzyme.autodiff(m, Const(h), Active, Const(y), Active(1.5))[1][2]
+    want = 3.0 * h(copy(y0), 1.0)
+    @testset "inactive product" begin
+        @test abs(want) > 1e-3
+        forward && @test isapprox(fwd(Enzyme.Forward, copy(y0)), want; rtol = 1e-10)
+        @test isapprox(rev(Enzyme.Reverse, copy(y0)), want; rtol = 1e-10)
+        t = Ref(want)
+        o = _outcome(() -> (t[] = fwd(Enzyme.Forward, _element(S, y0))))
+        @test o in (:returned, :refused) && isapprox(t[], want; rtol = 1e-10)
+        r = rev(Enzyme.set_runtime_activity(Enzyme.Reverse), _element(S, y0))
+        @test isapprox(r, want; rtol = 1e-10)
+    end
 end
 
 # Constant destinations: refused in the plain modes, 0 under runtime activity (#1630, #1631).
@@ -93,22 +132,85 @@ end
                 t = fwd(Enzyme.Forward, Duplicated(dest(y0), dest(ty)))
                 @test isapprox(t, dot(ref, [ty; tx]); rtol = 1e-10)
 
-                # `y` and `x` both constant: the product is inactive and nothing is lost.
-                dp = 3.0 * g(dest(y0), x0, β, 1.0)
-                @test abs(dp) > 1e-3
-                t = only(Enzyme.autodiff(Enzyme.Forward, Const(g), Const(dest(y0)), Const(x0),
-                    Const(β), Duplicated(1.5, 1.0)))
-                @test isapprox(t, dp; rtol = 1e-10)
-                # Not covered under `CpuPolyester`: Enzyme fails there in reverse with an
-                # `EnzymeNoDerivativeError` ("No create nofree of empty function"), whether
-                # `_kron_apply!` returns `y` or the result of `_kron_fused!`
-                # (gpena/Bramble.jl#1634).
-                if pname !== :CpuPolyester
-                    r = Enzyme.autodiff(Enzyme.Reverse, Const(g), Active, Const(dest(y0)),
-                        Const(x0), Const(β), Active(1.5))
-                    @test isapprox(r[1][4], dp; rtol = 1e-10)
-                end
+                # `x` passed as an argument; `_test_inactive` captures it.
+                dname == "Vector" || continue
+                want = 3.0 * g(dest(y0), x0, β, 1.0)
+                r = Enzyme.autodiff(Enzyme.Reverse, Const(g), Active, Const(dest(y0)),
+                    Const(x0), Const(β), Active(1.5))
+                @test isapprox(r[1][4], want; rtol = 1e-10)
             end
+            _test_inactive(K, x0, y0, W)
+        end
+        # The return of a destination that is a struct, the same under every policy.
+        @testset "Kronecker into a $dname" for (dname, dest) in (
+            ("view", v -> view([0.0; v], 2:(length(v) + 1))), ("wrapper", v -> _Wrapped(v, [1.0])))
+            W = _space(CpuSerial())
+            K = kronecker_operator(_form(W))
+            N = ndofs(W)
+            x0, y0 = collect(range(0.1, 1.0; length = N)), cos.(1:N)
+            f = (y, x) -> sum(abs2, mul!(y, K, x, 0.7, 0.4))
+            @test _outcome(() -> Enzyme.autodiff(Enzyme.Forward, Const(f), Const(dest(y0)),
+                Duplicated(copy(x0), sin.(1:N)))) === :refused
+            @test _outcome(() -> Enzyme.autodiff(Enzyme.Reverse, Const(f), Active,
+                Const(dest(y0)), Duplicated(copy(x0), zero(x0)))) === :refused
+            y = dest(copy(y0))
+            @test mul!(y, K, x0, 0.7, 0.4) === y
+        end
+        # The other routes to a product and the larger operators, `y` and `x` constant, each
+        # under a policy where it failed (#1634): the three-argument `mul!` and `K * x` are
+        # calls of their own around the five-argument one, 15 terms are too many for the
+        # compiler to inline it unless told to, and from 32 terms on `map` is not inferred.
+        @testset "inactive product by route" begin
+            # Inlined, as a larger function around a `mul!` is a call Enzyme fails to copy too.
+            mul3 = @inline (y, K, x) -> mul!(y, K, x)
+            mul5 = @inline (y, K, x) -> mul!(y, K, x, 0.7, 0.4)
+            star = (y, K, x) -> K * x
+            terms(W, n) = form(W, W, (u, v) -> sum(k * innerₕ(isodd(k) ? u : D₋ₓ(u), v) for k in 1.0:n))
+            S, P, T = _space(CpuSerial()), _space(CpuPolyester()), _space(CpuThreaded())
+            @testset "$name" for (name, a, route, wrap) in (
+                ("block, three arguments", _block_form(P × P), mul3, identity),
+                ("block, a range", _block_form(S × S), mul5, x -> range(0.1, 1.0; length = length(x))),
+                ("K * x", _form(P), star, identity),
+                ("K * x, another vector type", _form(P), star, x -> _Wrapped(x, [1.0])),
+                ("K * x, 15 terms", terms(P, 15), star, identity),
+                ("K * x, 15 terms, another vector type", terms(T, 15), star, x -> _Wrapped(x, [1.0])),
+                ("15 terms", terms(P, 15), mul5, identity),
+                ("33 terms", terms(S, 33), mul5, identity))
+                K = kronecker_operator(a)
+                N = size(K, 2)
+                h = (y, x, p) -> p^2 * sum(route(y, K, x))
+                y0, x0 = cos.(1:N), wrap(collect(range(0.1, 1.0; length = N)))
+                r = Enzyme.autodiff(Enzyme.Reverse, Const(h), Active, Const(copy(y0)), Const(x0),
+                    Active(1.5))
+                @test isapprox(r[1][3], 3.0 * h(copy(y0), x0, 1.0); rtol = 1e-10)
+            end
+        end
+        # Each block runs the kernels the single operator tests above; the block `mul!` around
+        # them has its own return and its own out-of-line calls. One mode per destination and
+        # one gradient keep the file's time down.
+        @testset "Kronecker block $pname" for pname in keys(POLICIES)
+            W = _space(POLICIES[pname])
+            V = W × W
+            K = kronecker_operator(_block_form(V))
+            @test K isa KroneckerBlockOperator
+            N = size(K, 2)
+            x0, y0 = collect(range(0.1, 1.0; length = N)), cos.(1:N)
+            f = (y, x) -> sum(abs2, mul!(y, K, x, 0.7, 0.4))
+            function rev(y)
+                dx = zero(x0)
+                Enzyme.autodiff(Enzyme.Reverse, Const(f), Active, y, Duplicated(copy(x0), dx))
+                return dx
+            end
+            @test _outcome(() -> rev(Const(copy(y0)))) === :refused
+            @test _outcome(() -> Enzyme.autodiff(Enzyme.Forward, Const(f),
+                Const(_element(V, y0)), Duplicated(copy(x0), sin.(1:N)))) === :refused
+            if pname === :CpuPolyester
+                A = Matrix(K)
+                ref = 1.4 .* (A' * (0.7 .* (A * x0) .+ 0.4 .* y0))
+                dx = rev(Duplicated(_element(V, y0), _element(V, zero(y0))))
+                @test isapprox(dx, ref; rtol = 1e-10)
+            end
+            _test_inactive(K, x0, y0, V; forward = false)
         end
         # The factorization comes out of a `Ref{Any}`, so `ldiv!` is not inferred.
         @testset "VectorElement ldiv!, not inferred" begin

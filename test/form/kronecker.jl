@@ -979,8 +979,8 @@ _kron_invokes(ci) = [string(s.args[1]) for s in ci.code if s isa Expr && s.head 
             @test kron_stale(() -> mul!(v, A, u))
             @test kron_stale(() -> mul!(v, A, u, 0.5, 1.0))
             @test all(isnan, v)
-            # `LinearAlgebra`'s `*` checks sizes before our `mul!` runs: it throws, but
-            # names the size mismatch (no `*` method of ours, see `kronecker_apply.jl`).
+            # `*` checks sizes before `mul!` looks for a stale operator, as `LinearAlgebra`'s
+            # does: it throws, but names the size mismatch (`kronecker_block.jl`).
             @test_throws DimensionMismatch A * u
             @test kron_stale(() -> A[m, m])
             @test !kron_stale(() -> txt(A))

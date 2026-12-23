@@ -60,6 +60,8 @@ refactors that keep behaviour do not.
 - Enzyme's plain modes refuse a Kronecker `mul!` into a constant `y` instead of returning zero
   (#1630), and the rules for row-wise ILU and for `ldiv!` into a grid function handle a
   constant destination (#1631).
+- Enzyme's reverse differentiates a scalar times a Kronecker product with constant `y` and `x`
+  under every CPU policy, block operators included; it failed under the threaded ones (#1634).
 - `εcₕ!`, `ε₊ₕ!` and `ε̽ₕ!` refuse a destination with a device array in any entry (#1626).
 
 ## [4.4.0] - 2026-12-16
