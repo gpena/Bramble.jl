@@ -359,7 +359,10 @@ jobs:
     needs: changed
     if: ${{ needs.changed.outputs.run == 'true' && (inputs.only == '' || inputs.only == 'quality') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45  # a green run takes ~19 min; slower runners (2026-10-07) ran it past 30
+    # A green 1.13 run takes ~19 min; slower runners (2026-10-07) ran it past 30. The 1.14 leg
+    # has no cache and precompiles for 25 to 31 min first, so a green run takes 27 to 33. A
+    # slow runner was still precompiling at 45 (2026-12-23).
+    timeout-minutes: ${{ matrix.version == '1.13' && 45 || 75 }}
     # The 1.14 leg reports rather than gates and uses no cache, as in `slow`.
     continue-on-error: ${{ matrix.version != '1.13' }}
     # Ubuntu runners come with either AMD or Intel CPUs, and an image compiled for one
