@@ -69,6 +69,12 @@ const ENZYME_EXT_IGNORE = (
     :_Opaque,
     :_copy_value,
     :_fill_copy!,
+    # `_seed_shadows`, `_merge_shadows!`, `_root` (src/utils/graph_copy.jl): a task's copies
+    # of a call's shadows, their merge after the join, and the storage under a written array.
+    # Not public.
+    :_seed_shadows,
+    :_merge_shadows!,
+    :_root,
     # `_shadow`, `_lanes`, `_forward_result` (BrambleEnzymeExt): the stubs it fills, which
     # BrambleEnzymePolyesterExt calls (`_forward_result`). Not public.
     :_shadow,

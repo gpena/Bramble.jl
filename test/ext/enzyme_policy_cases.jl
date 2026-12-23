@@ -1100,6 +1100,126 @@ function gradients(f, p, policy; batch_modes = BATCH_MODES)
     return (_relerr(rev, ref), _relerr(fwd, ref), batch...)
 end
 
+# Bands that reach one array through two arguments (gpena/Bramble.jl#1598). Each task writes
+# the array through one argument and reads it back through the other, so its cotangent is
+# right only if the task's shadow copies keep the two one array.
+#
+# `z` twice; `z` beside a tuple holding it; `out` as an input too; `g`, plain data in a
+# vector, which is `z`'s own cotangent array; `g` as `out`'s cotangent array, whole in every
+# band; and `g` and `z` in two vectors that one vector shadows.
+@noinline function _alias_twice_band!(out, z, zr, x, n, b)
+    for i in Bramble._band_range(Base.OneTo(length(out)), n, b)
+        @inbounds z[i] = x[i]^2
+        @inbounds out[i] = zr[i] * x[i]
+    end
+    return nothing
+end
+@noinline function _alias_nested_band!(out, z, zs, x, n, b)
+    zr, zq = zs
+    for i in Bramble._band_range(Base.OneTo(length(out)), n, b)
+        @inbounds z[i] = x[i]^2
+        @inbounds out[i] = (zr[i] + zq[i]) * x[i]
+    end
+    return nothing
+end
+@noinline function _alias_out_band!(out, o, x, n, b)
+    for i in Bramble._band_range(Base.OneTo(length(out)), n, b)
+        @inbounds out[i] = x[i]^2
+        @inbounds out[i] = o[i] * x[i]
+    end
+    return nothing
+end
+@noinline function _alias_data_band!(out, z, gs, x, n, b)
+    g = gs[1]
+    for i in Bramble._band_range(Base.OneTo(length(out)), n, b)
+        @inbounds z[i] = x[i]^2 + g[i]
+        @inbounds out[i] = z[i] * x[i]
+    end
+    return nothing
+end
+@noinline function _alias_out_data_band!(out, gs, x, n, b)
+    g = gs[1]
+    for i in Bramble._band_range(Base.OneTo(length(out)), n, b)
+        t = zero(eltype(out))
+        for j in eachindex(g)
+            @inbounds t += g[j] * x[j]
+        end
+        @inbounds out[i] = i * t
+    end
+    return nothing
+end
+@noinline function _alias_container_band!(out, gss, zs, x, n, b)
+    g, z = gss[1][1], zs[1]
+    for i in Bramble._band_range(Base.OneTo(length(out)), n, b)
+        @inbounds out[i] = g[i] * z[i] * x[i]
+    end
+    return nothing
+end
+# `zs = [z]` and `gss = [[g]]`, made by the caller so that it chooses their shadows.
+_alias_twice!(p, o, zs, gss, x) = (z = zs[1]; Bramble._run_bands!(p, _alias_twice_band!, o, z, z, x); nothing)
+_alias_nested!(p, o, zs, gss, x) = (z = zs[1]; Bramble._run_bands!(p, _alias_nested_band!, o, z, (z, z), x); nothing)
+_alias_out!(p, o, zs, gss, x) = (Bramble._run_bands!(p, _alias_out_band!, o, o, x); nothing)
+_alias_data!(p, o, zs, gss, x) = (Bramble._run_bands!(p, _alias_data_band!, o, zs[1], gss[1], x); nothing)
+_alias_out_data!(p, o, zs, gss, x) = (Bramble._run_bands!(p, _alias_out_data_band!, o, gss[1], x); nothing)
+_alias_container!(p, o, zs, gss, x) = (Bramble._run_bands!(p, _alias_container_band!, o, gss, zs, x); nothing)
+
+# Each band with the array whose cotangent `g` is: 1 for `out`, 2 for `z`.
+const ALIASED_BANDS = ((_alias_twice!, 2), (_alias_nested!, 2), (_alias_out!, 2),
+    (_alias_data!, 2), (_alias_out_data!, 1), (_alias_container!, 2))
+
+# The aliased bands whose derivative under `policy` is further than `TOL` from ForwardDiff's
+# under `CpuSerial`, as `(band, mode, relerr)`; empty when every one is right. The parameters
+# are the values of `out`, `z` and `x` before the call, stacked, and the results those of
+# `out` and `z` after it. Reverse runs at widths 1 and 2, forward at width 1. In reverse `g`
+# is the first lane's cotangent array of `out` or `z` itself, which runtime activity marks as
+# constant data where it is its own shadow.
+function aliased_band_failures(policy)
+    n = 13
+    rng = MersenneTwister(SEED)
+    vals = ntuple(_ -> randn(rng, n), 3)
+    v = reduce(vcat, vals)
+    seeds, tangent = ntuple(_ -> randn(rng, 2n), 2), randn(rng, 3n)
+    parts(w) = ntuple(k -> w[((k - 1) * n + 1):(k * n)], length(w) ÷ n)
+    failures = Tuple{Symbol, Symbol, Float64}[]
+    for (band!, owner) in ALIASED_BANDS
+        # The values `g` holds.
+        data = parts(seeds[1])[owner]
+        function serial(w)
+            o, z, x = parts(w)
+            band!(CpuSerial(), o, [z], [[data]], x)
+            return vcat(o, z)
+        end
+        refs = map(s -> ForwardDiff.gradient(w -> dot(s, serial(w)), v), seeds)
+        function reversed(lanes, dup)
+            o, z, x = map(copy, vals)
+            ds = map(s -> (parts(s)..., zeros(n)), lanes)
+            g = ds[1][owner]
+            d_zs = map(d -> [d[2]], ds)
+            # `g` is its own shadow in every lane. Where it is `z`'s cotangent too, the first
+            # lane's `[g]` and `[z]` share one shadow vector.
+            d_gss = ntuple(w -> w == 1 && owner == 2 ? [d_zs[1]] : [[g]], length(ds))
+            Enzyme.autodiff(set_runtime_activity(Enzyme.Reverse), Const(band!), Const,
+                Const(policy), dup(o, map(d -> d[1], ds)), dup([z], d_zs), dup([[g]], d_gss),
+                dup(x, map(d -> d[3], ds)))
+            return map(d -> reduce(vcat, d), ds)
+        end
+        one = reversed(seeds[1:1], (a, d) -> Duplicated(a, only(d)))
+        two = reversed(seeds, BatchDuplicated)
+        o, z, x = map(copy, vals)
+        d_o, d_z, d_x = parts(tangent)
+        Enzyme.autodiff(set_runtime_activity(Enzyme.Forward), Const(band!), Const,
+            Const(policy), Duplicated(o, d_o), Duplicated([z], [d_z]), Const([[data]]),
+            Duplicated(x, d_x))
+        fwd = ForwardDiff.derivative(h -> serial(v .+ h .* tangent), 0.0)
+        errs = (reverse = _relerr(only(one), refs[1]), batch_reverse = maximum(map(_relerr, two, refs)),
+            forward = _relerr(vcat(d_o, d_z), fwd))
+        for (mode, err) in pairs(errs)
+            err <= TOL || push!(failures, (nameof(band!), mode, err))
+        end
+    end
+    return failures
+end
+
 # The spacing a family passes the engine, built from the spacings `s` of one axis.
 _spacing(::Val{:none}, s) = nothing
 _spacing(::Val{:vector}, s) = s

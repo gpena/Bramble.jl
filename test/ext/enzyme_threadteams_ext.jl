@@ -122,4 +122,12 @@ end
     end
 end
 
+# An array a band reaches through two arguments (gpena/Bramble.jl#1598), on the team. It
+# runs in this process, so it goes with the derivative loop above.
+@testset "Bands reaching one array twice (#1598)" begin
+    if RUN_ENZYME && TEST_SHARD != THREADTEAMS_GHOST_MF_SHARD && THREADTEAMS_PART in (0, 1)
+        @test isempty(EnzymePolicyCases.aliased_band_failures(Bramble.CpuThreadTeams()))
+    end
+end
+
 end # module
