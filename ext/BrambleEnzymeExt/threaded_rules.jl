@@ -308,10 +308,11 @@ const _KRON = Val(:kron)
     return nothing
 end
 
-# The return as `RT` asks for it, from `y`'s value and shadow (`y.val`, `y.dval`): a `Const`
-# `y` has no shadow to return. `_partials`' forward rule uses it too.
-function _kron_return(config, ::Type{RT}, y) where {RT}
-    return _forward_result(config, RT, y.val, y isa Const ? nothing : y.dval)
+# The return as `RT` asks for it, from the destination `y` or, for `_partials`' forward rule,
+# from the value and shadow that rule built.
+_kron_return(config, ::Type{RT}, y::Annotation) where {RT} = _forward_destination(config, RT, y)
+function _kron_return(config, ::Type{RT}, y::NamedTuple) where {RT}
+    return _forward_result(config, RT, y.val, y.dval)
 end
 
 function EnzymeRules.forward(config::FwdConfig, func::Const{_KronFused}, ::Type{RT},
@@ -333,8 +334,7 @@ function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_KronFused}
     ins = (loc, y, K, x, cs, β)
     tape = _closure_tape(config, () -> func.val(_vals(ins)...), _KRON, ins)
     p = EnzymeRules.needs_primal(config) ? y.val : nothing
-    s = EnzymeRules.needs_shadow(config) ? y.dval : nothing
-    return AugmentedReturn(p, s, tape)
+    return AugmentedReturn(p, _destination_shadow(config, y), tape)
 end
 
 function EnzymeRules.reverse(config::RevConfig, func::Const{_KronFused}, ::Type{RT}, tape,
@@ -393,8 +393,7 @@ function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_KronFused}
     tape = Bramble._augmented_kron(_team_run!, _TeamKronLines(k.policy), config,
         :_team_kron_lines, y, K, cs, x, β, _kron_geometry(k)..., 5)
     p = EnzymeRules.needs_primal(config) ? y.val : nothing
-    s = EnzymeRules.needs_shadow(config) ? y.dval : nothing
-    return AugmentedReturn(p, s, tape)
+    return AugmentedReturn(p, _destination_shadow(config, y), tape)
 end
 
 function EnzymeRules.reverse(config::RevConfig, func::Const{_KronFused}, ::Type{RT}, tape,

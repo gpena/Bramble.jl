@@ -34,7 +34,16 @@ end
 # each line of `y` is scaled by `β` before the terms (each scaled by `α`) accumulate into it.
 # Without this method `mul!(y, K, x, α, β)` falls to `LinearAlgebra`'s generic `O(n^2)`
 # `getindex` loop. `α`/`β` may be `Int` (`semidiscretize_rhs` passes `-1, 1`).
-function mul!(
+#
+# Inlined, as `_kron_apply!` and `CpuPolyester`'s `_kron_fused!` are, for Enzyme's reverse. When
+# `y`, `K` and `x` are all constant, Enzyme copies the outermost out-of-line call that has no
+# rule, and fails if that call starts tasks (gpena/Bramble.jl#1634). So every call between the
+# user's function and the one with the rule is inlined, for this method and the three-argument
+# one, on both Kronecker operators. The annotations matter: a sum of 15 terms is too large for
+# the compiler to inline on its own. `K * x` (`kronecker_block.jl`) needs the opposite: its `y`
+# is new, so Enzyme does not copy a product it calls out of line, but would copy `*` itself, or
+# a function of the user's around it, if the product made that too large to inline.
+@inline function mul!(
         y::AbstractVector, K::KroneckerLinearOperator, x::AbstractVector, α::Number,
         β::Number; scratch = nothing
 )
@@ -45,16 +54,47 @@ function mul!(
     Base.require_one_based_indexing(y, x)
     n = K.n
     (length(x) == n && length(y) == n) || _throw_mul_dimmismatch("KroneckerLinearOperator", K, x, y)
-    return _kron_apply!(locality(typeof(y)), y, K, x, α, β)
+    _kron_apply!(locality(typeof(y)), _mf_data(y), K, x, α, β)
+    return _kron_returned(y)
 end
 
 # The product with the locality given rather than read off `y`: a composite operator
-# (`kronecker_block.jl`) hands each block a view, whose type says host even on a device.
-function _kron_apply!(loc, y, K::KroneckerLinearOperator{T}, x, α, β) where {T}
-    cs = map(t -> _kron_scalar(T, α * _kron_coeff(T, t.scales)), K.terms)
+# (`kronecker_block.jl`) hands each block a view, whose type says host even on a device. It
+# returns nothing: each `mul!` returns `y` once, through `_kron_returned`.
+@inline function _kron_apply!(loc, y, K::KroneckerLinearOperator{T}, x, α, β) where {T}
+    # Out of line for the `x` of `LinearAlgebra`'s `*`, which 15 terms otherwise make too large
+    # to inline (`_kron_mul3!`).
+    cs = x isa _KronVector || !_kron_small(K) ? _kron_coefs(T, K.terms, α) :
+         _kron_coefs_call(T, K.terms, α)
     _kron_fused!(loc, y, _kron_ruled(K), x, cs, β)
-    return y
+    return nothing
 end
+
+# The coefficient of each term.
+@inline function _kron_coefs(::Type{T}, terms::Tuple, α) where {T}
+    return _kron_map_terms(t -> _kron_scalar(T, α * _kron_coeff(T, t.scales)), terms)
+end
+# `@noinline` here and not where it is called, which LLVM would not honour: it inlines the call,
+# and Enzyme then asks for runtime activity.
+@noinline _kron_coefs_call(::Type{T}, terms::Tuple, α) where {T} = _kron_coefs(T, terms, α)
+
+# `y`, as a Kronecker `mul!` returns it. Returned directly, a `y` annotated `Const` is a
+# constant to Enzyme and its derivative a silent zero, where the plain modes must refuse the
+# call (gpena/Bramble.jl#1630). Out of a call that is not inlined, they do refuse it.
+#
+# Only a mutable object, such as an `Array`, may cross that call. A constant struct passed by
+# value comes back as a constant again (a `view` gave the same silent zero) or, with two or
+# more boxed pointers, with its own primal as shadow, so that forward mode returned a wrong
+# nonzero number. A grid function and a view therefore send their data and are rebuilt around
+# it, `===` to `y`; any other wrapper goes through in a `Ref`, which can cost one small
+# allocation. The cost is that the plain modes also refuse such a constant `y` when `x` is
+# constant too, where the derivative is well defined; runtime activity gives it, except for
+# the reverse of a product into a reshaped view of a matrix with `x` captured by a closure,
+# whose types Enzyme cannot tell once `mul!` is inlined (`EnzymeNoTypeError`).
+@inline _kron_returned(y) = ismutabletype(typeof(y)) ? _kron_result(y) : _kron_result(Ref(y))[]
+@inline _kron_returned(y::VectorElement) = VectorElement(_kron_returned(parent(y)), y.space)
+@inline _kron_returned(y::SubArray) = @inbounds view(_kron_returned(parent(y)), parentindices(y)...)
+@noinline _kron_result(y) = y
 
 # Under `CpuThreaded` and `CpuThreadTeams` the operator reaches `_kron_fused!` behind a
 # `Ref`, where the Enzyme rules take it (BrambleEnzymeExt). By value it holds arrays and
@@ -70,11 +110,28 @@ end
     return _kron_fused!(loc, y, K[], x, cs, β)
 end
 
+# The types of `x` whose `K * x` is Bramble's own method (`kronecker_block.jl`).
+const _KronVector = Union{
+    StridedVector, SubArray{<:Any, 1}, Base.ReshapedArray{<:Any, 1}, VectorElement, AbstractRange}
+
 # The three-argument form is the `α = true, β = false` case: one code path.
-function mul!(
+@inline function mul!(
         y::AbstractVector, K::KroneckerLinearOperator, x::AbstractVector; scratch = nothing
 )
-    return mul!(y, K, x, true, false; scratch = scratch)
+    return _kron_mul3!(y, K, x)
+end
+
+# `LinearAlgebra`'s `*`, which any other `x` takes, calls the three-argument `mul!`, so there a
+# large product stays out of line, as in Bramble's `*`. The price is that the three-argument
+# `mul!` itself, given such an `x`, still fails in reverse. A product of one operator is small
+# under the threaded policies and is inlined for both.
+@inline function _kron_mul3!(y, K, x)
+    x isa _KronVector || _kron_small(K) || return @noinline mul!(y, K, x, true, false)
+    return mul!(y, K, x, true, false)
+end
+@inline _kron_small(K) = false
+@inline function _kron_small(::KroneckerLinearOperator{T, D, X, P}) where {T, D, X, P}
+    return P <: Union{CpuThreaded, CpuThreadTeams}
 end
 
 # Only the one-argument method. `AbstractArray` derives `size(A, i)` from it, and defining
@@ -120,12 +177,6 @@ function _kron_show_stale(io::IO, K)
         "iterative_refinement!) after it was built; no entries to show.")
     return nothing
 end
-
-# No `*` method of its own. `KroneckerLinearOperator <: AbstractMatrix`, so `LinearAlgebra`
-# already derives `K * x` from the `mul!` above, and defining the two-argument form here was
-# ambiguous against any package that dispatches `*` on its own vector type -- `NamedDims`'
-# `*(::AbstractMatrix, ::NamedDimsArray{_, _, 1})` among them, which the extension ambiguity
-# gate reports whenever such a package is loaded alongside Bramble.
 
 """
     issymmetric(K::KroneckerLinearOperator) -> Bool
