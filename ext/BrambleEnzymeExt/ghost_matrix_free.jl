@@ -38,7 +38,7 @@ function EnzymeRules.augmented_primal(
     xc = copy(xd)
     func.val(y.val, op.val, x.val, α.val, β.val)
     primal = EnzymeRules.needs_primal(config) ? y.val : nothing
-    shadow = EnzymeRules.needs_shadow(config) ? y.dval : nothing
+    shadow = _destination_shadow(config, y)
     # The tape's type is left open, so Enzyme keeps a pointer to it, not its fields.
     ART = EnzymeRules.augmented_rule_return_type(typeof(config), RT, Any)
     return ART(primal, shadow, (yold, xc))::ART
@@ -153,8 +153,7 @@ function EnzymeRules.forward(
     else
         _ghost_mf_forward!(yd, xd, ys, op, x, α, β, config)
     end
-    RT <: Const && return EnzymeRules.needs_primal(config) ? y.val : nothing
-    return _forward_result(config, RT, y.val, y isa Const ? nothing : y.dval)
+    return _forward_destination(config, RT, y)
 end
 
 # The forward rule's lanes, under `busy`.

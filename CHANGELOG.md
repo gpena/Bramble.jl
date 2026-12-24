@@ -61,6 +61,11 @@ refactors that keep behaviour do not.
   numbers of scale factors (#1593), nor on a `Float32` product with a `Float64` one (#1624).
 - Enzyme returns the derivative in `β` of a five-argument `mul!` at `β = 0` (#1595, #1622),
   and in `α` of a `RankOneUpdate` product at `α = 0` (#1623); both came back as zero.
+- Enzyme's plain modes refuse a Kronecker `mul!` into a constant `y` instead of returning zero
+  (#1630), and the rules for row-wise ILU and for `ldiv!` into a grid function handle a
+  constant destination (#1631).
+- Enzyme's reverse differentiates a scalar times a Kronecker product with constant `y` and `x`
+  under every CPU policy, block operators included; it failed under the threaded ones (#1634).
 - `εcₕ!`, `ε₊ₕ!` and `ε̽ₕ!` refuse a destination with a device array in any entry (#1626).
 
 ## [4.4.0] - 2026-12-16

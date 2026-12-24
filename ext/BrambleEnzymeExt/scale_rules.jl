@@ -48,7 +48,7 @@ function EnzymeRules.forward(config::FwdConfig, func::Const{<:_ScaleStep}, ::Typ
         dβ = d_βs[w]
         dβ === nothing || (_scaled_part(f, dy, r...) .+= dβ .* y0)
     end
-    return _forward_result(config, RT, y.val, y isa Const ? nothing : y.dval)
+    return _forward_destination(config, RT, y)
 end
 
 function EnzymeRules.augmented_primal(config::RevConfig, func::Const{<:_ScaleStep},
@@ -62,9 +62,7 @@ function EnzymeRules.augmented_primal(config::RevConfig, func::Const{<:_ScaleSte
     y_old = live && β isa Active ? copy(_scaled_part(f, y.val, r...)) : nothing
     f(y.val, β.val, r...)
     p = EnzymeRules.needs_primal(config) ? y.val : nothing
-    s = !EnzymeRules.needs_shadow(config) ? nothing :
-        y isa Const ? _constant_shadow(config, y.val) : y.dval
-    return AugmentedReturn(p, s, y_old)
+    return AugmentedReturn(p, _destination_shadow(config, y), y_old)
 end
 
 function EnzymeRules.reverse(config::RevConfig, func::Const{<:_ScaleStep}, ::Type{RT}, y_old,
