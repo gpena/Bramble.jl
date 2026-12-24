@@ -352,6 +352,8 @@ end
 # three sites on their own; `kronecker_operator_sparse` differentiates `kronecker_operator`.
 _kron_scaled(t::KroneckerTerm, c) = KroneckerTerm((c,), t.factors, t.line, t.rows, t.symmetric)
 
+# #1601: keep the `ntuple` closure to this one call. One that reads `K.terms[k]` five times is
+# not inlined, and Enzyme then throws on its run-time `k` over a tuple of unlike terms.
 function _kron_rescaled(K::KroneckerLinearOperator{T, D}, p, offset::Int = 0) where {T, D}
     terms = ntuple(k -> _kron_scaled(K.terms[k], p[mod1(offset + k, NP)]),
         Val(fieldcount(typeof(K.terms))))
