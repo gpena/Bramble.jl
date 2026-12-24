@@ -46,23 +46,43 @@ function _kron_rebuild(op::BilinearProduct{D, I}, l, r) where {D, I}
 end
 
 """
-    _kron_block_leaves(a, trial_leaves, test_leaves) -> Vector
+    _kron_block_leaves(a, trial_leaves, test_leaves) -> (ids, leaves)
 
-One `(trial, test, scales, term)` per addend of `a`'s resolved AST and block it belongs to
-(`block_of`): a term naming neither component once per diagonal block. `term` is unindexed
-(`_kron_unindex`) and `scales` its constant coefficients (`_kron_leaves`).
+One `(scales, term)` leaf in `leaves` per addend of `a`'s resolved AST and block it belongs
+to (`block_of`), and that block's `(test, trial)` in `ids`, at the same index: a term naming
+neither component once per diagonal block. `term` is unindexed (`_kron_unindex`) and `scales`
+its constant coefficients (`_kron_leaves`).
+
+The indices have a vector of their own, `Vector{Tuple{Int, Int}}`: read from a leaf of a type
+known only at run time, they made Enzyme's reverse compile `getindex` on a mixed tuple at a
+run-time index (#1599).
 """
 function _kron_block_leaves(a::BilinearForm, trial_leaves::Tuple, test_leaves::Tuple)
     nt, ns = length(trial_leaves), length(test_leaves)
-    out = []
-    for (scales, term) in _kron_leaves(resolve_form_ast(a), ())
-        bc = block_of(term, nt, ns)
-        u = _kron_unindex(term)
-        for (tc, sc) in (bc === nothing ? [(c, c) for c in 1:min(nt, ns)] : [bc])
-            push!(out, (tc, sc, scales, u))
-        end
+    ids = Tuple{Int, Int}[]
+    leaves = Any[]
+    for leaf in _kron_leaves(resolve_form_ast(a), ())
+        _kron_block_leaf!(ids, leaves, leaf, nt, ns)
     end
-    return out
+    return ids, leaves
+end
+
+# One addend of `_kron_block_leaves`, a function of its own so that `leaf` is concrete here.
+function _kron_block_leaf!(ids::Vector{Tuple{Int, Int}}, leaves::Vector{Any}, leaf, nt::Int, ns::Int)
+    scales, term = leaf
+    u = (scales, _kron_unindex(term))
+    bc = block_of(term, nt, ns)
+    if bc === nothing
+        for c in 1:min(nt, ns)
+            push!(ids, (c, c))
+            push!(leaves, u)
+        end
+    else
+        tc, sc = bc
+        push!(ids, (sc, tc))
+        push!(leaves, u)
+    end
+    return nothing
 end
 
 # The mesh every leaf of both spaces lives on, or `nothing` when two differ.
@@ -77,7 +97,8 @@ function _kron_separable(Wu::_KronBlockSpace, Wv::_KronBlockSpace, a::BilinearFo
     Ω === nothing && return false
     _kron_check_spaces(a)
     Ωₕ = _host_mirror_mesh(Ω)
-    return all(l -> _kron_project(l[4], Ωₕ) !== nothing, _kron_block_leaves(a, tl, sl))
+    _, leaves = _kron_block_leaves(a, tl, sl)
+    return all(l -> _kron_project(l[2], Ωₕ) !== nothing, leaves)
 end
 
 # --- The operator -------------------------------------------------------------------- #
@@ -130,6 +151,10 @@ end
     )
 end
 
+# Enzyme's batch reverse cannot build a struct whose type is known only at run time (#1599).
+# So `keys` comes from typed indices (`_kron_block_leaves`), which types the closure over it,
+# and the blocks gather in an `Any[]`, as `_kron_build`'s terms do: `push!` into a
+# `_KronBlock[]` converts, and the batch shadow of a block with float scales is a `RefValue`.
 function _kron_operator(Wu::_KronBlockSpace, Wv::_KronBlockSpace, a::BilinearForm)
     tl, sl = leaf_spaces_offsets(Wu), leaf_spaces_offsets(Wv)
     Ω = _kron_shared_mesh(tl, sl)
@@ -137,23 +162,28 @@ function _kron_operator(Wu::_KronBlockSpace, Wv::_KronBlockSpace, a::BilinearFor
     _kron_check_spaces(a)
     cache = _kron_cache(Ω)
     be = backend(Wu)
-    leaves = _kron_block_leaves(a, tl, sl)
+    ids, leaves = _kron_block_leaves(a, tl, sl)
     # Row by row (test leaf), then column by column (trial leaf).
-    keys = sort!(unique([(l[2], l[1]) for l in leaves]))
+    keys = sort!(unique(ids))
     reads_coef = false
-    blocks = _KronBlock[]
+    blocks = Any[]
+    rowsets = UnitRange{Int}[]
+    T = eltype(cache.mass[1])
     for (sc, tc) in keys
-        group = [(l[3], l[4]) for l in leaves if l[1] == tc && l[2] == sc]
+        group = leaves[findall(==((sc, tc)), ids)]
         Wt, co = tl[tc]
         Ws, ro = sl[sc]
-        K, r = _kron_build(cache, be, ndofs(Ws, Tuple), group,
+        # Always scalar: a form over composite ghost spaces is refused before this method.
+        K, r = _kron_build(cache, be, ndofs(Ws::ScalarGridSpace, Tuple), group,
             " (block trial component $tc, test component $sc)")
         reads_coef |= r
-        first_on_rows = all(b -> b.rows != ro .+ (1:ndofs(Ws)), blocks)
-        push!(blocks, _KronBlock(K, ro .+ (1:ndofs(Ws)), co .+ (1:ndofs(Wt)), first_on_rows))
+        rows = (ro .+ (1:ndofs(Ws)))::UnitRange{Int}
+        first_on_rows = !(rows in rowsets)
+        push!(blocks, _KronBlock(K, rows, co .+ (1:ndofs(Wt)), first_on_rows))
+        push!(rowsets, rows)
+        T = promote_type(T, eltype(K))
     end
     idle = Tuple(o .+ (1:ndofs(W)) for (c, (W, o)) in enumerate(sl) if all(k -> k[1] != c, keys))
-    T = promote_type(eltype(cache.mass[1]), map(b -> eltype(b.op), blocks)...)
     bs = Tuple(blocks)
     K = KroneckerBlockOperator{T, typeof(bs), typeof(idle)}(bs, idle, ndofs(Wv), ndofs(Wu))
     return K, reads_coef

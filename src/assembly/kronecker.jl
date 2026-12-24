@@ -762,6 +762,22 @@ end
     return S2
 end
 
+# One `(scales, term)` leaf of `_kron_build`: its pieces pushed to `acc`, and `T` widened by
+# them. Returns the new `T` and whether the term read a grid-function coefficient. A function
+# of its own so that `scales` and `term` are concrete here: over a block's untyped leaves the
+# `do` closure in the loop had a type known only at run time, which Enzyme's batch reverse
+# refuses to build (#1599).
+function _kron_leaf!(acc::Vector{Any}, ::Type{T}, cache, loc, be, block::String, leaf) where {T}
+    scales, term = leaf
+    (; Ωₕ, mass, seen) = cache
+    P = _kron_project(term, Ωₕ)
+    P === nothing && _throw_not_separable_term(term, Ωₕ, block)
+    S1 = _kron_fold(T, P) do S, piece
+        _kron_piece!(acc, S, seen, mass, loc, be, scales, piece)
+    end
+    return S1, _kron_reads_coef(term)
+end
+
 """
     _kron_build(cache, be, dims, leaves, block::String) -> (KroneckerLinearOperator, Bool)
 
@@ -780,22 +796,18 @@ index (`_kron_fold`), each pushed by an out-of-line `_kron_piece!`, not walked b
 A term with a `Ref` inside a side, `innerₕ(u + Ref(a) * D₋ₓ(u), v)`, gives pieces of two
 types, `((), factors)` and `((a,), factors)`: a `for` holds a pointer to the `Ref` at one
 offset in one iteration and a factor's integers there in the other, and Enzyme's reverse
-refuses it (#1530). The loop over the leaves stays a `for`: their scales share one type
-(`_kron_unify_scales`), and folding it too compiled the reverse two to three times slower.
+refuses it (#1530). The loop over the leaves stays a `for`, with one `_kron_leaf!` call per
+leaf: a scalar form's scales share one type (`_kron_unify_scales`), and folding the loop too
+compiled the reverse two to three times slower.
 """
 function _kron_build(cache, be, dims::NTuple{D, Int}, leaves, block::String) where {D}
     loc = locality(be)
-    (; Ωₕ, mass, seen) = cache
-    T = eltype(mass[1])
+    T = eltype(cache.mass[1])
     reads_coef = false
     acc = Any[]
-    for (scales, term) in leaves
-        P = _kron_project(term, Ωₕ)
-        P === nothing && _throw_not_separable_term(term, Ωₕ, block)
-        reads_coef |= _kron_reads_coef(term)
-        T = _kron_fold(T, P) do S, piece
-            _kron_piece!(acc, S, seen, mass, loc, be, scales, piece)
-        end
+    for leaf in leaves
+        T, r = _kron_leaf!(acc, T, cache, loc, be, block, leaf)
+        reads_coef |= r
     end
     terms = Tuple(acc)
     policy = execution_policy(be)
