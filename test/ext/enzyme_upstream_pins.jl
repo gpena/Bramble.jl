@@ -483,6 +483,31 @@ if RUN_ENZYME
         p = collect(0.1:0.1:0.9)
         return collect(only(Enzyme.gradient(Enzyme.Reverse, Enzyme.Const(_gen1_1537), p))) ≈ 2 .* p
     end
+
+    # Copied from docs/notes/internals/ad_reductions/1599_batch_newstruct.jl: inference does
+    # not know the type of `b`, so the closure's type is known only at run time.
+    const _UNTYPED = Any[2.0]
+    function _untyped_closure!(y, p)
+        b = _UNTYPED[1]
+        g = t -> p[1] * t + b
+        y[1] = g(p[2])::Float64
+        return nothing
+    end
+    # Lane `k` is seeded with `k`, so its gradient of `p₁p₂ + b` is `k [p₂, p₁]`.
+    function _untyped_closure_ok(W)
+        p = [0.5, 0.25]
+        dys = ntuple(k -> [Float64(k)], W)
+        dps = ntuple(_ -> zero(p), W)
+        mode = set_runtime_activity(Enzyme.Reverse)
+        if W == 1
+            Enzyme.autodiff(mode, Enzyme.Const(_untyped_closure!), Enzyme.Const,
+                Enzyme.Duplicated(zeros(1), dys[1]), Enzyme.Duplicated(copy(p), dps[1]))
+        else
+            Enzyme.autodiff(mode, Enzyme.Const(_untyped_closure!), Enzyme.Const,
+                Enzyme.BatchDuplicated(zeros(1), dys), Enzyme.BatchDuplicated(copy(p), dps))
+        end
+        return all(k -> dps[k] ≈ k .* [0.25, 0.5], 1:W)
+    end
 end
 
 # The Bramble-free reproducer of #1544 (EnzymeAD/Enzyme.jl#3953): Enzyme reverse fails to
@@ -719,6 +744,14 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
             replaced, ok = _pin(_REROOTING_BIG; check_bounds = "yes")
             @test replaced
             @test_broken ok
+        end
+
+        # gpena/Bramble.jl#1599 and #1600: reverse mode with `BatchDuplicated` cannot build a
+        # struct whose type inference does not know (`runtime_newstruct_augfwd`). Width 1 is
+        # the control. See docs/notes/internals/ad_reductions/1599_batch_newstruct.md.
+        @testset "bare: batch reverse, untyped new (#1599)" begin
+            @test _untyped_closure_ok(1)
+            @test_broken _untyped_closure_ok(3)
         end
     end
 
