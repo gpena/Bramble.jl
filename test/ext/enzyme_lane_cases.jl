@@ -117,4 +117,74 @@ function no_shadow_out_failures(policy)
     return append!(failures, _constant_sweep_failures(policy))
 end
 
+# Bands whose `out` and an input are arrays over one vector `w` (gpena/Bramble.jl#1645). In
+# the first both are views, disjoint, and every band reads the whole input through BLAS, whose
+# adjoint adds into the input's shadow all at once. In the second the input covers `out` and
+# one entry more: a band reads its own entries of `out` before it writes them, and every band
+# reads the last entry. In the third `out` is `w` itself, of which the bands write the head,
+# and the input a view of its tail.
+@noinline function _dot_band!(out, x, c, n, b)
+    for i in Bramble._band_range(Base.OneTo(length(out)), n, b)
+        @inbounds out[i] = i * dot(c, x)
+    end
+    return nothing
+end
+@noinline function _overlap_band!(out, x, c, n, b)
+    m = length(out)
+    for i in Bramble._band_range(Base.OneTo(m), n, b)
+        @inbounds out[i] = c[1] * x[i]^2 * x[m + 1]
+    end
+    return nothing
+end
+@noinline function _head_band!(out, x, c, m, n, b)
+    for i in Bramble._band_range(Base.OneTo(m), n, b)
+        @inbounds out[i] = i * dot(c, x)
+    end
+    return nothing
+end
+function _dot_views!(p, w, c, m)
+    Bramble._run_bands!(p, _dot_band!, view(w, 1:m), view(w, (m + 1):length(w)), c)
+    return nothing
+end
+function _overlap_views!(p, w, c, m)
+    Bramble._run_bands!(p, _overlap_band!, view(w, 1:m), view(w, 1:(m + 1)), c)
+    return nothing
+end
+function _whole_out!(p, w, c, m)
+    Bramble._run_bands!(p, _head_band!, w, view(w, (m + 1):length(w)), c, m)
+    return nothing
+end
+
+# How many of `reps` reverse passes of each band give a wrong gradient under `policy`, at
+# batch widths 1 and 2, a string for each count that is not 0. The tasks race for the shared
+# storage, so one pass can come out right by chance: with the storage shared, `CpuThreaded`,
+# the policy that errs least, gets 36 of 50 passes of the first band wrong at width 1.
+function view_failures(policy; reps = 50, m = 2000)
+    rng = MersenneTwister(SEED)
+    c = randn(rng, 8)
+    failures = String[]
+    for (band!, len) in ((_dot_views!, m + 8), (_overlap_views!, m + 1), (_whole_out!, m + 8))
+        w0 = randn(rng, len)
+        seeds = ntuple(_ -> randn(rng, len), 2)
+        function serial(v)
+            w = copy(v)
+            band!(CpuSerial(), w, c, m)
+            return w
+        end
+        refs = map(s -> ForwardDiff.gradient(v -> dot(s, serial(v)), w0), seeds)
+        for W in 1:2
+            wrong = count(1:reps) do _
+                w, d_w = copy(w0), map(copy, seeds[1:W])
+                Enzyme.autodiff(REVERSE, Const(band!), Const, Const(policy),
+                    W == 1 ? Duplicated(w, only(d_w)) : BatchDuplicated(w, d_w), Const(c),
+                    Const(m))
+                any(map(_differs, d_w, refs[1:W]))
+            end
+            wrong == 0 || push!(failures, "$(nameof(typeof(policy))), $(nameof(band!)), \
+                width $W: $wrong of $reps reverse passes wrong")
+        end
+    end
+    return failures
+end
+
 end # module

@@ -358,6 +358,14 @@ end
     end
 end
 
+# Bands whose `out` and an input are views of one vector (gpena/Bramble.jl#1645). The team's
+# run is in test/ext/enzyme_threadteams_ext.jl.
+@testset "Views of one vector (#1645)" begin
+    if RUN_ENZYME
+        @test isempty(EnzymeLaneCases.view_failures(CpuThreaded()))
+    end
+end
+
 # A band whose `out` has no shadow while a second array it writes has one
 # (gpena/Bramble.jl#1640). The team's run is in test/ext/enzyme_threadteams_ext.jl.
 @testset "Bands whose output has no shadow (#1640)" begin
@@ -677,6 +685,150 @@ end
         cs[1][2][1][1] = 5.0
     end
     @test kept == [7.0]
+end
+
+# A vector that wraps its values beside other data, as a grid function's space is.
+struct _Tagged{V} <: AbstractVector{Float64}
+    data::V
+    tag::Vector{Float64}
+end
+Base.parent(v::_Tagged) = v.data
+Base.size(v::_Tagged) = size(v.data)
+Base.getindex(v::_Tagged, i::Int) = v.data[i]
+Base.setindex!(v::_Tagged, a, i::Int) = (v.data[i] = a)
+mutable struct _MutableTagged <: AbstractVector{Float64}
+    data::Vector{Float64}
+    tag::Vector{Float64}
+end
+Base.parent(v::_MutableTagged) = v.data
+Base.size(v::_MutableTagged) = size(v.data)
+Base.getindex(v::_MutableTagged, i::Int) = v.data[i]
+
+# The storage under a written array is shared while no other array over it reaches the tasks,
+# and copied for each task, once for all the arrays over it, as soon as one does
+# (gpena/Bramble.jl#1645).
+@testset "Written views, shared or copied (#1645)" begin
+    d, z = [1.0, 2.0, 3.0, 4.0], zeros(4)
+    out, d_out = view(z, 1:2), view(d, 1:2)
+    # The written view alone, reached twice, and beside another written view of `d`.
+    d_two, two = view(d, 3:4), view(z, 3:4)
+    for (shadows, primals, keep) in (((d_out,), (out,), (d_out,)),
+        ((d_out, [d_out]), (out, [out]), (d_out,)),
+        ((d_out, (d_two,)), (out, (two,)), (d_out, d_two)))
+        _seed_and_merge!(shadows, primals, keep) do cs
+            @test all(c -> c[1] === d_out && first(last(c)) === first(last(shadows)), cs)
+        end
+    end
+    @test d == 1:4
+
+    # A second view overlapping it, in either order: each task sees one array through both,
+    # and the merge takes the cleared entry and both tasks' additions.
+    for flip in (identity, reverse)
+        copyto!(d, 1:4)
+        shadows, primals = flip((d_out, view(d, 2:4))), flip((out, view(z, 2:4)))
+        cs = _seed_and_merge!(shadows, primals, (d_out,)) do cs
+            for (b, c) in enumerate(cs)
+                a, x = flip(c)
+                @test parent(a) === parent(x) !== d && a == [1.0, 2.0] && x == [2.0, 3.0, 4.0]
+                a[b] = 0.0
+                x[3] += b
+            end
+        end
+        @test parent(cs[1][1]) !== parent(cs[2][1])
+        @test d == [0.0, 0.0, 3.0, 7.0]
+    end
+
+    # Two written views, an input over the storage of one: the other's stays shared.
+    copyto!(d, 1:4)
+    e, d_e = zeros(2), [5.0, 6.0]
+    d_ev, ev = view(d_e, 1:2), view(e, 1:2)
+    _seed_and_merge!((d_out, d_ev, d), (out, ev, z), (d_out, d_ev)) do cs
+        @test all(c -> parent(c[1]) === c[3] !== d && c[2] === d_ev, cs)
+        cs[2][3][4] += 1.0
+    end
+    @test d == [1.0, 2.0, 3.0, 5.0]
+
+    # The written array is the storage itself: reached again it still shares, and any other
+    # array over it, wherever it is held, gives each task one copy that both see.
+    for (again, array) in ((d, identity), ((1, d), last), ([d], only), (Ref((1, d)), x -> x[][2]))
+        _seed_and_merge!((d, again), (z, nothing), (d,)) do cs
+            @test all(c -> c[1] === array(c[2]) === d, cs)
+        end
+    end
+    # Each case is a function of the storage and the way back to the array over it.
+    over = ((v -> view(v, 3:4), identity), (v -> _Tagged(v, [0.0]), identity),
+        (v -> Base.ReshapedArray(v, (2, 2), ()), identity),
+        (v -> _Tagged(view(v, 1:4), [0.0]), x -> parent(x)),
+        (v -> (1, (view(v, 3:4),)), x -> x[2][1]), (v -> Ref(view(v, 3:4)), x -> x[]),
+        (v -> [view(v, 3:4)], only))
+    for (wrap, array) in over, flip in (identity, reverse)
+
+        copyto!(d, 1:4)
+        _seed_and_merge!(flip((d, wrap(d))), flip((z, wrap(z))), (d,)) do cs
+            for (b, c) in enumerate(cs)
+                a, x = flip(c)
+                @test a !== d && parent(array(x)) === a && a == 1:4
+                b == 1 && (a[1] = 0.0)
+                array(x)[end] += b
+            end
+        end
+        @test d == [0.0, 2.0, 3.0, 7.0]
+    end
+    copyto!(d, [1.0, 2.0, 3.0, 5.0])
+
+    # An array that is its own primal is constant data and leaves the storage shared, also
+    # where it lies over that same storage.
+    for data in (view(d, 3:4), _Tagged(d, [0.0]))
+        _seed_and_merge!((d, data), (z, data), (d,)) do cs
+            @test all(c -> c[1] === d && parent(c[2]) !== d && all(iszero, c[2]), cs)
+        end
+    end
+    _seed_and_merge!((d_out, view(z, 3:4), z), (out, view(z, 3:4), z), (d_out,)) do cs
+        @test all(c -> c[1] === d_out && parent(c[2]) === c[3] !== z, cs)
+    end
+
+    # A written wrapper shares its values, through a view too, and nothing else it holds.
+    tag = [7.0]
+    for data in (d, d_out)
+        w = _Tagged(data, tag)
+        tag[1] = 7.0
+        _seed_and_merge!((w, tag), (_Tagged(zeros(length(data)), [0.0]), [0.0]), (w,)) do cs
+            @test all(c -> c[1].data === data && c[1].tag === c[2] !== tag, cs)
+            foreach(c -> c[1].tag[1] += 1.0, cs)
+        end
+        @test tag == [9.0]
+    end
+    # A mutable one gets a copy per task, its values included.
+    tag[1] = 7.0
+    w = _MutableTagged(copy(d), tag)
+    _seed_and_merge!((w,), (_MutableTagged(zeros(4), [0.0]),), (w,)) do cs
+        @test all(c -> c[1].tag !== tag && c[1].data !== w.data && c[1].data == d, cs)
+        @test cs[1][1].tag !== cs[2][1].tag
+        foreach(c -> c[1].tag[1] += 1.0, cs)
+        cs[1][1].data[1] = 0.0
+    end
+    @test tag == [9.0] && w.data == [0.0; d[2:4]]
+end
+
+# The first task clears every entry and the second leaves it, as for the entries of `out`:
+# nothing of the snapshot stays, `NaN` and `Inf` included. An entry no task changes keeps its
+# value, and changes to a finite one still add.
+@testset "Merge: entries that are not finite" begin
+    values = [NaN, Inf, -Inf, -0.0, 0.0, 2.0]
+    for shadow in (copy(values), complex.(values, NaN), map(v -> (v, 1), values))
+        kept = copy(shadow)
+        _seed_and_merge!(cs -> nothing, (shadow,), (nothing,))
+        @test isequal(shadow, kept)
+        cleared = map(Bramble._zero_bits, shadow)
+        _seed_and_merge!(cs -> copyto!(cs[1][1], cleared), (shadow,), (nothing,))
+        @test shadow == cleared
+    end
+    d = [2.0, 2.0, 0.0, -0.0]
+    _seed_and_merge!((d,), (nothing,)) do cs
+        cs[1][1] .= [0.0, NaN, -0.0, 1.0]
+        cs[2][1] .= [2.5, 3.0, 1.0, 2.0]
+    end
+    @test isequal(d, [0.5, NaN, 1.0, 3.0])
 end
 
 # One container that shadows two: `k` is data beside itself in one and the shadow of `w` in

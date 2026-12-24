@@ -22,7 +22,8 @@ end
 
 # One lane of a reverse: its thunks, `vals`, the inputs' values its replay reads and writes,
 # `copies[b]`, task `b`'s shadow copies of the inputs (`nothing` for an input with none),
-# the written arrays' shadow shared among them, `logs[b]` the objects those copies hold and
+# the written arrays' storage shared among them unless an input is another array over it
+# (`_seed_shadows`), `logs[b]` the objects those copies hold and
 # `snap` the same log of a copy taken before the tasks, which the merge counts each copy's
 # change from (`_merge_shadows!`).
 # `act[b]` holds what task `b`'s reverse returned, read for the `Active` inputs. Each lane
@@ -149,8 +150,8 @@ end
     return _outs(hook, ins, w) !== nothing
 end
 
-# The shadows lane `w`'s reverse tasks share: its written arrays', none where a live lane's
-# written arrays have no shadow, and `nothing` in a dead lane.
+# The shadows whose storage lane `w`'s reverse tasks may share: its written arrays', none
+# where a live lane's written arrays have no shadow, and `nothing` in a dead lane.
 @inline function _lane_keep(hook::Val, ins::Tuple, w::Int)
     _lane_live(hook, ins, w) || return nothing
     outs = _outs(hook, ins, w)

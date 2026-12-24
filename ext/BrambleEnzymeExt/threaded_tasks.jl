@@ -120,8 +120,9 @@ end
 @inline _written(::Val{:mfparts}, h::Bramble.ActionSink) = (h.y,)
 @inline _written(::Val, h) = (h,)
 
-# The written arrays of the primal call, or of lane `w`'s shadows: `nothing` where their
-# shadow is missing or is the primal itself, inactive under runtime activity.
+# The written arrays of the primal call, or of lane `w`'s shadows as the task's arguments
+# hold them: `nothing` where their shadow is missing or its storage is the primal's,
+# inactive under runtime activity.
 @inline function _outs(hook::Val, ins::Tuple)
     vals = map(a -> a.val, ins)
     return _written(hook, _unref(vals[_holder(hook, vals)]))
@@ -130,7 +131,8 @@ function _outs(hook::Val, ins::Tuple, w::Int)
     k = _holder(hook, map(a -> a.val, ins))
     s = _shadow(ins[k], w)
     s === nothing && return nothing
-    outs = map(Bramble._root, _written(hook, _unref(s)))
-    all(map(===, outs, map(Bramble._root, _outs(hook, ins)))) && return nothing
+    outs = _written(hook, _unref(s))
+    roots = map(Bramble._root, outs)
+    all(map(===, roots, map(Bramble._root, _outs(hook, ins)))) && return nothing
     return outs
 end

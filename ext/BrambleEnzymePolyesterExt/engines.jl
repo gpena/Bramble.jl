@@ -24,11 +24,12 @@
 # - Forward: each task runs Enzyme's forward derivative of its band, writing `out` and its
 #   tangent at the band's points only; a batched thunk runs every lane in one call.
 # - Reverse: each task runs Enzyme's split reverse of its band, every lane through its own
-#   width-1 thunk. `d_out` is shared: a band reads and clears it only at the points it
-#   writes, the disjointness the primal's bands already rely on. Every other shadow is read
-#   across band edges, so each task works on its own copy of it, made and merged back by the
-#   rule of src/utils/graph_copy.jl (`_seed_shadows`, `_merge_shadows!`) with `d_out`'s
-#   storage as the shared array. An input with no shadow reaches the tasks as `Const`. An
+#   width-1 thunk. `d_out`'s storage is shared: a band reads and clears it only at the points
+#   it writes, the disjointness the primal's bands already rely on. Every other shadow is
+#   read across band edges, so each task works on its own copy of it, made and merged back by
+#   the rule of src/utils/graph_copy.jl (`_seed_shadows`, `_merge_shadows!`). `d_out` goes
+#   through that walk with the inputs, because its storage is copied too where an input is
+#   another array over it. An input with no shadow reaches the tasks as `Const`. An
 #   `Active` argument (a scalar weight) has its per-task derivatives summed on the host. A
 #   lane is differentiated when `out` or any input has a shadow there: a kernel may write an
 #   input whose cotangent must reach the caller even when `out`'s has none.
@@ -233,16 +234,15 @@ end
 end
 
 # One lane: its thunks, the values its replay reads (`vals`, in the inputs' order) and writes
-# (`out`), its `d_out` (`nothing` when `out` has none), and `copies[b]`, task `b`'s copies of
-# the lane's input shadows (`nothing` for an input with none). `logs[b]` lists the objects
-# those copies hold and `snap` those of a copy taken before the tasks, as `_merge_shadows!`
-# reads them. `act[b]` holds what task `b`'s reverse returned, read for the `Active` inputs.
-struct _BandsLane{FW, RV, A, O, DO, C}
+# (`out`), and `copies[b]`, task `b`'s copies of the lane's shadows of `out` and the inputs
+# (`nothing` for one with none). `logs[b]` lists the objects those copies hold and `snap`
+# those of a copy taken before the tasks, as `_merge_shadows!` reads them. `act[b]` holds what
+# task `b`'s reverse returned, read for the `Active` inputs.
+struct _BandsLane{FW, RV, A, O, C}
     fwd::FW
     rev::RV
     vals::A
     out::O
-    d_out::DO
     copies::Vector{C}
     logs::Vector{Vector{Any}}
     snap::Vector{Any}
@@ -257,9 +257,10 @@ struct _BandsReverse{A, L}
 end
 
 @inline function _bands_lane!(p::_BandsReverse, lane::_BandsLane, n::Int, b::Int)
-    anns = map(_bands_annotation, p.ins, lane.vals, lane.copies[b])
+    d_out, copies... = lane.copies[b]
+    anns = map(_bands_annotation, p.ins, lane.vals, copies)
     fa, ra = first(anns), Base.tail(anns)
-    oa = lane.d_out === nothing ? Const(lane.out) : Duplicated(lane.out, lane.d_out)
+    oa = d_out === nothing ? Const(lane.out) : Duplicated(lane.out, d_out)
     tape, _, _ = lane.fwd(Const(_bands_task!), fa, oa, Const(n), Const(b), ra...)
     r = lane.rev(Const(_bands_task!), fa, oa, Const(n), Const(b), ra..., tape)
     lane.act[b] = first(r)
@@ -345,27 +346,27 @@ end
 @inline _bands_primal(v) = v
 @inline _bands_primal(r::Base.RefValue{<:Bramble._BandArg}) = _slab_primal(r)
 
-# `tape` holds the values of `(out, f, rest...)` from before the call. The kernel and the
-# boxed arguments reach the thunks as the header says.
-function _bands_reverse!(handed::HD, take::TK, mode::M, n::Int, ins, tape, d_outs, live,
-        V::Val{W}) where {HD, TK, M, W}
-    primals = map(a -> a.val, ins)
+# `tape` holds the values of `(out, f, rest...)` from before the call and `out_val` the
+# caller's own `out`. The kernel and the boxed arguments reach the thunks as the header says.
+function _bands_reverse!(handed::HD, take::TK, mode::M, n::Int, ins, out_val, tape, d_outs,
+        live, V::Val{W}) where {HD, TK, M, W}
+    primals = (out_val, map(a -> a.val, ins)...)
     lanes = ntuple(V) do w
         live[w] || return nothing
         out, f, rest... = w == 1 ? tape : _graph_copy(tape, false)::typeof(tape)
         vals = (_slab_primal(f), map(_bands_primal, rest)...)
         d_out = d_outs[w]
-        keep = d_out === nothing ? () : (Bramble._root(d_out),)
-        shadows = map(a -> _shadow(a, w), ins)
+        keep = d_out === nothing ? () : (d_out,)
+        shadows = (d_out, map(a -> _shadow(a, w), ins)...)
         logs, snap = [Any[] for _ in 1:n], Any[]
         copies = [Bramble._seed_shadows(shadows, primals, keep, log) for log in logs]
         Bramble._seed_shadows(shadows, primals, keep, snap)
-        anns = map(_bands_annotation, ins, vals, first(copies))
+        anns = map(_bands_annotation, ins, vals, Base.tail(first(copies)))
         OA = d_out === nothing ? Const{typeof(out)} : Duplicated{typeof(out)}
         fwd, rev = Enzyme.autodiff_thunk(mode, Const{typeof(_bands_task!)}, Const,
             typeof(first(anns)), OA, Const{Int}, Const{Int},
             map(typeof, Base.tail(anns))...)
-        return _BandsLane(fwd, rev, vals, out, d_out, copies, logs, snap,
+        return _BandsLane(fwd, rev, vals, out, copies, logs, snap,
             Vector{Any}(nothing, n))
     end
     p = _BandsReverse(ins, lanes, Vector{Any}(nothing, n))
@@ -401,8 +402,8 @@ function EnzymeRules.reverse(config::RevConfig, func::Const{_RunBands}, ::Type{R
     else
         mode = Enzyme.set_runtime_activity(Enzyme.ReverseSplitNoPrimal,
             EnzymeRules.runtime_activity(config))
-        _bands_reverse!(_handed, _polyester_ext()._take, mode, nbands.val, ins, tape, d_outs,
-            live, W)
+        _bands_reverse!(_handed, _polyester_ext()._take, mode, nbands.val, ins, out.val,
+            tape, d_outs, live, W)
     end
     return (first(d), nothing, nothing, Base.tail(d)...)
 end
