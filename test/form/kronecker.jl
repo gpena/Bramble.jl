@@ -631,6 +631,36 @@ _kron_invokes(ci) = [string(s.args[1]) for s in ci.code if s isa Expr && s.head 
         @test isapprox(K * x, A * x; rtol = 1e-12, atol = 1e-12)
     end
 
+    # The helpers a product inlines, called out of line: Julia counts no hit on the
+    # definition line of an inlined method, and each answer is checked here on its own.
+    @testset "Kronecker: product helpers called out of line" begin
+        t = ntuple(k -> k / 2, 33)
+        for n in (32, 33)
+            @test invokelatest(Bramble._kron_map_long, x -> 2x, t[1:n]) === ntuple(Float64, n)
+            @test invokelatest(Bramble._kron_tail_long, t[1:n]) === t[2:n]
+        end
+        for P in (Bramble.CpuSerial(), Bramble.CpuThreaded(), Bramble.CpuPolyester())
+            Wₕ = gridspace(_graded_mesh((9, 7); backend = backend(; policy = P)))
+            a = form(Wₕ, Wₕ, (u, v) -> 3 * innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v)))
+            K = kronecker_operator(a)
+            x = rand(MersenneTwister(KRON_SEED + 14), ndofs(Wₕ))
+            ref = assemble(a) * x
+            @test invokelatest(Bramble._kron_small, K) === (P isa Bramble.CpuThreaded)
+            y = fill(NaN, ndofs(Wₕ))
+            @test invokelatest(Bramble._kron_mul3!, y, K, x) === y
+            @test isapprox(y, ref; rtol = 1e-12)
+            cs = invokelatest(Bramble._kron_coefs, Float64, K.terms, 0.5)
+            @test cs == map(t -> 0.5 * Bramble._kron_coeff(Float64, t.scales), K.terms)
+            y .= 1
+            invokelatest(Bramble._kron_fused!, Bramble.HostLocality(), y, K, x, cs, 2.0)
+            @test isapprox(y, 0.5 .* ref .+ 2; rtol = 1e-12)
+        end
+        # A block operator is never small, whatever its policy.
+        V = gridspace(_graded_mesh((9, 7)), Val(2))
+        KB = kronecker_operator(form(V, V, (u, v) -> innerₕ(u(1), v(1)) + innerₕ(u(2), v(2))))
+        @test invokelatest(Bramble._kron_small, KB) === false
+    end
+
     # A grid-function coefficient is read once, at construction, and `kronecker_operator`
     # warns so; a scalar or `Ref` coefficient stays live and warns nothing.
     @testset "Kronecker: coefficient snapshot" begin
