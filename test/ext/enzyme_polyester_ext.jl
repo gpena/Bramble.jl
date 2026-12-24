@@ -751,6 +751,14 @@ end
             end
         end
 
+        # An array a band reaches through two arguments (gpena/Bramble.jl#1598) stays one
+        # array in each task's shadow copies, and in its replay when it is `out`.
+        @testset "Bands reaching one array twice (#1598)" begin
+            n0 = EnzymePolicyCases._rule_entries("_batch_run_bands!")
+            @test isempty(EnzymePolicyCases.aliased_band_failures(CpuPolyester()))
+            @test EnzymePolicyCases._rule_entries("_batch_run_bands!") > n0
+        end
+
         @testset "Band engine, output with no shadow" begin
             n0 = EnzymePolicyCases._rule_entries("_batch_run_bands!")
             @test all(<=(TOL), _bands_errors(_no_shadow_case, [0.4, 0.3]))
