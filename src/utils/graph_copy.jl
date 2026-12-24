@@ -189,6 +189,9 @@ end
 #    written array's shadow in `keep` is no exception: read there, it is plain data, and a
 #    shared one would take every task's cotangent of the data.
 # 2. In `keep`, a written array's shadow: shared by the tasks, never copied or merged.
+#    `keep` holds the storage under the array, so for an `out` that is a view the whole
+#    parent is shared, and an input that is another view of it races where its adjoint is a
+#    BLAS call (gpena/Bramble.jl#1645).
 # 3. Anything else: a copy with the shadow's values, one per task however many arguments
 #    reach it, merged once.
 #
