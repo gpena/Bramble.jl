@@ -49,7 +49,7 @@ struct GhostMatrixFreeOperator{T, Op <: MatrixFreeOperator, WT <: GhostGridSpace
     promoted::Dict{Type, Any}
     "the padded points and rows the product walks, the form's."
     walk::RW
-    "the reduced rows each band of a threaded cut product sums (`_ghost_mf_bands!`)."
+    "the reduced rows each band of a `CpuThreaded` cut product sums (`_ghost_mf_bands!`)."
     outcut::Vector{Int}
 end
 
@@ -88,14 +88,14 @@ function _ghost_mf_operator(op::MatrixFreeOperator, a::GhostBilinearForm, mask::
         Threads.Atomic{Bool}(false), Dict{Type, Any}(), a.walk, _out_cuts(op, a))
 end
 
-# For a `CpuThreaded` or `CpuThreadTeams` product on a cut walk through the fused sweep:
+# For a `CpuThreaded` product on a cut walk through the fused sweep:
 # `cuts[b]:(cuts[b + 1] - 1)` are the reduced rows whose padded rows (the column of `E_v`)
 # all lie in the slices band `b` owns (`_walk_own`), increasing with `b`. Empty for any
 # other product, or when a reduced row reads rows of two bands, or the rows do not follow
 # the bands in order.
 function _out_cuts(op::MatrixFreeOperator, a::GhostBilinearForm)
     plan, w = op.plan, a.walk
-    (w.whole || !(op.policy isa Union{CpuThreaded, CpuThreadTeams}) ||
+    (w.whole || !(op.policy isa CpuThreaded) ||
      !(plan isa _MFFusedPlan) || _mf_mask(op) !== nothing) && return Int[]
     nb = _mf_nbands(plan)
     len = last(plan.dims)
@@ -180,9 +180,11 @@ end
 # On a cut walk the closure computes the padded columns the walk reads only. Under
 # `CpuThreaded` a `:static` region costs more than either closure pass (Figure 1 on 40×36
 # points, 2 threads: 3.5 and 2.9 ns per unknown in bands, 1.7 and 1.1 serially), so the
-# product runs in one region of spawned bands (`_ghost_mf_bands!`), or else serially; a
-# `CpuPolyester` region costs about 1 µs. `CpuThreadTeams` runs the same region on the team,
-# or else threads the closure as `CpuPolyester` does.
+# product runs in one region of spawned bands (`_ghost_mf_bands!`), or else serially. A
+# `CpuPolyester` region costs about 1 µs, so that policy runs the closure, the walk and the
+# reduced rows in a region each (`_ghost_mf_cut!`). `CpuThreadTeams` does the same, since
+# one region whose bands take the whole operator was no faster and Enzyme's reverse gave
+# every task its own shadow of the operator (gpena/Bramble.jl#1613).
 function _ghost_mf_apply!(y, op::GhostMatrixFreeOperator, x, α, β, xpad, ypad)
     # `outcut` is nonempty only with a fused plan (`_out_cuts`); the type test folds, so an
     # operator without one compiles no band.
@@ -263,22 +265,19 @@ end
 # for the closure saved its 4.7 µs of work on Figure 1 (40×36 points, 2 threads) and cost
 # about as much again, with 112 to 224 more bytes. Each value is summed as the serial
 # product sums it. The region lives in `_spawn_bands!`, whose spawned bands share one
-# `Ref`, as the fused sweep's do; under `CpuThreadTeams` the bands run as team chunks
-# instead (`_team_bands!`), with no `Ref`.
+# `Ref`, as the fused sweep's do.
 function _ghost_mf_bands!(y, op::GhostMatrixFreeOperator, x, α, β)
     nb = length(op.outcut) - 1
     Et, cols = op.trial_space.Et, op.walk.cols
     _closure_columns_band!(op.xpad, SparseArrays.getcolptr(Et), rowvals(Et), nonzeros(Et),
         x, cols.ptr, cols.lo, cols.hi, cols.grid, cols.lines, 1, 1)
     fill!(op.ypad, zero(eltype(op.ypad)))
-    op.policy isa CpuThreadTeams && return _team_bands!(_ghost_mf_walk_band!, nb, y, op, α, β)
     return _spawn_bands!(_ghost_mf_walk_band!, nb, y, op, α, β)
 end
 
-# Band `b` of `nb`, run by `_spawn_bands!` or `_team_bands!` with the same arguments. The
-# band builds its own sink: handed to a runner, the sink (arrays and a float) fails
-# Enzyme's calling convention by value, and a `Ref` around the parts costs the team 816
-# bytes a product and gave the sink's constant `α` a forward tangent.
+# Band `b` of `nb`, run by `_spawn_bands!`. The band builds its own sink: handed to the
+# runner, the sink (arrays and a float) fails Enzyme's calling convention by value, and a
+# `Ref` around the parts gave the sink's constant `α` a forward tangent.
 @noinline function _ghost_mf_walk_band!(y, op, α, β, nb::Int, b::Int)
     cuts = op.outcut
     s = ActionSink(op.ypad, op.xpad, _mf_alpha(eltype(op.padded), true), nothing, nothing)

@@ -409,7 +409,8 @@ ThreadTeams costs Metal nothing; Metal 1.12.1 loads it anyway, through KernelAbs
 ## Not measured
 
 - 3D meshes, ghost spaces, composite bilinear forms, and the matrix-free ghost product (the
-  `_ghost_mf_bands!` overwrite runs, but no row times it).
+  `_ghost_mf_bands!` overwrite ran under the team then, but no row times it; since #1613 the
+  team takes `_ghost_mf_cut!`).
 - Two or eight threads, and an x86 machine.
 - The `BATCH_MODES` and `NESTED_MODES` of the Enzyme cases, and the `THREADED_CASES` and
   `ASSEMBLY_REVERSE_CASES` lists.

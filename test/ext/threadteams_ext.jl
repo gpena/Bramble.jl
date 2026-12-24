@@ -118,8 +118,8 @@ function _unfused_op(Lp, Op)
 end
 _mul_args(op, x) = (mul!, _zeros(op, x), op, x)
 
-# The ghost product on a polygon: the cut walk, with real and complex `x` (a complex `x`
-# takes the closure branch).
+# The ghost product on a polygon: the cut walk, with real and complex `x`. Under
+# `CpuThreaded` a complex `x` takes the closure branch.
 _box(x0, x1, y0, y1) = interval(1.0 * x0, 1.0 * x1) × interval(1.0 * y0, 1.0 * y1)
 _mixed(w) = Dcₓ(Dcᵧ(w)) + Dcᵧ(Dcₓ(w))
 _lapmix(u, v) = innerₕ(-1.0 * Δₕ(u) - 0.4 * _mixed(u), v)
