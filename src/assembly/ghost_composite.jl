@@ -285,7 +285,8 @@ end
 end
 
 # One padded index names one point in every component: the same ghosted facets of meshes of
-# one size.
+# one size. Inactive to Enzyme, as it only compares the meshes: its loop over them gave
+# three components an `EnzymeNoTypeError` on an integer phi (#1515).
 function _check_composite_ghosts(C::GhostGridSpace, rest::GhostGridSpace...)
     G = mesh(C)
     for Cᵢ in rest
@@ -295,6 +296,7 @@ function _check_composite_ghosts(C::GhostGridSpace, rest::GhostGridSpace...)
     end
     return nothing
 end
+EnzymeRules.inactive(::typeof(_check_composite_ghosts), args...) = nothing
 
 @noinline function _throw_composite_ghost_sets(G::GhostMesh, Gᵢ::GhostMesh,
         C::GhostGridSpace, Cᵢ::GhostGridSpace)

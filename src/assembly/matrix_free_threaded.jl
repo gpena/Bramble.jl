@@ -52,7 +52,7 @@ the cached geometry `geom` (`_MFGeometry` or `nothing`).
 
 The plan does not hold the form: every reader takes it from its caller, and
 `_mf_product!` compares `built_for` to fall back on a plan built for another form. The
-Enzyme extensions build the plan as inactive, and a form held inside it gave the compiler a
+plan's build is inactive to Enzyme, and a form held inside it gave the compiler a
 constant copy of the AST's coefficients to read after the check: the derivative of a
 scalar the AST holds by value came out zero (gpena/Bramble.jl#1168).
 
@@ -153,6 +153,12 @@ const _MF_NO_COLLECT = _MFCollected()
 # cannot take (no fused unit, or units that disagree on the grid or policy). Under
 # `CpuPolyester` or `CpuThreadTeams` every leaf's effective policy is the operator's, whatever
 # its backend, so the bands reach that policy's runner; any other takes each leaf's own.
+#
+# The plan is structure, so under each parallel policy its build is inactive to Enzyme: it
+# walks the form with untyped collectors that Enzyme's type analysis cannot bound (a scalar
+# in the AST crashed it, a segfault in its dead-code pass). The rules read the form through
+# the hook's own argument, whose shadow carries every coefficient's; the plan keeps only the
+# form's identity (`_MFFusedPlan` says why).
 _mf_plan(::CpuSerial, ::BilinearForm, _ = nothing) = nothing
 function _mf_plan(policy::CpuPolicy, a::BilinearForm, geom = _mf_geometry(a))
     acc = _MFCollected(policy isa Union{CpuPolyester, CpuThreadTeams} ? policy : nothing)
@@ -172,6 +178,8 @@ function _mf_plan(policy::CpuPolicy, a::BilinearForm, geom = _mf_geometry(a))
         acc.interp, _mf_form_id(a), geom
     )
 end
+EnzymeRules.inactive(::typeof(_mf_plan), ::Union{CpuThreaded, CpuThreadTeams}, args...) = nothing
+EnzymeRules.inactive(::typeof(_mf_plan), ::CpuPolyester, args...) = nothing
 
 function _mf_collect!(acc::_MFCollected, offsets, sp)
     grid_inds = indices(mesh(sp))

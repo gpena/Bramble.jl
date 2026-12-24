@@ -492,15 +492,16 @@ end
                             "$(sz[1]) × $(sz[2]), but the grid has $m points along axis $d."))
 end
 
-# Every factor of every term matches the grid. Out of line and only throwing, so
-# BrambleEnzymeExt can mark it inactive: Enzyme's reverse fails its type analysis on the
-# loop over a tuple of terms of different types (#1524).
+# Every factor of every term matches the grid. Out of line and only throwing, so that it
+# can be inactive to Enzyme, whose reverse fails its type analysis on the loop over a tuple
+# of terms of different types in the ghost build (`IllegalTypeAnalysisException`, #1524).
 @noinline function _kron_check_terms(terms::Tuple, dims::Tuple)
     for t in terms
         _kron_check_factors(t.factors, dims)
     end
     return nothing
 end
+EnzymeRules.inactive(::typeof(_kron_check_terms), args...) = nothing
 
 # Every factor `d` of one term is `dims[d] × dims[d]`.
 function _kron_check_factors(factors::Tuple, dims::Tuple)

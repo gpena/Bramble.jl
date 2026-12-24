@@ -28,6 +28,9 @@ const _UmfpackWSField = _UMFPACK_LDIV_WORKSPACE ?
 # `ws` stays. Revisit it when SparseArrays replaces its SuiteSparse solvers. Every solve of
 # a factorization uses the same workspace, so two solves on one factorization must not run
 # at once. Nothing in Bramble does that.
+#
+# It is a constant to Enzyme: its type depends on `sym` at run time, so `sparse_factorize`
+# returns a `Union`, which forward mode cannot give a shadow.
 mutable struct DefaultFactorization{T, FType <: Factorization} <: Factorization{T}
     fact::FType
     sym::Symbol
@@ -40,6 +43,7 @@ mutable struct DefaultFactorization{T, FType <: Factorization} <: Factorization{
         return new{T, FType}(fact, sym, dim, auto, _umfpack_workspace(fact))
     end
 end
+EnzymeRules.inactive_type(::Type{<:DefaultFactorization}) = true
 
 # Built at factor time; it grows on a later `lu!`, so `refactor!` keeps it.
 _umfpack_workspace(f) = nothing

@@ -104,15 +104,9 @@ const _MFSink = Annotation{<:Base.RefValue{<:Bramble.ActionSink}}
 const _MFParts = Annotation{<:Base.RefValue{<:Tuple{Bramble._MFFusedPlan, Any}}}
 const _MFForm = Annotation{<:Base.RefValue{<:Tuple}}
 
-# A `CpuPolyester` operator's plan is structure: its grid, row reach and policy, fixed when
-# the operator is built, with the form it was built for. Its build walks the form with
-# untyped collectors that Enzyme's type analysis cannot bound, so the build is inactive. The
-# bands read the form through the hook's own `(Wu, Wv, ast)` argument, whose shadow the
-# form's carries, and the plan only through its primal (`_mf_bands_info`).
-EnzymeRules.inactive(::typeof(Bramble._mf_plan), ::Bramble.CpuPolyester, args...) = nothing
-
 # What a band walk reads of the plan and the walk: the walk, the plan's geometry and row
-# reach, and the banded axis's length. Constant, behind a `Ref` for the thunk.
+# reach, and the banded axis's length. Constant, behind a `Ref` for the thunk: the plan is
+# read through its primal alone (`_mf_plan`, inactive).
 @inline function _mf_bands_info(parts::Base.RefValue)
     plan, walk = parts[]
     return Ref((walk, plan.geom, plan.omin, plan.omax, last(plan.dims)))

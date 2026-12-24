@@ -90,7 +90,7 @@ const ENZYME_EXT_IGNORE = (
     # `_centered_average_band!`, `_centered_average_band_adjoint!`, `_band_unbox`,
     # `_cut_band!`, `_kron_line_band!`, `_kron_fused!`: the per-band bodies of the
     # difference, average, cut-cell and Kronecker sweeps that a rule names in a method
-    # signature or inactivates. `_kron_diag`, `_kron_term`: a Kronecker factor's diagonal
+    # signature. `_kron_diag`, `_kron_term`: a Kronecker factor's diagonal
     # and the constructor of a term, which the adjoint of a Kronecker product rebuilds its
     # terms with. Not public.
     :_difference_band!,
@@ -104,10 +104,8 @@ const ENZYME_EXT_IGNORE = (
     :_kron_diag,
     :_kron_term,
     :_kron_fused!,
-    # `_kron_check_terms`, `_ghost_kron_axis_space` (BrambleEnzymeExt): the Kronecker
-    # constructor's factor check, which a rule marks inactive, and the padded 1D space of a
-    # ghost axis, which a reverse rule replaces (#1524). Not public.
-    :_kron_check_terms,
+    # `_ghost_kron_axis_space` (BrambleEnzymeExt): the padded 1D space of a ghost axis,
+    # which a reverse rule replaces (#1524). Not public.
     :_ghost_kron_axis_space,
     # `KroneckerTerm`, `_KronSweep`, `_KronBand`, `_KronTridiag`, `_kron_has_sweep`,
     # `_kron_has_band`, `_kron_stores` (src/assembly/): a Kronecker term and the kinds of
@@ -156,14 +154,6 @@ const ENZYME_EXT_IGNORE = (
     :_team_dot_masked,
     :_team_csr_spmv!,
     :_late,
-    # `_launch_band_colour!`, `_launch_colour!`, `_launch_cut_band_colour!`,
-    # `_launch_band_replay!`, `_launch_colour_replay!`: the launches under the runners, which
-    # a rule marks inactive or BrambleEnzymePolyesterExt replays. Not public.
-    :_launch_band_colour!,
-    :_launch_colour!,
-    :_launch_cut_band_colour!,
-    :_launch_band_replay!,
-    :_launch_colour_replay!,
     # `_batch_for!`, `_batch_axis_for!`, `_batch_scatter_for!`, `_batch_dot`,
     # `_batch_dot_masked`, `_batch_linear_colour_sweep!`, `_batch_linear_band_sweep!`,
     # `_batch_bilinear_band_replay!`, `_batch_bilinear_colour_replay!`, `_batch_run_bands!`,
@@ -185,7 +175,7 @@ const ENZYME_EXT_IGNORE = (
     :_batch_kron_lines!,
     :_batch_mf_bands!,
     # `_MFFusedPlan`, `_MFPass`, `_MF_BAND`, `_MF_NO_COLLECT`, `_mf_apply_parts!`,
-    # `_mf_plan`, `_mf_with_geom`, `_mf_data`: the matrix-free
+    # `_mf_with_geom`, `_mf_data`: the matrix-free
     # product's fused plan, its pass kinds, the method the rules extend and the storage a load
     # hands a solver (`_mf_data`: `parent` for a `VectorElement`, the vector itself
     # otherwise; CHOLMOD takes dense `Vector`s only). Not public.
@@ -194,7 +184,6 @@ const ENZYME_EXT_IGNORE = (
     :_MF_BAND,
     :_MF_NO_COLLECT,
     :_mf_apply_parts!,
-    :_mf_plan,
     :_mf_with_geom,
     :_mf_data,
     # `_ActionTarget`, `_ReplayTarget`, `ActionSink`, `_replay_point!`,
@@ -214,11 +203,10 @@ const ENZYME_EXT_IGNORE = (
     :SeparableWeights,
     :_BandArg,
     :MarkedIndicesUnion,
-    # `_AssemblyCache`, `_BilinearPoint`, `_LinearPoint`, `_FillBlock`, `_ScatterTo`,
+    # `_BilinearPoint`, `_LinearPoint`, `_FillBlock`, `_ScatterTo`,
     # `BilinearForm`, `GhostMatrixFreeOperator`, `AbstractMeshType` (BrambleEnzymeExt): the assembly types
     # the rules name in method signatures or read the fields of. None is exported or
     # public.
-    :_AssemblyCache,
     :_BilinearPoint,
     :_LinearPoint,
     :_FillBlock,
@@ -226,26 +214,19 @@ const ENZYME_EXT_IGNORE = (
     :BilinearForm,
     :GhostMatrixFreeOperator,
     :AbstractMeshType,
-    # `_assemble_relation`, `_dense_block_solve`, `_nonsingular`, `_copy_markers`,
-    # `_refresh!`, `_composite_structure`, `_relation_ghosts!`, `_check_composite_ghosts`
-    # (BrambleEnzymeExt): the ghost relation's assembly, its block solve and the flag of that
-    # solve, which the relation rules replace, and five helpers they mark inactive. Not
-    # public.
+    # `_assemble_relation`, `_dense_block_solve`, `_nonsingular` (BrambleEnzymeExt): the
+    # ghost relation's assembly, its block solve and the flag of that solve, which the
+    # relation rules replace. Not public.
     :_assemble_relation,
     :_dense_block_solve,
     :_nonsingular,
-    :_copy_markers,
-    :_refresh!,
-    :_composite_structure,
-    :_relation_ghosts!,
-    :_check_composite_ghosts,
     # `_pde_solve_adjoint` and `_check_square_for_adjoint` are the adjoint solve and its
     # squareness check that both AD extensions' `pde_solve` rules share.
     # `_fdm_adjoint_symmetric` is the stub the Kronecker extension fills and the rule for
     # `fdm_solve` asks. `_gmg_setup` and `_gmg_solve_loop` are `gmg_solve`'s keywords and
     # checks and its cycle loop, which the multigrid rules share. `DefaultFactorization` is
-    # the type `:default` factors into, which the rules mark inactive and take the adjoint
-    # factor from. None is public.
+    # the type `:default` factors into, which the rules take the adjoint factor from. None is
+    # public.
     :_pde_solve_adjoint,
     :_check_square_for_adjoint,
     :_fdm_adjoint_symmetric,
@@ -287,16 +268,14 @@ const ENZYME_EXT_IGNORE = (
     :Broadcasted,
     :sigatomic_begin,
     :sigatomic_end,
-    # `EnzymeRules.augmented_primal`/`reverse`/`forward`/`inactive`/`inactive_kwarg`/
-    # `inactive_type`, `Enzyme.guess_activity`: the custom-rule interface, which Enzyme
+    # `EnzymeRules.augmented_primal`/`reverse`/`forward`/`inactive_kwarg`,
+    # `Enzyme.guess_activity`: the custom-rule interface, which Enzyme
     # documents extending this way and exports none of (an exported `reverse` would
     # shadow `Base`'s own for anyone who `using`s `EnzymeRules`).
     :augmented_primal,
     :reverse,
     :forward,
-    :inactive,
     :inactive_kwarg,
-    :inactive_type,
     :guess_activity
 )
 

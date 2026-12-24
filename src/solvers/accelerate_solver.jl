@@ -23,6 +23,7 @@ factorization's; an in-place `ldiv!` needs a destination that can hold the solut
 Available only on macOS.
 """
 abstract type AccelerateFactorization{T} <: Factorization{T} end
+EnzymeRules.inactive_type(::Type{<:AccelerateFactorization}) = true # as `DefaultFactorization`
 
 """
     accelerate_factorize(A::SparseMatrixCSC; sym = :auto, kind = :auto) -> AccelerateFactorization

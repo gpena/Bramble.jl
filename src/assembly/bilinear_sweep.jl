@@ -60,10 +60,12 @@ end
 # the sweep's per-point functor.
 #
 # Each threaded runner hands its loop to a `_launch_*` function of the same arguments.
-# `BrambleEnzymeExt` rules the runner and marks the launch inactive: a differentiated call
-# meets the runner's rule, and an inactive one (a ghost form's constant `A_pad` replay)
-# lets Enzyme clone the runner without frees, stopping at the launch rather than in Base's
-# scheduler, whose runtime calls it cannot clone (gpena/Bramble.jl#1157).
+# `BrambleEnzymeExt` rules the runner, and the launch is inactive to Enzyme: every
+# differentiated call meets the runner's rule, so no derivative passes through a launch.
+# Where a sweep is inactive (a ghost form's constant `A_pad` replay), Enzyme clones the
+# caller without frees, callees included, and a rule does not stop the clone. An inactive
+# function does, before Base's scheduler under `Threads.@threads`, whose runtime calls
+# Enzyme cannot clone (gpena/Bramble.jl#1157).
 @noinline _static_band_colour!(point::P, ax, bidx, nbands, rest) where {P} = _launch_band_colour!(
     point, ax, bidx, nbands, rest)
 @noinline function _launch_band_colour!(point::P, ax, bidx, nbands, rest) where {P}
@@ -74,6 +76,7 @@ end
     end
     return nothing
 end
+EnzymeRules.inactive(::typeof(_launch_band_colour!), args...) = nothing
 
 @noinline function _serial_band_colour!(point::P, ax, bidx, nbands, rest) where {P}
     for b in bidx
@@ -92,6 +95,7 @@ end
     end
     return nothing
 end
+EnzymeRules.inactive(::typeof(_launch_colour!), args...) = nothing
 
 @noinline function _serial_colour!(point::P, idxs) where {P}
     for I in idxs
@@ -139,6 +143,7 @@ end
     end
     return nothing
 end
+EnzymeRules.inactive(::typeof(_launch_cut_band_colour!), args...) = nothing
 
 @noinline function _serial_cut_band_colour!(point::P, span, bidx, nbands) where {P}
     for b in bidx
@@ -316,15 +321,19 @@ end
 end
 
 # The hook's call into `BramblePolyesterExt`'s sweep, out of line for the reason the
-# `CpuThreaded` launches are (`_launch_band_colour!`): `BrambleEnzymePolyesterExt` marks it
-# inactive, so where the replay is inactive Enzyme's clone without frees stops here, not in
-# the `@batch` scheduler (gpena/Bramble.jl#1157). Its arguments are the unwrapped values,
-# each typed so the method specializes on it and `_late` keeps its static call.
+# `CpuThreaded` launches are (`_launch_band_colour!`), and inactive to Enzyme: where the
+# replay is inactive (a ghost form's constant `A_pad`), Enzyme clones the caller without
+# frees, a hook's body too since its rule does not stop the clone, and the `@batch`
+# scheduler holds runtime calls it cannot clone (gpena/Bramble.jl#1157). Only the hooks'
+# `Ref` methods call the launches, so every differentiated call meets a rule first. Its
+# arguments are the unwrapped values, each typed so the method specializes on it and `_late`
+# keeps its static call.
 @noinline function _launch_colour_replay!(target::T, sp::S, term::M, idxs::I,
         lin_indices::L, mesh_markers::K, row_offset, col_offset) where {T, S, M, I, L, K}
     return _late(_batch_bilinear_colour_replay!, target, sp, term, idxs, lin_indices,
         mesh_markers, row_offset, col_offset)
 end
+EnzymeRules.inactive(::typeof(_launch_colour_replay!), args...) = nothing
 
 """
     _sweep_band_colour!(policy, A, sp, term, ax, bidx, nbands, rest, lin_indices, mesh_markers, row_offset, col_offset) -> Nothing
@@ -397,6 +406,7 @@ end
     return _late(_batch_bilinear_band_replay!, target, sp, term, ax, bidx, nbands, rest,
         lin_indices, mesh_markers, row_offset, col_offset)
 end
+EnzymeRules.inactive(::typeof(_launch_band_replay!), args...) = nothing
 
 # The serial fallback for a term whose rows are not a fixed reach from the point being
 # visited.

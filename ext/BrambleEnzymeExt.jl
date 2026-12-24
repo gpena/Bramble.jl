@@ -232,22 +232,6 @@ function EnzymeRules.forward(
     return _forward_result(config, RT, u, W == 1 ? only(shadows) : shadows)
 end
 
-# A ghost mesh's refresh rebuilds the padded mesh's geometry and labels from the physical
-# mesh. The rule drops any derivative that passes through a refresh (#1131); a ghost mesh
-# built inside the differentiated function keeps its geometry derivatives. Without this
-# rule, an assembly into a constant buffer is an inactive call whose nofree copies reach
-# the marker warning's `@warn`, whose logger lookup calls `strcmp`, which Enzyme cannot
-# copy.
-# #1127 upstream: EnzymeAD/Enzyme.jl#4189
-EnzymeRules.inactive(::typeof(Bramble._refresh!), args...) = nothing
-
-# A mesh `copy` deep-copies its markers, which are `BitVector`s and carry no derivative.
-# Enzyme's own `deepcopy` rule has no forward method for a batch of width two or more,
-# the width DifferentiationInterface uses for a gradient, and `polygon_spaces` copies the
-# axes of the mesh inside the differentiated function (#1212). Only the marker copy is
-# inactive: the points `copy` takes keep their derivatives.
-EnzymeRules.inactive(::typeof(Bramble._copy_markers), args...) = nothing
-
 # The drivers of the fixed rules for the inner products and the compressed-row product, which
 # `BrambleEnzymePolyesterExt` and the team rules below give a runner.
 include("BrambleEnzymeExt/fixed_adjoints.jl")

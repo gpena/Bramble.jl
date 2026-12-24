@@ -355,6 +355,10 @@ end
                 :_launch_fused_curl3d!,
                 :_launch_fused_laplacian!,
                 :_launch_fused_strain_offdiag!,
+                # `EnzymeCore.EnzymeRules` (src/Bramble.jl): the module whose `inactive`
+                # and `inactive_type` the marks extend. EnzymeCore documents it and does
+                # not declare it public.
+                :EnzymeRules,
                 # The Enzyme extensions' own names, when they are loaded.
                 _ENZYME_IGNORE...
             )
@@ -858,6 +862,11 @@ end
                 # `Base.CoreLogging` (BrambleMeshesExt): silences `Meshes.viz` in the
                 # precompile workload with `with_logger(NullLogger())`.
                 :CoreLogging,
+                # `EnzymeRules.inactive`, `EnzymeRules.inactive_type` (src/): the marks
+                # beside the functions and types they make inactive. EnzymeCore documents
+                # extending both and declares neither public.
+                :inactive,
+                :inactive_type,
                 _ENZYME_IGNORE...
             )
         ) === nothing
