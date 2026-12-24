@@ -349,6 +349,14 @@ end
     end
 end
 
+# An array a band reaches through two arguments (gpena/Bramble.jl#1598) stays one array in
+# each task's shadow copies. The team's run is in test/ext/enzyme_threadteams_ext.jl.
+@testset "Bands reaching one array twice (#1598)" begin
+    if RUN_ENZYME
+        @test isempty(EnzymePolicyCases.aliased_band_failures(CpuThreaded()))
+    end
+end
+
 # Reverse through an assembly of three summands under each threaded policy, in child
 # processes: each must match ForwardDiff and enter its policy's bilinear rule. The team's
 # cases run in test/ext/enzyme_threadteams_ext.jl.
@@ -525,35 +533,183 @@ struct _AddEmpty end
     end
 end
 
-# The closure route's task copies and their merge (gpena/Bramble.jl#1405). The shadow holds
-# a written array in `keep`, an array the tasks read and write, an array that is its own
-# primal, and a mutable cell.
+# The runner contract of src/utils/adjoint_kernels.jl, in order on the calling task.
+_in_order!(f, n, args...) = foreach(b -> f(args..., b), 1:n)
+
+# Two tasks' copies of `shadows`, changed by `change!(copies)` and merged back, as
+# `_tasks_reverse!` does, on the runner `run!`. Returns the copies.
+function _seed_and_merge!(change!, shadows, primals, keep = (); run! = _in_order!)
+    logs, snap = [Any[], Any[]], Any[]
+    cs = [Bramble._seed_shadows(shadows, primals, keep, log) for log in logs]
+    Bramble._seed_shadows(shadows, primals, keep, snap)
+    change!(cs)
+    Bramble._merge_shadows!(run!, snap, logs)
+    return cs
+end
+
+# An immutable value whose second field may stay undefined.
+struct _PartPair
+    a::Vector{Float64}
+    b::Vector{Float64}
+    _PartPair(a) = new(a)
+    _PartPair(a, b) = new(a, b)
+end
+
+# The task copies of a reverse's shadows and their merge (gpena/Bramble.jl#1405,
+# gpena/Bramble.jl#1616), src/utils/graph_copy.jl. The shadows hold a written array in
+# `keep`, an array the tasks read and write, an array that is its own primal, and a mutable
+# cell.
 @testset "Seeded copies and merge (#1405)" begin
-    if RUN_ENZYME
-        ext = Base.get_extension(Bramble, :BrambleEnzymeExt)
-        w, r, own = [1.0, 2.0], [3.0, 4.0], [5.0, 6.0]
-        s = (w, r, own, _AddCell(1.0))
-        primal = ([0.0, 0.0], [0.0, 0.0], own, _AddCell(0.0))
-        cs = [ext._seeded(s, primal, (w,)) for _ in 1:2]
-        snap = ext._seeded(s, primal, (w,))
-        @test all(c -> c[1] === w && c[2] == r && c[2] !== r && c[4].a == 1.0, cs)
-        @test all(c -> c[3] == [0.0, 0.0] && c[3] !== own, cs)
-        cs[1][2][1] = 0.0
-        cs[1][2][2] += 0.5
-        cs[2][2][2] += 1.0
-        cs[1][4].a = 4.0
-        ext._merge_copies!(s, snap, cs, primal, (w,))
+    w, r, own = [1.0, 2.0], [3.0, 4.0], [5.0, 6.0]
+    s = (w, r, own, _AddCell(1.0))
+    primal = ([0.0, 0.0], [0.0, 0.0], own, _AddCell(0.0))
+    # The same shadows as inputs of their own, and all in one input beside an input with no
+    # shadow.
+    for (shadows, primals, at) in ((s, primal, identity), ((s, nothing), (primal, 2.0), first))
+        copyto!(r, [3.0, 4.0])
+        s[4].a = 1.0
+        _seed_and_merge!(shadows, primals, (w,)) do cs
+            @test all(c -> at(c)[1] === w && at(c)[2] == r && at(c)[2] !== r, cs)
+            @test all(c -> at(c)[3] == [0.0, 0.0] && at(c)[3] !== own, cs)
+            @test all(c -> at(c)[4].a == 1.0 && at(c)[4] !== s[4], cs)
+            @test at === identity || all(c -> c[2] === nothing, cs)
+            at(cs[1])[2][1] = 0.0
+            at(cs[1])[2][2] += 0.5
+            at(cs[2])[2][2] += 1.0
+            at(cs[1])[3][1] = 9.0
+            at(cs[1])[4].a = 4.0
+        end
         @test r == [0.0, 5.5]
         @test w == [1.0, 2.0] && own == [5.0, 6.0]
         @test s[4].a == 4.0
-        d = [1.0, 2.0, 3.0]
-        c1, c2 = copy(d), copy(d)
-        c1[1] = 0.0
-        c1[3] += 1.0
-        c2[3] += 2.0
-        ext._merge_copies!(d, copy(d), [c1, c2], zeros(3), ())
-        @test d == [0.0, 2.0, 6.0]
     end
+end
+
+# Where a merge writes: a float a mutable object or an untyped buffer stores directly, and
+# one inside an immutable value it stores. An integer and an undefined field stay.
+@testset "Merge: immutable values stored mutably" begin
+    r = Ref((1.0, 2, [3.0]))
+    v = Any[1.0, 7, (2.0, [4.0])]
+    kept = Ref(_PartPair([1.0]))
+    inner = (r[][3], v[3][2])
+    primals = (Ref((0.0, 2, [0.0])), Any[0.0, 7, (0.0, [0.0])], Ref(_PartPair([0.0])))
+    _seed_and_merge!((r, v, kept), primals) do cs
+        for (b, c) in enumerate(cs)
+            c[1][] = (c[1][][1] + b, 5, c[1][][3])
+            c[1][][3][1] += 10b
+            c[2][1] += b
+            c[2][3] = (c[2][3][1] + b, c[2][3][2])
+            c[2][3][2][1] += 10b
+        end
+    end
+    @test r[][1:2] == (4.0, 2) && r[][3] === inner[1] == [33.0]
+    @test v[1:2] == [4.0, 7] && v[3][1] == 5.0 && v[3][2] === inner[2] == [34.0]
+    @test kept[].a == [1.0] && !isdefined(kept[], :b)
+end
+
+# Starting a threaded loop costs far more than merging a short array, so only a long one goes
+# through the runner, here one that counts its calls. The values do not depend on the route.
+@testset "Merge: short arrays stay on the task" begin
+    calls = Ref(0)
+    function counting!(f, n, args...)
+        calls[] += 1
+        foreach(b -> f(args..., b), 1:n)
+    end
+    for (len, want) in ((100, 0), (100_000, 3))
+        calls[] = 0
+        shadows = (ones(len), [ones(len), ones(len)])
+        primals = (zeros(len), [zeros(len), zeros(len)])
+        _seed_and_merge!(shadows, primals; run! = counting!) do cs
+            foreach((b, c) -> foreach(v -> v .+= b, (c[1], c[2]...)), 1:2, cs)
+            cs[1][1][end] = 0.0
+        end
+        @test calls[] == want
+        @test all(==(4.0), shadows[1][1:(end - 1)]) && shadows[1][end] == 2.0
+        @test all(v -> all(==(4.0), v), shadows[2])
+    end
+end
+
+# An array two inputs reach has one copy per task and merges once; one that is a shadow in
+# one place and plain data in another has a copy for each role (gpena/Bramble.jl#1598).
+@testset "Shared shadows, one copy per role" begin
+    d, z = [1.0, 2.0, 3.0], zeros(3)
+    cs = _seed_and_merge!((d, (d, d), Ref(d)), (z, (z, z), Ref(z))) do cs
+        cs[1][1][1] = 0.0
+        cs[1][1][3] += 1.0
+        cs[2][1][3] += 2.0
+    end
+    @test all(c -> c[1] === c[2][1] === c[2][2] === c[3][] && c[1] !== d, cs)
+    @test cs[1][1] !== cs[2][1]
+    @test d == [0.0, 2.0, 6.0]
+
+    # `dz` is `z`'s shadow and its own primal, in either order.
+    z, dz = [1.0, 2.0], [3.0, 4.0]
+    for flip in (identity, reverse)
+        _seed_and_merge!(flip((dz, dz)), flip((z, dz))) do cs
+            for c in cs
+                active, idle = flip(c)
+                @test active == [3.0, 4.0] && idle == [0.0, 0.0]
+                @test active !== dz && idle !== dz && idle !== active
+            end
+            flip(cs[1])[1][1] = 0.0
+            flip(cs[2])[2][2] = 50.0
+        end
+        @test dz == [0.0, 4.0]
+        copyto!(dz, [3.0, 4.0])
+    end
+
+    # A written array's shadow is shared where it is that array's shadow, and is plain data
+    # beside itself, directly or in a container that is its own primal.
+    kept, out = [7.0], [0.0]
+    box = Ref((kept, dz))
+    _seed_and_merge!((kept, [kept], box), (out, [kept], box), (kept,)) do cs
+        @test all(c -> c[1] === kept && c[2][1] == [0.0], cs)
+        @test all(c -> c[3][][1] === c[2][1] && c[3][][2] == [0.0, 0.0], cs)
+        cs[1][2][1][1] = 5.0
+    end
+    @test kept == [7.0]
+end
+
+# One container that shadows two: `k` is data beside itself in one and the shadow of `w` in
+# the other, so each gets a copy of its own and only the second reaches `k`. In either order
+# of the inputs, and inside a mutable or an immutable value.
+@testset "One shadow container, two primals" begin
+    for flip in (identity, reverse), wrap in (C -> [C], C -> (C,), Ref)
+
+        k, w = [3.0], [0.0]
+        C = [k]
+        cs = _seed_and_merge!(flip((wrap(C), C)), flip((wrap([k]), [w]))) do cs
+            for (b, c) in enumerate(cs)
+                deep, shadow = flip(c)
+                @test first(deep)[1] == [0.0] && shadow[1] == [3.0]
+                first(deep)[1][1] = 100.0
+                shadow[1][1] += b
+            end
+        end
+        @test k == [6.0] && C[1] === k
+    end
+    # Both beside a shadow of their own: the array still has one copy, merged once.
+    k = [3.0]
+    C = [k]
+    cs = _seed_and_merge!(cs -> foreach(c -> c[1][1][1] += 1.0, cs), (C, C), ([[0.0]], [[1.0]]))
+    @test all(c -> c[1] !== c[2] && c[1][1] === c[2][1], cs)
+    @test k == [5.0]
+end
+
+# A field the shadow defines and its primal does not, and a cycle.
+@testset "Seed: undefined primal field and cycle" begin
+    a, b = [1.0], [2.0]
+    _seed_and_merge!((_PartPair(a, b),), (_PartPair([0.0]),)) do cs
+        cs[1][1].b[1] += 1.0
+        cs[2][1].a[1] += 1.0
+    end
+    @test a == [2.0] && b == [3.0]
+    x, p = Any[[1.0]], Any[[0.0]]
+    push!(x, x)
+    push!(p, p)
+    cs = _seed_and_merge!(cs -> foreach(c -> c[1][1][1] += 1.0, cs), (x,), (p,))
+    @test all(c -> c[1][2] === c[1] && c[1] !== x, cs)
+    @test x[1] == [3.0]
 end
 
 end # module

@@ -17,7 +17,7 @@
 # issue, and its draft is section 12 there.
 #
 # This file holds the runner types, the helpers every route shares and the fixed kernels'
-# rules. The closure route's tasks and shadow copies are in threaded_tasks.jl, its forward
+# rules. The closure route's tasks and written arrays are in threaded_tasks.jl, its forward
 # and reverse driver in threaded_driver.jl, and the rules of every runner in
 # threaded_rules.jl, included after this file in that order.
 #
@@ -51,8 +51,10 @@
 #   task edges, so each task works on its own copy. The copy starts with the shadow's
 #   values, since a band may write a second array whose cotangent it reads where it writes
 #   (`jacobian!`'s value band writes `β` and the values), and after the join each entry
-#   gains every copy's change from a snapshot taken before the tasks (`_seeded`,
-#   `_merge_copies!`). An `Active` argument's per-task derivatives are summed on the host.
+#   gains every copy's change from a snapshot taken before the tasks. One walk copies all
+#   the shadows, so an array two arguments share stays one array in a task's copies
+#   (`_seed_shadows`, `_merge_shadows!`, src/utils/graph_copy.jl, which states the rule).
+#   An `Active` argument's per-task derivatives are summed on the host.
 #
 # A task replays its primal in reverse, on a copy of every argument's values taken before
 # the primal, in one walk so that arguments sharing an array still share it. The replay
@@ -70,12 +72,12 @@
 # forward thunk is batched, so each task runs every lane in one call; reverse runs every
 # lane in each task of one `Threads.@threads` loop.
 #
-# The shadow-copy helpers (`_graph_copy` and its steps, `_add`) are Bramble's
-# (src/utils/graph_copy.jl), shared with ext/BrambleEnzymePolyesterExt: they use nothing
-# from Enzyme, and `keep` names the shadows a copy shares rather than copies. `_shadow` and
-# `_lanes` dispatch on Enzyme's annotations, so they are stubs of src/utils/ad_hooks.jl that
-# this extension gives their methods, for both extensions to call. `_active_sum` stays in
-# threaded_driver.jl.
+# The shadow-copy helpers (`_graph_copy`, `_seed_shadows`, `_merge_shadows!`, `_add`) are
+# Bramble's (src/utils/graph_copy.jl), shared with ext/BrambleEnzymePolyesterExt: they use
+# nothing from Enzyme, and `keep` names the shadows a copy shares rather than copies.
+# `_shadow` and `_lanes` dispatch on Enzyme's annotations, so they are stubs of
+# src/utils/ad_hooks.jl that this extension gives their methods, for both extensions to
+# call. `_active_sum` stays in threaded_driver.jl.
 #
 # Accepted limits, as for the `CpuPolyester` rules: the closure route needs
 # `Enzyme.set_runtime_activity`, and a closure that reaches `out` only through a global gets

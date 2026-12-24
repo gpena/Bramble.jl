@@ -358,8 +358,7 @@ end
 # and each point takes the same terms in the same order as the serial sweep gives it.
 #
 # `out` is the first argument and appears nowhere else: the `_run_bands!` Enzyme rules
-# treat it as the written array, and a copy of it inside `terms` would get a shadow of
-# its own.
+# treat it as the written array, whose one shadow every band shares.
 @inline function _fused_band!(out, more::Tuple, terms::Tuple, dims::NTuple{D, Int}, dir,
         ::Val{Z}, nbands::Int, b::Int) where {D, Z}
     outs = (out, more...)

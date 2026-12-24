@@ -4,6 +4,8 @@
 # cannot load another.
 #
 # - the shadow copies and their reduction (`_graph_copy`, `_accumulate!`, `_add`);
+# - the copies of a reverse's shadows each task works on, and their merge back
+#   (`_seed_shadows`, `_merge_shadows!`);
 # - the cuts of a band's slab and of a spacing (`_slab`, `_slab_block`, `_zero_lane!`,
 #   `_spacing_target`, `_copy_spacing`);
 # - the lane bodies of the difference and average bands (`_difference_tangent!`,
@@ -30,8 +32,14 @@ const _Buffer = Union{Array, GenericMemory}
 # closes on the copy (`seen`). An object in `keep` is shared, not copied: the written arrays,
 # whose one shadow every task reads its cotangent from.
 function _graph_copy(x, zero::Bool, keep::Tuple = ())
-    seen, work = IdDict{Any, Any}(), Any[]
+    seen = IdDict{Any, Any}()
     foreach(o -> o === nothing || (seen[o] = o), keep)
+    return _copy_into(x, zero, seen)
+end
+
+# `x` copied as `_graph_copy(x, zero)` copies it, with `seen` filled beforehand.
+function _copy_into(x, zero::Bool, seen)
+    work = Any[]
     y = _copy_value(x, zero, seen, work)
     while !isempty(work)
         _fill_copy!(pop!(work)..., zero, seen, work)
@@ -162,6 +170,213 @@ function _add(x::T, y::T) where {T}
     return ccall(:jl_new_structv, Any, (Any, Ptr{Any}, UInt32), T,
         Any[_add(getfield(x, i), getfield(y, i)) for i in 1:fieldcount(T)], fieldcount(T))::T
 end
+
+# --- Per-task copies of the shadows and their merge -------------------------------------- #
+#
+# A band may write an argument besides `out` (`jacobian!`'s value band writes `β` and the
+# coefficient's values), and its reverse then reads that argument's cotangent where it writes
+# and clears it there. So each task works on a copy of the shadows that starts with their
+# values (`_seed_shadows`), and after the join each entry gains every copy's change from a
+# snapshot taken before the tasks (`_merge_shadows!`). The snapshot is one more such copy.
+#
+# One walk covers all of a call's inputs, a shadow beside its primal, because a task must see
+# an array that reaches it through two arguments as one array, as the primal did. What an
+# object is to the copy depends on where the walk reaches it, the first that applies:
+#
+# 1. The same object as its primal there, runtime activity's inactive data: a zeroed copy,
+#    one per task, thrown away after the join. A task writing there must not read the
+#    primal's values as a cotangent, and a write followed by a read must still link up. A
+#    written array's shadow in `keep` is no exception: read there, it is plain data, and a
+#    shared one would take every task's cotangent of the data.
+# 2. In `keep`, a written array's shadow: shared by the tasks, never copied or merged.
+#    `keep` holds the storage under the array, so for an `out` that is a view the whole
+#    parent is shared, and an input that is another view of it races where its adjoint is a
+#    BLAS call (gpena/Bramble.jl#1645).
+# 3. Anything else: a copy with the shadow's values, one per task however many arguments
+#    reach it, merged once.
+#
+# An array can be one argument's shadow and another's plain data (a cotangent the kernel also
+# reads), so 1 and 3 keep separate tables and it gets one copy per role. For the same reason
+# an object that holds others has one copy per primal it stands beside: its parts may be
+# data beside one and shadows beside the other. A buffer holding no floats is shared. Two
+# `Array`s over one memory (a `reshape` of a `Vector`) are two objects, so they still get two
+# copies, here as in `_graph_copy`.
+#
+# Roles are decided in the seed alone. It logs every copy of role 3 in the order it makes
+# them, which is the same for every task, and the merge goes down the logs side by side.
+
+# The mutable storage under an array: a view's or a reshape's parent, down to the buffer a
+# shadow copy must share.
+@inline _root(x) = x
+@inline _root(x::AbstractArray) = (p = parent(x); p === x ? x : _root(p))
+
+# The primal to walk beside the shadow `s`: a `MixedDuplicated` shadow is a `Ref` to the
+# value's shadow, so its primal goes behind one too.
+@inline _peer(s, primal) = s isa Base.RefValue && !(primal isa Base.RefValue) ? Ref(primal) : primal
+
+# An object's copy beside `primal`, `next` its copy beside another one. `primal` is `nothing`
+# for an object that holds no others (`_holds_none`) or whose primal is of another type.
+struct _SeedCopy
+    primal::Any
+    copy::Any
+    next::Union{Nothing, _SeedCopy}
+end
+_holds_none(x::_Buffer) = isbitstype(eltype(x))
+_holds_none(x::T) where {T} = all(isbitstype, fieldtypes(T))
+
+# One task's copies of `shadows`, by the rule above: a tuple in their order, `nothing` where
+# an input has no shadow. `primals` are the inputs' values and `keep` the written arrays'
+# shadows. `log`, empty at first, gets a triple `(object, copy, primal)` per copy of role 3,
+# which `_merge_shadows!` reads; it is also the list of copies still to fill.
+function _seed_shadows(shadows::Tuple, primals::Tuple, keep, log::Vector{Any} = Any[])
+    seen, idle = IdDict{Any, Any}(), IdDict{Any, Any}()
+    copies = map((s, p) -> _seed_value(s, _peer(s, p), keep, seen, idle, log), shadows, primals)
+    k = 0
+    while k < length(log)
+        k += 1
+        _seed_fill!(log[k]..., keep, seen, idle, log)
+    end
+    return copies
+end
+
+# The copy of `x`, `primal` its primal or `nothing` where the two part. A mutable object is
+# allocated here and filled later, as `_copy_value` does. `seen` holds the copies of role 3
+# (`_SeedCopy`), `idle` those of role 1.
+function _seed_value(x::T, primal, keep, seen, idle, log) where {T}
+    (isbitstype(T) || x isa _Opaque) && return x
+    if ismutabletype(T)
+        x === primal && return _copy_into(x, true, idle)
+        any(o -> o === x, keep) && return x
+        x isa _Buffer && isbitstype(eltype(x)) && !_has_float(eltype(x)) && return x
+        q = primal isa T && !_holds_none(x) ? primal : nothing
+        known = e = get(seen, x, nothing)::Union{Nothing, _SeedCopy}
+        while e !== nothing
+            e.primal === q && return e.copy
+            e = e.next
+        end
+        y = _shell(x, false)
+        seen[x] = _SeedCopy(q, y, known)
+        push!(log, (x, y, q))
+        return y
+    end
+    n = nfields(x)
+    all(i -> isdefined(x, i), 1:n) || return x
+    vals = Any[_seed_value(getfield(x, i), _primal_field(primal, T, i), keep, seen, idle, log)
+               for i in 1:n]
+    return ccall(:jl_new_structv, Any, (Any, Ptr{Any}, UInt32), T, vals, n)::T
+end
+_primal_field(q, T, i::Int) = q isa T && isdefined(q, i) ? getfield(q, i) : nothing
+
+# The contents of the copy `y` of a mutable `x`, `q` its primal or `nothing`.
+function _seed_fill!(x::T, y, q, keep, seen, idle, log) where {T <: _Buffer}
+    isbitstype(eltype(x)) && return nothing
+    for i in eachindex(x)
+        isassigned(x, i) || continue
+        qi = q isa T && isassigned(q, i) ? q[i] : nothing
+        y[i] = _seed_value(x[i], qi, keep, seen, idle, log)
+    end
+    return nothing
+end
+function _seed_fill!(x::T, y, q, keep, seen, idle, log) where {T}
+    for i in 1:nfields(x)
+        isdefined(x, i) || continue
+        v = _seed_value(getfield(x, i), _primal_field(q, T, i), keep, seen, idle, log)
+        ccall(:jl_set_nth_field, Cvoid, (Any, Csize_t, Any), y, i - 1, v)
+    end
+    return nothing
+end
+
+# Each task's change of its copies merged into the shadows they were made from. `snap` is
+# the snapshot's log and `logs` the tasks', all filled by `_seed_shadows` on the same
+# arguments. Each object merges its own contents; what it refers to has an entry of its own.
+# `run!(task, n, p)` is the runner of adjoint_kernels.jl: `task(p, b)` for each `b in 1:n`.
+function _merge_shadows!(run!::R, snap::Vector{Any}, logs) where {R}
+    for k in eachindex(snap)
+        d, d0, _ = snap[k]
+        _merge_object!(run!, d, d0, [log[k][2] for log in logs])
+    end
+    return nothing
+end
+
+# The longest buffer merged on the calling task. Starting a `Threads.@threads` loop takes
+# about 19 µs and an entry merges in about 1 ns, so with two threads the loop wins from about
+# this length on. The team's loop starts faster and would win from a few hundred entries, but
+# below this length it saves at most about 15 µs a buffer.
+const _MERGE_SERIAL = 2^15
+
+# One object's merge, `d0` its snapshot and `cs` the tasks' copies. Plain elements merge a
+# band of the indices per thread, or all at once in a short buffer: a shadow can hold
+# thousands of them. Elsewhere the immutable values that `d` stores are rebuilt.
+function _merge_object!(run!::R, d::_Buffer, d0, cs) where {R}
+    if isbitstype(eltype(d))
+        if length(d) <= _MERGE_SERIAL
+            _merge_band!(_ShadowMerge(d, d0, cs, 1), 1)
+        else
+            n = Threads.nthreads()
+            run!(_merge_band!, n, _ShadowMerge(d, d0, cs, n))
+        end
+        return nothing
+    end
+    for i in eachindex(d)
+        (isassigned(d, i) && isassigned(d0, i) && all(c -> isassigned(c, i), cs)) || continue
+        new = _merged_value(d[i], d0[i], [c[i] for c in cs])
+        new === d[i] || (d[i] = new)
+    end
+    return nothing
+end
+function _merge_object!(run!::R, d, d0, cs) where {R}
+    for i in 1:nfields(d)
+        (isdefined(d, i) && isdefined(d0, i) && all(c -> isdefined(c, i), cs)) || continue
+        new = _merged_value(getfield(d, i), getfield(d0, i), [getfield(c, i) for c in cs])
+        new === getfield(d, i) ||
+            ccall(:jl_set_nth_field, Cvoid, (Any, Csize_t, Any), d, i - 1, new)
+    end
+    return nothing
+end
+function _merged_value(x::T, x0, ys) where {T}
+    (ismutable(x) || !(x0 isa T && all(y -> y isa T, ys))) && return x
+    return _merged(x, x0, ys)
+end
+
+# One buffer's merge, handed whole to the runner: the shadow `d`, its snapshot `d0`, the
+# tasks' copies `cs` and the band count `n`.
+struct _ShadowMerge{D, C}
+    d::D
+    d0::D
+    cs::C
+    n::Int
+end
+@inline function _merge_band!(p::_ShadowMerge, b::Int)
+    for i in _band_range(Base.OneTo(length(p.d)), p.n, b)
+        @inbounds p.d[i] = _merged(p.d[i], p.d0[i], (c[i] for c in p.cs))
+    end
+    return nothing
+end
+
+# `x` plus every copy's change from `x0`. `x` is one entry of a shadow, `x0` that entry in
+# the snapshot, `ys` the entry in each task's copy (each began as `x0`). A copy equal to
+# `x0` adds nothing; while the sum still equals `x0` a changed copy is taken whole, so an
+# entry one task changed gets exactly that task's value. Changes count from `x0`, not `x`:
+# an object with a copy per primal is merged once for each. Tuples and immutable structs go
+# field by field; fields that are not floats stay as in `x`, as does a struct with an
+# undefined field, which the seed shares.
+@inline function _merged(x::T, x0::T, ys) where {T <: Union{AbstractFloat, Complex}}
+    acc = x
+    for y in ys
+        y::T == x0 && continue
+        acc = acc == x0 ? y : acc + (y - x0)
+    end
+    return acc
+end
+_merged(x::Tuple, x0::Tuple, ys) = ntuple(i -> _merged(x[i], x0[i], (y[i] for y in ys)), length(x))
+function _merged(x::T, x0::T, ys) where {T}
+    (isbitstype(T) || !ismutabletype(T)) && fieldcount(T) > 0 || return x
+    all(i -> isdefined(x, i), 1:fieldcount(T)) || return x
+    vals = Any[_merged(getfield(x, i), getfield(x0, i), (getfield(y, i) for y in ys))
+               for i in 1:fieldcount(T)]
+    return ccall(:jl_new_structv, Any, (Any, Ptr{Any}, UInt32), T, vals, fieldcount(T))::T
+end
+_merged(x, x0, ys) = x
 
 # --- Slabs and spacings ------------------------------------------------------------------ #
 
