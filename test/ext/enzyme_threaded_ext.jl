@@ -29,6 +29,7 @@ using ..TestUtils: _have
 const RUN_ENZYME = _have(:Enzyme) && Threads.nthreads() >= 2
 RUN_ENZYME && @eval using Enzyme
 RUN_ENZYME && include(joinpath(@__DIR__, "enzyme_policy_cases.jl"))
+RUN_ENZYME && include(joinpath(@__DIR__, "enzyme_lane_cases.jl"))
 RUN_ENZYME && @eval using .EnzymePolicyCases: STAR_FAMILIES, _VIEW_KINDS, _closure_case, _relerr
 RUN_ENZYME && @eval using .EnzymePolicyCases: _divergence_case, _divergence_space, _engine_case, _engine_data
 RUN_ENZYME && @eval using .EnzymePolicyCases: _for_case, _points_case, _view_case, _view_data
@@ -354,6 +355,14 @@ end
 @testset "Bands reaching one array twice (#1598)" begin
     if RUN_ENZYME
         @test isempty(EnzymePolicyCases.aliased_band_failures(CpuThreaded()))
+    end
+end
+
+# A band whose `out` has no shadow while a second array it writes has one
+# (gpena/Bramble.jl#1640). The team's run is in test/ext/enzyme_threadteams_ext.jl.
+@testset "Bands whose output has no shadow (#1640)" begin
+    if RUN_ENZYME
+        @test isempty(EnzymeLaneCases.no_shadow_out_failures(CpuThreaded()))
     end
 end
 

@@ -1,0 +1,120 @@
+# test/ext/enzyme_lane_cases.jl: which lanes of a band under an Enzyme rule are
+# differentiated, and which shadows their tasks share. Enzyme is not in test/Project.toml, so
+# load it through a temporary environment first (test/ext/enzyme_policy_cases.jl says how).
+# Every reference is ForwardDiff's under `CpuSerial`.
+
+module EnzymeLaneCases
+
+using Bramble
+using Bramble: CpuSerial
+using Enzyme
+using ForwardDiff
+using LinearAlgebra
+using Random
+
+Threads.nthreads() >= 2 ||
+    error("enzyme_lane_cases.jl needs at least 2 threads, got $(Threads.nthreads())")
+
+const TOL = 1e-10
+const SEED = 1234
+
+const REVERSE = set_runtime_activity(Enzyme.Reverse)
+const FORWARD = set_runtime_activity(Enzyme.Forward)
+
+_differs(a, b) = !(norm(a - b) <= TOL * norm(b))
+
+# Writes a second array besides `out`, reading its old values, and reads `x` across the band
+# edges.
+@noinline function _second_band!(out, z, x, n, b)
+    m = length(out)
+    for i in Bramble._band_range(Base.OneTo(m), n, b)
+        @inbounds z[i] = z[i] * x[i] * x[mod1(i + 1, m)]
+        @inbounds out[i] = x[i]
+    end
+    return nothing
+end
+_second!(p, out, z, x) = (Bramble._run_bands!(p, _second_band!, out, z, x); nothing)
+
+# A sweep over a `CartesianIndices` into a constant `v`, `Const` or its own shadow: it writes
+# nothing else, so the derivative is exactly 0, also where the kernel's slope is infinite
+# (gpena/Bramble.jl#1630). Under `CpuThreaded` the band is a `_FillBlock`, which holds `v`.
+function _fill!(p, v, x)
+    Bramble._sweep_for!(p, v, CartesianIndices((length(v),)), I -> 1 / x[I[1]])
+    return nothing
+end
+function _constant_sweep_failures(policy)
+    failures = String[]
+    x0 = [1.0, 0.0, 3.0, 4.0, 5.0]
+    for const_v in (true, false)
+        v, d_x = zeros(5), zeros(5)
+        Enzyme.autodiff(REVERSE, Const(_fill!), Const, Const(policy),
+            const_v ? Const(v) : Duplicated(v, v), Duplicated(copy(x0), d_x))
+        v == 1 ./ x0 && all(iszero, d_x) && continue
+        push!(failures, "reverse, $(nameof(typeof(policy))), sweep into a constant, v \
+            $(const_v ? "Const" : "its own shadow"): d_x = $d_x, v = $v")
+    end
+    return failures
+end
+
+# What `policy` gets wrong when `out` has no shadow and `z` and `x` have one
+# (gpena/Bramble.jl#1640), a string each; empty when every derivative and primal is right.
+# `out` is `Const`, or its own shadow, as runtime activity marks constant data. The mixed
+# batches have one lane whose `z` and `x` are their own shadows too: that lane is dead and
+# must write nothing, while the other is differentiated. Enzyme itself gets those wrong under
+# `CpuSerial`, so this function is for the threaded policies. The calls with no shadow at all
+# run the primal alone.
+function no_shadow_out_failures(policy)
+    n = 13
+    rng = MersenneTwister(SEED)
+    z0, x0 = randn(rng, n), randn(rng, n)
+    seeds, tangents = ntuple(_ -> randn(rng, n), 2), ntuple(_ -> randn(rng, 2n), 2)
+    function serial(v)
+        z, x = v[1:n], v[(n + 1):end]
+        _second!(CpuSerial(), similar(x), z, x)
+        return z
+    end
+    v0 = [z0; x0]
+    z1 = serial(v0)
+    grads = map(s -> ForwardDiff.gradient(v -> dot(s, serial(v)), v0), seeds)
+    pushed = map(t -> ForwardDiff.derivative(h -> serial(v0 .+ h .* t), 0.0), tangents)
+
+    failures = String[]
+    # Runs one call on fresh arrays, `annotate(z, x)` its annotations, and checks the primal.
+    function run(label, mode, W, const_out, annotate)
+        out, z, x = zeros(n), copy(z0), copy(x0)
+        d_out = const_out ? Const(out) :
+                W == 1 ? Duplicated(out, out) : BatchDuplicated(out, (out, out))
+        Enzyme.autodiff(mode, Const(_second!), Const, Const(policy), d_out, annotate(z, x)...)
+        out == x0 && x == x0 && !_differs(z, z1) || push!(failures, "$label: primal")
+        return nothing
+    end
+    dup(a, ds) = length(ds) == 1 ? Duplicated(a, only(ds)) : BatchDuplicated(a, ds)
+    name = nameof(typeof(policy))
+    for const_out in (true, false), W in 1:2
+
+        at = "$name, width $W, out $(const_out ? "Const" : "its own shadow")"
+        d_z, d_x = map(copy, seeds[1:W]), ntuple(_ -> zeros(n), W)
+        run("reverse, $at", REVERSE, W, const_out, (z, x) -> (dup(z, d_z), dup(x, d_x)))
+        for w in 1:W
+            _differs([d_z[w]; d_x[w]], grads[w]) && push!(failures, "reverse, $at: lane $w")
+        end
+        t_z, t_x = map(t -> t[1:n], tangents[1:W]), map(t -> t[(n + 1):end], tangents[1:W])
+        run("forward, $at", FORWARD, W, const_out, (z, x) -> (dup(z, t_z), dup(x, t_x)))
+        for w in 1:W
+            _differs(t_z[w], pushed[w]) && push!(failures, "forward, $at: lane $w")
+        end
+    end
+    for live in 1:2
+        d_z, d_x = copy(seeds[1]), zeros(n)
+        lanes(a, d) = live == 1 ? (d, a) : (a, d)
+        at = "reverse, $name, lane $live alone live"
+        run(at, REVERSE, 2, true,
+            (z, x) -> (BatchDuplicated(z, lanes(z, d_z)), BatchDuplicated(x, lanes(x, d_x))))
+        _differs([d_z; d_x], grads[1]) && push!(failures, at)
+    end
+    run("reverse, $name, no shadow", REVERSE, 1, true, (z, x) -> (Const(z), Const(x)))
+    run("forward, $name, no shadow", FORWARD, 1, true, (z, x) -> (Const(z), Const(x)))
+    return append!(failures, _constant_sweep_failures(policy))
+end
+
+end # module

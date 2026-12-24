@@ -104,7 +104,7 @@ _task_run!(task::T, n::Int, p::P) where {T, P} = _each_task(b -> task(p, b), n)
 
 # Every task's split reverse, every lane in each task of one loop, then each lane's per-task
 # shadow copies merged into the caller's shadows. `vals` are the inputs' values for the
-# replay, `keeps[w]` lane `w`'s written arrays' shadows (`nothing` in an inactive lane).
+# replay, `keeps[w]` lane `w`'s written arrays' shadows (`_lane_keep`).
 function _tasks_reverse!(config, task::T, n::Int, ins::Tuple, vals::Tuple, keeps,
         V::Val{W}) where {T, W}
     mode = Enzyme.set_runtime_activity(Enzyme.ReverseSplitNoPrimal,
@@ -134,11 +134,34 @@ function _tasks_reverse!(config, task::T, n::Int, ins::Tuple, vals::Tuple, keeps
     return _active_sums(lanes, ins, 1, V)
 end
 
+# Whether lane `w` has a derivative to compute. A band kernel may write an argument besides
+# `out` (`jacobian!`'s value band does), so its lane is live when any input has a shadow
+# (gpena/Bramble.jl#1640). A `_FillBlock` and every other hook's task write the arrays of
+# `_written` alone, so without a shadow of theirs the lane is dead: a constant destination
+# gives a zero derivative (gpena/Bramble.jl#1630). Differentiated, a block's constant `v`
+# would be a zero cotangent and not an inactive store, and `0 * Inf` a `NaN`.
+@inline _lane_live(hook::Val, ins::Tuple, w::Int) = _outs(hook, ins, w) !== nothing
+@inline function _lane_live(::Union{Val{:bands}, Val{:run}}, ins::Tuple, w::Int)
+    return any(a -> _shadow(a, w) !== nothing, ins)
+end
+@inline function _lane_live(hook::Val{:bands},
+        ins::Tuple{Annotation{<:Bramble._FillBlock}, Vararg}, w::Int)
+    return _outs(hook, ins, w) !== nothing
+end
+
+# The shadows lane `w`'s reverse tasks share: its written arrays', none where a live lane's
+# written arrays have no shadow, and `nothing` in a dead lane.
+@inline function _lane_keep(hook::Val, ins::Tuple, w::Int)
+    _lane_live(hook, ins, w) || return nothing
+    outs = _outs(hook, ins, w)
+    return outs === nothing ? () : outs
+end
+
 # The forward rule of a closure entry: `prim()` its primal, `hook` the shape of its written
 # arrays (`_written`), `ins` its arguments as annotated.
 function _closure_forward(config, prim::P, task::T, n::Int, hook::Val, ins::Tuple) where {P, T}
     W = EnzymeRules.width(config)
-    if all(w -> _outs(hook, ins, w) === nothing, 1:W)
+    if !any(w -> _lane_live(hook, ins, w), 1:W)
         prim()
         return nothing
     end
@@ -154,7 +177,7 @@ end
 # replay reads the copy, and its writes land there, so the caller's arrays never move.
 function _closure_tape(config, prim::P, hook::Val, ins::Tuple) where {P}
     W = EnzymeRules.width(config)
-    live = any(w -> _outs(hook, ins, w) !== nothing, 1:W)
+    live = any(w -> _lane_live(hook, ins, w), 1:W)
     tape = live ? _graph_copy(map(a -> a.val, ins), false) : nothing
     prim()
     return tape
@@ -167,7 +190,7 @@ end
 # every other, in argument order.
 function _closure_reverse(config, task::T, n::Int, hook::Val, ins::Tuple, tape) where {T}
     V = Val(EnzymeRules.width(config))
-    keeps = ntuple(w -> _outs(hook, ins, w), V)
+    keeps = ntuple(w -> _lane_keep(hook, ins, w), V)
     all(isnothing, keeps) && return map(a -> _zero_active(a, V), ins)
     return _tasks_reverse!(config, task, n, ins, tape, keeps, V)
 end

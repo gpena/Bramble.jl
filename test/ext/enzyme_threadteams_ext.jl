@@ -16,6 +16,7 @@ using ..TestUtils: _have, THREADTEAMS_GHOST_MF_SHARD, TEST_SHARD
 const RUN_ENZYME = _have(:Enzyme) && Threads.nthreads() >= 2
 RUN_ENZYME && @eval using Enzyme
 RUN_ENZYME && include(joinpath(@__DIR__, "enzyme_policy_cases.jl"))
+RUN_ENZYME && include(joinpath(@__DIR__, "enzyme_lane_cases.jl"))
 
 # On Weekly the `_threaded_ghost_mf` case runs on `THREADTEAMS_GHOST_MF_SHARD`, about 95 of
 # the file's 158 minutes, and every other case on `ad-11` (test/TestUtils.jl). Another shard,
@@ -127,6 +128,14 @@ end
 @testset "Bands reaching one array twice (#1598)" begin
     if RUN_ENZYME && TEST_SHARD != THREADTEAMS_GHOST_MF_SHARD && THREADTEAMS_PART in (0, 1)
         @test isempty(EnzymePolicyCases.aliased_band_failures(Bramble.CpuThreadTeams()))
+    end
+end
+
+# A band whose `out` has no shadow while a second array it writes has one
+# (gpena/Bramble.jl#1640), on the team, in this process as above.
+@testset "Bands whose output has no shadow (#1640)" begin
+    if RUN_ENZYME && TEST_SHARD != THREADTEAMS_GHOST_MF_SHARD && THREADTEAMS_PART in (0, 1)
+        @test isempty(EnzymeLaneCases.no_shadow_out_failures(Bramble.CpuThreadTeams()))
     end
 end
 
