@@ -633,7 +633,7 @@ _kron_invokes(ci) = [string(s.args[1]) for s in ci.code if s isa Expr && s.head 
 
     # The helpers a product inlines, called out of line: Julia counts no hit on the
     # definition line of an inlined method, and each answer is checked here on its own.
-    @testset "Kronecker: product helpers called out of line" begin
+    @testset "Kronecker: helpers out of line" begin
         t = ntuple(k -> k / 2, 33)
         for n in (32, 33)
             @test invokelatest(Bramble._kron_map_long, x -> 2x, t[1:n]) === ntuple(Float64, n)
