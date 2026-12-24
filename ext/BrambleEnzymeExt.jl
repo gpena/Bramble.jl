@@ -179,6 +179,24 @@ function _constant_shadow(config, primal)
     return W == 1 ? primal : ntuple(_ -> primal, Val(W))
 end
 
+# The shadow a rule returns when the call returns its destination `y`. A constant `y` can
+# also arrive as `Duplicated` with the primal as its shadow (`_shadow`), in the plain modes
+# too, when the call is not inferred. Handed back there, that shadow would be read as the
+# derivative, so the call is refused like a `Const` one.
+function _destination_shadow(config, y::Annotation)
+    EnzymeRules.needs_shadow(config) || return nothing
+    y isa Const && return _constant_shadow(config, y.val)
+    EnzymeRules.runtime_activity(config) ||
+        any(isnothing, _lanes(y, Val(EnzymeRules.width(config)))) && _throw_constant_result()
+    return y.dval
+end
+
+# `_forward_result` for a call that returns its destination `y`.
+function _forward_destination(config::FwdConfig, ::Type{RT}, y::Annotation) where {RT}
+    return _forward_result(
+        config, RT, y.val, RT <: Const ? nothing : _destination_shadow(config, y))
+end
+
 @noinline _throw_constant_result() = throw(ArgumentError(
     "the result of this call is written into a constant argument, so it has no shadow to " *
     "return; annotate the destination as `Duplicated`, or use `Enzyme.set_runtime_activity`"))
