@@ -13,9 +13,14 @@ module ExtEnzymeForwardAssemblyTests
 # `m + m + 0.25m` is not pinned. It was wrong when written as a literal closure, and exact
 # when passed as a function, as below: the miscompile follows how the closure compiles.
 #
+# Each child also takes the reverse gradient of three linear forms, through the walk of a
+# sum's point (`_scatter_linear_point!`, gpena/Bramble.jl#1638). The loop that read the sum's
+# stencil at a run-time index threw `EnzymeNoTypeError` on a 3D source plus gradient and on
+# a sum with one marked summand in 2D, and aborted the process on that sum in 1D.
+#
 # Every gradient is checked against ForwardDiff on the same mesh object (seeded non-uniform
 # spacings), through DI's `AutoEnzyme` with runtime activity. Each policy runs in a child
-# Julia process of its own, since the three together pass julia_slot's 10 GB cap. A child
+# Julia process of its own, since the four together pass julia_slot's 10 GB cap. A child
 # prints one `RESULT_1124` line per case. Enzyme is not in test/Project.toml: load it first,
 # through a temporary environment (test/ext/enzyme_policy_cases.jl says how), with at least
 # 2 threads. Without it the file runs nothing; with Enzyme and one thread it runs only the
@@ -23,11 +28,12 @@ module ExtEnzymeForwardAssemblyTests
 
 using Test
 using Bramble
-using Bramble: CpuSerial, CpuThreaded, CpuPolyester, D₋ᵧ
+using Bramble: CpuSerial, CpuThreaded, CpuPolyester, CpuThreadTeams, D₋ₓ, D₊ₓ, D₋ᵧ
 using ForwardDiff
 using Polyester
 using Random
 using SparseArrays: nonzeros
+using ThreadTeams: ThreadTeams
 import DifferentiationInterface as DI
 using ..TestUtils: _have
 
@@ -38,6 +44,7 @@ HAVE_ENZYME && @eval using Enzyme
 include(joinpath(@__DIR__, "enzyme_relations_helpers.jl"))
 
 const TOL = 1e-12
+const TOL_LINEAR = 1e-10
 const NP = 4
 const X0 = [0.5 + 0.3 * sin(k) for k in 1:NP]
 # Set in a child to the policy it runs.
@@ -65,6 +72,34 @@ function _functional(terms, policy)
         return sum(abs2, nonzeros(assemble(form(W, W, (u, v) -> terms(κ, u, v)))))
     end
     return f
+end
+
+# The linear forms #1638 broke in reverse mode: a source plus a gradient, and a sum with one
+# summand restricted to the boundary, whose stencil has two layouts.
+_source_gradient(u, v) = innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v))
+function _marked_sum(u, v)
+    return innerₕ(u, v; markers = (:boundary,)) + innerₕ(u, D₋ₓ(v)) + innerₕ(u, D₊ₓ(v))
+end
+
+# `(f, x)`: `f(x) = sum(abs2, b)` for the right-hand side `b` of the linear form
+# `v -> l(u, v)`, `u` holding the nodal values `x`, on a non-uniform mesh of `n` points
+# under `policy`.
+function _linear_functional(l, n::NTuple{D, Int}, policy) where {D}
+    Bramble._seed_mesh1d_rng!(1638)
+    Ω = domain(reduce(×, ntuple(_ -> interval(0.0, 1.0), D)))
+    # A 1D mesh takes a number and a `Bool`, not one-entry tuples.
+    M = D == 1 ? mesh(Ω, n[1], false; backend = backend(policy = policy)) :
+        mesh(Ω, n, ntuple(_ -> false, D); backend = backend(policy = policy))
+    Bramble._unseed_mesh1d_rng!()
+    W = gridspace(M)
+    function f(x::AbstractVector{T}) where {T}
+        u = element(W, T)
+        copyto!(parent(u), x)
+        b = similar(x)
+        assemble!(b, form(W, v -> l(u, v)))
+        return sum(abs2, b)
+    end
+    return f, [1 + sin(3.0k) for k in 1:ndofs(W)]
 end
 
 # The mass matrix of a level-set mesh fitted to the circle of radius `r`, scaled by `c`.
@@ -129,6 +164,13 @@ function _child(policy)
         r = ForwardDiff.gradient(g, X0)
         _report(stdout, key, () -> _relerr(DI.gradient(g, _auto(Enzyme.Forward), X0), r))
     end
+    # The 1D form is last: it used to abort the process, which would drop later results.
+    for (key, l, n) in ((:source_gradient_3d, _source_gradient, (4, 5, 3)),
+        (:marked_sum_2d, _marked_sum, (6, 5)), (:marked_sum_1d, _marked_sum, (9,)))
+        g, x = _linear_functional(l, n, policy)
+        r = ForwardDiff.gradient(g, x)
+        _report(stdout, key, () -> _relerr(DI.gradient(g, _auto(Enzyme.Reverse), x), r))
+    end
     return nothing
 end
 
@@ -166,7 +208,7 @@ if RUN_ENZYME && haskey(ENV, POLICY_ENV)
 else
     @testset "Enzyme forward assembly (#1124)" begin
         if RUN_ENZYME
-            for policy in (CpuSerial(), CpuThreaded(), CpuPolyester())
+            for policy in (CpuSerial(), CpuThreaded(), CpuPolyester(), CpuThreadTeams())
                 @testset "$(nameof(typeof(policy)))" begin
                     code, r = _run_child(policy)
                     @test code == 0
@@ -174,6 +216,9 @@ else
                     @test get(r, :diffusion_reverse, Inf) < TOL
                     @test get(r, :mass2_forward, Inf) < TOL
                     @test get(r, :react2_forward, Inf) < TOL
+                    @test get(r, :source_gradient_3d, Inf) < TOL_LINEAR
+                    @test get(r, :marked_sum_2d, Inf) < TOL_LINEAR
+                    @test get(r, :marked_sum_1d, Inf) < TOL_LINEAR
                     policy isa CpuSerial &&
                         @test get(r, :diffusion_batch2, Inf) < TOL
                 end
