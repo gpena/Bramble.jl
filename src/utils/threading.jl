@@ -269,8 +269,14 @@ inside a user's `Threads.@threads` loop, `false` at top level. The counter behin
 process-wide, so it is also `true` in a `Threads.@spawn`ed task while some other task's
 threaded region runs -- and can turn `true` between this check and Base's own, which is why
 [`_static_or_serial`](@ref) also catches Base's error.
+
+The query is inactive to Enzyme. An inactive sweep's caller is cloned without frees, callees
+included (`_launch_band_colour!`), and Julia 1.13 emits this `ccall` as
+`ijl_in_threaded_region`, which the clone would stop at: Enzyme knows only
+`jl_in_threaded_region` (gpena/Bramble.jl#1157).
 """
 @inline _in_threaded_region() = ccall(:jl_in_threaded_region, Cint, ()) != 0
+EnzymeRules.inactive(::typeof(_in_threaded_region)) = nothing
 
 """
     _is_static_nesting_error(err) -> Bool

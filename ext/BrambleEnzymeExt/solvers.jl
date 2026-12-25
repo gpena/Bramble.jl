@@ -198,12 +198,6 @@ end
     )
 end
 
-# A `Bramble` factorization is a constant to Enzyme: its type depends on `sym` at run time, so
-# `sparse_factorize` returns a `Union`, which forward mode cannot give a shadow.
-EnzymeRules.inactive_type(::Type{<:Bramble.DefaultFactorization}) = true
-EnzymeRules.inactive_type(::Type{<:Bramble.AccelerateFactorization}) = true
-EnzymeRules.inactive_type(::Type{<:Bramble.MUMPSFactorization}) = true
-
 # The factorization the adjoint solve runs against, `nothing` when there is none. A
 # `Bramble` default factorization holds the `UmfpackLU` or `CHOLMOD.Factor` that
 # `fact'` applies to; the other backends have no adjoint solve.
@@ -412,15 +406,6 @@ end
 const _FDMOperand = Union{
     Bramble.BilinearForm{2, <:Bramble.ScalarGridSpace, <:Bramble.ScalarGridSpace},
     Bramble.BilinearForm{3, <:Bramble.ScalarGridSpace, <:Bramble.ScalarGridSpace}}
-
-# A form built inside the differentiated function holds a fresh `_AssemblyCache`, whose fields
-# are integers and a copy of the form's own AST, used only to recognise it again: no value
-# `assemble` reads. Enzyme gives that fresh heap object a shadow, so a form of constant
-# coefficients reaches a rule as an argument whose floats are constant and whose roots are not,
-# and Enzyme stops with `CallingConventionMismatchError` before any rule runs. The cache is
-# inactive so such a form is a `Const`. A coefficient that moves still gives the form a shadow
-# through its AST.
-EnzymeRules.inactive_type(::Type{<:Bramble._AssemblyCache}) = true
 
 # The call that differentiates where `fdm_solve(a, F; dirichlet)` does not.
 function _fdm_pde_call(dirichlet)

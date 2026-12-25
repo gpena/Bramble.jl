@@ -249,9 +249,13 @@ function Base.copy(Ωₕ::Mesh1D)
     return _mesh1d_with_markers(_copy_markers(Ωₕ), c, copy(_predicate_labels(Ωₕ)))
 end
 
-# An independent copy of the markers of `Ωₕ`, for `copy`. A function of its own so that
-# the Enzyme extension can mark it inactive while the coordinates `copy` takes stay active.
+# An independent copy of the markers of `Ωₕ`, for `copy`. A function of its own, inactive
+# to Enzyme while the coordinates `copy` takes stay active: the markers are `BitVector`s
+# with no derivative, and Enzyme's own `deepcopy` rule has no forward method for a batch of
+# width two or more, the width DifferentiationInterface uses for a gradient, while
+# `polygon_spaces` copies the axes of the mesh inside the differentiated function (#1212).
 _copy_markers(Ωₕ::AbstractMeshType) = deepcopy(markers(Ωₕ))
+EnzymeRules.inactive(::typeof(_copy_markers), args...) = nothing
 
 # A deepcopy is an independent mutable mesh, so it gets a fresh identity: with the uid
 # copied, the original and the copy would share (uid, version) after one point change each

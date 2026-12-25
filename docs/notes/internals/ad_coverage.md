@@ -323,7 +323,7 @@ so a sparse cell's verdict is its inner backend's.
   measured there.
 - **Plan geometry is inactive.** The plans that carry the mesh geometry (the replay plans of
   the threaded assembly and the matrix-free plan `_mf_plan`) are inactive for Enzyme
-  (`EnzymeRules.inactive` on `_mf_plan` in `ext/BrambleEnzymeExt/threaded.jl`), so a
+  (`EnzymeRules.inactive` on `_mf_plan` in `src/assembly/matrix_free_threaded.jl`), so a
   coordinate read only through a plan gets no derivative. The `mesh` row that
   assembles in the endpoint `b` works under `CpuSerial` in both modes (6e-10 and 2e-10
   against ForwardDiff); that route was not measured through a matrix-free operator or under

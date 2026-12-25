@@ -44,6 +44,8 @@ refactors that keep behaviour do not.
   3D linear assembly and `evaluate!` run within 10% of `CpuPolyester` on the team (#1547, #1548).
 - `CpuThreadTeams` has fixed Enzyme reverse rules for the dot, CSR, Kronecker, fill, linear
   band and ILU hooks, close to `CpuPolyester`'s in time and bytes (#1551, #1552, #1492).
+- Ghost matrix-free products under `CpuThreadTeams` are 2 to 6% faster on polygon spaces, and
+  their Enzyme reverse gradients take about half the time and memory (#1613).
 
 ### Fixed
 
@@ -53,6 +55,9 @@ refactors that keep behaviour do not.
   `innerₕ(Δₕ(Δₕ(u)), Δₕ(Δₕ(v)))`, under `CpuPolyester`, `CpuThreaded` and `CpuThreadTeams` (#1575).
 - Enzyme differentiates a Kronecker operator built inside the differentiated function under
   `CpuPolyester` (#1583).
+- Enzyme's reverse and batch reverse modes differentiate a composite Kronecker operator built
+  inside the function, for terms that name their components, with number scales and constant
+  grid-function coefficients (#1599).
 - Enzyme reverse through `jacobian!` no longer loses the cotangent into a coefficient the
   band writes next to another array, under `CpuThreaded` and `CpuThreadTeams` (#1405).
 - Enzyme reverse through a scatter sweep over `CartesianIndices` reaches the scattered array

@@ -102,18 +102,6 @@ const _Threaded = Union{CpuThreaded, CpuThreadTeams}
 const _ThreadedKron = Annotation{
     <:Base.RefValue{<:KroneckerLinearOperator{<:Any, <:Any, <:Tuple, <:_Threaded}}}
 
-# Where a sweep is inactive (a ghost form's constant `A_pad` replay), Enzyme clones the
-# caller without frees, callees included, and stops at a runtime call it cannot clone
-# (gpena/Bramble.jl#1157): `_static_or_serial`'s query, a ccall Julia 1.13 emits as
-# `ijl_in_threaded_region` (Enzyme knows only `jl_in_threaded_region`), and Base's
-# scheduler under a runner's `Threads.@threads`, since a rule does not stop the clone. An
-# inactive function does. The launches run only under the runners, whose rules take every
-# differentiated call, so no derivative passes through them.
-EnzymeRules.inactive(::typeof(Bramble._in_threaded_region)) = nothing
-EnzymeRules.inactive(::typeof(Bramble._launch_band_colour!), args...) = nothing
-EnzymeRules.inactive(::typeof(Bramble._launch_colour!), args...) = nothing
-EnzymeRules.inactive(::typeof(Bramble._launch_cut_band_colour!), args...) = nothing
-
 # The rules count their entries with `_entered!` (src/utils/graph_copy.jl), which
 # test/ext/enzyme_policy_cases.jl reads to tell that a rule ran. The fixed kernels count
 # under `:_run_bands_fixed`, apart from `_run_bands!`'s closure route.

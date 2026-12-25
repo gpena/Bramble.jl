@@ -14,6 +14,7 @@ via `LinearAlgebra.ldiv!`, back-substitution via `\\`, and non-allocating reuse 
 transient PDE time stepping.
 """
 abstract type MUMPSFactorization{T} <: Factorization{T} end
+EnzymeRules.inactive_type(::Type{<:MUMPSFactorization}) = true # as `DefaultFactorization`
 
 """
     mumps_factorize(A::SparseMatrixCSC; sym = :auto, icntl = nothing, cntl = nothing) -> MUMPSFactorization

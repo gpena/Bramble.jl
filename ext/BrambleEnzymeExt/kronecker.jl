@@ -1,11 +1,6 @@
 # The rules that let Enzyme's reverse mode differentiate `kronecker_operator` built inside
 # the differentiated function, the form's coefficients the parameters (#1524).
 
-# The operator's constructor checks every factor of every term against the grid, a loop
-# over a tuple of terms of different types that only throws. Enzyme's type analysis fails
-# on that loop in the ghost build (`IllegalTypeAnalysisException`).
-EnzymeRules.inactive(::typeof(Bramble._kron_check_terms), args...) = nothing
-
 @noinline function _throw_kron_mesh_parameter()
     throw(
         ArgumentError(

@@ -880,6 +880,7 @@ const ENZYME_FILES = (
     "ext/enzyme_beta_zero.jl",
     "ext/enzyme_kron_mixed_precision.jl",
     "ext/enzyme_constant_destination.jl",
+    "ext/enzyme_kron_inside.jl",
     "space/autodiff_policies.jl",
     "space/autodiff_heavy.jl",
     "space/ad_coverage.jl",
@@ -920,6 +921,8 @@ isempty(TEST_FILE) || TEST_FILE in ENZYME_FILES ||
 # ext/enzyme_kron_mixed_precision.jl (#1624, 3.5 minutes and 2.2 GB at 2 threads locally)
 # went to `ad-3`, which held 87 minutes.
 # ext/enzyme_constant_destination.jl (#1630, about 8 minutes at 2 threads locally) joined it.
+# ext/enzyme_kron_inside.jl (#1599 to #1601, 21 minutes and a footprint of 8.4 GB at 2
+# threads locally) went to `ad-4`.
 # ext/enzyme_threadteams_one_thread.jl left `ad-9` for `ad-1`, the shortest at 59 to 80 minutes.
 # Its 59 minutes (95 on a slow runner) took `ad-9` past its 300 minutes on 2026-12-22.
 const AD_SHARDS = ("ad-1", "ad-2", "ad-3", "ad-4", "ad-5", "ad-6", "ad-7", "ad-8", "ad-9",
@@ -942,6 +945,7 @@ const ENZYME_FILE_SHARDS = Dict(
     "examples/inverse_diffusion.jl" => "ad-4",
     "ext/enzyme_upstream_pins.jl" => "ad-4",
     "ext/enzyme_relations_composite3.jl" => "ad-4",
+    "ext/enzyme_kron_inside.jl" => "ad-4",
     "ext/enzyme_relations.jl" => "ad-5",
     "ext/enzyme_threadteams_ext.jl" => ("ad-7", "ad-11"),
     "ext/enzyme_threadteams_one_thread.jl" => "ad-1",

@@ -227,8 +227,7 @@ end
 #------------------------------------------------------------------------------------------#
 
 # The padded mesh, brought up to date with the physical one: its points after a
-# `change_points!`, its labels after a marker change. Only a stale mesh takes the refresh;
-# Enzyme treats it as inactive (BrambleEnzymeExt).
+# `change_points!`, its labels after a marker change. Only a stale mesh takes the refresh.
 @inline function _padded(G::GhostMesh)
     p = G.physical
     (_mesh_version(p) == G.version && _marker_stamp(p) == G.marker_stamp) ||
@@ -252,6 +251,12 @@ function _batch_state_type(::Type{GhostMesh{D, M, P}}) where {D, M, P}
 end
 _batch_state_type(::Type{T}) where {T <: GhostMeshState} = T
 
+# The refresh is inactive to Enzyme, which drops any derivative that passes through it
+# (#1131); a ghost mesh built inside the differentiated function keeps its geometry
+# derivatives. Without the mark, an assembly into a constant buffer is an inactive call
+# whose nofree copies reach the marker warning's `@warn`, whose logger lookup calls
+# `strcmp`, which Enzyme cannot copy.
+# #1127 upstream: EnzymeAD/Enzyme.jl#4189
 @noinline function _refresh!(G::GhostMesh{D}) where {D}
     p = G.physical
     npoints(p, Tuple) == G.n || _throw_ghost_mesh_stale(G, npoints(p, Tuple))
@@ -268,6 +273,7 @@ _batch_state_type(::Type{T}) where {T <: GhostMeshState} = T
     end
     return nothing
 end
+EnzymeRules.inactive(::typeof(_refresh!), args...) = nothing
 
 @noinline function _throw_ghost_mesh_stale(G::GhostMesh, now)
     throw(

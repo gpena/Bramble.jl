@@ -65,8 +65,11 @@ end
 
 # The index sets of the composite closure, from each component's fixed points `fixeds`:
 # the kept points, the fixed mask over the `n` padded values, and the eliminated ghosts'
-# padded points, relation names and components. Integers, booleans and symbols only, so
-# the Enzyme extension marks it inactive (relations.jl, #1508).
+# padded points, relation names and components. Integers, booleans and symbols only, so it
+# is inactive to Enzyme, whose reverse, left to differentiate its loop, stops with an
+# `EnzymeInternalError` at three components (#1508); the Dirichlet values and the rows stay
+# active in `_composite_closure`.
+# #1508 upstream: EnzymeAD/Enzyme.jl#3701
 function _composite_structure(n::Int, comps::Tuple, ghosts::Vector{Tuple{Int, Int}},
         fixeds::Tuple)
     fixed, keep = falses(n), Int[]
@@ -82,6 +85,7 @@ function _composite_structure(n::Int, comps::Tuple, ghosts::Vector{Tuple{Int, In
     owner = Int[c for (c, _) in ghosts]
     return keep, fixed, gpts, names, owner
 end
+EnzymeRules.inactive(::typeof(_composite_structure), args...) = nothing
 
 # Each Dirichlet relation `r` of `drels` on a ghosted facet (`ghosted(r)`) needs a ghost
 # relation there: `keys` holds `key(q)` of each ghost relation `q`, its facet (and its

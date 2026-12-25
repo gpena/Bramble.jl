@@ -130,6 +130,14 @@ end
 # (`_dirichlet_union!`) so the warm call allocates nothing (gpena/Bramble.jl#994). Rebuilt
 # each call, never trusted from the last, so a `markers!` needs no invalidation here. It is
 # per form, like the rest of the cache: two forms never share one.
+#
+# The cache is inactive to Enzyme. A form built inside the differentiated function holds a
+# fresh one, whose fields are integers and a copy of the form's own AST, used only to
+# recognise it again: no value `assemble` reads. Enzyme would give that fresh heap object a
+# shadow, so a form of constant coefficients would reach a rule as an argument whose floats
+# are constant and whose roots are not, and Enzyme would stop with
+# `CallingConventionMismatchError` before any rule ran. Inactive, such a form is a `Const`.
+# A coefficient that moves still gives the form a shadow through its AST.
 mutable struct _AssemblyCache{D, AST}
     valid::Bool
     A_id::UInt
@@ -143,6 +151,7 @@ mutable struct _AssemblyCache{D, AST}
     rowval::Vector{Int}
     scratch::Vector{BitVector}
 end
+EnzymeRules.inactive_type(::Type{<:_AssemblyCache}) = true
 
 # The stored-entry count a recording's positions index into. A `SparseMatrixCSC` can grow
 # (`dirichlet_bc!` inserts a missing diagonal); any other matrix keeps `length(A)`, which

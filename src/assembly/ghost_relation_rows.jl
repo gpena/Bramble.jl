@@ -75,7 +75,10 @@ end
 end
 
 # Pushes to `ghosts` and `rel` the ghosts of each component of `comps` that a relation of
-# `keys` eliminates.
+# `keys` eliminates. Inactive to Enzyme: it reads only meshes and relation keys and writes
+# integer vectors, and with a datum or a Robin coefficient that depends on the parameter
+# Enzyme's reverse stopped on its loop over two components, as on `_composite_structure`'s
+# (#1515). The values (`blocks`, `R`, `b`) stay active in `_relation_rows`.
 function _relation_ghosts!(ghosts, rel, comps::Tuple, keys::Tuple)
     for (c, (G, _)) in enumerate(comps), g in 1:nghosts(G)
 
@@ -85,6 +88,7 @@ function _relation_ghosts!(ghosts, rel, comps::Tuple, keys::Tuple)
     end
     return nothing
 end
+EnzymeRules.inactive(::typeof(_relation_ghosts!), args...) = nothing
 
 # The row `k`, its entries `start:end` of `(rows, cols, vals)`, of a relation on a facet of
 # axis `d` at its node `I`: on each other facet of `facets` that `I` lies on, the row's
