@@ -623,27 +623,44 @@ end
 # the generic method in linear_sweeps.jl does, since summand by summand ran 3x slower on
 # `innerₕ(f, v) + innerₕ(g, D₋ₓ(v))`. The serial, threaded and Polyester sweeps all reach
 # here.
+#
+# The concatenated stencil is read entry by entry, each at a constant position of the tuple,
+# not by a loop. Enzyme's type analysis cannot name the bytes a loop's run-time index reads
+# when a restricted summand makes the stencil a `Union` of two layouts, or in 3D for a source
+# plus a gradient: reverse mode threw `EnzymeNoTypeError` or aborted (gpena/Bramble.jl#1638).
+# The target is `lin_indices[I]` plus the entry's shift, not `lin_indices[Iv]`: from the
+# shift LLVM sees that the entry at `-1` leaves `b[I]` alone and keeps that value in a
+# register. With `lin_indices[Iv]` a source plus a gradient at 129² took 1.18 times the
+# loop's time, with the shift 0.97.
 @inline function _scatter_linear_point!(
         b::AbstractVector, sp, term::OperatorAdd, I::CartesianIndex, lin_indices,
         mesh_markers, offset::Int, α = true)
     if !_scatters_apart(term)
-        stencil = local_stencil(term, sp, I, mesh_markers, lin_indices[I])
-        for (off_v, weight) in stencil
-            Iv = I + CartesianIndex(off_v)
-            if checkbounds(Bool, lin_indices, Iv)
-                @inbounds b[lin_indices[Iv] + offset] += α * weight
+        lin = lin_indices[I]
+        at = lin + offset
+        stencil = local_stencil(term, sp, I, mesh_markers, lin)
+        return _fold_point_summands(stencil, nothing) do (off_v, weight), _
+            if checkbounds(Bool, lin_indices, I + CartesianIndex(off_v))
+                @inbounds b[at + _linear_shift(off_v, size(lin_indices))] += α * weight
             end
+            return nothing
         end
-        return nothing
     end
     return _fold_point_summands(_summands(term), nothing) do t, _
         return _scatter_linear_point!(b, sp, t, I, lin_indices, mesh_markers, offset, α)
     end
 end
 
-# `acc = f(t, acc)` for each summand `t` of `ts` at one point, left to right. Inlined, as
-# `_concat_summand_stencils` (stencil_eval.jl) is, so the per-point body is the summands'
-# own, and split past `_INLINED_ENTRIES` the same way, where `Base.tail` stops unrolling.
+# What adding the offset `off` does to a linear index into an array of size `dims`.
+@inline _linear_shift(::Tuple{}, ::Tuple{}) = 0
+@inline function _linear_shift(off::Tuple, dims::Tuple)
+    return first(off) + first(dims) * _linear_shift(Base.tail(off), Base.tail(dims))
+end
+
+# `acc = f(t, acc)` for each summand, or stencil entry, `t` of `ts` at one point, left to
+# right. Inlined, as `_concat_summand_stencils` (stencil_eval.jl) is, so the per-point body
+# is the summands' own, and split past `_INLINED_ENTRIES` the same way, where `Base.tail`
+# stops unrolling.
 @inline _fold_point_summands(f::F, ::Tuple{}, acc) where {F} = acc
 @inline _fold_point_summands(f::F, ts::Tuple, acc) where {F} = _fold_point_summands(
     f, Base.tail(ts), f(first(ts), acc))

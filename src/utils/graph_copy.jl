@@ -188,10 +188,15 @@ end
 #    primal's values as a cotangent, and a write followed by a read must still link up. A
 #    written array's shadow in `keep` is no exception: read there, it is plain data, and a
 #    shared one would take every task's cotangent of the data.
-# 2. In `keep`, a written array's shadow: shared by the tasks, never copied or merged.
-#    `keep` holds the storage under the array, so for an `out` that is a view the whole
-#    parent is shared, and an input that is another view of it races where its adjoint is a
-#    BLAS call (gpena/Bramble.jl#1645).
+# 2. In `keep`, a written array's shadow: the storage under it is shared by the tasks, never
+#    copied or merged, because each task clears only the entries it writes. This holds only
+#    while no other array over that storage reaches the tasks, whether the written one is a
+#    view, a wrapper or the storage itself. The same array reached twice, or two egal views,
+#    still share, so such an input read by BLAS is wrong when a band writes only part of it.
+#    Through another array every task would add an input's cotangent into the shared storage
+#    at once (gpena/Bramble.jl#1645), so the storage then falls under 3 for every array over
+#    it, the written one included, and an input that overlaps `out` still sees what `out`
+#    wrote.
 # 3. Anything else: a copy with the shadow's values, one per task however many arguments
 #    reach it, merged once.
 #
@@ -224,63 +229,103 @@ end
 _holds_none(x::_Buffer) = isbitstype(eltype(x))
 _holds_none(x::T) where {T} = all(isbitstype, fieldtypes(T))
 
+# One seeding walk. `keep` holds the written arrays' shadows still shared and `roots` the
+# storage under each; `hit` gets the storage the walk reached past its written array. `seen`
+# holds the copies of role 3 (`_SeedCopy`), `idle` those of role 1, `log` is the caller's.
+struct _Seed
+    keep::Vector{Any}
+    roots::Vector{Any}
+    hit::Vector{Any}
+    seen::IdDict{Any, Any}
+    idle::IdDict{Any, Any}
+    log::Vector{Any}
+end
+function _Seed(keep, log)
+    return _Seed(keep, Any[_root(o) for o in keep], Any[], IdDict{Any, Any}(),
+        IdDict{Any, Any}(), log)
+end
+
 # One task's copies of `shadows`, by the rule above: a tuple in their order, `nothing` where
 # an input has no shadow. `primals` are the inputs' values and `keep` the written arrays'
 # shadows. `log`, empty at first, gets a triple `(object, copy, primal)` per copy of role 3,
 # which `_merge_shadows!` reads; it is also the list of copies still to fill.
+#
+# A walk that reaches a written array's storage through another array starts again without
+# the arrays over that storage in `keep`. Each new walk has at least one fewer, so there are
+# at most `length(keep)` of them. The walk is the same for every task, and so is its log.
 function _seed_shadows(shadows::Tuple, primals::Tuple, keep, log::Vector{Any} = Any[])
-    seen, idle = IdDict{Any, Any}(), IdDict{Any, Any}()
-    copies = map((s, p) -> _seed_value(s, _peer(s, p), keep, seen, idle, log), shadows, primals)
-    k = 0
-    while k < length(log)
-        k += 1
-        _seed_fill!(log[k]..., keep, seen, idle, log)
+    kept = Any[o for o in keep]
+    while true
+        walk = _Seed(kept, log)
+        copies = map((s, p) -> _seed_value(s, _peer(s, p), walk), shadows, primals)
+        k = 0
+        while k < length(log)
+            k += 1
+            _seed_fill!(log[k]..., walk)
+        end
+        isempty(walk.hit) && return copies
+        filter!(o -> !_among(_root(o), walk.hit), kept)
+        empty!(log)
     end
-    return copies
 end
+_among(x, os) = any(o -> o === x, os)
 
 # The copy of `x`, `primal` its primal or `nothing` where the two part. A mutable object is
-# allocated here and filled later, as `_copy_value` does. `seen` holds the copies of role 3
-# (`_SeedCopy`), `idle` those of role 1.
-function _seed_value(x::T, primal, keep, seen, idle, log) where {T}
+# allocated here and filled later, as `_copy_value` does. `kept` says that `x` is a written
+# array or an array that one wraps, down to the storage they share; what else such a wrapper
+# holds (a grid function's space) is copied as anywhere.
+function _seed_value(x::T, primal, walk::_Seed, kept::Bool = false) where {T}
     (isbitstype(T) || x isa _Opaque) && return x
+    kept = kept || _among(x, walk.keep)
+    if !kept && x isa AbstractArray
+        # Another array over a written array's storage, unless it is constant data. It is
+        # shared for now: this walk's copies are dropped.
+        r = _root(x)
+        _among(r, walk.roots) && r !== _root(primal) && (push!(walk.hit, r); return x)
+    end
     if ismutabletype(T)
-        x === primal && return _copy_into(x, true, idle)
-        any(o -> o === x, keep) && return x
+        x === primal && return _copy_into(x, true, walk.idle)
+        # A mutable wrapper is no storage: a copy takes what else it holds, and reaches its
+        # storage as another array would, so that is copied too.
+        kept && x === _root(x) && return x
         x isa _Buffer && isbitstype(eltype(x)) && !_has_float(eltype(x)) && return x
         q = primal isa T && !_holds_none(x) ? primal : nothing
-        known = e = get(seen, x, nothing)::Union{Nothing, _SeedCopy}
+        known = e = get(walk.seen, x, nothing)::Union{Nothing, _SeedCopy}
         while e !== nothing
             e.primal === q && return e.copy
             e = e.next
         end
         y = _shell(x, false)
-        seen[x] = _SeedCopy(q, y, known)
-        push!(log, (x, y, q))
+        walk.seen[x] = _SeedCopy(q, y, known)
+        push!(walk.log, (x, y, q))
         return y
     end
     n = nfields(x)
     all(i -> isdefined(x, i), 1:n) || return x
-    vals = Any[_seed_value(getfield(x, i), _primal_field(primal, T, i), keep, seen, idle, log)
-               for i in 1:n]
+    under = kept && x isa AbstractArray ? parent(x) : nothing
+    vals = Vector{Any}(undef, n)
+    for i in 1:n
+        v = getfield(x, i)
+        vals[i] = _seed_value(v, _primal_field(primal, T, i), walk, kept && v === under)
+    end
     return ccall(:jl_new_structv, Any, (Any, Ptr{Any}, UInt32), T, vals, n)::T
 end
 _primal_field(q, T, i::Int) = q isa T && isdefined(q, i) ? getfield(q, i) : nothing
 
 # The contents of the copy `y` of a mutable `x`, `q` its primal or `nothing`.
-function _seed_fill!(x::T, y, q, keep, seen, idle, log) where {T <: _Buffer}
+function _seed_fill!(x::T, y, q, walk::_Seed) where {T <: _Buffer}
     isbitstype(eltype(x)) && return nothing
     for i in eachindex(x)
         isassigned(x, i) || continue
         qi = q isa T && isassigned(q, i) ? q[i] : nothing
-        y[i] = _seed_value(x[i], qi, keep, seen, idle, log)
+        y[i] = _seed_value(x[i], qi, walk)
     end
     return nothing
 end
-function _seed_fill!(x::T, y, q, keep, seen, idle, log) where {T}
+function _seed_fill!(x::T, y, q, walk::_Seed) where {T}
     for i in 1:nfields(x)
         isdefined(x, i) || continue
-        v = _seed_value(getfield(x, i), _primal_field(q, T, i), keep, seen, idle, log)
+        v = _seed_value(getfield(x, i), _primal_field(q, T, i), walk)
         ccall(:jl_set_nth_field, Cvoid, (Any, Csize_t, Any), y, i - 1, v)
     end
     return nothing
@@ -360,11 +405,18 @@ end
 # an object with a copy per primal is merged once for each. Tuples and immutable structs go
 # field by field; fields that are not floats stay as in `x`, as does a struct with an
 # undefined field, which the seed shares.
+#
+# `==` never finds a `NaN` unchanged, and a `NaN` that its task cleared would stay. So a sum
+# that comes out `NaN` is taken again with `isequal`, which on every entry would cost more.
 @inline function _merged(x::T, x0::T, ys) where {T <: Union{AbstractFloat, Complex}}
+    acc = _add_changes(==, x, x0, ys)
+    return acc == acc ? acc : _add_changes(isequal, x, x0, ys)
+end
+@inline function _add_changes(same::S, x::T, x0, ys) where {S, T}
     acc = x
     for y in ys
-        y::T == x0 && continue
-        acc = acc == x0 ? y : acc + (y - x0)
+        same(y::T, x0) && continue
+        acc = same(acc, x0) ? y : acc + (y - x0)
     end
     return acc
 end

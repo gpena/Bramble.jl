@@ -24,6 +24,7 @@ using ..TestUtils: _have
 const RUN_ENZYME = _have(:Enzyme) && Threads.nthreads() >= 2
 RUN_ENZYME && @eval using Enzyme
 RUN_ENZYME && include(joinpath(@__DIR__, "enzyme_policy_cases.jl"))
+RUN_ENZYME && include(joinpath(@__DIR__, "enzyme_lane_cases.jl"))
 RUN_ENZYME && @eval using .EnzymePolicyCases: DIMS, STAR_FAMILIES, _VIEW_KINDS, _closure_case, _relerr
 RUN_ENZYME && @eval using .EnzymePolicyCases: _divergence_case, _divergence_space, _engine_case, _engine_data
 RUN_ENZYME && @eval using .EnzymePolicyCases: _for_case, _points_case, _view_case, _view_data
@@ -756,6 +757,13 @@ end
         @testset "Bands reaching one array twice (#1598)" begin
             n0 = EnzymePolicyCases._rule_entries("_batch_run_bands!")
             @test isempty(EnzymePolicyCases.aliased_band_failures(CpuPolyester()))
+            @test EnzymePolicyCases._rule_entries("_batch_run_bands!") > n0
+        end
+
+        # `out` and an input that are views of one vector (gpena/Bramble.jl#1645).
+        @testset "Views of one vector (#1645)" begin
+            n0 = EnzymePolicyCases._rule_entries("_batch_run_bands!")
+            @test isempty(EnzymeLaneCases.view_failures(CpuPolyester()))
             @test EnzymePolicyCases._rule_entries("_batch_run_bands!") > n0
         end
 
