@@ -67,6 +67,22 @@ function _block_literal(policy)
     return f
 end
 
+# A term that names no component, so on every diagonal block of a 3-component space, beside
+# terms on two other blocks (#1599).
+function _block_unnamed(policy)
+    V = gridspace(_mesh((6, 5), policy), Val(3))
+    x = sin.(1:ndofs(V))
+    function f(p::AbstractVector{T}) where {T}
+        K = kronecker_operator(form(V, V,
+            (u, v) -> p[1] * innerₕ(u, v) + p[2] * innerₕ(D₋ₓ(u(3)), D₋ₓ(v(2))) +
+                      p[4] * innerₕ(u(1), v(3))))
+        y = zeros(T, size(K, 1))
+        mul!(y, K, x)
+        return sum(abs2, y)
+    end
+    return f
+end
+
 # A 3D operator with a grid-function coefficient, through the five-argument `mul!` (#1600).
 function _threed(policy)
     W = gridspace(_mesh((6, 5, 4), policy))
@@ -131,6 +147,7 @@ end
             @testset "$pname" for pname in keys(POLICIES)
                 _check_gradients(_block(POLICIES[pname]))
                 _check_gradients(_block_literal(POLICIES[pname]))
+                _check_gradients(_block_unnamed(POLICIES[pname]))
             end
         end
         @testset "3D operator (#1600)" begin

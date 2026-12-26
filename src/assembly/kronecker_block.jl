@@ -151,6 +151,15 @@ end
     )
 end
 
+# One block of `_kron_operator`, pushed to `blocks`. Out of line, so that `K` is concrete where
+# the struct is built: under `--code-coverage` the constructor was otherwise compiled for a
+# `K` typed only at run time, which Enzyme's batch reverse cannot build (#1599).
+@noinline function _kron_push_block!(blocks::Vector{Any}, K::KroneckerLinearOperator,
+        rows::UnitRange{Int}, cols::UnitRange{Int}, first_on_rows::Bool)
+    push!(blocks, _KronBlock(K, rows, cols, first_on_rows))
+    return nothing
+end
+
 # Enzyme's batch reverse cannot build a struct whose type is known only at run time (#1599).
 # So `keys` comes from typed indices (`_kron_block_leaves`), which types the closure over it,
 # and the blocks gather in an `Any[]`, as `_kron_build`'s terms do: `push!` into a
@@ -179,7 +188,7 @@ function _kron_operator(Wu::_KronBlockSpace, Wv::_KronBlockSpace, a::BilinearFor
         reads_coef |= r
         rows = (ro .+ (1:ndofs(Ws)))::UnitRange{Int}
         first_on_rows = !(rows in rowsets)
-        push!(blocks, _KronBlock(K, rows, co .+ (1:ndofs(Wt)), first_on_rows))
+        _kron_push_block!(blocks, K, rows, (co .+ (1:ndofs(Wt)))::UnitRange{Int}, first_on_rows)
         push!(rowsets, rows)
         T = promote_type(T, eltype(K))
     end
