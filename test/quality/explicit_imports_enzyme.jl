@@ -139,6 +139,10 @@ const ENZYME_EXT_IGNORE = (
     :_sweep_coloured!,
     :_band_count,
     :_colour_subgrid,
+    # `_fused_band!`, `_strain_band!` (BrambleEnzymeExt): the band kernels of the vector
+    # operators, whose later destinations the reverse shares too. Not public.
+    :_fused_band!,
+    :_strain_band!,
     # `_team_bands!`, `_team_for!`, `_team_partials!`,
     # `_team_band_colour!`, `_team_colour!`, `_team_cut_band_colour!` are the
     # `CpuThreadTeams` namesakes of the `_static_*` runners, which the same rules cover

@@ -154,6 +154,15 @@ end
     end
 end
 
+# The fused bands of the vector operators, whose tasks share the shadows of every array they
+# write, on the team, in this process as above, and which arrays the driver names as written.
+@testset "Fused bands writing several arrays" begin
+    if RUN_ENZYME && TEST_SHARD != THREADTEAMS_GHOST_MF_SHARD && THREADTEAMS_PART in (0, 1)
+        @test isempty(EnzymeLaneCases.fused_band_failures(Bramble.CpuThreadTeams()))
+        @test isempty(EnzymeLaneCases.fused_keep_failures())
+    end
+end
+
 # What a load's reverse allocates against serial's (gpena/Bramble.jl#1612), on the
 # team, in this process as above.
 @testset "Load reverse, bytes (#1612)" begin

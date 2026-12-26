@@ -160,12 +160,37 @@ end
     return _outs(hook, ins, w) !== nothing
 end
 
-# The shadows whose storage lane `w`'s reverse tasks may share: its written arrays', none
-# where a live lane's written arrays have no shadow, and `nothing` in a dead lane.
+# The two band kernels that write the arrays of the tuple after `out` as well, their `more`
+# (src/operators/vector_calculus.jl): a gradient's, a curl's or a strain's other entries.
+const _FusedBand = Union{typeof(Bramble._fused_band!), typeof(Bramble._strain_band!)}
+
+# The shadows of the arrays that lane `w`'s tasks write besides `_outs`: a fused band's
+# `more`, the fourth input under both hooks, and none for any other kernel. No other tuple of
+# arrays counts, since a kernel may only read it, and tasks that shared an input's shadow
+# would all add into it at once (gpena/Bramble.jl#1645). An entry whose shadow is the primal
+# itself, inactive under runtime activity, is left out as `_outs` does.
+@inline _more_outs(::Val, ins::Tuple, w::Int) = ()
+@inline function _more_outs(::Val{:bands},
+        ins::Tuple{Annotation{<:_FusedBand}, Any, Any, Annotation, Vararg}, w::Int)
+    return _more_shadows(ins[4], w)
+end
+@inline function _more_outs(::Val{:run},
+        ins::Tuple{Any, Annotation{<:_FusedBand}, Any, Annotation, Vararg}, w::Int)
+    return _more_shadows(ins[4], w)
+end
+function _more_shadows(more::Annotation, w::Int)
+    s = _shadow(more, w)
+    s === nothing && return Any[]
+    return Any[d for (d, x) in zip(_unref(s), more.val) if Bramble._root(d) !== Bramble._root(x)]
+end
+
+# The shadows whose storage lane `w`'s reverse tasks may share: those of the arrays it
+# writes (`_outs`, `_more_outs`), none where a live lane's written arrays have no shadow, and
+# `nothing` in a dead lane.
 @inline function _lane_keep(hook::Val, ins::Tuple, w::Int)
     _lane_live(hook, ins, w) || return nothing
     outs = _outs(hook, ins, w)
-    return outs === nothing ? () : outs
+    return ((outs === nothing ? () : outs)..., _more_outs(hook, ins, w)...)
 end
 
 # The forward rule of a closure entry: `prim()` its primal, `hook` the shape of its written

@@ -289,6 +289,203 @@ function shared_copy_failures(policy; nbands = 3 * Threads.nthreads() + 1)
     return failures
 end
 
+# The fused bands of the vector operators, `_fused_band!` and `_strain_band!`, which write
+# `out` and every array of `more` (ext/BrambleEnzymeExt/threaded_driver.jl, `_more_outs`).
+# `nothing` bands runs the policy's own `_run_bands!`, a number that many (`_many_bands!`).
+# The four destinations `ds` and the two sources `us` have a point per entry of `g.dims`.
+_fused_grid(dims) = (; dims, hs = map(m -> cumsum(0.5 .+ rand(MersenneTwister(m), m)), dims))
+const FUSED_GRID = _fused_grid(GRID)
+
+_fused_bands!(p, ::Nothing, f::F, args...) where {F} = Bramble._run_bands!(p, f, args...)
+_fused_bands!(p, n::Int, f::F, args...) where {F} = _many_bands!(p, f, n, args...)
+
+# Three destinations stored into, as a gradient does, or cleared and then added into, as a
+# curl does. The fourth is not touched.
+function _fused_terms(us, writers, g)
+    h1, h2 = g.hs
+    return ((Val(2), us[1], h2, Val(2), writers[1]), (Val(1), us[1], h1, Val(1), writers[2]),
+        (Val(3), us[2], h2, Val(2), writers[1]))
+end
+function _fused_args(::Val{:store}, ds, us, g)
+    return (Bramble._fused_band!, ds[1], (ds[2], ds[3]),
+        _fused_terms(us, (Bramble._Store(), Bramble._Store()), g), g.dims, Backward(), Val(false))
+end
+function _fused_args(::Val{:add}, ds, us, g)
+    writers = (Bramble._AddScaled(1), Bramble._AddScaled(-1))
+    return (Bramble._fused_band!, ds[1], (ds[2], ds[3]), _fused_terms(us, writers, g), g.dims,
+        Forward(), Val(true))
+end
+function _fused_args(::Val{:strain}, ds, us, g)
+    return (Bramble._strain_band!, ds[1], (ds[2], ds[3], ds[4]), us, g.hs, g.dims, Backward())
+end
+
+# Where the six arrays lie: each a vector of its own, the destinations in one vector, all six
+# in one, and the last three destinations in one with the sources, which leaves `out` alone.
+const FUSED_LAYOUTS = (own = (1, 1, 1, 1, 1, 1), parent = (4, 1, 1), whole = (6,), more = (1, 5))
+function _fused_pieces(v, ::Val{m}) where {m}
+    N = length(v) ÷ m
+    return ntuple(j -> view(v, ((j - 1) * N + 1):(j * N)), Val(m))
+end
+_fused_arrays(::Val{:own}, a) = (a[1:4], a[5:6])
+_fused_arrays(::Val{:parent}, a) = (_fused_pieces(a[1], Val(4)), a[2:3])
+function _fused_arrays(::Val{:whole}, a)
+    d1, d2, d3, d4, u, v = _fused_pieces(a[1], Val(6))
+    return ((d1, d2, d3, d4), (u, v))
+end
+function _fused_arrays(::Val{:more}, a)
+    d2, d3, d4, u, v = _fused_pieces(a[2], Val(5))
+    return ((a[1], d2, d3, d4), (u, v))
+end
+function _fused_sweep!(p, n, op, layout, g, a...)
+    ds, us = _fused_arrays(layout, a)
+    f, args... = _fused_args(op, ds, us, g)
+    _fused_bands!(p, n, f, args...)
+    return nothing
+end
+
+# The operators and layouts whose reverse under `policy` differs from ForwardDiff's under
+# `CpuSerial`, a string each: at batch widths 1 and 2, and at width 2 with one lane's shadows
+# all their own primals, as runtime activity marks constant data. That lane is dead and must
+# write nothing. The primal is checked too.
+function fused_band_failures(policy; nbands = 3 * Threads.nthreads() + 1)
+    failures = String[]
+    rng = MersenneTwister(SEED)
+    N = prod(GRID)
+    v0 = randn(rng, 6N)
+    seeds = ntuple(_ -> randn(rng, 6N), 2)
+    for op in (:store, :add, :strain), (layout, lens) in pairs(FUSED_LAYOUTS)
+
+        cuts = N .* cumsum((0, lens...))
+        parts(v) = ntuple(k -> v[(cuts[k] + 1):cuts[k + 1]], length(lens))
+        function serial(v)
+            a = parts(v)
+            _fused_sweep!(CpuSerial(), nothing, Val(op), Val(layout), FUSED_GRID, a...)
+            return vcat(a...)
+        end
+        v1 = serial(v0)
+        refs = map(s -> ForwardDiff.gradient(v -> dot(s, serial(v)), v0), seeds)
+        for n in (nothing, nbands), lanes in ((1,), (1, 2), (0, 1), (1, 0))
+
+            at = "$(nameof(typeof(policy))), $op, $layout, bands $n, lanes $lanes"
+            a = parts(v0)
+            ds = map(w -> w == 0 ? a : parts(seeds[w]), lanes)
+            anns = ntuple(length(lens)) do k
+                length(lanes) == 1 ? Duplicated(a[k], ds[1][k]) :
+                BatchDuplicated(a[k], map(d -> d[k], ds))
+            end
+            _fused_reverse!(policy, n, op, layout, FUSED_GRID, anns)
+            vcat(a...) == v1 || push!(failures, "$at: primal")
+            for (w, d) in zip(lanes, ds)
+                w == 0 || !_differs(vcat(d...), refs[w]) || push!(failures, "$at: lane $w")
+            end
+        end
+    end
+    return append!(failures, _fused_bytes_failures(policy))
+end
+function _fused_reverse!(policy, n, op, layout, g, anns)
+    Enzyme.autodiff(REVERSE, Const(_fused_sweep!), Const, Const(policy), Const(n), Const(Val(op)),
+        Const(Val(layout)), Const(g), anns...)
+    return nothing
+end
+
+# The bytes of a reverse with separate arrays, in grids: a copy of every array for the
+# replay, one of each source for every thread and for the snapshot, and one grid for all
+# else. Copies of the arrays of `more` would take as many again as the sources' or more.
+function _fused_bytes_failures(policy; dims = (161, 163))
+    failures = String[]
+    g = _fused_grid(dims)
+    for op in (:store, :add, :strain)
+        anns = ntuple(_ -> Duplicated(randn(prod(dims)), randn(prod(dims))), 6)
+        reverse!() = _fused_reverse!(policy, nothing, op, :own, g, anns)
+        reverse!()
+        grids = minimum(@allocated(reverse!()) for _ in 1:5) / (8 * prod(dims))
+        limit = 6 + 2 * (Threads.nthreads() + 1) + 1
+        grids <= limit || push!(failures,
+            "$(nameof(typeof(policy))), $op: allocates $grids grids, limit $limit")
+    end
+    return failures
+end
+
+# What `_lane_keep` names as written and what each task's copies then share, for the inputs of
+# both hooks, a string for each wrong answer. Two tasks sharing an input race for the points
+# at the band edges alone, and 50 gradients in a row came out right, so this reads the copies
+# themselves.
+function fused_keep_failures()
+    X = Base.get_extension(Bramble, :BrambleEnzymeExt)
+    failures = String[]
+    grid() = randn(prod(GRID))
+    dup(a, d) = a isa Tuple || a isa AbstractArray ? Duplicated(a, d) : Const(a)
+    # A hook's inputs: `anns` holds what follows the kernel `f`, `out` and `more` first.
+    hooks = (bands = (f, anns) -> (Const(f), Const(4), anns...),
+        run = (f, anns) -> (Const(CpuThreadTeams()), Const(f), anns...))
+    named(hook, ins, w) = X._lane_keep(Val(hook), ins, w)
+    # Whether `keep` holds exactly the arrays `want`, in any order.
+    same(keep, want) = keep !== nothing && length(keep) == length(want) &&
+                       all(d -> any(o -> o === d, keep), want)
+    for (hook, inputs) in pairs(hooks), op in (:store, :strain)
+
+        # Which storage the copies share, by layout: that of the written arrays, unless a
+        # source lies over it.
+        for (layout, shared) in pairs((own = 1:4, parent = 1:4, whole = 1:0, more = 1:1))
+            a, d = ntuple(2) do _
+                map(m -> randn(m * prod(GRID)), FUSED_LAYOUTS[layout])
+            end
+            (ds, us), (d_ds, d_us) = _fused_arrays(Val(layout), a), _fused_arrays(Val(layout), d)
+            f, args... = _fused_args(Val(op), ds, us, FUSED_GRID)
+            _, d_args... = _fused_args(Val(op), d_ds, d_us, FUSED_GRID)
+            ins = inputs(f, map(dup, args, d_args))
+            at = "$hook, $op, $layout"
+            keep = named(hook, ins, 1)
+            same(keep, (d_args[1], d_args[2]...)) || push!(failures, "$at: named as written")
+            copies = ntuple(2) do _
+                Bramble._seed_shadows(map(i -> X._shadow(i, 1), ins), map(i -> i.val, ins), keep)
+            end
+            sources(c) = op === :strain ? c[5] : (c[5][1][2], c[5][3][2])
+            for (k, x) in enumerate((d_args[1], d_args[2]...))
+                roots = map(c -> Bramble._root((c[3], c[4]...)[k]), copies)
+                all(r -> (r === Bramble._root(x)) == (k in shared), roots) ||
+                    push!(failures, "$at: destination $k")
+            end
+            for (k, x) in enumerate(d_us)
+                r1, r2 = map(c -> Bramble._root(sources(c)[k]), copies)
+                r1 !== r2 && r1 !== Bramble._root(x) && r2 !== Bramble._root(x) ||
+                    push!(failures, "$at: source $k shared")
+            end
+        end
+
+        # Entries with no shadow of their own.
+        f = op === :store ? Bramble._fused_band! : Bramble._strain_band!
+        out, d_out, d_x = grid(), grid(), grid()
+        more, d_more = ntuple(_ -> grid(), 3), ntuple(_ -> grid(), 3)
+        half = (d_more[1], more[2], d_more[3])
+        views, d_views = map(x -> view(x, 1:9), more), map(x -> view(x, 1:9), half)
+        x = Duplicated(grid(), d_x)
+        O, M = Duplicated(out, d_out), Duplicated(more, d_more)
+        cases = (("all", (O, M, x), (d_out, d_more...)),
+            ("more Const", (O, Const(more), x), (d_out,)),
+            ("more its own shadow", (O, Duplicated(more, more), x), (d_out,)),
+            ("an entry its own shadow", (O, Duplicated(more, half), x), (d_out, half[1], half[3])),
+            ("a view its own shadow", (O, Duplicated(views, d_views), x),
+                (d_out, d_views[1], d_views[3])),
+            ("out Const", (Const(out), M, x), d_more),
+            ("out its own shadow", (Duplicated(out, out), M, x), d_more),
+            ("no more", (O, Const(()), x), (d_out,)))
+        for (at, anns, want) in cases
+            same(named(hook, inputs(f, anns), 1), want) || push!(failures, "$hook, $op: $at")
+        end
+        # Lane 1 is dead, lane 2 live.
+        dead = (BatchDuplicated(out, (out, d_out)), BatchDuplicated(more, (more, d_more)),
+            BatchDuplicated(x.val, (x.val, d_x)))
+        named(hook, inputs(f, dead), 1) === nothing || push!(failures, "$hook, $op: dead lane")
+        same(named(hook, inputs(f, dead), 2), (d_out, d_more...)) ||
+            push!(failures, "$hook, $op: lane beside a dead one")
+        # Another kernel may read the tuple after `out`.
+        same(named(hook, inputs(_second_band!, (O, M, x)), 1), (d_out,)) ||
+            push!(failures, "$hook, $op: another kernel's tuple of arrays")
+    end
+    return failures
+end
+
 # A load's reverse under `policy` against `CpuSerial`'s, a string for each kind of sweep
 # whose gradient differs or that allocates too much (gpena/Bramble.jl#1612). `v` alone is
 # swept by bands, `D₋ᵧ(v)` by the colour runner. The limit is 3 times serial's bytes at 2
