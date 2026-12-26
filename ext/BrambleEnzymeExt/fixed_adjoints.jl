@@ -540,17 +540,19 @@ end
 # which adds the slab's values and their tangents into the output and its shadow.
 #
 # Reverse: the output only accumulates (`+=`), so its cotangent passes through unchanged and
-# the reverse adds into the parts' shadow alone. Each task runs Enzyme's reverse derivative
-# of its slab, primal and adjoint in one call, with the output's shadow seeded by the
-# caller's cotangent, shared by the tasks (the colour keeps their entries apart). A split
-# augmented forward and reverse taped every point and took 10 times serial's bytes on a 161
-# x 161 load, where one call takes 2 (gpena/Bramble.jl#1612). The call adds the slab once
-# more, so it writes a scratch output (`_asm_scratch`, one per hook call) and the user's
-# never moves. The parts' shadow (the coefficient elements a term captures, and the space's
-# data) is written by every task, so each task accumulates into its own zeroed copy
-# (`_graph_copy`), and the host adds the copies into the caller's shadow after the join
-# (`_accumulate!`). The same holds for a replay target's own `α`: each task gets a zeroed
-# copy of the target's shadow around the shared cotangent, added back on the host.
+# the reverse adds into the parts' shadow alone. Each task makes one call, primal and adjoint
+# together, to Enzyme's reverse derivative of its slab, with the output's shadow seeded by the
+# caller's cotangent. The tasks share that shadow: the colour keeps their entries apart. One
+# call takes 2 times serial's bytes on a 161 x 161 load. A split augmented forward and
+# reverse, which taped every point, took 10 (gpena/Bramble.jl#1612).
+#
+# That call adds the slab once more, so it writes a scratch output (`_asm_scratch`, one per
+# hook call). The user's output never moves. Every task writes the parts' shadow (the
+# coefficient elements a term captures, and the space's data), so each accumulates into its
+# own zeroed copy (`_graph_copy`), and after the join the host adds the copies into the
+# caller's shadow (`_accumulate!`). The same holds for a replay target's own `α`: each task
+# gets a zeroed copy of the target's shadow around the shared cotangent, added back on the
+# host.
 #
 # Batch width: forward passes `BatchDuplicated` arguments through, so each task runs every
 # lane in one call. Reverse runs a width-1 call per lane in each task of one launch.
