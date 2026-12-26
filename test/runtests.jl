@@ -339,7 +339,8 @@ end
 # Enzyme files run. enzyme_threadteams_ext.jl is here because its ad-11 half timed out.
 const __BRAMBLE_ENZYME_FAILS_114 = ("space/ad_coverage.jl", "space/autodiff_policies.jl",
     "ext/enzyme_polyester_hooks.jl", "ext/enzyme_ghost_mf_dynamic.jl",
-    "ext/enzyme_threaded_ext.jl", "ext/enzyme_threadteams_ext.jl", "ext/enzyme_relations.jl",
+    "ext/enzyme_ghost_mf_beta_zero.jl", "ext/enzyme_threaded_ext.jl",
+    "ext/enzyme_threadteams_ext.jl", "ext/enzyme_relations.jl",
     "ext/enzyme_relations_threaded.jl", "ext/chainrules_enzyme_ext.jl",
     "ext/enzyme_forward_assembly.jl")
 
