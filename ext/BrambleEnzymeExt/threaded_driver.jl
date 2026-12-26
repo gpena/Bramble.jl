@@ -20,18 +20,17 @@ function _tasks_forward!(config, task::T, n::Int, ins::Tuple) where {T}
     return nothing
 end
 
-# One lane of a reverse: its thunks, `vals`, the inputs' values its replay reads and writes,
-# `copies[b]`, task `b`'s shadow copies of the inputs (`nothing` for an input with none),
-# the written arrays' storage shared among them unless an input is another array over it
-# (`_seed_shadows`), `logs[b]` the objects those copies hold and
+# One lane of a reverse: `vals`, the inputs' values its replay reads and writes,
+# `copies[g]`, the shadow copies of the inputs that thread `g`'s group of bands works on
+# (`nothing` for an input with none), the written arrays' storage shared among the groups
+# unless an input is another array over it (`_seed_shadows`), `logs[g]` the objects those
+# copies hold and
 # `snap` the same log of a copy taken before the tasks, which the merge counts each copy's
 # change from (`_merge_shadows!`).
-# `act[b]` holds what task `b`'s reverse returned, read for the `Active` inputs. Each lane
+# `act[b]` holds what band `b`'s reverse returned, read for the `Active` inputs. Each lane
 # replays on its own copy of the values: a replay writes the written arrays, and an entry
 # such as `β y` reads them first.
-struct _Lane{FW, RV, V, C}
-    fwd::FW
-    rev::RV
+struct _Lane{V, C}
     vals::V
     copies::Vector{C}
     logs::Vector{Vector{Any}}
@@ -39,10 +38,13 @@ struct _Lane{FW, RV, V, C}
     act::Vector{Any}
 end
 
-@inline function _lane_reverse!(lane::_Lane, task::T, ins, n::Int, b::Int) where {T}
-    anns = map(_task_annotation, ins, lane.vals, lane.copies[b])
-    tape, _, _ = lane.fwd(Const(task), Const(n), Const(b), anns...)
-    lane.act[b] = first(lane.rev(Const(task), Const(n), Const(b), anns..., tape))
+# Band `b`'s replay and adjoint of one lane in one call, on the copies of its group `g`: a
+# split augmented forward and reverse would tape every point of the band
+# (gpena/Bramble.jl#1612).
+@inline function _lane_reverse!(
+        mode, lane::_Lane, task::T, ins, n::Int, b::Int, g::Int) where {T}
+    anns = map(_task_annotation, ins, lane.vals, lane.copies[g])
+    lane.act[b] = first(Enzyme.autodiff(mode, Const(task), Const, Const(n), Const(b), anns...))
     return nothing
 end
 
@@ -103,29 +105,37 @@ end
 # `_each_task` as the runner `run!(task, n, p)` of src/utils/adjoint_kernels.jl.
 _task_run!(task::T, n::Int, p::P) where {T, P} = _each_task(b -> task(p, b), n)
 
-# Every task's split reverse, every lane in each task of one loop, then each lane's per-task
-# shadow copies merged into the caller's shadows. `vals` are the inputs' values for the
-# replay, `keeps[w]` lane `w`'s written arrays' shadows (`_lane_keep`).
+# The reverse of the `n` bands, every lane in one loop, then each lane's shadow copies merged
+# into the caller's shadows. `vals` are the inputs' values for the replay, `keeps[w]` lane
+# `w`'s written arrays' shadows (`_lane_keep`).
+#
+# A sweep can have more bands than threads, and a copy for each would only cost memory. So
+# the bands are cut into one group per thread, and a group runs its bands in turn on one
+# copy. That gives what a copy per band would: the primal is free of races, so no band reads
+# an entry another band writes. A band's adjoint reads and clears the cotangent of the
+# entries it writes and adds into the cotangent of those it reads, so it never adds into a
+# cotangent that another band of its group reads.
 function _tasks_reverse!(config, task::T, n::Int, ins::Tuple, vals::Tuple, keeps,
         V::Val{W}) where {T, W}
-    mode = Enzyme.set_runtime_activity(Enzyme.ReverseSplitNoPrimal,
-        EnzymeRules.runtime_activity(config))
+    mode = Enzyme.set_runtime_activity(Enzyme.Reverse, EnzymeRules.runtime_activity(config))
     primals = map(a -> a.val, ins)
+    m = max(1, min(n, Threads.nthreads()))
     lanes = ntuple(V) do w
         keep = keeps[w]
         keep === nothing && return nothing
         shadows = map(a -> _shadow(a, w), ins)
-        logs, snap = [Any[] for _ in 1:n], Any[]
+        logs, snap = [Any[] for _ in 1:m], Any[]
         copies = [Bramble._seed_shadows(shadows, primals, keep, log) for log in logs]
         Bramble._seed_shadows(shadows, primals, keep, snap)
         lane_vals = w == 1 ? vals : _graph_copy(vals, false)
-        anns = map(_task_annotation, ins, lane_vals, first(copies))
-        fwd, rev = Enzyme.autodiff_thunk(mode, Const{T}, Const, Const{Int}, Const{Int},
-            map(typeof, anns)...)
-        return _Lane(fwd, rev, lane_vals, copies, logs, snap, Vector{Any}(nothing, n))
+        return _Lane(lane_vals, copies, logs, snap, Vector{Any}(nothing, n))
     end
-    _each_task(n) do b
-        foreach(lane -> lane === nothing || _lane_reverse!(lane, task, ins, n, b), lanes)
+    _each_task(m) do g
+        for b in Bramble._band_range(1:n, m, g)
+            foreach(lanes) do lane
+                lane === nothing || _lane_reverse!(mode, lane, task, ins, n, b, g)
+            end
+        end
     end
     for w in 1:W
         lane = lanes[w]

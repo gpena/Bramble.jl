@@ -532,26 +532,28 @@ end
 # sweeps (ext/BrambleEnzymePolyesterExt/assembly.jl, with the hooks) and the team's linear
 # band sweep (`_team_band_colour!` over a `_LinearPoint`, threaded_rules.jl). The form term's
 # functor is a closure over its coefficient elements, so each runner task runs one Enzyme
-# derivative of a serial slab of the hook's loop, through a thunk built on the host. The
-# runner is called `run!(task, n, p)`, as the sweep drivers' above: `task(p, b)` for each
+# derivative of a serial slab of the hook's loop, forward through a thunk built on the host.
+# The runner is called `run!(task, n, p)`, as the sweep drivers' above: `task(p, b)` for each
 # task `b` in `1:n`, `p` one struct, the task's exception left in `p.errs`.
 #
 # Forward: each task runs Enzyme's forward derivative of its slab on the caller's arguments,
 # which adds the slab's values and their tangents into the output and its shadow.
 #
 # Reverse: the output only accumulates (`+=`), so its cotangent passes through unchanged and
-# the reverse adds into the parts' shadow alone. Each task runs Enzyme's split reverse
-# derivative of its slab with the output's shadow seeded by the caller's cotangent, shared by
-# the tasks (the colour keeps their entries apart). Its augmented forward adds the slab once
-# more, so it writes a scratch output (`_asm_scratch`, one per call) and the user's never
-# moves. The parts' shadow (the coefficient elements a term captures, and the space's data)
-# is written by every task, so each task accumulates into its own zeroed copy
+# the reverse adds into the parts' shadow alone. Each task runs Enzyme's reverse derivative
+# of its slab, primal and adjoint in one call, with the output's shadow seeded by the
+# caller's cotangent, shared by the tasks (the colour keeps their entries apart). A split
+# augmented forward and reverse taped every point and took 10 times serial's bytes on a 161
+# x 161 load, where one call takes 2 (gpena/Bramble.jl#1612). The call adds the slab once
+# more, so it writes a scratch output (`_asm_scratch`, one per hook call) and the user's
+# never moves. The parts' shadow (the coefficient elements a term captures, and the space's
+# data) is written by every task, so each task accumulates into its own zeroed copy
 # (`_graph_copy`), and the host adds the copies into the caller's shadow after the join
 # (`_accumulate!`). The same holds for a replay target's own `α`: each task gets a zeroed
 # copy of the target's shadow around the shared cotangent, added back on the host.
 #
 # Batch width: forward passes `BatchDuplicated` arguments through, so each task runs every
-# lane in one call. Reverse runs a width-1 thunk per lane in each task of one launch.
+# lane in one call. Reverse runs a width-1 call per lane in each task of one launch.
 
 # The items of task `b` of `n` over `len` items: one band each for a band hook (`n == len`),
 # a balanced slab of the colour's points for a colour hook.
@@ -584,9 +586,8 @@ function Bramble._asm_forward(run!::R, config, slab::F, n::Int, len::Int, args..
 end
 
 # `args[j, b]` holds the slab's arguments for the `j`-th active lane in task `b`.
-struct _AsmReverse{FW, RV, F, A}
-    fwd::FW
-    rev::RV
+struct _AsmReverse{M, F, A}
+    mode::M
     slab::F
     args::Matrix{A}
     len::Int
@@ -597,9 +598,7 @@ end
     try
         r = Const(_asm_items(p.len, length(p.errs), b))
         for j in axes(p.args, 1)
-            a = p.args[j, b]
-            tape, _, _ = p.fwd(Const(p.slab), a..., r)
-            p.rev(Const(p.slab), a..., r, tape)
+            Enzyme.autodiff(p.mode, Const(p.slab), Const, p.args[j, b]..., r)
         end
     catch e
         p.errs[b] = e
@@ -616,11 +615,8 @@ end
 function Bramble._asm_reverse_tasks(run!::R, config, slab::F, n::Int, len::Int, live,
         task::TK, add!::AD) where {R, F, TK, AD}
     args = [task(w) for w in live, _ in 1:n]
-    mode = Enzyme.set_runtime_activity(Enzyme.ReverseSplitNoPrimal,
-        EnzymeRules.runtime_activity(config))
-    fwd, rev = Enzyme.autodiff_thunk(mode, Const{F}, Const, map(typeof, first(args))...,
-        Const{UnitRange{Int}})
-    p = _AsmReverse(fwd, rev, slab, args, len, Vector{Any}(nothing, n))
+    mode = Enzyme.set_runtime_activity(Enzyme.Reverse, EnzymeRules.runtime_activity(config))
+    p = _AsmReverse(mode, slab, args, len, Vector{Any}(nothing, n))
     run!(_asm_reverse_task, n, p)
     _throw_first(p.errs)
     for (j, w) in enumerate(live)
@@ -637,7 +633,7 @@ end
 @inline Bramble._asm_add_output!(_, _) = nothing
 @inline Bramble._asm_cold_float(::AbstractArray) = false
 
-# A scratch the tasks' augmented forwards write in place of the user's output, of the
+# A scratch the tasks' replayed primals write in place of the user's output, of the
 # output's type, since `Duplicated` pairs it with the output's shadow. `similar` keeps the
 # type of an `Array` only. A view of an `Array` gets the same indices into a new parent, one
 # wide along each `Integer` index; any other array gets a zeroed copy.
