@@ -342,7 +342,7 @@ const __BRAMBLE_ENZYME_FAILS_114 = ("space/ad_coverage.jl", "space/autodiff_poli
     "ext/enzyme_ghost_mf_beta_zero.jl", "ext/enzyme_threaded_ext.jl",
     "ext/enzyme_threadteams_ext.jl", "ext/enzyme_relations.jl",
     "ext/enzyme_relations_threaded.jl", "ext/chainrules_enzyme_ext.jl",
-    "ext/enzyme_forward_assembly.jl")
+    "ext/enzyme_forward_assembly.jl", "ext/enzyme_threaded_corner.jl")
 
 # Each Enzyme file in a Julia process of its own, never all in one: one rule file alone peaks
 # near 7 GB and what it compiles stays resident (TestUtils, `ENZYME_FILES`). The child is this

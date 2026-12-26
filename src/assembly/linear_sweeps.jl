@@ -190,7 +190,7 @@ function _sweep_rest!(
     lin_indices = LinearIndices(indices(mesh(sp)))
     bound, mesh_markers = _bind_walk(term, sp)
     point = _LinearPoint(b, sp, bound, lin_indices, mesh_markers, offset, α)
-    _sweep_coloured!(_effective_parallel_policy(sp), point, grid_inds, strides)
+    _sweep_coloured!(_effective_parallel_policy(sp), Ref(point), grid_inds, strides)
     return b
 end
 

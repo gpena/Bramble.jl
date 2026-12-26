@@ -133,6 +133,12 @@ const ENZYME_EXT_IGNORE = (
     :_static_cut_band_colour!,
     :_in_threaded_region,
     :_mf_run_bands!,
+    # `_sweep_coloured!`, `_band_count`, `_colour_subgrid` (BrambleEnzymeExt): an assembly
+    # sweep's walk, whose `CpuThreaded` forward rule cuts the grid into its bands and colours
+    # (#1507). Not public.
+    :_sweep_coloured!,
+    :_band_count,
+    :_colour_subgrid,
     # `_team_bands!`, `_team_for!`, `_team_partials!`,
     # `_team_band_colour!`, `_team_colour!`, `_team_cut_band_colour!` are the
     # `CpuThreadTeams` namesakes of the `_static_*` runners, which the same rules cover

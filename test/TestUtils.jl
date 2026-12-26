@@ -903,6 +903,7 @@ const ENZYME_FILES = (
     "ext/enzyme_relations_corner.jl",
     "ext/enzyme_relations_corner_reverse.jl",
     "ext/enzyme_relations_threaded.jl",
+    "ext/enzyme_threaded_corner.jl",
     "ext/chainrules_enzyme_ext.jl",
     "ext/enzyme_gmg_solve.jl",
     "ext/enzyme_ghost_mf_dynamic.jl",
@@ -959,6 +960,8 @@ isempty(TEST_FILE) || TEST_FILE in ENZYME_FILES ||
 # threads locally) went to `ad-4`.
 # ext/enzyme_threadteams_one_thread.jl left `ad-9` for `ad-1`, the shortest at 59 to 80 minutes.
 # Its 59 minutes (95 on a slow runner) took `ad-9` past its 300 minutes on 2026-12-22.
+# ext/enzyme_threaded_corner.jl (#1507, about 10 minutes and a footprint of 8.3 GB at 2 threads
+# locally) went to `ad-9`, one of the lightest without that hour.
 const AD_SHARDS = ("ad-1", "ad-2", "ad-3", "ad-4", "ad-5", "ad-6", "ad-7", "ad-8", "ad-9",
     "ad-10", "ad-11")
 const ENZYME_FILE_SHARDS = Dict(
@@ -985,6 +988,7 @@ const ENZYME_FILE_SHARDS = Dict(
     "ext/enzyme_threadteams_one_thread.jl" => "ad-1",
     "ext/enzyme_relations_threaded.jl" => "ad-8",
     "ext/enzyme_relations_composite.jl" => "ad-9",
+    "ext/enzyme_threaded_corner.jl" => "ad-9",
     "ext/enzyme_gmg_solve.jl" => "ad-10",
     "ext/enzyme_ghost_mf_dynamic.jl" => ("ad-2", "ad-5", "ad-6", "ad-7"),
     "ext/enzyme_ghost_mf_beta_zero.jl" => ("ad-6", "ad-7"),
