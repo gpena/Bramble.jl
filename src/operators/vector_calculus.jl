@@ -358,7 +358,8 @@ end
 # and each point takes the same terms in the same order as the serial sweep gives it.
 #
 # `out` is the first argument and appears nowhere else: the `_run_bands!` Enzyme rules
-# treat it as the written array, whose one shadow every band shares.
+# treat it as the written array, whose one shadow every band shares, and name the arrays of
+# `more` as written too (`_more_outs`, ext/BrambleEnzymeExt/threaded_driver.jl).
 @inline function _fused_band!(out, more::Tuple, terms::Tuple, dims::NTuple{D, Int}, dir,
         ::Val{Z}, nbands::Int, b::Int) where {D, Z}
     outs = (out, more...)

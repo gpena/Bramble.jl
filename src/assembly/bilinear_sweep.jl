@@ -264,6 +264,12 @@ function _sweep_coloured!(policy, point::P, grid_inds::CartesianIndices, strides
     return nothing
 end
 
+# The call the sweeps make, their point behind a `Ref` and unwrapped inline, so a plain call
+# allocates nothing. `BrambleEnzymeExt` rules it under `CpuThreaded` in forward mode, and
+# Enzyme's calling convention refuses the by-value point there (`_threaded_bands!` above).
+@inline _sweep_coloured!(policy, r::Base.RefValue, grid_inds::CartesianIndices, strides) = _sweep_coloured!(
+    policy, r[], grid_inds, strides)
+
 # One colour under `CpuPolyester`, writing through `target` (a `_ReplayTarget`, or an action
 # target, matrix_free.jl). `_sweep_points!` reaches it on the *effective* policy
 # (`_sweep_bilinear!` computes it), so a `CpuPolyester` sweep never silently threads with the
@@ -464,7 +470,7 @@ function _sweep_bilinear!(
     walked = _has_marks(typeof(bound)) ? _split_term(A, bound, term, grid_inds) : bound
     point = _BilinearPoint(
         A, sp, walked, LinearIndices(grid_inds), mesh_markers, row_offset, col_offset)
-    _sweep_coloured!(_effective_parallel_policy(sp), point, grid_inds, strides)
+    _sweep_coloured!(_effective_parallel_policy(sp), Ref(point), grid_inds, strides)
     return A
 end
 

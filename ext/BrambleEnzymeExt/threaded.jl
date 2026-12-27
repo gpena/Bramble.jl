@@ -45,14 +45,15 @@
 #   one of `n` tasks, `args` the entry's own arguments. Forward runs Enzyme's forward
 #   derivative of each task, one task per thread, on the caller's annotations: a task writes
 #   its tangents where its primal writes, so the tasks race no more than the primal does.
-#   Reverse runs Enzyme's split reverse of each task, every lane through its own width-1
-#   thunk. The written array (`out`) keeps one shadow, shared by the tasks, since its
-#   entries are split between them as the primal's are; every other shadow is read across
-#   task edges, so each task works on its own copy. The copy starts with the shadow's
+#   Reverse runs Enzyme's combined reverse of each task, one width-1 call per lane, with the
+#   tasks cut into one group per thread. The written array (`out`) keeps one shadow, shared
+#   by the groups, since its entries are split between the tasks as the primal's are; every
+#   other shadow is read across task edges, so each group works on its own copy, its tasks
+#   in turn (`_tasks_reverse!` says why they can share it). The copy starts with the shadow's
 #   values, since a band may write a second array whose cotangent it reads where it writes
 #   (`jacobian!`'s value band writes `β` and the values), and after the join each entry
 #   gains every copy's change from a snapshot taken before the tasks. One walk copies all
-#   the shadows, so an array two arguments share stays one array in a task's copies
+#   the shadows, so an array two arguments share stays one array in a group's copies
 #   (`_seed_shadows`, `_merge_shadows!`, src/utils/graph_copy.jl, which states the rule).
 #   An `Active` argument's per-task derivatives are summed on the host.
 #

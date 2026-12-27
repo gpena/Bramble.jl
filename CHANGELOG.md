@@ -46,6 +46,9 @@ refactors that keep behaviour do not.
   band and ILU hooks, close to `CpuPolyester`'s in time and bytes (#1551, #1552, #1492).
 - Ghost matrix-free products under `CpuThreadTeams` are 2 to 6% faster on polygon spaces, and
   their Enzyme reverse gradients take about half the time and memory (#1613).
+- Enzyme reverse through threaded assembly and in-place operators is faster and allocates less:
+  that of a source on 641² points takes 6.5 ms under `CpuThreaded`, down from 67, and 6.2 ms under
+  `CpuThreadTeams`, down from 56 (M4, 2 threads) (#1612).
 
 ### Fixed
 
@@ -71,6 +74,14 @@ refactors that keep behaviour do not.
 - Enzyme's reverse differentiates a scalar times a Kronecker product with constant `y` and `x`
   under every CPU policy, block operators included; it failed under the threaded ones (#1634).
 - `εcₕ!`, `ε₊ₕ!` and `ε̽ₕ!` refuse a destination with a device array in any entry (#1626).
+- Enzyme reverse through a threaded band with a constant output no longer loses the derivative
+  of the second array it writes, under `CpuThreaded` and `CpuThreadTeams` (#1640).
+- Enzyme reverse under `CpuThreaded` and `CpuThreadTeams` is right when a band's output and an
+  input it passes to BLAS are views of one vector (#1645).
+- Enzyme reverse no longer fails on a 3D source plus gradient term, or on a boundary-marked
+  source plus one-sided derivative terms, under any CPU policy (#1638).
+- Enzyme reverse through the one-sided corner under `CpuThreaded` peaks below 9 GB; it was
+  killed at 11 GB before returning a gradient (#1507).
 
 ## [4.4.0] - 2026-12-16
 
