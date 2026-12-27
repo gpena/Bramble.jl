@@ -1,0 +1,387 @@
+# Lists every function whose name ends in `!` in src/ and ext/BrambleThreadTeamsExt*, says
+# whether a case of test/zero_allocation_cases.jl measures it under `CpuThreadTeams`, and
+# writes docs/notes/bang_inventory.md (gpena/Bramble.jl#1651). From the checkout root:
+#
+#   julia --startup-file=no --project=test --threads=2 benchmark/bang_inventory.jl
+#
+# Two children with line coverage run one after the other, a few minutes each. One builds
+# every case of the table and calls it once, the other only builds them, so a line the calls
+# ran is one the first child counted more often. The coverage goes to a temporary directory
+# as lcov files, and no `.cov` file is written beside the sources.
+module BangInventory
+
+using Bramble
+using ThreadTeams: ThreadTeams
+
+const JS = Base.JuliaSyntax
+const ROOT = realpath(dirname(@__DIR__))
+const NOTE = joinpath("docs", "notes", "bang_inventory.md")
+const COMMAND = "julia --startup-file=no --project=test --threads=2 benchmark/bang_inventory.jl"
+
+# The macros of Bramble whose expansion defines functions.
+const FAMILY_MACROS = ("@operator_family", "@node_family")
+
+# The classes of a function that no case reaches, tried in this order. A function is in a
+# class when its name matches `name`, or when every file that defines it matches `file`.
+# What matches neither stays `unmeasured`.
+const RULES = (
+    # Hooks of `CpuSerial`, `CpuThreaded`, `CpuPolyester` and the static schedules. The team
+    # falls back to `_serial_partials!`, so that one is left out.
+    (class = "other policy",
+        name = Regex("static|polyester|spawn|^_(threaded|batch)_|^_serial_(?!partials)|" *
+                     "^_sweep_(linear_band_|band_|bilinear_)?colour!|^_launch_(colour|band)_replay!"),
+        file = r"(?!)"),
+    # GPU and KernelAbstractions kernels and what only a device launch reaches. A
+    # `_launch_*colour!` is a CPU loop.
+    (class = "device",
+        name = Regex("^_gpu_|_device|^_launch_(?!(cut_)?(band_)?colour)|^_offload_|_mirror!|" *
+                     "^_copy_back!"),
+        file = r"src/utils/device_kernels\.jl"),
+    # Tangent, adjoint and graph-copy kernels of the AD rules.
+    (class = "AD only", name = r"tangent|adjoint",
+        file = r"src/utils/(adjoint_kernels|graph_copy)\.jl")
+)
+
+const CLASSES = ("measured", "setup only", "excluded", "other policy", "device", "AD only",
+    "unmeasured")
+
+# ---------------------------------------------------------------------------------------
+# The children
+
+function run_table(call::Bool)
+    table = Main.ZeroAllocationCases
+    cases = vcat(table.CASES, table.THREADED_CASES)
+    threw = String[]
+    for (k, c) in enumerate(cases)
+        try
+            f, args... = c.setup(Bramble.CpuThreadTeams())
+            call && f(args...)
+        catch err
+            push!(threw, c.name * ": " * first(sprint(showerror, err), 200))
+        end
+        k % 100 == 0 && println(stderr, "bang_inventory: case ", k, "/", length(cases))
+    end
+    isempty(threw) || error("cases of the table threw:\n" * join(threw, "\n"))
+    return nothing
+end
+
+# Runs the table in a child and returns its counts, `(file, line) => count`.
+function coverage(phase, dir)
+    out = mkpath(joinpath(dir, phase))
+    println(stderr, "bang_inventory: start ", phase)
+    run(Cmd(
+        `$(Base.julia_cmd()) --startup-file=no --project=$(joinpath(ROOT, "test"))
+         --threads=$(Threads.nthreads()) --code-coverage=$(joinpath(out, "cov-%p.info"))
+         $(@__FILE__) $phase`; dir = ROOT))
+    println(stderr, "bang_inventory: done ", phase)
+    return read_counts(out)
+end
+
+function read_counts(dir)
+    counts = Dict{Tuple{String, Int}, Int}()
+    for info in filter(endswith(".info"), readdir(dir; join = true))
+        file = ""
+        for line in eachline(info)
+            if startswith(line, "SF:")
+                path = line[4:end]
+                file = isfile(path) ? relpath(realpath(path), ROOT) : path
+            elseif startswith(line, "DA:")
+                l, n = parse.(Int, split(line[4:end], ","))
+                counts[(file, l)] = get(counts, (file, l), 0) + n
+            end
+        end
+    end
+    isempty(counts) && error("no coverage counts in $dir")
+    return counts
+end
+
+# ---------------------------------------------------------------------------------------
+# The definitions, read from the source
+
+struct Definition
+    name::String
+    file::String
+    lines::UnitRange{Int}
+    parent::Int   # first line of the enclosing function, 0 at top level
+end
+
+function julia_files(dir)
+    files = [relpath(joinpath(d, f), ROOT) for (d, _, fs) in walkdir(joinpath(ROOT, dir))
+             for f in fs if endswith(f, ".jl")]
+    return sort!(files)
+end
+
+# The files whose functions are listed, and the files of the other extensions.
+function source_files()
+    listed(f) = startswith(f, "ext/BrambleThreadTeamsExt")
+    ext = julia_files("ext")
+    return vcat(filter(listed, ext), julia_files("src")), filter(!listed, ext)
+end
+
+# The name a signature defines, or `nothing`: a callable object, a tuple (an anonymous
+# function) and an interpolated name define none.
+function defined_name(sig)
+    sig isa Symbol && return String(sig)
+    sig isa Expr || return nothing
+    sig.head === :where && return defined_name(sig.args[1])
+    sig.head === :(::) && Meta.isexpr(sig.args[1], (:call, :where)) &&
+        return defined_name(sig.args[1])
+    return sig.head === :call ? callee_name(sig.args[1]) : nothing
+end
+
+callee_name(f::Symbol) = String(f)
+callee_name(f::QuoteNode) = callee_name(f.value)
+callee_name(f::GlobalRef) = String(f.name)
+callee_name(_) = nothing
+function callee_name(f::Expr)
+    f.head === :curly && return callee_name(f.args[1])
+    return f.head === :. ? callee_name(f.args[2]) : nothing
+end
+
+# The definitions of a macro expansion, all attributed to the line of the macro call.
+function expanded!(defs, ex, file, line, parent)
+    ex isa Expr || return defs
+    ex.head === :quote && return defs
+    if ex.head === :function || (ex.head === :(=) && ex.args[1] isa Expr)
+        name = defined_name(ex.args[1])
+        name === nothing || push!(defs, Definition(name, file, line:line, parent))
+    end
+    foreach(a -> expanded!(defs, a, file, line, parent), ex.args)
+    return defs
+end
+
+# `quote` and `macro` bodies are templates, not definitions.
+function walk!(defs, node, file, parent)
+    kind = string(JS.kind(node))
+    kind in ("quote", "macro") && return defs
+    children = JS.children(node)
+    children === nothing && return defs
+    line = JS.source_line(node)
+    if kind == "macrocall"
+        call = Expr(node)
+        if string(call.args[1]) in FAMILY_MACROS
+            expansion = macroexpand(Bramble, call; recursive = false)
+            return expanded!(defs, expansion, file, line, parent)
+        end
+    elseif kind == "function"
+        name = defined_name(Expr(children[1]))
+        if name !== nothing
+            last_line = JS.source_line(node.source, JS.last_byte(node))
+            push!(defs, Definition(name, file, line:last_line, parent))
+        end
+        parent = line
+    end
+    foreach(c -> walk!(defs, c, file, parent), children)
+    return defs
+end
+
+function definitions(files)
+    defs = Definition[]
+    for file in files
+        text = read(joinpath(ROOT, file), String)
+        walk!(defs, JS.parseall(JS.SyntaxNode, text; filename = file), file, 0)
+    end
+    return defs
+end
+
+# Every `!` name with a method in a listed file at run time must have been read from the
+# source, so a definition the walk cannot see stops the script instead of going unlisted.
+function check_complete(defs, files)
+    ext = Base.get_extension(Bramble, :BrambleThreadTeamsExt)
+    ext === nothing && error("BrambleThreadTeamsExt is not loaded")
+    read_names = Set(d.name for d in defs)
+    missed = String[]
+    for M in (Bramble, ext), symbol in names(M; all = true, imported = true)
+        name = String(symbol)
+        endswith(name, "!") && !startswith(name, "#") && isdefined(M, symbol) || continue
+        name in read_names && continue
+        f = getfield(M, symbol)
+        # An alias (`const sparse_refactor! = refactor!`) is the function it names.
+        nameof(f) === symbol || continue
+        for m in methods(f)
+            file = String(m.file)
+            isfile(file) && relpath(realpath(file), ROOT) in files || continue
+            push!(missed, "$name $(relpath(realpath(file), ROOT)):$(m.line)")
+        end
+    end
+    isempty(missed) || error("not read from the source:\n" * join(unique!(missed), "\n"))
+    return nothing
+end
+
+# ---------------------------------------------------------------------------------------
+# One row per function
+
+# One function per name at top level, and per name and enclosing function when nested.
+function functions(defs)
+    groups = Dict{Tuple{String, String, Int}, Vector{Definition}}()
+    for d in defs
+        endswith(d.name, "!") || continue
+        key = d.parent == 0 ? (d.name, "", 0) : (d.name, d.file, d.parent)
+        push!(get!(groups, key, Definition[]), d)
+    end
+    order(d) = (!startswith(d.file, "src/"), d.file, first(d.lines))
+    rows = [sort!(g; by = order) for g in values(groups)]
+    return sort!(rows; by = g -> (order(g[1]), g[1].name))
+end
+
+# The lines of a function's own body: a named function nested in it is one of its own.
+function own_lines(definition, defs)
+    lines = Set(definition.lines)
+    for d in defs
+        d.file == definition.file && d.parent == first(definition.lines) || continue
+        first(definition.lines) in d.lines || setdiff!(lines, d.lines)
+    end
+    return [(definition.file, l) for l in lines]
+end
+
+# The methods a listed function has in the other loaded extensions: `fdm_solve!` is declared
+# in src/ and defined in the Kronecker one. They count for its class.
+function extension_methods(group, elsewhere)
+    name = Symbol(group[1].name)
+    group[1].parent == 0 && isdefined(Bramble, name) || return Definition[]
+    found = Definition[]
+    for m in methods(getfield(Bramble, name))
+        file = String(m.file)
+        isfile(file) || continue
+        key = (relpath(realpath(file), ROOT), Int(m.line))
+        append!(found, filter(d -> (d.file, first(d.lines)) == key, elsewhere))
+    end
+    return found
+end
+
+function classify(group, defs, elsewhere, calls, setups, excluded)
+    name = group[1].name
+    name in excluded && return "excluded"
+    lines = reduce(vcat, (own_lines(d, defs) for d in group))
+    for d in extension_methods(group, elsewhere)
+        append!(lines, own_lines(d, elsewhere))
+    end
+    any(l -> get(calls, l, 0) > get(setups, l, 0), lines) && return "measured"
+    any(l -> get(setups, l, 0) > 0, lines) && return "setup only"
+    for rule in RULES
+        (occursin(rule.name, name) || all(d -> occursin(rule.file, d.file), group)) &&
+            return rule.class
+    end
+    return "unmeasured"
+end
+
+# ---------------------------------------------------------------------------------------
+# The note
+
+function write_note(path, rows)
+    n(class) = count(r -> r[3] == class, rows)
+    rule(r) = "| $(r.class) | `$(replace(r.name.pattern, "|" => "\\|"))` " *
+              "| `$(replace(r.file.pattern, "|" => "\\|"))` |"
+    open(path, "w") do io
+        print(io,
+            """
+            # The `!` functions and the 0 B table
+
+            Every function whose name ends in `!` in `src/` and `ext/BrambleThreadTeamsExt*`,
+            and whether a case of `test/zero_allocation_cases.jl` measures it under
+            `CpuThreadTeams` ([#1651](https://github.com/gpena/Bramble.jl/issues/1651)). The
+            `unmeasured` rows are the work list of the follow-up.
+
+            `benchmark/bang_inventory.jl` writes this file. Do not edit it by hand. To write
+            it again, run this from the checkout root:
+
+            ```
+            $COMMAND
+            ```
+
+            ## How a row gets its class
+
+            The script reads the definitions from the source. A function is one name, with all
+            its methods, and a second name given to it by `const` has no row of its own. A
+            function defined inside another is listed apart from a top-level function of the
+            same name. The second column is the first definition, in `src/` when
+            there is one.
+
+            The table runs twice with line coverage, once building and calling every case and
+            once only building them. The classes are tried in this order:
+
+            1. `excluded`: the name is an entry of `EXCLUDED` in the table. This comes first,
+               so an excluded function that a call runs is still listed here.
+            2. `measured`: a line of the function ran more often with the calls than without.
+               A method that another extension adds counts here and in the next class.
+            3. `setup only`: a line of it ran while the cases were built, and no call added
+               to it.
+            4. `other policy` (a hook of `CpuSerial`, `CpuThreaded`, `CpuPolyester` or a
+               static schedule), `device` (a GPU or KernelAbstractions kernel) and `AD only`
+               (a tangent, adjoint or graph-copy kernel): no case ran it and it matches the
+               pattern below, by name, or by file when all its definitions match.
+            5. `unmeasured`: the rest, including any function the patterns cannot place.
+
+            | class | name pattern | file pattern |
+            |:--|:--|:--|
+            """)
+        foreach(r -> println(io, rule(r)), RULES)
+        print(io,
+            """
+
+            A pattern of `(?!)` matches nothing.
+
+            Three limits apply. `measured` says that one method ran, not all of them. Each case
+            is called once, so a line that only the first call runs counts too. The methods an
+            `@operator_family` call generates share its line, so one that runs marks all of
+            them.
+
+            ## Counts
+
+            | class | functions |
+            |:--|--:|
+            """)
+        foreach(c -> println(io, "| ", c, " | ", n(c), " |"), CLASSES)
+        print(io,
+            """
+            | total | $(length(rows)) |
+
+            ## Functions
+
+            | function | first definition | class |
+            |:--|:--|:--|
+            """)
+        foreach(r -> println(io, "| `", r[1], "` | ", r[2], " | ", r[3], " |"), rows)
+    end
+    return path
+end
+
+# Writes the note from the counts of the two children.
+function report(calls, setups; path = joinpath(ROOT, NOTE))
+    Base.include(Main, joinpath(ROOT, "test", "zero_allocation_cases.jl"))
+    excluded = Base.invokelatest(() -> Set(first.(Main.ZeroAllocationCases.EXCLUDED)))
+    files, others = source_files()
+    defs = definitions(files)
+    check_complete(defs, files)
+    elsewhere = definitions(others)
+    rows = Base.invokelatest() do
+        [(g[1].name, "$(g[1].file):$(first(g[1].lines))",
+             classify(g, defs, elsewhere, calls, setups, excluded)) for g in functions(defs)]
+    end
+    write_note(path, rows)
+    for c in CLASSES
+        println(c, ": ", count(r -> r[3] == c, rows))
+    end
+    println("total: ", length(rows))
+    return rows
+end
+
+function main()
+    mktempdir() do dir
+        calls = coverage("calls", dir)
+        report(calls, coverage("setups", dir))
+    end
+    return nothing
+end
+
+end # module
+
+if abspath(PROGRAM_FILE) == @__FILE__
+    if isempty(ARGS)
+        BangInventory.main()
+    else
+        # A child of `main`, which names its phase.
+        Base.include(Main, joinpath(BangInventory.ROOT, "test", "zero_allocation_cases.jl"))
+        Base.invokelatest(BangInventory.run_table, ARGS[1] == "calls")
+    end
+end
