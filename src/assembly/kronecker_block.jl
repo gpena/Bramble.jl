@@ -56,13 +56,19 @@ its constant coefficients (`_kron_leaves`).
 The indices have a vector of their own, `Vector{Tuple{Int, Int}}`: read from a leaf of a type
 known only at run time, they made Enzyme's reverse compile `getindex` on a mixed tuple at a
 run-time index (#1599).
+
+The leaves are walked by literal index (`_kron_fold`; no type is widened, so it passes
+`Nothing` on). A `for` over leaves of unlike types holds a `Union`, which Enzyme's reverse can
+refuse: a `Ref` scale beside a number (#1653), or a scaled term beside an unscaled one when
+both read a grid function of the parameters (#1654).
 """
 function _kron_block_leaves(a::BilinearForm, trial_leaves::Tuple, test_leaves::Tuple)
     nt, ns = length(trial_leaves), length(test_leaves)
     ids = Tuple{Int, Int}[]
     leaves = Any[]
-    for leaf in _kron_leaves(resolve_form_ast(a), ())
+    _kron_fold(Nothing, _kron_leaves(resolve_form_ast(a), ())) do S, leaf
         _kron_block_leaf!(ids, leaves, leaf, nt, ns)
+        S
     end
     return ids, leaves
 end
