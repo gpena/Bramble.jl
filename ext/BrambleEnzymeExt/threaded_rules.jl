@@ -296,6 +296,75 @@ for (F, task, ntasks) in (
     end
 end
 
+# `_sweep_coloured!(::CpuThreaded, point, grid_inds, strides)`, the walk of an assembly sweep
+# above the runners, in forward mode only (gpena/Bramble.jl#1507). Below it are a band
+# branch, a branch for each of two kinds of point colour, and the serial pair of the colour
+# runner. A form runs one of them, but Enzyme's forward derivative compiled them all, twice
+# the time and memory of the walk ruled whole. The rule walks the colours itself and gives
+# every one to `_asm_forward` as a list of `_PointBox`es, so one thunk serves the form. A
+# band is one box, and a point colour is cut along its longest axis into a box per thread.
+# Each launch counts under the runner whose loop it stands for. The reverse keeps the
+# runners' rules above. The point arrives behind a `Ref`: by value it fails Enzyme's calling
+# convention for some forms (a constant-scaled summand, enzyme_forward_assembly.jl).
+# `_WalkPoint` names the points it takes. A `_BatchedAction` target is not among them: its walk
+# has a leaf's policy, but `_sweep_bands!` and `_sweep_points!` hand it to the runners of its
+# operator's own policy (src/assembly/matrix_free.jl), whose rules then apply.
+const _PointBox{D} = CartesianIndices{D, NTuple{D, StepRange{Int, Int}}}
+const _WalkPoint = Union{Bramble._LinearPoint,
+    Bramble._BilinearPoint{<:Union{Bramble._ReplayTarget, Bramble._ActionTarget}}}
+@inline function _point_box(rs::NTuple{D, AbstractRange{Int}}) where {D}
+    return CartesianIndices(map(r -> StepRange{Int, Int}(first(r), step(r), last(r)), rs))
+end
+
+function _colour_boxes(idxs::CartesianIndices{D}, n::Int) where {D}
+    rs = idxs.indices
+    d = argmax(map(length, rs))
+    cut = b -> rs[d][_band_range(Base.OneTo(length(rs[d])), n, b)]
+    return _PointBox{D}[_point_box(ntuple(e -> e == d ? cut(b) : rs[e], Val(D))) for b in 1:n]
+end
+
+# The slab `_asm_forward` differentiates: the point at every index of the boxes `r`.
+function _asm_boxes!(point::Base.RefValue, boxes, r)
+    for k in r
+        rs = @inbounds(boxes[k]).indices
+        _band_slab!(point[], last(rs), Base.front(rs))
+    end
+    return nothing
+end
+
+function EnzymeRules.forward(config::FwdConfig, func::Const{typeof(Bramble._sweep_coloured!)},
+        ::Type{RT}, policy::Annotation{CpuThreaded},
+        point::Annotation{<:Base.RefValue{<:_WalkPoint}}, grid_inds::Annotation,
+        strides::Annotation) where {RT}
+    _entered!(:_sweep_coloured!)
+    inds, s = grid_inds.val, strides.val
+    if !any(w -> _lane_live(_POINT, (point,), w), 1:EnzymeRules.width(config))
+        func.val(policy.val, point.val, inds, s)
+        return nothing
+    end
+    function launch(hook, boxes)
+        _entered!(hook)
+        n = length(boxes)
+        Bramble._asm_forward(_task_run!, config, _asm_boxes!, n, n, point, Const(boxes))
+        return nothing
+    end
+    rest, ax = Base.front(inds.indices), last(inds.indices)
+    nbands = Bramble._band_count(length(ax), last(s), Threads.nthreads())
+    if nbands != 0
+        step = prod(s) == 1 ? 1 : 2
+        for start in 1:step
+            launch(:_threaded_bands_ref!,
+                [_point_box((rest..., _band_range(ax, nbands, b))) for b in start:step:nbands])
+        end
+        return nothing
+    end
+    for c in CartesianIndices(s)
+        launch(:_static_colour!,
+            _colour_boxes(Bramble._colour_subgrid(inds, c, s), Threads.nthreads()))
+    end
+    return nothing
+end
+
 # `_kron_fused!(loc, y, K, x, cs, β)` under `CpuThreaded`, which returns `y`: its lines cut
 # into one band per thread, each band `_kron_line_band!`. `K` arrives behind a `Ref`
 # (`_kron_ruled`, src/assembly/kronecker_apply.jl): by value it is a mixed argument, which

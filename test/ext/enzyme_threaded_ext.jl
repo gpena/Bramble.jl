@@ -374,6 +374,31 @@ end
     end
 end
 
+# More bands than threads, several of them on one copy of the shadows (gpena/Bramble.jl#1612).
+@testset "Bands sharing a shadow copy (#1612)" begin
+    if RUN_ENZYME
+        @test isempty(EnzymeLaneCases.shared_copy_failures(CpuThreaded()))
+    end
+end
+
+# The fused bands of the vector operators, whose tasks share the shadows of every array they
+# write, and which arrays the driver names as written. The team's run is in
+# test/ext/enzyme_threadteams_ext.jl.
+@testset "Fused bands writing several arrays" begin
+    if RUN_ENZYME
+        @test isempty(EnzymeLaneCases.fused_band_failures(CpuThreaded()))
+        @test isempty(EnzymeLaneCases.fused_keep_failures())
+    end
+end
+
+# What a load's reverse allocates against serial's (gpena/Bramble.jl#1612). The team's
+# run is in test/ext/enzyme_threadteams_ext.jl.
+@testset "Load reverse, bytes (#1612)" begin
+    if RUN_ENZYME
+        @test isempty(EnzymeLaneCases.load_reverse_failures(CpuThreaded()))
+    end
+end
+
 # Reverse through an assembly of three summands under each threaded policy, in child
 # processes: each must match ForwardDiff and enter its policy's bilinear rule. The team's
 # cases run in test/ext/enzyme_threadteams_ext.jl.
