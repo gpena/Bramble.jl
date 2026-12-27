@@ -372,6 +372,46 @@ const _BARE_TYPE_OFFSET = raw"""
     end
     """
 
+# gpena/Bramble.jl#1657 (EnzymeAD/Enzyme.jl#4422), with no Bramble in it. Enzyme reverse
+# leaves 56 of the 60 shadow entries of a 4×3×5 array after a `@simd` loop over its
+# `CartesianIndices` stores a constant into it, with no error. The control, the same loop
+# without `@simd`, leaves none, as it should. Both run with `--check-bounds=auto`: under the
+# `yes` of `Pkg.test`, `@inbounds` is ignored, the `@simd` loop is exact too, and the pin
+# would report a fix that is not there. Bramble zeroes such slices in `_zero_slice!`
+# (src/operators/difference_engine.jl). Copied from
+# docs/notes/internals/ad_reductions/1657_simd_constant_store.jl; the .md beside it says more.
+const _ZERO_SHADOW = raw"""
+    function left(f!)
+        out = rand(4, 3, 5)
+        d_out = one.(out)
+        Enzyme.autodiff(Enzyme.Reverse, Enzyme.Const(f!), Enzyme.Const,
+            Enzyme.Duplicated(out, d_out))
+        return count(!iszero, d_out)
+    end
+    """
+const _CONSTANT_STORE_SIMD = _ZERO_SHADOW * raw"""
+    function zero_simd!(out)
+        @inbounds @simd for I in CartesianIndices(out)
+            out[I] = 0.0
+        end
+        return nothing
+    end
+    _replaced(true)
+    n = left(zero_simd!)
+    _report(n == 0, "shadow entries left: $n")
+    """
+const _CONSTANT_STORE_PLAIN = _ZERO_SHADOW * raw"""
+    function zero_plain!(out)
+        @inbounds for I in CartesianIndices(out)
+            out[I] = 0.0
+        end
+        return nothing
+    end
+    _replaced(true)
+    n = left(zero_plain!)
+    _report(n == 0, "shadow entries left: $n")
+    """
+
 # The bare pins' code, at top level: a rule must be defined outside a testset.
 if RUN_ENZYME
     struct _Mixed{A}
@@ -752,6 +792,17 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
         @testset "bare: batch reverse, untyped new (#1599)" begin
             @test _untyped_closure_ok(1)
             @test_broken _untyped_closure_ok(3)
+        end
+
+        # gpena/Bramble.jl#1657 (EnzymeAD/Enzyme.jl#4422): see `_ZERO_SHADOW`. The loop
+        # without `@simd` is the control, the `@simd` loop the pin.
+        @testset "bare: @simd constant store (#1657)" begin
+            replaced, ok = _pin(_CONSTANT_STORE_PLAIN; check_bounds = "auto")
+            @test replaced
+            @test ok
+            replaced, ok = _pin(_CONSTANT_STORE_SIMD; check_bounds = "auto")
+            @test replaced
+            @test_broken ok
         end
     end
 
