@@ -192,6 +192,7 @@ function check_complete(defs, files)
     read_names = Set(d.name for d in defs)
     missed = String[]
     for M in (Bramble, ext), symbol in names(M; all = true, imported = true)
+
         name = String(symbol)
         endswith(name, "!") && !startswith(name, "#") && isdefined(M, symbol) || continue
         name in read_names && continue

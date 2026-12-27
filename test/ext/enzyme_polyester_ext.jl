@@ -721,7 +721,6 @@ end
                     (_dual_scatter_case, "_batch_scatter_for!")),
                 part in (ForwardDiff.value, d -> ForwardDiff.partials(d, 1)),
                 idxs in (1:37, 1:1, 1:0) # one index or none leaves a task an empty slab
-
                 err, ran = _reverse_error((q, pol) -> case(q, pol, part, idxs), p, hook)
                 @test ran
                 @test err <= TOL
