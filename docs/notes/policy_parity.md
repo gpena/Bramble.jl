@@ -594,6 +594,46 @@ earlier run's.
 | `explicit` | 13×13×13 | 4 | 0.253 | 1.47 | 0.15 | 0.59 | 0.10 |
 | `explicit` | 25×25×25 | 4 | 1.87 | 4.05 | 1.01 | 0.54 | 0.25 |
 
+## imac run after the leaner sweep reverse
+
+The reverse of the fill and scatter sweeps allocated up to 2.9 times as much under the team
+as under `CpuThreaded` (#1660). For one warm reverse gradient of `_batch_for!` at 2 threads the
+team's 183 kB split as follows, from byte counters inside the driver:
+
+| part | bytes |
+|---|---:|
+| split-mode thunks and tapes | 110,192 |
+| snapshot of the destination | 14,400 |
+| second snapshot, on the way back | 14,400 |
+| reduction of the closure's shadows | 6,560 |
+| task shadows | 5,184 |
+| copy of the closure | 2,432 |
+
+Each slab now makes one combined-mode call, which removes the first row. The destination and
+its snapshot are swapped in place, which removes the third. The team and `CpuPolyester` share
+this driver; `CpuThreaded` has its own and did not change.
+
+The four sweep hooks were measured again on the imac (d4f06506, Enzyme 0.13.234, 5 runs per
+row, both timing slots `clean`), in `policy_parity_ad_imac-macos_*t_sweeps.toml`. "Before" is
+the `lanes` run of the section above, on Enzyme 0.13.227. Enzyme reverse, times as medians in
+µs:
+
+| hook | threads | serial | `CpuThreaded` | team | `CpuThreaded` kB | team kB |
+|---|---|---|---|---|---|---|
+| `_batch_for!` | 2 | 23.2 | 48.9 | 36.5 to 22.0 | 63.7 | 183 to 58.3 |
+| `_batch_for!` | 4 | 23.5 | 77.0 | 34.2 to 23.0 | 73.2 | 195 to 69.8 |
+| `_batch_scatter_for!` | 2 | 43.0 | 65.0 | 51.5 to 33.8 | 123 | 241 to 102 |
+| `_batch_scatter_for!` | 4 | 42.6 | 77.8 | 45.1 to 31.8 | 140 | 253 to 114 |
+| `_batch_axis_for!` | 2 | 19.3 | 48.6 | 24.3 to 20.7 | 57.0 | 62.4 to 47.9 |
+| `_batch_axis_for!` | 4 | 19.2 | 72.4 | 19.1 to 17.4 | 63.4 | 65.1 to 50.6 |
+| `_batch_broadcast!` | 2 | 11.1 | 53.7 | 20.7 to 21.3 | 180 | 178 to 178 |
+| `_batch_broadcast!` | 4 | 11.1 | 72.5 | 27.4 to 28.2 | 219 | 216 to 216 |
+
+The team now allocates less than `CpuThreaded` on every reverse row. Its bytes for
+`_batch_broadcast!` did not change, and its time there is 3% higher. Forward mode, which the
+change does not touch, takes up to 11% longer under the team (DifferentiationInterface on
+`_batch_for!` at 2 threads, 10.2 to 11.3 µs), and as much under `CpuPolyester`. The Enzyme
+version changed between the two runs, and whether it explains the difference was not checked.
 
 ## ILU grain
 
