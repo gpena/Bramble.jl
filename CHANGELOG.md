@@ -56,7 +56,8 @@ refactors that keep behaviour do not.
 - Enzyme differentiates a Kronecker operator built inside the differentiated function under
   `CpuPolyester` (#1583).
 - Enzyme's reverse and batch reverse modes differentiate a composite Kronecker operator built
-  inside the function, with number scales and constant grid-function coefficients (#1599).
+  inside the function, with number and `Ref` scales and grid-function coefficients that may
+  depend on the parameters (#1599, #1653, #1654).
 - Enzyme reverse through `jacobian!` no longer loses the cotangent into a coefficient the
   band writes next to another array, under `CpuThreaded` and `CpuThreadTeams` (#1405).
 - Enzyme reverse through a scatter sweep over `CartesianIndices` reaches the scattered array
