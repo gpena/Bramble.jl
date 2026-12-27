@@ -5,8 +5,14 @@
 # `THREADED_CASES`, so the three policies cannot drift apart. The long-stencil `assemble!`
 # cases of #853 and the 3D, ghost and multigrid cases are in that table.
 #
-# Every case is `== 0`. There is no table of cases allowed to allocate: a case that fails is
-# a defect in `src/` to fix, never an entry to add here.
+# Every case is measured once in each of two compile orders (#1651), since whichever caller
+# Julia compiles first fixes the specialisation of a kernel for the rest of the process. The
+# direct order runs here: the test's own call is the first. The closure order runs in one
+# child process that this file starts, where a closure over the case's arguments calls first.
+#
+# Every case is `== 0` in both orders, except `_mf_colour_mul!` in the closure order, a
+# `@test_broken` of #1649. There is no table of cases allowed to allocate: a case that fails
+# is a defect in `src/` to fix, never an entry to add here.
 #
 # The table has no semidiscrete case built with `coefficients`, and that path (the coefficient
 # refill of `semidiscretize`, then the right-hand side) once allocated 864 B under the team.
@@ -33,10 +39,36 @@ using Main.ZeroAllocationCases: CASES, THREADED_CASES, Case, f_of_x, space
 # behind a function barrier.
 bytes_of(setup, policy) = alloc_test(setup(policy)...)
 
-# The fewest bytes of three measurements. ThreadTeams, with no Bramble code loaded, now and
-# then allocates a stray 80 B in one warm call. An allocation that every call makes shows in
-# all three, so it still fails the test.
-fewest_bytes(setup, policy) = minimum(bytes_of(setup, policy) for _ in 1:3)
+# The closure order of #1649: a generator's closure over the case's arguments is the first
+# caller, then `alloc_test` makes the direct call. One turn, so one measurement. The
+# generator is that issue's reproducer: after a plain `() -> f(x...)` the product reads 0 B.
+closure_first_bytes(args::T) where {T} = minimum(alloc_test(args...) for _ in 1:1)
+
+# Set by the child process that `closure_order_bytes` starts.
+const CLOSURE_CHILD = isdefined(Main, :ZERO_ALLOCATIONS_CLOSURE_CHILD)
+
+# Runs this file in a fresh process, which prints the bytes of every case in the closure
+# order. Returns the process and the bytes by the case's position in `ALL_CASES`; a child
+# that dies leaves positions missing.
+function closure_order_bytes()
+    src = """
+    const ZERO_ALLOCATIONS_CLOSURE_CHILD = true
+    include($(repr(joinpath(@__DIR__, "..", "TestUtils.jl"))))
+    include($(repr(@__FILE__)))
+    """
+    opt = max(Base.JLOptions().opt_level, 0)
+    julia = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project())`
+    cmd = `$julia --threads=$(Threads.nthreads()) --optimize=$opt -e $src`
+    out = IOBuffer()
+    p = run(pipeline(ignorestatus(cmd); stdout = out, stderr = stderr))
+    bytes = Dict{Int, Int}()
+    for line in eachline(seekstart(out))
+        startswith(line, "CLOSURE_BYTES ") || continue
+        k, b = parse.(Int, split(line)[2:3])
+        bytes[k] = b
+    end
+    return p, bytes
+end
 
 wanted(c) = c.dim < 3 || WITH_3D_TESTS
 
@@ -72,18 +104,48 @@ const COEFFICIENT_CASES = Case[
     end
 ]
 
-@testset "ThreadTeams is live: 2 threads" begin
-    # With one thread the team runs its chunk inline and the allocating path is never taken,
-    # so 0 B would prove nothing. Run with `--threads 2` or more.
-    @test Threads.nthreads() > 1
-    @test Base.get_extension(Bramble, :BrambleThreadTeamsExt) !== nothing
-end
+const ALL_CASES = filter(wanted, vcat(CASES, THREADED_CASES, COEFFICIENT_CASES))
 
-@testset "CpuThreadTeams: 0 B once warm" begin
-    for c in vcat(CASES, THREADED_CASES, COEFFICIENT_CASES)
-        wanted(c) || continue
-        @testset "$(c.name)" begin
-            @test fewest_bytes(c.setup, CpuThreadTeams()) == 0
+# Allocate in the closure order until #1649 is fixed.
+const CLOSURE_BROKEN = ("_mf_colour_mul! matrix-free 2D", "_mf_colour_mul! matrix-free 3D")
+
+# The main thread's first `yield()` builds its work queue, 80 B once per process, which a
+# team call that waits long enough would otherwise pay inside its measurement (#1651):
+# docs/notes/threadteams_policy.md.
+yield()
+
+if CLOSURE_CHILD
+    for (k, c) in enumerate(ALL_CASES)
+        println("CLOSURE_BYTES ", k, " ", closure_first_bytes(c.setup(CpuThreadTeams())))
+    end
+else
+    @testset "ThreadTeams is live: 2 threads" begin
+        # With one thread the team runs its chunk inline and the allocating path is never
+        # taken, so 0 B would prove nothing. Run with `--threads 2` or more.
+        @test Threads.nthreads() > 1
+        @test Base.get_extension(Bramble, :BrambleThreadTeamsExt) !== nothing
+    end
+
+    @testset "CpuThreadTeams: 0 B, direct order" begin
+        for c in ALL_CASES
+            @testset "$(c.name)" begin
+                @test bytes_of(c.setup, CpuThreadTeams()) == 0
+            end
+        end
+    end
+
+    @testset "CpuThreadTeams: 0 B, closure order" begin
+        p, bytes = closure_order_bytes()
+        @test p.exitcode == 0 && p.termsignal == 0
+        @test keys(bytes) == Set(eachindex(ALL_CASES))
+        for (k, c) in enumerate(ALL_CASES)
+            @testset "$(c.name)" begin
+                if c.name in CLOSURE_BROKEN
+                    @test_broken get(bytes, k, -1) == 0
+                else
+                    @test get(bytes, k, -1) == 0
+                end
+            end
         end
     end
 end

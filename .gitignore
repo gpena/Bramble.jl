@@ -172,3 +172,6 @@ check_*_check_*
 !benchmark/policy_parity_launch.jl
 !benchmark/ad_backends_team.jl
 !benchmark/policy_parity_report.jl
+# v4.5.1 warm bytes per compile order, and the inventory of `!` functions (gpena/Bramble.jl#1651)
+!benchmark/zero_allocation_orders.jl
+!benchmark/bang_inventory.jl

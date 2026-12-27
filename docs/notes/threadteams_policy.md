@@ -52,7 +52,8 @@ column counts the team regions one call opens, from a counting `_team_chunks!` (
 086a36ca), so a nonzero count shows the call really ran on the team.
 
 The ghost row ran only under the serial and threaded policies here. The ghost paths under
-the team are in `test/ext/zero_allocations_threadteams.jl`, where all 196 cases are 0 B.
+the team are in `test/ext/zero_allocations_threadteams.jl`, where every case is 0 B except
+two `_mf_colour_mul!` cases when a closure compiles them first (gpena/Bramble.jl#1649).
 
 | Path | Mesh | serial | threaded | polyester | team | team regions per call |
 |---|---|---|---|---|---|---|
@@ -126,6 +127,60 @@ the team are in `test/ext/zero_allocations_threadteams.jl`, where all 196 cases 
 That is 1.6 kB for a stencil and up to 104 kB for a V-cycle, which opens one region per level
 and sweep. `CpuPolyester` allocates 96 B on the coefficient refill only (gpena/Bramble.jl#1351).
 The team allocates nothing on any path.
+
+## A stray 80 B, once per process (gpena/Bramble.jl#1651)
+
+The team's allocation test now and then read 80 B on a warm call. The bytes come from
+Julia's runtime, which builds the main thread's work queue the first time a task is queued
+on that thread. ThreadTeams 2.0.1 calls `yield()` from `wait_idle` (`pool.jl`, line 1007)
+after every 1024 spins of the caller waiting for a worker, so the first team call that waits
+that long pays for the queue, whichever call that is. The cost comes once per process, and
+later calls don't pay it again.
+
+`internals/threadteams_first_yield.jl` shows it. Without an argument it loads no package:
+
+```bash
+julia --startup-file=no --threads=2 docs/notes/internals/threadteams_first_yield.jl
+```
+
+The first `yield()` of the main thread allocates 80 B and the second nothing
+(`YIELD first=80 second=0`). Printing through a pipe queues a task too, so the script
+measures before it prints. Worker threads build their queue when they start: a first sticky
+task on threads 2 to 5 cost no extra bytes.
+
+With a number of seconds the script runs ThreadTeams alone, the loop of the issue, with every
+warm region under `Profile.Allocs`:
+
+```bash
+julia --startup-file=no --project=test --threads=2 \
+    docs/notes/internals/threadteams_first_yield.jl 300
+```
+
+On the imac (M4, 16 GB, Julia 1.13.5) a 300 s run found 1 stray in 2,095 region types. It was
+made of three objects, 80 B together:
+
+| Object | Size |
+|---|---:|
+| `IntrusiveLinkedList{Task}` | 32 B |
+| `SpinLock` | 16 B |
+| `IntrusiveLinkedListSynchronized{Task}` | 32 B |
+
+All three were allocated in `workqueue_for`, reached from `wait_idle` through `yield()` and
+`enq_work`. The control, the same run with `warm` as a second argument so that the main
+thread yields once before the first region, found no stray in 2,090 types. An earlier guess,
+that a worker going to sleep and waking caused the bytes, was wrong: 12,000 regions with the
+caller spinning 0 to 2 ms before each one allocated nothing.
+
+The allocation test (`test/ext/zero_allocations_threadteams.jl`) warms the queue with one
+`yield()` before it measures. Nothing in `src/` changes. A `yield()` in the extension's
+`__init__` would hide a runtime cost from every user to make a test simpler.
+
+Two readings of 112 B in the `ext` test group are only partly accounted for. 80 B would be
+this queue, but the other 32 B were never reproduced, and their source is unknown.
+
+The bytes of every case of the allocation table, per policy and compile order, are in
+`benchmark/results/zero_allocation_orders_imac-macos_2t.toml` and
+`benchmark/results/zero_allocation_orders_imac-macos_4t.toml`.
 
 ## Speed of single calls
 
