@@ -89,6 +89,8 @@ refactors that keep behaviour do not.
   a wrong gradient when their destinations held values of the parameters (#1657).
 - A fill or scatter into `ForwardDiff.Dual` elements under `CpuThreadTeams` and `CpuPolyester`
   no longer gives a silent zero gradient when the loss depends on the partials (#1660).
+- Compiling Enzyme's reverse of the 3D `εₕ!` under `CpuThreaded` no longer crashes or hangs
+  on x86-64 Linux.
 
 ## [4.4.0] - 2026-12-16
 
