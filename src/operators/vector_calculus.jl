@@ -893,8 +893,10 @@ end
 end
 
 # The two halves of a pair, before their mean: averaged for a one-sided family, the plain
-# co-located differences for a centered one.
-@inline function _strain_band_halves!(dij, dji, ui, uj, hi::Hi, hj::Hj, dims, dir::Union{Backward, Forward},
+# co-located differences for a centered one. The averaged halves stay out of line: inlined into
+# the band, Enzyme's reverse of the 3D `Backward()` strain under `CpuThreaded` crashes or hangs
+# LLVM on x86-64 Linux, with Enzyme 0.13.234 and 0.13.238 (test/ext/enzyme_3d_store.jl).
+@noinline function _strain_band_halves!(dij, dji, ui, uj, hi::Hi, hj::Hj, dims, dir::Union{Backward, Forward},
         ::Val{i}, ::Val{j}, nbands::Int, b::Int) where {Hi, Hj, i, j}
     _difference_band!(dij, ui, hj, dims, dir, Val(j), nbands, b)
     _avg_inplace!(dij, dims, dir, Val(i), nbands, b)
