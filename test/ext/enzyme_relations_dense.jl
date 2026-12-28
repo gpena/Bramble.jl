@@ -59,7 +59,7 @@ function _conormal_loss(W)
     return f
 end
 
-@testset verbose=true "constrained relations, dense blocks, Enzyme (#1176)" begin
+@testset verbose=true "dense-block relations, Enzyme (#1176)" begin
     if RUN_ENZYME
         modes = ((:reverse, Enzyme.Reverse), (:forward, Enzyme.Forward))
 
