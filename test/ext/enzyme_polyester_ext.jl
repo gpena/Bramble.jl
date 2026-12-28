@@ -68,6 +68,23 @@ function _mixed_scatter_case(p, policy, ::Val{real_first}) where {real_first}
     return sum(abs2, a) + _cdot(_WC, b) + sum(abs2, b)
 end
 
+# Destinations of `Dual`s, read through their values or their partials: the reverse must pull
+# back every field of an element, and Enzyme takes no `Dual` as an active return. The `p[1]`
+# in the loss keeps the gradient nonzero where `idxs` is empty.
+function _dual_for_case(p, policy, part, idxs)
+    v = zeros(ForwardDiff.Dual{Nothing, eltype(p), 1}, 37)
+    _sweep_for!(policy, v, idxs,
+        i -> sin(ForwardDiff.Dual{Nothing}(p[1] * _XB[i] + p[2]^2, _XB[i])))
+    return p[1] + sum(abs2 ∘ part, v)
+end
+function _dual_scatter_case(p, policy, part, idxs)
+    a = zeros(eltype(p), 37)
+    b = zeros(ForwardDiff.Dual{Nothing, eltype(p), 1}, 37)
+    _sweep_scatter_for!(policy, (a, b), idxs,
+        i -> (p[1] * _XB[i], sin(ForwardDiff.Dual{Nothing}(p[1] * _XB[i] + p[2]^2, _XB[i]))))
+    return p[1] + sum(abs2, a) + sum(abs2 ∘ part, b)
+end
+
 # The relative error of reverse Enzyme under `CpuPolyester` against ForwardDiff under
 # `CpuSerial`, and whether the rule of `hook` ran.
 function _reverse_error(f, p, hook)
@@ -696,6 +713,48 @@ end
                 @test ran
                 @test err <= TOL
             end
+        end
+
+        @testset "Dual closure sweep, reverse" begin
+            p = [0.6, -0.9]
+            for (case, hook) in ((_dual_for_case, "_batch_for!"),
+                    (_dual_scatter_case, "_batch_scatter_for!")),
+                part in (ForwardDiff.value, d -> ForwardDiff.partials(d, 1)),
+                idxs in (1:37, 1:1, 1:0) # one index or none leaves a task an empty slab
+                err, ran = _reverse_error((q, pol) -> case(q, pol, part, idxs), p, hook)
+                @test ran
+                @test err <= TOL
+            end
+        end
+
+        # The dot the reverse differentiates must infer: as `Any` it allocates per entry.
+        @testset "Dot over an element's fields" begin
+            ext = Base.get_extension(Bramble, :BrambleEnzymeExt)
+            d3 = ForwardDiff.Dual{Nothing}(2.0, 1.0, 3.0, 0.5)
+            nested = ForwardDiff.Dual{:o}(d3, d3)
+            wide = ForwardDiff.Dual{Nothing}(2.0, ntuple(_ -> 1.0, 12)...)
+            for (d, want) in ((d3, 14.25), (nested, 28.5), (wide, 16.0), (complex(d3, d3), 28.5),
+                ((2.0, 3, 1.5f0, nothing), 6.25))
+                @test @inferred(ext._field_dot(d, d)) == want
+            end
+            @test @inferred(ext._real_dot(Bramble._slab_dot, i -> d3, [d3, d3], 1:2)) == 28.5
+            @test @inferred(ext._real_dot(
+                Bramble._dot_scatter, i -> (2.0, d3), ([1.0], [d3]), 1:1)) == 16.25
+            for d in (ForwardDiff.Dual{Nothing}(big(1.0), big(2.0)), (1.0, Ptr{Float64}(0)))
+                @test_throws ArgumentError ext._field_dot(d, d)
+            end
+        end
+
+        # The reverse puts the destination's old values in place and then the primal's back.
+        # Both writers of the repeated entry store one value, so no write order matters.
+        @testset "Primal values kept, repeated view index" begin
+            ix = [1, 1, 2]
+            A, dA = zeros(3), ones(3)
+            p, dp = [0.6, -0.9], zeros(2)
+            fill_view!(v, q) = (_sweep_for!(CpuPolyester(), v, 1:3, i -> q[1] * ix[i] + q[2]^2); nothing)
+            Enzyme.autodiff(set_runtime_activity(Enzyme.Reverse), Const(fill_view!), Const,
+                Duplicated(view(A, ix), view(dA, ix)), Duplicated(p, dp))
+            @test A ≈ [p[1] + p[2]^2, 2p[1] + p[2]^2, 0.0]
         end
 
         @testset "Float32 Rₕ! kernel, reverse" begin

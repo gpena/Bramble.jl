@@ -441,6 +441,46 @@ end
 @inline _writes_boundary(::_AddScaled, ::GridDirection) = false
 @inline _writes_boundary(::_AddScaled, ::CrossWeighted) = true
 
+# Whether the boundary slices of `dir` over the spacing `h` are a constant zero, which a store
+# leaves to `_zero_slice!`. The unscaled differences and `CrossWeighted` read the source there.
+@inline _zero_boundary(::GridDirection, h) = true
+@inline _zero_boundary(::Union{Forward, Backward}, ::Nothing) = false
+@inline _zero_boundary(::CrossWeighted, h) = false
+
+"""
+    _zero_slice!(out, dims::NTuple{D, Int}, dim_val::Val, k::Int, band::AbstractUnitRange) -> Nothing
+
+Zeroes the slice `I[DIM] == k` of the grid `dims`, restricted to `band` along the last axis.
+
+It walks linear index ranges, with no `@simd` and no `CartesianIndices`. Enzyme's reverse of
+a `@simd` loop that stores a constant over 3D `CartesianIndices` clears the shadow of part of
+the slice only, and the gradient is silently wrong wherever `out` held active values
+(gpena/Bramble.jl#1657).
+"""
+@inline function _zero_slice!(
+        out, dims::NTuple{D, Int}, ::Val{DIM}, k::Int, band::AbstractUnitRange
+) where {D, DIM}
+    # The slice is one run of `stride` entries in each block of `stride * dims[DIM]`. `DIM`
+    # may be any `Integer`, and `ntuple` takes an `Int` length only.
+    dim = Int(DIM)
+    stride = prod(ntuple(d -> dims[d], Val(dim - 1)))
+    block = stride * dims[dim]
+    if dim == D
+        blocks = first(band) <= k <= last(band) ? (0:0) : (0:-1)
+    else
+        per = prod(ntuple(d -> dims[dim + d], Val(D - dim - 1)))
+        blocks = ((first(band) - 1) * per):(last(band) * per - 1)
+    end
+    z = zero(eltype(out))
+    @inbounds for o in blocks
+        base = o * block + (k - 1) * stride
+        for i in (base + 1):(base + stride)
+            out[i] = z
+        end
+    end
+    return nothing
+end
+
 """
     _difference_band!(out, in_ref, h, dims::NTuple{D, Int}, dir::GridDirection, dim_val::Val, [w,] nbands::Int, b::Int) -> Nothing
 
@@ -467,8 +507,8 @@ end
     li = LinearIndices(dims)
     step = _stencil_step(Val(DIM), Val(D))
     band = _band_range(axes(li, D), nbands, b)
-    interior, boundary = _stencil_ranges(axes(li), Val(DIM), dir)
-    interior, boundary = _band_slab(interior, band), _band_slab(boundary, band)
+    interior, slice = _stencil_ranges(axes(li), Val(DIM), dir)
+    interior, boundary = _band_slab(interior, band), _band_slab(slice, band)
 
     @inbounds @simd for I in CartesianIndices(interior)
         idx, other = li[I], li[_neighbour(dir, I, step)]
@@ -478,6 +518,10 @@ end
     end
 
     _writes_boundary(w, dir) || return nothing
+    if w isa _Store && _zero_boundary(dir, h)
+        _zero_slice!(out, dims, Val(DIM), first(slice[DIM]), band)
+        return nothing
+    end
     @inbounds @simd for I in CartesianIndices(boundary)
         idx = li[I]
         _write!(w, out, idx, _compute_difference(dir, Val(true), in_ref[idx], h, I[DIM]))
@@ -505,6 +549,11 @@ end
     end
 
     _writes_boundary(w, dir) || return nothing
+    if w isa _Store && _zero_boundary(dir, h)
+        _zero_slice!(out, dims, Val(DIM), 1, band)
+        _zero_slice!(out, dims, Val(DIM), dims[DIM], band)
+        return nothing
+    end
     @inbounds @simd for I in CartesianIndices(lo)
         idx, fwd = li[I], li[I + step]
         _write!(w, out, idx,

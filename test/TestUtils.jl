@@ -912,6 +912,7 @@ const ENZYME_FILES = (
     "ext/enzyme_kron_mixed_precision.jl",
     "ext/enzyme_constant_destination.jl",
     "ext/enzyme_kron_inside.jl",
+    "ext/enzyme_3d_store.jl",
     "ext/enzyme_kron_leaves.jl",
     "space/autodiff_policies.jl",
     "space/autodiff_heavy.jl",
@@ -965,6 +966,8 @@ isempty(TEST_FILE) || TEST_FILE in ENZYME_FILES ||
 # threads locally) went to `ad-1`, the shortest on the 2026-12-25 Weekly at 127 minutes.
 # ext/enzyme_threaded_corner.jl (#1507, about 10 minutes and a footprint of 8.3 GB at 2 threads
 # locally) went to `ad-9`, one of the lightest without that hour.
+# ext/enzyme_3d_store.jl (#1657, about 7 minutes at 2 threads locally) went to `ad-7`, whose
+# mean job time over the three green Weekly runs of 2026-12-25 to 27 was the lowest.
 const AD_SHARDS = ("ad-1", "ad-2", "ad-3", "ad-4", "ad-5", "ad-6", "ad-7", "ad-8", "ad-9",
     "ad-10", "ad-11")
 const ENZYME_FILE_SHARDS = Dict(
@@ -987,6 +990,7 @@ const ENZYME_FILE_SHARDS = Dict(
     "ext/enzyme_upstream_pins.jl" => "ad-4",
     "ext/enzyme_relations_composite3.jl" => "ad-4",
     "ext/enzyme_kron_inside.jl" => "ad-4",
+    "ext/enzyme_3d_store.jl" => "ad-7",
     "ext/enzyme_relations.jl" => "ad-5",
     "ext/enzyme_threadteams_ext.jl" => ("ad-7", "ad-11"),
     "ext/enzyme_threadteams_one_thread.jl" => "ad-1",

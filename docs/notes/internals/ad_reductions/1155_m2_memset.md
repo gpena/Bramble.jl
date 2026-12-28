@@ -39,17 +39,22 @@ the analysis covers these is an inference (1D was not checked for a memset at al
 was not read. The difference operators, whose band stores `zero(cur)` on the boundary as
 well, were not traced again.
 
-Fix: the boundary loop moved, unchanged, into `@noinline _average_boundary!(out, in_ref, li,
-boundary, dir)`, which `_average_band!` calls. In its own function `out` is an argument, typed
-by its Julia type at every offset, and the memset is typed. That is the condition under which
+Fix: the boundary slice is zeroed by `_zero_slice!` (`src/operators/difference_engine.jl`),
+which `_average_band!` calls, and `average_z_3d` in `test/space/ad_coverage.jl` still pins the
+case. It walks linear index ranges, and came from gpena/Bramble.jl#1657
+(`1657_simd_constant_store.md`), a second fault of the same boundary loops.
+
+The first fix moved the loop, unchanged, into a `@noinline` function of its own,
+`_average_boundary!`, which #1657 removed. There `out` was an argument, typed by its Julia type
+at every offset, so the memset was typed. That is also the condition under which
 `_average_band!` differentiated on all three axes when called directly with `Duplicated`
-arrays. The primal is the same loop (a literal `zero(cur)`, also at an infinite or `NaN` grid
+arrays. The primal was the same loop (a literal `zero(cur)`, also at an infinite or `NaN` grid
 value), with no allocation (`@allocated` 0 in a function) and no `jl_apply_generic` in
 `code_llvm`. `_compute_average(…, Val(true), cur)`, which the KernelAbstractions kernels
-share, and the `@simd` interior loop are untouched. The serial centered engine
-(`_centered_average_engine!`) differentiates on all three axes as it is, and
-`_centered_average_band!` runs only under the threaded policies, through rules, so neither
-was changed.
+share, and the `@simd` interior loop were untouched. The serial centered engine
+(`_centered_average_engine!`) differentiated on all three axes as it was, and
+`_centered_average_band!` runs only under the threaded policies, through rules, so neither was
+changed then.
 
 Enzyme: 0.13.219 (Julia 1.13.3, macOS arm64, 2 threads, `--startup-file=no`); the IR and the
 type analysis were read with `Enzyme.Compiler.VERBOSE_ERRORS[] = true` and, for the `Mᵧ`

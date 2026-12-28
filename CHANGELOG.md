@@ -49,6 +49,8 @@ refactors that keep behaviour do not.
 - Enzyme reverse through threaded assembly and in-place operators is faster and allocates less:
   that of a source on 641² points takes 6.5 ms under `CpuThreaded`, down from 67, and 6.2 ms under
   `CpuThreadTeams`, down from 56 (M4, 2 threads) (#1612).
+- Enzyme's reverse of a fill under `CpuThreadTeams` allocates 58 kB, down from 183 kB, and of a
+  scatter 102 kB, down from 241 kB (2 threads); `CpuPolyester` gains as much (#1660).
 
 ### Fixed
 
@@ -83,6 +85,10 @@ refactors that keep behaviour do not.
   source plus one-sided derivative terms, under any CPU policy (#1638).
 - Enzyme reverse through the one-sided corner under `CpuThreaded` peaks below 9 GB; it was
   killed at 11 GB before returning a gradient (#1507).
+- Enzyme reverse through 3D in-place differences, averages, shifts, gradients and strains gave
+  a wrong gradient when their destinations held values of the parameters (#1657).
+- A fill or scatter into `ForwardDiff.Dual` elements under `CpuThreadTeams` and `CpuPolyester`
+  no longer gives a silent zero gradient when the loss depends on the partials (#1660).
 
 ## [4.4.0] - 2026-12-16
 

@@ -129,7 +129,7 @@ end
 function _centered_average_engine!(out, in_ref, dims::NTuple{D, Int}, ::Val{DIM}) where {D, DIM}
     li = LinearIndices(dims)
     step = _stencil_step(Val(DIM), Val(D))
-    interior, lo, hi = _centered_stencil_ranges(axes(li), Val(DIM))
+    interior, _, _ = _centered_stencil_ranges(axes(li), Val(DIM))
 
     @inbounds @simd for I in CartesianIndices(interior)
         idx = li[I]
@@ -138,12 +138,8 @@ function _centered_average_engine!(out, in_ref, dims::NTuple{D, Int}, ::Val{DIM}
         )
     end
 
-    @inbounds for bnd in (lo, hi)
-        @simd for I in CartesianIndices(bnd)
-            idx = li[I]
-            out[idx] = _compute_average(Centered(), Val(true), in_ref[idx])
-        end
-    end
+    _zero_slice!(out, dims, Val(DIM), 1, axes(li, D))
+    _zero_slice!(out, dims, Val(DIM), dims[DIM], axes(li, D))
 
     return nothing
 end
@@ -192,30 +188,15 @@ instead, the index shift. The traversal is shared with the difference engine; se
     step = _stencil_step(Val(DIM), Val(D))
     band = _band_range(axes(li, D), nbands, b)
     interior, boundary = _stencil_ranges(axes(li), Val(DIM), dir)
-    interior, boundary = _band_slab(interior, band), _band_slab(boundary, band)
+    interior = _band_slab(interior, band)
 
     @inbounds @simd for I in CartesianIndices(interior)
         idx = li[I]
         out[idx] = _weigh(w, dir, in_ref[idx], in_ref[li[_neighbour(dir, I, step)]])
     end
 
-    _average_boundary!(out, in_ref, li, boundary, dir)
+    _zero_slice!(out, dims, Val(DIM), first(boundary[DIM]), band)
 
-    return nothing
-end
-
-# The zero boundary slice of `_average_band!`, kept out of line (gpena/Bramble.jl#1155).
-# LLVM turns this loop into an `llvm.memset`, which Enzyme types only from the pointer it
-# writes. Inlined into a caller that allocates `out`, the memset's base is typed at offsets
-# 0 and 8 alone, and an offset that is not 0 is unknown to Enzyme: a serial reverse of 3D
-# `M₂`, every forward average with a memset (1D `M₊ₓ`, 2D and 3D `M₊ᵧ`, `M₊₂`), uniform
-# meshes too, raised `EnzymeNoTypeError`. Here `out` is an argument, typed by its Julia type.
-# See docs/notes/internals/ad_reductions/1155_m2_memset.md.
-@noinline function _average_boundary!(out, in_ref, li, boundary, dir::GridDirection)
-    @inbounds @simd for I in CartesianIndices(boundary)
-        idx = li[I]
-        out[idx] = _compute_average(dir, Val(true), in_ref[idx])
-    end
     return nothing
 end
 
@@ -231,8 +212,8 @@ along its last axis, as [`_difference_band!`](@ref) does for the difference.
     li = LinearIndices(dims)
     step = _stencil_step(Val(DIM), Val(D))
     band = _band_range(axes(li, D), nbands, b)
-    interior, lo, hi = _centered_stencil_ranges(axes(li), Val(DIM))
-    interior, lo, hi = _band_slab(interior, band), _band_slab(lo, band), _band_slab(hi, band)
+    interior, _, _ = _centered_stencil_ranges(axes(li), Val(DIM))
+    interior = _band_slab(interior, band)
 
     @inbounds @simd for I in CartesianIndices(interior)
         idx = li[I]
@@ -241,12 +222,8 @@ along its last axis, as [`_difference_band!`](@ref) does for the difference.
         )
     end
 
-    @inbounds for bnd in (lo, hi)
-        @simd for I in CartesianIndices(bnd)
-            idx = li[I]
-            out[idx] = _compute_average(Centered(), Val(true), in_ref[idx])
-        end
-    end
+    _zero_slice!(out, dims, Val(DIM), 1, band)
+    _zero_slice!(out, dims, Val(DIM), dims[DIM], band)
 
     return nothing
 end

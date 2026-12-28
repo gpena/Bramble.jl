@@ -1,0 +1,2561 @@
+[meta]
+arch = "aarch64"
+commit = "52857393-dirty"
+cpu = "Apple M4"
+date = "2026-12-27T22:59:45"
+governor = "n/a"
+julia = "1.13.5"
+julia_exclusive = ""
+load1_end = 2.3017578125
+load1_start = 2.98876953125
+machine = "imac"
+os = "macos"
+phase = "run"
+scale = "full"
+script = "zero_allocation_orders"
+threads = 4
+
+[[rows]]
+case = "D₋ₓ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "D₊ₓ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "diff₋ₓ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "diff₊ₓ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "Mₓ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "M₊ₓ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "Mcₓ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "jumpₓ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "Dcₓ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "D̃ₓ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "D̽ₓ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "S₊ₓ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "S₋ₓ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "D₋ᵧ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "D₊ᵧ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "diff₋ᵧ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "diff₊ᵧ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "Mᵧ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "M₊ᵧ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "Mcᵧ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "jumpᵧ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "Dcᵧ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "D̃ᵧ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "D̽ᵧ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "S₊ᵧ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "S₋ᵧ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "divₕ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "div₊ₕ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "divcₕ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "diṽₕ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "div̽ₕ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "Δₕ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "curlₕ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "curl₊ₕ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "curlcₕ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "curl̃ₕ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "curl̽ₕ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "∇cₕ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "∇̃ₕ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "∇̽ₕ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "εₕ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "εcₕ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "ε₊ₕ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "ε̽ₕ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "Rₕ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "avgₕ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "Rₕ! composite 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble! boundary 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble! one label 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble! two labels 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble_add! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble! linear 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble_add! linear 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "evaluate! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "type_cached_assemble! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "dirichlet_bc! matrix 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "dirichlet_bc! one alias 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "dirichlet_bc! vector boundary 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "dirichlet_bc! vector l 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "symmetrize! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "reaction! boundary 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "reaction! l 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "reaction! xmin 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "reaction! (:l, :b) 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "reaction_density! boundary 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "reaction_density! l 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "reaction_density! xmin 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "reaction_density! (:l, :b) 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "fdm_solve! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "v_cycle! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "w_cycle! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "fmg! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "prolongate! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "ldiv! multigrid 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "ldiv! jacobi 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "ldiv! chebyshev 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "ldiv! ilu0 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "ilu0! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "ilu0! rows 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "ldiv! ilu rows 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "ic0! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "ldiv! ic 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "mul! matrix-free 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "_mf_colour_mul! matrix-free 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [10176, 10176]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [1920, 1920]
+    direct = [0, 0]
+[[rows]]
+case = "mul! Kronecker 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "πₕ! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "πₕ! matrix 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "project! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "jacobian! form 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "jacobian! semidiscrete 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "D₋ₓ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "D₊ₓ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "diff₋ₓ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "diff₊ₓ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "Mₓ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "M₊ₓ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "Mcₓ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "jumpₓ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "Dcₓ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "D̃ₓ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "D̽ₓ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "S₊ₓ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "S₋ₓ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "D₋ᵧ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "D₊ᵧ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "diff₋ᵧ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "diff₊ᵧ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "Mᵧ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "M₊ᵧ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "Mcᵧ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "jumpᵧ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "Dcᵧ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "D̃ᵧ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "D̽ᵧ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "S₊ᵧ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "S₋ᵧ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "D₋₂! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "D₊₂! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "diff₋₂! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "diff₊₂! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "M₂! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "M₊₂! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "Mc₂! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "jump₂! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "Dc₂! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "D̃₂! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "D̽₂! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "S₊₂! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "S₋₂! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "divₕ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "div₊ₕ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "divcₕ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "diṽₕ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "div̽ₕ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "Δₕ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "curlₕ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "curl₊ₕ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "curlcₕ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "curl̃ₕ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "curl̽ₕ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "∇cₕ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "∇̃ₕ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "∇̽ₕ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "εₕ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "εcₕ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "ε₊ₕ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "ε̽ₕ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "Rₕ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "avgₕ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "Rₕ! composite 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble! boundary 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble! one label 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble! two labels 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble_add! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble! linear 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble_add! linear 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "evaluate! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "type_cached_assemble! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "dirichlet_bc! matrix 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "dirichlet_bc! one alias 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "dirichlet_bc! vector boundary 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "dirichlet_bc! vector l 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "symmetrize! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "reaction! boundary 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "reaction! l 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "reaction! (:l, :b) 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "reaction_density! boundary 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "reaction_density! l 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "reaction_density! (:l, :b) 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "fdm_solve! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "v_cycle! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "w_cycle! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "fmg! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "prolongate! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "ldiv! multigrid 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "ldiv! jacobi 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "ldiv! chebyshev 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "ldiv! ilu0 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "ilu0! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "ilu0! rows 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "ldiv! ilu rows 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "ic0! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "ldiv! ic 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "mul! matrix-free 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "_mf_colour_mul! matrix-free 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [19968, 19968]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [2560, 2560]
+    direct = [0, 0]
+[[rows]]
+case = "mul! Kronecker 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "πₕ! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "πₕ! matrix 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "project! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "jacobian! form 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "jacobian! semidiscrete 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble! Δₕ³ 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble! Δₕ² both 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble! Δₕ² 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble! 40 products 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble! 40 restricted 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble! 40 two-label 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble! mixed restricted 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble! scaled restricted 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble! negated restricted 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "lift! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "update_ghosts! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "smooth! jacobi 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "smooth! chebyshev 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "smooth! red-black 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [1056, 1056]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [64, 64]
+    direct = [0, 0]
+[[rows]]
+case = "smooth! red-black cached geometry 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble_parallel! 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble_parallel! 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble_parallel! linear 2D"
+dim = 2
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
+[[rows]]
+case = "assemble_parallel! linear 3D"
+dim = 3
+status = "ok"
+
+    [rows.bytes.CpuPolyester]
+    closure = [0, 0]
+    direct = [0, 0]
+
+    [rows.bytes.CpuThreadTeams]
+    closure = [0, 0]
+    direct = [0, 0]
