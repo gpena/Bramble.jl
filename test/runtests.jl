@@ -337,10 +337,11 @@ end
 # 50551337785): threaded reverse gradients segfault in the GC, and the rest hit the Enzyme
 # errors gpena/Bramble.jl#1379 tracks. On 1.14 they skip and start no process; the other
 # Enzyme files run. enzyme_threadteams_ext.jl is here because its ad-11 half timed out.
+# enzyme_relations_dense.jl was part of enzyme_relations.jl then and has not been tried alone.
 const __BRAMBLE_ENZYME_FAILS_114 = ("space/ad_coverage.jl", "space/autodiff_policies.jl",
     "ext/enzyme_polyester_hooks.jl", "ext/enzyme_ghost_mf_dynamic.jl",
     "ext/enzyme_ghost_mf_beta_zero.jl", "ext/enzyme_threaded_ext.jl",
-    "ext/enzyme_threadteams_ext.jl", "ext/enzyme_relations.jl",
+    "ext/enzyme_threadteams_ext.jl", "ext/enzyme_relations.jl", "ext/enzyme_relations_dense.jl",
     "ext/enzyme_relations_threaded.jl", "ext/chainrules_enzyme_ext.jl",
     "ext/enzyme_forward_assembly.jl", "ext/enzyme_threaded_corner.jl")
 
