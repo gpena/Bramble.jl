@@ -181,6 +181,9 @@ this queue, but the other 32 B were never reproduced, and their source is unknow
 The bytes of every case of the allocation table, per policy and compile order, are in
 `benchmark/results/zero_allocation_orders_imac-macos_2t.toml` and
 `benchmark/results/zero_allocation_orders_imac-macos_4t.toml`.
+There each case runs in a process of its own. In the closure order `smooth! red-black 2D` then
+allocates 64 B under the team at both thread counts, beside the two `_mf_colour_mul!` cases. The
+allocation test runs all its cases in one process and reads 0 B for it. Why was not checked.
 
 ## Speed of single calls
 
