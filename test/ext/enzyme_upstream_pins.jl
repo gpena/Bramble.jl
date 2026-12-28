@@ -144,60 +144,6 @@ const _GHOST_FORM_UNSPECIALISED = raw"""
     end
     """
 
-# gpena/Bramble.jl#1226: `_composite_relations` in src/assembly/ghost_relations.jl is
-# `@inline`. Kept a call, Enzyme's forward mode gives the data of the third and fourth of
-# four tractions a tangent equal to their value, a wrong gradient with no error (4.5 and 4.3
-# for a derivative of 4.0 on Enzyme 0.13.221). The cells are slots 3 and 4 of `_TractionsX`
-# in test/ext/enzyme_relations_corner.jl, callable structs as there. Written as a closure,
-# the same relations give the right tangent. Slots 3 and 4 put their datum past Enzyme's
-# 512-byte type-analysis offset; the bare pin `_rel_slot` below reproduces that without
-# Bramble.
-const _COMPOSITE_RELATIONS_CALL = raw"""
-    n0 = length(methods(Bramble._composite_relations))
-    @eval Bramble @noinline function _composite_relations(Gs::Tuple, out)
-        pairs = _relation_pairs(out)
-        isempty(pairs) && _throw_relation_shape(out)
-        keys = map(p -> _pair_key(Val(dim(first(Gs))), p, true), pairs)
-        rels = _parse_in_order(p -> _composite_relation(Gs, p), pairs) do r, i
-            _is_dirichlet(r) && any(j -> keys[j] == keys[i], 1:(i - 1)) &&
-                _throw_facet_twice(r.name, true, r.c)
-            return nothing
-        end
-        key(r) = (r.c, r.d, r.s, _is_dirichlet(r))
-        return _with_components(rels, _attach_relations(collect(map(key, rels)), length(Gs)))
-    end
-    _replaced(length(methods(Bramble._composite_relations)) == n0)
-    _kt(i, j, λ) = [λ * (i == d) * (j == e) + 0.5 * ((i == j) * (d == e) + (i == e) * (j == d))
-                    for d in 1:2, e in 1:2]
-    _t(u, i) = ∂ₙ(u(1); K = _kt(i, 1, 2.0)) + ∂ₙ(u(2); K = _kt(i, 2, 2.0))
-    struct _TractionsX end
-    function (::_TractionsX)(β)
-        u -> (:xmin => β * u(1) + _t(u, 1) => 1.0,
-            :xmin => β * u(2) + _t(u, 2) => 0.2, :ymin => β * u(1) + _t(u, 1) => 0.5,
-            :ymin => β * u(2) + _t(u, 2) => 0.3)
-    end
-    @noinline _scalar_and_datum(r) = ([r.op.ops[1][1].left_op.scalar], [r.data])
-    struct _SlotLoss{K, G, P}
-        Gs::G
-        P::P
-    end
-    _SlotLoss{K}(Gs, P) where {K} = _SlotLoss{K, typeof(Gs), typeof(P)}(Gs, P)
-    function (f::_SlotLoss{K})(p) where {K}
-        r = Bramble._composite_relations(f.Gs, _TractionsX()(p[1])(Bramble.trial_function(f.P)))[K]
-        x, y = _scalar_and_datum(r)
-        return sum(abs2, x) + sum(y)
-    end
-    Wb = gridspace(_ghost_mesh(Serial(), (7, 6)); ghosts = :boundary)
-    Gs = map(((C, _, _),) -> mesh(C), Bramble._padded_leaves(Wb × Wb))
-    P = Bramble.padded_space(Wb × Wb)
-    ad = DI.AutoEnzyme(; mode = set_runtime_activity(Enzyme.Forward), function_annotation = Enzyme.Const)
-    errs = map(3:4) do k
-        f = _SlotLoss{k}(Gs, P)
-        return _relerr(DI.gradient(f, ad, [2.0]), DI.gradient(f, DI.AutoForwardDiff(), [2.0]))
-    end
-    _report(maximum(errs) <= 1e-8, "relerr in slots 3 and 4: $errs")
-    """
-
 # gpena/Bramble.jl#1180: `_relation_rows(P, comps::Tuple, rels::Tuple; onesided)` in
 # src/assembly/ghost_relation_rows.jl reserves the room of its `rows`, `cols` and `vals`
 # before the first `push!`. Without that, the pushes of a one-sided corner of tractions grow
@@ -290,19 +236,17 @@ const _GHOST_RESIDUAL_DYNAMIC = raw"""
     _report(_relerr(got, ref) <= 1e-8, "relerr=$(_relerr(got, ref))")
     """
 
-# gpena/Bramble.jl#1537, nothing to revert. Enzyme reverse returns a zero gradient, with no
-# error, for a form whose terms a `sum` collects from a generator over two indices. The
-# derivative is gone in Enzyme's `sum` over a generator of `Iterators.product`, before `form`
-# runs, under every policy. The expression alone, with no `form`, already loses it. Forward
-# mode is exact. One index (`for k in 1:9`), a loop, or the terms written out are exact. A
-# user today sums over one index, which is what the control below runs; it must match
-# ForwardDiff, so a script that dies of a typo fails it. The child prints `PIN_REPLACED true`
-# once its setup ran, just before the Enzyme call. Both run with `--check-bounds=auto`: under
-# the `yes` this file inherits, Enzyme stops with an `EnzymeInternalError` on the one-index
-# form, and on a loop over the same terms (gpena/Bramble.jl#1544). A pin that cannot tell
-# that from the zero gradient would pass for the wrong reason. The `auto` override stays
-# until the testset "one-index, check-bounds=yes" of #1544 turns into an
-# Unexpected Pass; then drop it from both #1537 pins in the same change. Copied from
+# gpena/Bramble.jl#1537, fixed in Enzyme 0.13.223: a plain test. Enzyme reverse returned a
+# zero gradient, with no error, for a form whose terms a `sum` collects from a generator
+# over two indices. The derivative was lost in Enzyme's `sum` over a generator of
+# `Iterators.product`, before `form` ran. The one-index sum beside it was always exact. The
+# child prints `PIN_REPLACED true` once its setup ran, just before the Enzyme call. Both run
+# with `--check-bounds=auto`: under the `yes` this file inherits, Enzyme stops with an
+# `EnzymeInternalError` on the one-index form, and on a loop over the same terms
+# (gpena/Bramble.jl#1544). A pin that cannot tell that from the zero gradient would pass for
+# the wrong reason. The `auto` override stays until the testset "one-index,
+# check-bounds=yes" of #1544 turns into an Unexpected Pass; then drop it from both #1537
+# pins in the same change. Copied from
 # docs/notes/internals/ad_reductions/1537_product_generator.md, which says more.
 const _BLOCK_GENERATOR_PRODUCT = raw"""
     W = gridspace(_ghost_mesh(Serial(), (9, 8)), Val(3))
@@ -658,14 +602,6 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
             @test_broken ok
         end
 
-        # gpena/Bramble.jl#1226, EnzymeAD/Enzyme.jl#4142: see `_COMPOSITE_RELATIONS_CALL`.
-        # Fixed upstream in Enzyme 0.13.223; the `@inline` workaround is still in place.
-        @testset "revert: composite relations call (#1226)" begin
-            replaced, ok = _pin(_COMPOSITE_RELATIONS_CALL; threads = 1)
-            @test replaced
-            @test ok
-        end
-
         # gpena/Bramble.jl#1168: see `_MF_INLINE`. Fixed in Bramble, so a plain `@test`.
         @testset "_mf_run_bands! inlined, reverse (#1168)" begin
             inlined, ok = _pin(_MF_INLINE; threads = 2)
@@ -684,8 +620,7 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
         end
 
         # gpena/Bramble.jl#1537: see `_BLOCK_GENERATOR_PRODUCT`. The control sums over one
-        # index, the workaround. Fixed upstream in Enzyme 0.13.223; the workaround is still
-        # in place.
+        # index. Fixed in Enzyme 0.13.223, so a plain `@test`.
         @testset "two-index generator form (#1537)" begin
             replaced, ok = _pin(_BLOCK_GENERATOR_PRODUCT; check_bounds = "auto")
             @test replaced
@@ -749,10 +684,9 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
         end
 
         # EnzymeAD/Enzyme.jl#4142. Slots 3 and 4 put their datum past byte 512 of the returned
-        # tuple and get a tangent equal to it (4.5 and 4.3). Slots 1 and 2 are right today.
-        # Bramble's `_composite_relations` is `@inline`, so the tuple is not passed through
-        # a call (gpena/Bramble.jl#1226). Fixed upstream in Enzyme 0.13.223; the `@inline`
-        # workaround is still in place.
+        # tuple and got a tangent equal to it (4.5 and 4.3). Fixed in Enzyme 0.13.223, so a
+        # plain `@test`: Bramble's `_composite_relations` returns such a tuple
+        # (gpena/Bramble.jl#1226).
         @testset "bare: tuple offset (Enzyme.jl#4142)" begin
             @test _rel_slot(1) ≈ 4.0 && _rel_slot(2) ≈ 4.0
             @test _rel_slot(3) ≈ 4.0 && _rel_slot(4) ≈ 4.0
@@ -766,10 +700,9 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
         end
 
         # The Bramble-free reproducer of #1537 (EnzymeAD/Enzyme.jl#4228): `sum` over a
-        # generator of `Iterators.product` drops the derivative when the accumulator's type
-        # changes each step. The one-index sum beside it is exact. Bramble's block forms with
-        # two-index generators lose their gradient through it (see `_BLOCK_GENERATOR_PRODUCT`).
-        # Fixed upstream in Enzyme 0.13.223; the workaround is still in place.
+        # generator of `Iterators.product` dropped the derivative when the accumulator's type
+        # changed each step, and Bramble's block forms lost their gradient through it (see
+        # `_BLOCK_GENERATOR_PRODUCT`). Fixed in Enzyme 0.13.223, so a plain `@test`.
         @testset "bare: two-index sum (#1537)" begin
             @test _gen1_1537_ok()
             @test _gen1537_ok()

@@ -18,9 +18,7 @@
 # `_sweep_for!` passes the kernel behind a `Ref`, since a by-value closure that mixes an array
 # with a plain number fails Enzyme's calling convention at the hook. The rules carry the `Ref`
 # through as the closure (its shadow a `Ref` of the closure's shadow), and the slab functions
-# unwrap it (`_kernel`), so a captured `Float64` gets its derivative too. Reverse hands a
-# kernel that mixes the two to its slab thunk by value instead (`_slab_primal`, and
-# `_sweep_primal` in the driver).
+# unwrap it (`_kernel`), so a captured `Float64` gets its derivative too.
 
 const _BatchFor = typeof(Bramble._batch_for!)
 
@@ -82,14 +80,6 @@ const _kernel = Bramble._sweep_kernel
         e === nothing || throw(e)
     end
     error("a CpuPolyester derivative task failed without an exception")
-end
-
-# The closure as the slab thunk takes it: the kernel itself where the call site's `Ref` holds
-# one that mixes arrays with active numbers (its thunk annotation `MixedDuplicated`, the
-# `Ref` shadow its shadow), else as it came. See the header for why.
-@inline _slab_primal(f) = f
-@inline function _slab_primal(r::Base.RefValue{K}) where {K}
-    return Enzyme.guess_activity(K, Enzyme.Reverse) <: MixedDuplicated ? r[] : r
 end
 
 # --- The hooks ---------------------------------------------------------------------- #
