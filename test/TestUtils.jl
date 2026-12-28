@@ -896,6 +896,7 @@ const ENZYME_FILES = (
     "ext/enzyme_threadteams_one_thread.jl",
     "ext/enzyme_forward_assembly.jl",
     "ext/enzyme_relations.jl",
+    "ext/enzyme_relations_dense.jl",
     "ext/enzyme_relations_composite.jl",
     "ext/enzyme_relations_composite3.jl",
     "ext/enzyme_relations_parameter.jl",
@@ -968,6 +969,9 @@ isempty(TEST_FILE) || TEST_FILE in ENZYME_FILES ||
 # locally) went to `ad-9`, one of the lightest without that hour.
 # ext/enzyme_3d_store.jl (#1657, about 7 minutes at 2 threads locally) went to `ad-7`, whose
 # mean job time over the three green Weekly runs of 2026-12-25 to 27 was the lowest.
+# ext/enzyme_relations_dense.jl was split off ext/enzyme_relations.jl on 2026-12-28 and stays on
+# `ad-5` with it. At 2 threads on the imac (Enzyme 0.13.238) the one file peaked at a footprint
+# of 8.4 GB, and the two peak at 3.4 and 6.6 GB.
 const AD_SHARDS = ("ad-1", "ad-2", "ad-3", "ad-4", "ad-5", "ad-6", "ad-7", "ad-8", "ad-9",
     "ad-10", "ad-11")
 const ENZYME_FILE_SHARDS = Dict(
@@ -992,6 +996,7 @@ const ENZYME_FILE_SHARDS = Dict(
     "ext/enzyme_kron_inside.jl" => "ad-4",
     "ext/enzyme_3d_store.jl" => "ad-7",
     "ext/enzyme_relations.jl" => "ad-5",
+    "ext/enzyme_relations_dense.jl" => "ad-5",
     "ext/enzyme_threadteams_ext.jl" => ("ad-7", "ad-11"),
     "ext/enzyme_threadteams_one_thread.jl" => "ad-1",
     "ext/enzyme_relations_threaded.jl" => "ad-8",
