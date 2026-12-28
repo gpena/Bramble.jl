@@ -795,14 +795,15 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
         end
 
         # gpena/Bramble.jl#1657 (EnzymeAD/Enzyme.jl#4422): see `_ZERO_SHADOW`. The loop
-        # without `@simd` is the control, the `@simd` loop the pin.
+        # without `@simd` is the control, the `@simd` loop the pin. Enzyme 0.13.237 fixed it,
+        # and older versions down to the compat floor still have it.
         @testset "bare: @simd constant store (#1657)" begin
             replaced, ok = _pin(_CONSTANT_STORE_PLAIN; check_bounds = "auto")
             @test replaced
             @test ok
             replaced, ok = _pin(_CONSTANT_STORE_SIMD; check_bounds = "auto")
             @test replaced
-            @test_broken ok
+            @test ok broken=(pkgversion(Enzyme) < v"0.13.237")
         end
     end
 

@@ -18,7 +18,7 @@ On 4 by 3 by 5 and Enzyme 0.13.227, a slice of the last axis (12 entries) also l
 
 Some flags hide it. Under `--check-bounds=yes`, the flag of `Pkg.test`, `@inbounds` is ignored and all three `@simd` counts are 0, so the pin runs its children with `--check-bounds=auto`. `--code-coverage=all` gives 0 too. The counts above came out the same at `-O0`, `-O1` and `-O3`, with `--code-coverage=user`, and with coverage limited to the package directory, as CI collects it (Enzyme 0.13.234).
 
-Seen with Enzyme 0.13.227 and 0.13.234, Julia 1.13.5, macOS arm64. Other Julia versions and platforms were not tried.
+Seen with Enzyme 0.13.227 and 0.13.234 to 0.13.236, Julia 1.13.5, macOS arm64. Enzyme 0.13.237 fixed it: the 4 by 3 by 5 loop leaves 0 entries there and on 0.13.238.
 
 ## In Bramble
 
@@ -26,8 +26,8 @@ The boundary slices of the difference operators (`_difference_band!`) and of the
 
 `_zero_slice!` (`src/operators/difference_engine.jl`) writes those slices now, walking linear index ranges with no `@simd` and no `CartesianIndices`. The difference and average bands call it, and so does `_centered_average_engine!` (`src/operators/average.jl`). The interior loops and the boundary loops that read the source keep their `@simd`.
 
-## When the pin flips
+## Removing the workaround
 
-The pin turns into an Unexpected Pass once an Enzyme release clears the shadow. Then, in a scratch worktree, put the `@simd` loops back in place of the `_zero_slice!` calls and compare the gradients of the 3D in-place difference and average operators on active destinations with ForwardDiff, under `--check-bounds=auto`. The issue's script is one such case. If they agree, `_zero_slice!` can go, together with this pin, and `Project.toml` needs that Enzyme release as its floor.
+The pin expects the fault below Enzyme 0.13.237 and the right count from there on. `_zero_slice!` stays while `Project.toml` allows an older Enzyme. To remove it, in a scratch worktree, put the `@simd` loops back in place of the `_zero_slice!` calls and compare the gradients of the 3D in-place difference and average operators on active destinations with ForwardDiff, under `--check-bounds=auto`. The issue's script is one such case. If they agree, `_zero_slice!` can go, together with this pin, and `Project.toml` needs Enzyme 0.13.237 as its floor.
 
 `average_z_3d` in `test/space/ad_coverage.jl` goes through `_zero_slice!` too, for #1155 (`1155_m2_memset.md`). Run it before removing the helper, because putting the loop back inline may bring that error back.
