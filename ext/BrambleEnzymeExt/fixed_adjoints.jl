@@ -251,11 +251,6 @@ end
 # task and call, the reduction one pass over them; atomics would need Enzyme to emit them
 # inside the user's closure, and a lock would serialise the slabs.
 #
-# A closure that mixes an array with a plain number reaches the rule behind a `Ref`, and the
-# reverse call takes it by value instead, as a `MixedDuplicated` whose shadow is that `Ref`
-# (`_sweep_primal`): behind the `Ref`, Enzyme drops a captured `Float32`'s derivative from a
-# kernel that also holds arrays and `Int`s (`Rₕ!`'s `_RₕKernel`, with its `CartesianIndices`).
-#
 # Under runtime activity, a captured array that is not differentiated arrives with the primal
 # itself as its shadow. Its per-task copy is a fresh zero array, so the reduction skips any
 # shadow array that is its own primal (`_accumulate!`), and the user's data is never written.
@@ -546,14 +541,6 @@ function _with_values(body::B, v, before) where {B}
     return nothing
 end
 
-# The closure as the slab's reverse call takes it: the kernel itself where the call site's
-# `Ref` holds one that mixes arrays with active numbers (its annotation `MixedDuplicated`,
-# the `Ref` shadow its shadow), else as it came.
-@inline _sweep_primal(f) = f
-@inline function _sweep_primal(r::Base.RefValue{K}) where {K}
-    return Enzyme.guess_activity(K, Enzyme.Reverse) <: MixedDuplicated ? r[] : r
-end
-
 # The reverse rule of a hook: the lanes of `v`, the closure's shadow per lane (`f` as the
 # `Ref` the call site passes, for a hook that takes one) and the augmented primal's tape.
 function Bramble._reverse_sweep(run!::R, config::RevConfig, ops, tape, v, idxs, f) where {R}
@@ -565,7 +552,7 @@ function Bramble._reverse_sweep(run!::R, config::RevConfig, ops, tape, v, idxs, 
         _clear_slabs!(run!, d_vs, idxs.val)
     else
         f_tape, v_tape = tape
-        fp = _sweep_primal(f_tape === nothing ? f.val : f_tape)
+        fp = f_tape === nothing ? f.val : f_tape
         mode = Enzyme.set_runtime_activity(Enzyme.Reverse, EnzymeRules.runtime_activity(config))
         if ops.aliased(v.val, d_vs)
             _reverse_aliased!(run!, mode, ops, v, d_vs, idxs.val, fp, f.val, dfl, v_tape)

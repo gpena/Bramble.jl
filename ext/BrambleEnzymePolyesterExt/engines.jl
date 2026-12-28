@@ -48,12 +48,8 @@
 # `_run_bands!` hands the kernel behind a `Ref`, and every argument that may mix arrays with
 # plain numbers behind a `Ref` of a `_BandArg` (src/utils/threading.jl), for the
 # calling-convention reason `_sweep_for!` does; the task unwraps them (`_kernel`,
-# `_band_unbox`). Reverse hands the band thunks, by value as a `MixedDuplicated` whose
-# shadow is that `Ref`, the kernel and each `_BandArg` whose value mixes arrays with active
-# numbers (`_slab_primal`, sweeps.jl, `_bands_primal`); every other input, a caller's own
-# `Ref` included, reaches them as the rule got it. Behind the `Ref`, the thunks gave a
-# captured `Float32` a zero derivative; passed by value at the hook, a closure argument
-# lost it too, and a batched call stopped Enzyme.
+# `_band_unbox`). Passed by value at the hook, a closure argument lost a captured
+# `Float32`'s derivative, and a batched call stopped Enzyme.
 
 const _AverageKernel = Base.RefValue{typeof(Bramble._average_band!)}
 const _CenteredKernel = Base.RefValue{typeof(Bramble._centered_average_band!)}
@@ -226,12 +222,6 @@ end
         a::Union{MixedDuplicated, BatchMixedDuplicated}, v, c::Base.RefValue)
     return MixedDuplicated(v, c)
 end
-# The kernel's `Ref` unwrapped by `_slab_primal`: the kernel by value, its shadow the `Ref`.
-@inline function _bands_annotation(
-        a::Union{Duplicated{<:Base.RefValue{K}}, BatchDuplicated{<:Base.RefValue{K}}},
-        v::K, c::Base.RefValue{K}) where {K}
-    return MixedDuplicated(v, c)
-end
 
 # One lane: its thunks, the values its replay reads (`vals`, in the inputs' order) and writes
 # (`out`), and `copies[b]`, task `b`'s copies of the lane's shadows of `out` and the inputs
@@ -342,19 +332,14 @@ end
     return W == 1 ? z : ntuple(_ -> z, Val(W))
 end
 
-# A rest argument as the thunks take it: `_slab_primal` of a `_band_box` box, else as is.
-@inline _bands_primal(v) = v
-@inline _bands_primal(r::Base.RefValue{<:Bramble._BandArg}) = _slab_primal(r)
-
 # `tape` holds the values of `(out, f, rest...)` from before the call and `out_val` the
-# caller's own `out`. The kernel and the boxed arguments reach the thunks as the header says.
+# caller's own `out`.
 function _bands_reverse!(handed::HD, take::TK, mode::M, n::Int, ins, out_val, tape, d_outs,
         live, V::Val{W}) where {HD, TK, M, W}
     primals = (out_val, map(a -> a.val, ins)...)
     lanes = ntuple(V) do w
         live[w] || return nothing
-        out, f, rest... = w == 1 ? tape : _graph_copy(tape, false)::typeof(tape)
-        vals = (_slab_primal(f), map(_bands_primal, rest)...)
+        out, vals... = w == 1 ? tape : _graph_copy(tape, false)::typeof(tape)
         d_out = d_outs[w]
         keep = d_out === nothing ? () : (d_out,)
         shadows = (d_out, map(a -> _shadow(a, w), ins)...)

@@ -253,10 +253,10 @@ _batch_state_type(::Type{T}) where {T <: GhostMeshState} = T
 
 # The refresh is inactive to Enzyme, which drops any derivative that passes through it
 # (#1131); a ghost mesh built inside the differentiated function keeps its geometry
-# derivatives. Without the mark, an assembly into a constant buffer is an inactive call
-# whose nofree copies reach the marker warning's `@warn`, whose logger lookup calls
-# `strcmp`, which Enzyme cannot copy.
-# #1127 upstream: EnzymeAD/Enzyme.jl#4189
+# derivatives. The mark stays for memory: without it the gradients are right on Enzyme
+# 0.13.238, but test/ext/enzyme_relations.jl, before #1666 split it, went over 10 GB on
+# Julia 1.13, against 8.8 GB with it. It was added for an error that older versions raised
+# without it (#1127, EnzymeAD/Enzyme.jl#4189).
 @noinline function _refresh!(G::GhostMesh{D}) where {D}
     p = G.physical
     npoints(p, Tuple) == G.n || _throw_ghost_mesh_stale(G, npoints(p, Tuple))

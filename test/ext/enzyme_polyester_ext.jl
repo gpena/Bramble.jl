@@ -97,8 +97,8 @@ end
 
 # `Rₕ!` on a `Float32` space, its function capturing a parameter. The kernel holds the
 # closure, the mesh's points and its `CartesianIndices`: behind the sweep's `Ref`, Enzyme
-# lost the captured `Float32`'s derivative, in the slab thunk and, for the scatter and
-# `CartesianIndices` sweeps, in the non-inlined method that built the `Ref`.
+# before 0.13.223 lost the captured `Float32`'s derivative, in the slab thunk and, for the
+# scatter and `CartesianIndices` sweeps, in the non-inlined method that built the `Ref`.
 function _f32_space(policy)
     Bramble._seed_mesh1d_rng!(7)
     try
@@ -344,9 +344,9 @@ end
 # gave the `Float32` a zero derivative: in the kernel, when the band thunks took it behind
 # its `Ref`, and in the closure, through a non-inlined `_run_bands!`. `:wrapped` passes the
 # closure through a caller that does not inline: batched reverse stopped Enzyme
-# (`n_shadow_roots`), and a `Float32` capture still gets a zero derivative, since Enzyme
-# drops it from a struct holding a `Float32`, padding and an array once it sits in a `Ref`
-# that a callee reads.
+# (`n_shadow_roots`), and a `Float32` capture got a zero derivative, since Enzyme before
+# 0.13.223 dropped it from a struct holding a `Float32`, padding and an array once it sat in
+# a `Ref` that a callee reads.
 struct _F32Band{T, X}
     c::T
     x::X
@@ -393,8 +393,8 @@ function _f32_bands_case(p, policy, ::Val{:wrapped})
 end
 
 # A caller's own `Ref` of a closure, which `_run_bands!` must pass as it is, and an isbits
-# argument holding a `Float32` beside an `Int`. Reverse gives the latter's `Float32` a zero
-# derivative: Enzyme drops it across the padding after it.
+# argument holding a `Float32` beside an `Int`. Reverse gave the latter's `Float32` a zero
+# derivative before Enzyme 0.13.223, which dropped it across the padding after it.
 function _ref_band!(out, x, r, n::Int, b::Int)
     for i in Bramble._band_range(Base.OneTo(37), n, b)
         out[i] = r[](x[i])

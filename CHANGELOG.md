@@ -17,6 +17,8 @@ refactors that keep behaviour do not.
 - Loading Enzyme no longer invalidates compiled `CpuThreadTeams` code: with it, first team calls
   take 1.54 s, down from 2.19 s (M4, 2 threads). EnzymeCore is a new dependency (#1617).
 - The AppleAccelerate extension supports AppleAccelerate 0.9 (#1573).
+- The autodiff tutorial no longer warns against summing a form over two indices under Enzyme reverse:
+  the gradient is right at the 0.13.226 floor (#1537).
 - Compat floors raised: Enzyme 0.13.226, whose forward mode no longer segfaults on ghost
   spaces, and AppleAccelerate 0.8.2, which works on Julia 1.14.
 - 100 Dirac sources at 257² points assemble in 6 µs, down from 198 ms; a node several sources
