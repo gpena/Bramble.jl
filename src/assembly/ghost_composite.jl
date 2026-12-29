@@ -686,8 +686,17 @@ function lift(Vₕ::_GhostCompositeSpace, u::AbstractVector, t::Number)
         padded_space(Vₕ))
 end
 
+# `_check_lift_static` on every component, by recursion. `foreach` over a tuple is a `foldl`:
+# with it, a `lift!` first compiled inside another reduction was dispatched at run time and
+# boxed its arguments, 592 B per call (gpena/Bramble.jl#1651).
+@inline _check_leaves_static(::Tuple{}, call::String) = nothing
+@inline function _check_leaves_static(spaces::Tuple, call::String)
+    _check_lift_static(first(spaces), call)
+    return _check_leaves_static(Base.tail(spaces), call)
+end
+
 function lift!(uₕ::VectorElement, Vₕ::_GhostCompositeSpace, u::AbstractVector)
-    foreach(C -> _check_lift_static(C, "lift!(uₕ, Vₕ, u)"), Vₕ.spaces)
+    _check_leaves_static(Vₕ.spaces, "lift!(uₕ, Vₕ, u)")
     _check_composite_lift(Vₕ, u)
     _check_composite_lift_into(uₕ, Vₕ, promote_type(eltype(u),
         map(C -> eltype(C.d), Vₕ.spaces)...))
