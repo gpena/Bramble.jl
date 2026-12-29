@@ -4,14 +4,23 @@
 #
 #   julia --startup-file=no --project=test --threads=2 benchmark/bang_inventory.jl
 #
-# Two children with line coverage run one after the other, a few minutes each. One builds
-# every case of the table and calls it once, the other only builds them, so a line the calls
-# ran is one the first child counted more often. The coverage goes to a temporary directory
-# as lcov files, and no `.cov` file is written beside the sources.
+# Three children with line coverage run one after the other, a few minutes each. One builds
+# every case of the table and calls it once, one only builds them, so a line the calls ran is
+# one the first counted more often. The third runs at one thread, where the team takes the
+# serial algorithm, and counts what the warm calls run. The coverage goes to a temporary
+# directory as lcov files, and no `.cov` file is written beside the sources.
+#
+# `check_family` asks the same of one family of the team's cases (test/zero_allocation_team/),
+# and also that each of its cases reads 0 B:
+#
+#   julia --startup-file=no --project=test --threads=2 -e 'using Bramble;
+#     include("benchmark/bang_inventory.jl");
+#     BangInventory.check_family("coefficients", [:_sd_refill_coefficients!])'
 module BangInventory
 
 using Bramble
 using ThreadTeams: ThreadTeams
+using TOML: TOML
 
 const JS = Base.JuliaSyntax
 const ROOT = realpath(dirname(@__DIR__))
@@ -48,30 +57,76 @@ const CLASSES = ("measured", "setup only", "excluded", "other policy", "device",
 # ---------------------------------------------------------------------------------------
 # The children
 
-function run_table(call::Bool)
-    table = Main.ZeroAllocationCases
-    cases = vcat(table.CASES, table.THREADED_CASES)
+# Builds each case under the team and, with `call`, calls it once. With `warm_only`, the
+# coverage counters are then reset and every case is called twice more, so that only what a
+# warm call runs keeps a count above zero (a line that ran once since the reset is written as
+# 0, so one call would not do).
+function run_cases(cases; call::Bool = true, warm_only::Bool = false)
+    built = Any[]
     threw = String[]
     for (k, c) in enumerate(cases)
         try
             f, args... = c.setup(Bramble.CpuThreadTeams())
             call && f(args...)
+            push!(built, (f, args))
         catch err
             push!(threw, c.name * ": " * first(sprint(showerror, err), 200))
         end
         k % 100 == 0 && println(stderr, "bang_inventory: case ", k, "/", length(cases))
     end
     isempty(threw) || error("cases of the table threw:\n" * join(threw, "\n"))
+    if warm_only
+        @ccall jl_clear_coverage_data()::Cvoid
+        for (f, args) in built, _ in 1:2
+
+            f(args...)
+        end
+    end
     return nothing
 end
 
+# The row-parallel ILU cases assert a level wide enough to thread, which one thread never
+# has (test/ext/threadteams_one_thread.jl leaves them out too).
+is_ilu_rows(c) = occursin("ilu0! rows", c.name) || occursin("ldiv! ilu rows", c.name)
+
+function run_table(phase)
+    table = Main.ZeroAllocationCases
+    cases = vcat(table.CASES, table.THREADED_CASES, table.TEAM_CASES)
+    phase == "serial" && filter!(!is_ilu_rows, cases)
+    return run_cases(cases; call = phase != "setups", warm_only = phase == "serial")
+end
+
+# The child of `check_family`: the warm calls of the family's cases, the only ones loaded,
+# and to `report` their names, `TEAM_BROKEN` and the lines of each function in `wanted`,
+# read from the source this process loaded.
+function run_family(report, wanted)
+    table = Main.ZeroAllocationCases
+    files, others = source_files()
+    defs = definitions(files)
+    elsewhere = definitions(others)
+    lines = Dict{String, Vector{String}}()
+    for g in functions(defs)
+        g[1].name in wanted || continue
+        append!(get!(lines, g[1].name, String[]),
+            ("$file:$line" for (file, line) in function_lines(g, defs, elsewhere)))
+    end
+    run_cases(table.TEAM_CASES; warm_only = true)
+    found = Dict("base" => length(table.CASES) + length(table.THREADED_CASES),
+        "cases" => String[c.name for c in table.TEAM_CASES],
+        "broken" => collect(String, keys(table.TEAM_BROKEN)), "lines" => lines)
+    open(io -> TOML.print(io, found), report, "w")
+    return nothing
+end
+
+run_child(args) = args[1] == "family" ? run_family(args[2], args[3:end]) : run_table(args[1])
+
 # Runs the table in a child and returns its counts, `(file, line) => count`.
-function coverage(phase, dir)
+function coverage(phase, dir; threads = Threads.nthreads())
     out = mkpath(joinpath(dir, phase))
     println(stderr, "bang_inventory: start ", phase)
     run(Cmd(
         `$(Base.julia_cmd()) --startup-file=no --project=$(joinpath(ROOT, "test"))
-         --threads=$(Threads.nthreads()) --code-coverage=$(joinpath(out, "cov-%p.info"))
+         --threads=$threads --code-coverage=$(joinpath(out, "cov-%p.info"))
          $(@__FILE__) $phase`; dir = ROOT))
     println(stderr, "bang_inventory: done ", phase)
     return read_counts(out)
@@ -250,13 +305,19 @@ function extension_methods(group, elsewhere)
     return found
 end
 
-function classify(group, defs, elsewhere, calls, setups, excluded)
-    name = group[1].name
-    name in excluded && return "excluded"
+# Every line that counts for a function.
+function function_lines(group, defs, elsewhere)
     lines = reduce(vcat, (own_lines(d, defs) for d in group))
     for d in extension_methods(group, elsewhere)
         append!(lines, own_lines(d, elsewhere))
     end
+    return lines
+end
+
+function classify(group, defs, elsewhere, calls, setups, excluded)
+    name = group[1].name
+    name in excluded && return "excluded"
+    lines = function_lines(group, defs, elsewhere)
     any(l -> get(calls, l, 0) > get(setups, l, 0), lines) && return "measured"
     any(l -> get(setups, l, 0) > 0, lines) && return "setup only"
     for rule in RULES
@@ -298,13 +359,17 @@ function write_note(path, rows)
             same name. The second column is the first definition, in `src/` when
             there is one.
 
-            The table runs twice with line coverage, once building and calling every case and
-            once only building them. The classes are tried in this order:
+            The table, `TEAM_CASES` included, runs three times with line coverage: at two
+            threads once building and calling every case and once only building them, and at
+            one thread, where the team runs the serial algorithm, counting the warm calls
+            alone. The row-parallel ILU cases need two threads and are left out of the third.
+            The classes are tried in this order:
 
             1. `excluded`: the name is an entry of `EXCLUDED` in the table. This comes first,
                so an excluded function that a call runs is still listed here.
-            2. `measured`: a line of the function ran more often with the calls than without.
-               A method that another extension adds counts here and in the next class.
+            2. `measured`: a line of the function ran more often with the calls than without,
+               or ran in a warm call at one thread. A method that another extension adds
+               counts here and in the next class.
             3. `setup only`: a line of it ran while the cases were built, and no call added
                to it.
             4. `other policy` (a hook of `CpuSerial`, `CpuThreaded`, `CpuPolyester` or a
@@ -322,10 +387,10 @@ function write_note(path, rows)
 
             A pattern of `(?!)` matches nothing.
 
-            Three limits apply. `measured` says that one method ran, not all of them. Each case
-            is called once, so a line that only the first call runs counts too. The methods an
-            `@operator_family` call generates share its line, so one that runs marks all of
-            them.
+            Three limits apply. `measured` says that one method ran, not all of them. At two
+            threads each case is called once, so a line that only the first call runs counts
+            too. The methods an `@operator_family` call generates share its line, so one that
+            runs marks all of them.
 
             ## Counts
 
@@ -370,7 +435,123 @@ end
 function main()
     mktempdir() do dir
         calls = coverage("calls", dir)
-        report(calls, coverage("setups", dir))
+        setups = coverage("setups", dir)
+        # What a warm call runs at one thread counts as run by the calls.
+        for (line, n) in coverage("serial", dir; threads = 1)
+            n > 0 && (calls[line] = get(calls, line, 0) + n)
+        end
+        report(calls, setups)
+    end
+    return nothing
+end
+
+# ---------------------------------------------------------------------------------------
+# One family of the team's cases
+
+# The scripts that start one child per case and compile order, loaded at the first use into a
+# module of their own.
+const ORDERS_SCRIPT = Ref{Module}()
+
+function orders_script()
+    isassigned(ORDERS_SCRIPT) && return ORDERS_SCRIPT[]
+    m = Module(:BangInventoryOrders)
+    Base.include(m, joinpath(ROOT, "benchmark", "zero_allocation_orders.jl"))
+    return ORDERS_SCRIPT[] = Base.invokelatest(getfield, m, :ZeroAllocationOrders)
+end
+
+# The report of `run_family` and the coverage counts of its warm calls, from a child in a
+# slot of its own when this process holds none.
+function family_coverage(who, family, wanted)
+    mktempdir() do dir
+        report = joinpath(dir, "family.toml")
+        threads = Threads.nthreads()
+        cmd = `$(Base.julia_cmd()) --startup-file=no --project=$(joinpath(ROOT, "test"))
+               --threads=$threads --code-coverage=$(joinpath(dir, "cov-%p.info"))
+               $(@__FILE__) family $report $wanted`
+        slot = joinpath(ROOT, ".claude", "scripts", "julia_slot.sh")
+        isfile(slot) && (cmd = `$slot $threads $cmd`)
+        cmd = addenv(Cmd(cmd; dir = ROOT),
+            "BRAMBLE_SLOT_LABEL" => first("check_family $family: coverage", 60),
+            "BRAMBLE_SLOT_MINUTES" => "5")
+        out = IOBuffer()
+        proc = run(pipeline(ignorestatus(cmd); stdout = out, stderr = out))
+        success(proc) || error("$who: the coverage child failed:\n" * last(String(take!(out)), 3000))
+        return TOML.parsefile(report), read_counts(dir)
+    end
+end
+
+# What is wrong with the warm bytes of the family's cases, one child per case and order.
+function wrong_bytes(orders, found, broken)
+    cases = found["cases"]
+    jobs = [(found["base"] + i, name, order) for (i, name) in enumerate(cases)
+            for order in orders.ORDERS]
+    results = asyncmap(jobs; ntasks = orders._concurrency(Threads.nthreads())) do (k, name, order)
+        orders._child(k, name, "CpuThreadTeams", order)
+    end
+    wrong = ["$name is in broken and is no case of the family" for name in broken if !(name in cases)]
+    for name in cases
+        mine = [(job[3], r) for (job, r) in zip(jobs, results) if job[2] == name]
+        died = ["$name, $order order: the child died: $why" for (order, (b, why)) in mine
+                if b === nothing]
+        if !isempty(died)
+            append!(wrong, died)
+            continue
+        end
+        bytes = join(("$order $b" for (order, (b, _)) in mine), ", ")
+        allocates = any(((_, (b, _)),) -> any(!iszero, b), mine)
+        if !(name in broken)
+            allocates && push!(wrong, "$name allocates: $bytes B (first caller, second)")
+        elseif !(name in found["broken"])
+            push!(wrong, "$name is in broken and not in TEAM_BROKEN")
+        elseif !allocates
+            push!(wrong, "$name is in broken and reads 0 B in both orders")
+        end
+    end
+    return wrong
+end
+
+"""
+    check_family(family, names; broken = String[], dir = <default>)
+
+Throw unless the team cases of `dir/<family>.jl` cover the functions of `names` at 0 B:
+
+  - the family has a case;
+  - a warm call of its cases under `CpuThreadTeams`, at this process's thread count (2 or
+    more), runs every function of `names`; what only a setup runs does not count;
+  - every case reads 0 B warm in the direct and in the closure compile order, each in a child
+    of its own, except exactly the cases of `broken`, which must be in `TEAM_BROKEN` and
+    allocate.
+
+`dir` defaults to `ENV["BRAMBLE_TEAM_DIR"]`, else test/zero_allocation_team.
+"""
+function check_family(family::AbstractString, names; broken = String[],
+        dir::AbstractString = get(ENV, "BRAMBLE_TEAM_DIR",
+            joinpath(ROOT, "test", "zero_allocation_team")))
+    who = "check_family($(repr(family)))"
+    threads = Threads.nthreads()
+    threads >= 2 || error("$who: needs 2 threads or more, this process has $threads")
+    file = joinpath(abspath(dir), family * ".jl")
+    isfile(file) || error("$who: no file $file")
+    wanted = String[String(n) for n in names]
+    orders = orders_script()
+    withenv("BRAMBLE_TEAM_DIR" => dirname(file), "BRAMBLE_TEAM_FAMILIES" => String(family)) do
+        found, counts = family_coverage(who, family, wanted)
+        isempty(found["cases"]) && error("$who: the family has no case")
+        lines = found["lines"]
+        undefined = filter(n -> !haskey(lines, n), wanted)
+        isempty(undefined) ||
+            error("$who: no definition in the listed files of " * join(undefined, ", "))
+        function ran(at)
+            path, line = rsplit(at, ':'; limit = 2)
+            return get(counts, (String(path), parse(Int, line)), 0) > 0
+        end
+        unrun = filter(n -> !any(ran, lines[n]), wanted)
+        isempty(unrun) ||
+            error("$who: no measured call of the family runs " * join(unrun, ", "))
+        wrong = Base.invokelatest(wrong_bytes, orders, found, broken)
+        isempty(wrong) || error("$who:\n" * join(wrong, "\n"))
+        println("$who: ", length(found["cases"]), " cases, ", length(wanted),
+            " functions, passed")
     end
     return nothing
 end
@@ -381,8 +562,8 @@ if abspath(PROGRAM_FILE) == @__FILE__
     if isempty(ARGS)
         BangInventory.main()
     else
-        # A child of `main`, which names its phase.
+        # A child of `main` or of `check_family`, which names its phase.
         Base.include(Main, joinpath(BangInventory.ROOT, "test", "zero_allocation_cases.jl"))
-        Base.invokelatest(BangInventory.run_table, ARGS[1] == "calls")
+        Base.invokelatest(BangInventory.run_child, ARGS)
     end
 end
