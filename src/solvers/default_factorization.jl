@@ -18,6 +18,9 @@ const _UmfpackWSField = _UMFPACK_LDIV_WORKSPACE ?
                         Union{Nothing, SparseArrays.UMFPACK.UmfpackWS{Int32},
     SparseArrays.UMFPACK.UmfpackWS{Int64}} : Nothing
 
+# The vectors CHOLMOD and UMFPACK solve in place, one per element type.
+const _ScratchField = Union{Vector{Float32}, Vector{Float64}, Vector{ComplexF32}, Vector{ComplexF64}}
+
 # Wrapper type for a factorized linear system (CHOLMOD Cholesky or UMFPACK LU), supporting
 # in-place solves via `LinearAlgebra.ldiv!`, back-substitution via `\\`, and non-allocating
 # numeric refactoring via `refactor!`.
@@ -25,9 +28,17 @@ const _UmfpackWSField = _UMFPACK_LDIV_WORKSPACE ?
 # `ws` is the UMFPACK solve workspace on Julia 1.14, where `ldiv!` takes one and otherwise
 # allocates a new one per solve. It is `nothing` elsewhere. That allocation is by design
 # upstream, which asks callers to pass a workspace (JuliaSparse/SparseArrays.jl#1222), so
-# `ws` stays. Revisit it when SparseArrays replaces its SuiteSparse solvers. Every solve of
-# a factorization uses the same workspace, so two solves on one factorization must not run
-# at once. Nothing in Bramble does that.
+# `ws` stays. Revisit it when SparseArrays replaces its SuiteSparse solvers.
+#
+# `scratch` is what the in-place `ldiv!(fact, b)` solves through, so a second one allocates
+# no copy of `b`. It is empty until the first such solve. `lock` guards it.
+#
+# Several tasks may call `ldiv!(fact, b)` on one factorization: `lock` runs those solves one
+# after the other. On 1.13 they may also call `ldiv!(x, fact, b)`, since CHOLMOD writes no
+# memory that two solves share and UMFPACK locks its factor for the solve. On 1.14 that
+# holds for CHOLMOD only. UMFPACK takes no lock there and the solve writes `ws`, so an
+# out-of-place UMFPACK solve must not overlap any other `ldiv!` on the factorization, in
+# place or not. Nothing in Bramble does that. No solve may overlap a `refactor!`.
 #
 # It is a constant to Enzyme: its type depends on `sym` at run time, so `sparse_factorize`
 # returns a `Union`, which forward mode cannot give a shadow.
@@ -37,10 +48,13 @@ mutable struct DefaultFactorization{T, FType <: Factorization} <: Factorization{
     dim::Int
     auto::Bool
     ws::_UmfpackWSField
+    scratch::_ScratchField
+    const lock::ReentrantLock
 
     function DefaultFactorization{T, FType}(
             fact, sym::Symbol, dim::Integer, auto::Bool) where {T, FType <: Factorization}
-        return new{T, FType}(fact, sym, dim, auto, _umfpack_workspace(fact))
+        return new{T, FType}(fact, sym, dim, auto, _umfpack_workspace(fact), Float64[],
+            ReentrantLock())
     end
 end
 EnzymeRules.inactive_type(::Type{<:DefaultFactorization}) = true
@@ -56,6 +70,14 @@ end
 # type must exist for every matrix `cholesky` accepts.
 function _umfpack_type(A::SparseMatrixCSC{T, Ti}) where {T, Ti}
     SparseArrays.UMFPACK.UmfpackLU{T <: Complex ? ComplexF64 : Float64, Ti === Int32 ? Int32 : Int64}
+end
+
+# The scratch vector of `fact`, with the length and the element type of `b`. The caller holds
+# `fact.lock` until it has read the solution.
+function _scratch!(fact::DefaultFactorization, b::AbstractVector{T}) where {T}
+    s = fact.scratch
+    s isa Vector{T} && length(s) == length(b) && return s
+    return fact.scratch = Vector{T}(undef, length(b))
 end
 
 Base.size(fact::DefaultFactorization) = (fact.dim, fact.dim)
@@ -179,18 +201,19 @@ function _ldiv!(x, f::SparseArrays.UMFPACK.UmfpackLU{Tv}, b, ws) where {Tv}
     return _umfpack_ldiv!(x, f, b, ws)
 end
 
-function _ldiv!(f::SparseArrays.UMFPACK.UmfpackLU{Tv}, b, ws) where {Tv}
+# `@noinline`: a `try` inlined into a caller can read garbage (JuliaLang/julia#64996).
+@noinline function _ldiv!(
+        f::SparseArrays.UMFPACK.UmfpackLU{Tv}, b, fact::DefaultFactorization) where {Tv}
     real(eltype(b)) === real(Tv) || return copyto!(b, f \ b)
-    return _umfpack_ldiv!(f, b, ws)
+    @lock fact.lock _umfpack_ldiv!(b, f, copyto!(_scratch!(fact, b), b), fact.ws)
+    return b
 end
 
 # The solve dispatches on the workspace's type, and the `workspace` call exists only where
 # `ldiv!` takes one: JET and JETLS would otherwise report it on 1.13.
 _umfpack_ldiv!(x, f, b, ::Nothing) = ldiv!(x, f, b)
-_umfpack_ldiv!(f, b, ::Nothing) = ldiv!(f, b)
 @static if _UMFPACK_LDIV_WORKSPACE
     _umfpack_ldiv!(x, f, b, ws::SparseArrays.UMFPACK.UmfpackWS) = ldiv!(x, f, b; workspace = ws)
-    _umfpack_ldiv!(f, b, ws::SparseArrays.UMFPACK.UmfpackWS) = ldiv!(f, b; workspace = ws)
 end
 
 # CHOLMOD solves in place only when `x` and the load hold the factor's own element type and
@@ -207,11 +230,11 @@ function _ldiv!(x, f::SparseArrays.CHOLMOD.Factor{Tv}, b, ws) where {Tv}
     fast ? ldiv!(x, f, b) : copyto!(x, _cholmod_solve(f, b))
 end
 
-function _ldiv!(f::SparseArrays.CHOLMOD.Factor{Tv}, b, ws) where {Tv}
+@noinline function _ldiv!(
+        f::SparseArrays.CHOLMOD.Factor{Tv}, b, fact::DefaultFactorization) where {Tv}
     eltype(b) === Tv && _unit_stride(b) || return copyto!(b, _cholmod_solve(f, b))
-    x = similar(b)
-    ldiv!(x, f, b)
-    return copyto!(b, x)
+    @lock fact.lock copyto!(b, ldiv!(_scratch!(fact, b), f, b))
+    return b
 end
 
 function _cholmod_solve(f::SparseArrays.CHOLMOD.Factor{Tv}, b) where {Tv}
@@ -224,7 +247,7 @@ function ldiv!(
 )
     n = fact.dim
     _check_rhs(b, n, "Vector length")
-    _ldiv!(fact.fact, _mf_data(b), fact.ws)
+    _ldiv!(fact.fact, _mf_data(b), fact)
     return b
 end
 
