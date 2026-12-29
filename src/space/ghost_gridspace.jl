@@ -792,7 +792,9 @@ function Rₕ(Wₕ::GhostGridSpace, f; kwargs...)
     uₕ = element(Wₕ, _polygon_restriction_eltype(Wₕ, f))
     return _polygon_restrict!(uₕ, f)
 end
-function Rₕ!(uₕ::VectorElement{<:GhostGridSpace}, f; kwargs...)
+# `f::F`: `f` is only passed on here, so without the type parameter Julia compiles one method
+# for every function and each call allocates (272 B, gpena/Bramble.jl#1651).
+function Rₕ!(uₕ::VectorElement{<:GhostGridSpace}, f::F; kwargs...) where {F}
     _is_polygon_trial(uₕ.space) || _throw_projection_on_ghost_space(:Rₕ!, uₕ.space)
     isempty(kwargs) || _throw_polygon_restriction_markers(:Rₕ!)
     return _polygon_restrict!(uₕ, f)

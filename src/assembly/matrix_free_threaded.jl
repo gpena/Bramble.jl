@@ -524,9 +524,9 @@ end
 @inline _walk_cut(w::_RBWalk) = w
 
 # The updating unit over the band's own slices, as `_mf_rb_walk!` walks the whole grid. As
-# there, the branch that walks the colour product and then updates the band's rows is a
-# guard no test mesh reaches (`_rb_sink_unit` picks only a unit the cached geometry answers),
-# and the `Val{false}` method only compiles.
+# there, the branch that walks the colour product and then updates the band's rows runs only
+# on a grid with a one-point axis, which has no interior to gather, and the `Val{false}`
+# method only compiles.
 @inline function _mf_rb_unit!(p::_MFPass, s::_RBSink, term, sp, ro::Int, co::Int, ::Val{false})
     _mf_visit_band!(p, s.action, term, sp, ro, co)
     _mf_rb_band_rows!(s, sp, ro, _mf_own(sp, p.own))

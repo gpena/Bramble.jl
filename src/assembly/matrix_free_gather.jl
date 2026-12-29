@@ -84,11 +84,12 @@ end
 
 # The updating unit of a red-black half-sweep (`_RBSink`, matrix_free.jl): the gather with
 # the update store in place of `y`, which finishes every row. `_rb_sink_unit` picks only a
-# unit the cached geometry answers, and a mesh moved since then makes the sweep throw first
-# (stale weights), so the other branch, the colour product's walk then the update of every
-# row of the colour as `_rb_update!` does it, is a guard no test mesh reaches. The
-# `Val{false}` method exists only so that the code compiles, and never runs: the updating
-# unit always gathers (`_rb_sink_unit` checks `_mf_gathers`).
+# unit the cached geometry answers, and a mesh moved since then makes the sweep throw
+# first (stale weights). So the other branch, the colour product's walk then the update of
+# every row of the colour as `_rb_update!` does it, runs only on a grid with a one-point
+# axis, which has no interior to gather. The `Val{false}` method exists only so that the
+# code compiles, and never runs: the updating unit always gathers (`_rb_sink_unit` checks
+# `_mf_gathers`).
 @inline function _mf_rb_walk!(s::_RBSink, term, sp, ro::Int, co::Int, ::Val{false})
     visit_bilinear_stencil(s.action, term, sp, ro, co)
     _mf_rb_band_rows!(s, sp, ro, _full_range(last(axes(indices(mesh(_unwalk(sp)))))))

@@ -661,8 +661,9 @@ end
 end
 
 @testset "gmg: red-black update without geometry" begin
-    # `_rb_sink_unit` picks the updating unit only when the cached geometry answers it, so no
-    # smoother reaches the walk that updates that unit's rows without it. Dropping the
+    # `_rb_sink_unit` picks the updating unit only when the cached geometry answers it, so on
+    # these meshes no smoother reaches the walk that updates that unit's rows without it (a
+    # grid with a one-point axis does). Dropping the
     # geometry by hand (the operator's and the plan's) sends the update through it: the
     # colour product's walk of the unit, then `_mf_rb_band_rows!`. Each colour's iterate is
     # the gather's up to rounding (the walk sums the stencil terms in another order),
