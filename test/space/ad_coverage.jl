@@ -1076,7 +1076,7 @@ const CELLS = (
     cell(:kronecker_apply_sparse, "kronecker", :operators, build_kronecker_apply_sparse),
     # `kronecker_operator` built inside `f` (gpena/Bramble.jl#1524). The ghost cell has a group
     # of its own: both modes compile in 230 to 235 s and peak at 3.7 to 4.2 GB, one child per
-    # policy at 1 thread (2026-12-13), and half `:a`'s shared child holds a dozen groups.
+    # policy at 1 thread (2026-12-13), and part `:a`'s shared child holds a dozen groups.
     cell(:kronecker_operator_sparse, "kronecker", :operators, build_kronecker_operator_sparse,
         kinds = (:nonuniform,)),
     cell(:kronecker_operator_ghost, "kronecker", :kronecker_ghost, build_kronecker_operator_ghost,
@@ -1094,7 +1094,7 @@ const CELLS = (
     cell(:kronecker_operator_ref33, "kronecker", :kronecker_many, build_kronecker_operator_ref33,
         fwd = :throws, fwd_err = "deserves_argbox", kinds = (:nonuniform,)),
     # A `Ref` inside one side of a term (gpena/Bramble.jl#1530), both modes. The plain cell
-    # shares half `:a`'s child. The ghost cell has a group of its own: both modes take
+    # shares part `:a`'s child. The ghost cell has a group of its own: both modes take
     # 4 minutes at 4.9 GB, and `kronecker_ghost`'s child compiles at 4 to 6 GB.
     cell(:kronecker_operator_live, "kronecker", :operators, build_kronecker_operator_live,
         kinds = (:nonuniform,)),
@@ -1520,7 +1520,7 @@ end
 # took a `CpuThreaded` batch child past 10 GB of footprint after eight groups (2026-11-17).
 # `ghost_composite` compiled past 10 GB after the other ghost cells in one process.
 # `kronecker_ghost` compiles a ghost reverse at 4.9 to 6.1 GB, too much to share the
-# `:a` half's child with a dozen groups. `kronecker_many` compiles a 33-term reverse for
+# `:a` part's child with a dozen groups. `kronecker_many` compiles a 33-term reverse for
 # 16 to 18 minutes at 4.3 GB, then forward up to its throw for about 10 minutes at 2.6 to
 # 3.4 GB. `kronecker_ghost_live` takes both modes at 4.7 to 4.9 GB, and in one child
 # with `kronecker_ghost` the two would sit near the 10 GB cap.
@@ -1557,13 +1557,13 @@ function check_cell(got, expected::Symbol, err::AbstractString, label)
     return nothing
 end
 
-# A Weekly `ad-*` shard runs one policy's half of the Enzyme cells (`AD_COVERAGE_SHARDS`), and
+# A Weekly `ad-*` shard runs one part of one policy's Enzyme cells (`AD_COVERAGE_SHARDS`), and
 # the ForwardDiff half of the file only on the CpuSerial `:a` shard. No shard, or another
-# one (the unit suite's `rest` runs the ForwardDiff half), runs everything. `_half` is the
-# half of a group; the sparse Jacobians and the DI settings are in `:a`.
-_half(group) = Symbol(group) in AD_COVERAGE_B_GROUPS ? :b : :a
-function in_this_shard(pname, half)
-    return !haskey(AD_COVERAGE_SHARDS, TEST_SHARD) || AD_COVERAGE_SHARDS[TEST_SHARD] == (pname, half)
+# one (the unit suite's `rest` runs the ForwardDiff half), runs everything. `_part` is the
+# part of a group; the sparse Jacobians and the DI settings are in `:a`.
+_part(group) = group === :kronecker_many ? :c : Symbol(group) in AD_COVERAGE_B_GROUPS ? :b : :a
+function in_this_shard(pname, part)
+    return !haskey(AD_COVERAGE_SHARDS, TEST_SHARD) || AD_COVERAGE_SHARDS[TEST_SHARD] == (pname, part)
 end
 
 if CHILD == "" && in_this_shard(:CpuSerial, :a)
@@ -1631,19 +1631,19 @@ if CHILD == ""
                 :gmg_load, :gmg_coefficient, :chebyshev, :ilu)
             WITH_3D_TESTS && (groups = (groups..., :threed))
             SLOW && (groups = (groups..., unique(c.group for c in CELLS if c.slow)...))
-            for pname in keys(POLICIES), half in (:a, :b)
+            for pname in keys(POLICIES), part in (:a, :b, :c)
 
                 pname === :CpuSerial || THREADED || continue
-                in_this_shard(pname, half) || continue
-                hgroups = filter(g -> _half(g) === half, groups)
-                @testset "$pname, half $half" begin
-                    shared = [string(g) for g in hgroups if !solo(g)]
-                    half === :a && push!(shared, "sparse")
+                in_this_shard(pname, part) || continue
+                pgroups = filter(g -> _part(g) === part, groups)
+                @testset "$pname, part $part" begin
+                    shared = [string(g) for g in pgroups if !solo(g)]
+                    part === :a && push!(shared, "sparse")
                     batches = [filter(!isempty, [shared])...,
-                        ([string(g)] for g in hgroups if solo(g))...]
+                        ([string(g)] for g in pgroups if solo(g))...]
                     res, failed, clean = run_batches(pname, batches)
                     @test clean
-                    for group in hgroups
+                    for group in pgroups
                         @test !(string(group) in failed)
                         for c in CELLS
                             c.group === group || continue
@@ -1660,7 +1660,7 @@ if CHILD == ""
                     end
                     # An abort ends the child, so each call has a child of its own.
                     for c in CELLS
-                        c.group in hgroups || continue
+                        c.group in pgroups || continue
                         for (mode, want, err) in ((:reverse, _want(c.rev, pname), _want(c.rev_err, pname)),
                             (:forward, _want(c.fwd, pname), _want(c.fwd_err, pname)))
                             want === :aborts || continue
@@ -1671,8 +1671,8 @@ if CHILD == ""
                             @test occursin(err, text)
                         end
                     end
-                    half === :a && @test !("sparse" in failed)
-                    half === :a && for kind in MESHES, mode in (:forward, :reverse)
+                    part === :a && @test !("sparse" in failed)
+                    part === :a && for kind in MESHES, mode in (:forward, :reverse)
 
                         check_cell(get(res, (:sparse_jacobian, kind, mode), nothing), :ok, "",
                             "sparse $kind $mode")
