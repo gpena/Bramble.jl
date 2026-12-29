@@ -356,6 +356,31 @@ const _CONSTANT_STORE_PLAIN = _ZERO_SHADOW * raw"""
     _report(n == 0, "shadow entries left: $n")
     """
 
+# gpena/Bramble.jl#1665 (EnzymeAD/Enzyme.jl#4440), with no Bramble in it. A vector whose
+# length and nonzero fill value are both known at compile time is overwritten by a loop, and
+# Enzyme reverse adds a term that grows with the fill value, with no error. Which lengths fail
+# depends on the platform: 36 does on both macOS arm64 and x86-64 Linux, 37 (the issue's) only
+# on macOS. The control starts from `zeros` and is exact. No public Bramble call is known to be
+# affected, so there is no workaround to remove: once the pin passes, close the issue.
+const _OVERWRITTEN_FILL = _QUIET * raw"""
+    const X = [sin(1.3i) for i in 1:36]
+    function f(p, init)
+        v = init(eltype(p), 36)
+        @inbounds for i in 1:36
+            v[i] = p[1] * X[i] + p[2]^2
+        end
+        return sum(abs2, v)
+    end
+    function check(init)
+        p, d = [0.6, -0.9], zeros(2)
+        Enzyme.autodiff(Enzyme.Reverse, Enzyme.Const(f), Enzyme.Active,
+            Enzyme.Duplicated(p, d), Enzyme.Const(init))
+        ref = ForwardDiff.gradient(q -> f(q, init), p)
+        _report(_relerr(d, ref) <= 1e-8, "enzyme=$d forwarddiff=$ref")
+    end
+    _replaced(true)
+    """
+
 # The bare pins' code, at top level: a rule must be defined outside a testset.
 if RUN_ENZYME
     struct _Mixed{A}
@@ -737,6 +762,17 @@ const _REROOTING_SMALL = _QUIET * _REROOTING_SETUP * raw"""
             replaced, ok = _pin(_CONSTANT_STORE_SIMD; check_bounds = "auto")
             @test replaced
             @test ok broken=(pkgversion(Enzyme) < v"0.13.237")
+        end
+
+        # gpena/Bramble.jl#1665 (EnzymeAD/Enzyme.jl#4440): see `_OVERWRITTEN_FILL`. `zeros` is
+        # the control, `ones` the pin.
+        @testset "bare: overwritten ones (#1665)" begin
+            replaced, ok = _pin(_OVERWRITTEN_FILL * "check(zeros)"; check_bounds = "auto")
+            @test replaced
+            @test ok
+            replaced, ok = _pin(_OVERWRITTEN_FILL * "check(ones)"; check_bounds = "auto")
+            @test replaced
+            @test_broken ok
         end
     end
 
