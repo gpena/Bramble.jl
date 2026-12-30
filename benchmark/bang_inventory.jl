@@ -371,8 +371,8 @@ function write_note(path, rows)
 
             Every function whose name ends in `!` in `src/` and `ext/BrambleThreadTeamsExt*`,
             and whether a case of `test/zero_allocation_cases.jl` measures it under
-            `CpuThreadTeams` ([#1651](https://github.com/gpena/Bramble.jl/issues/1651)). The
-            `unmeasured` rows are the work list of the follow-up.
+            `CpuThreadTeams` ([#1651](https://github.com/gpena/Bramble.jl/issues/1651)). An
+            `unmeasured` row needs a case, or a rule that says why it can have none.
 
             `benchmark/bang_inventory.jl` writes this file. Do not edit it by hand. To write
             it again, run this from the checkout root:
