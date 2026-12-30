@@ -84,6 +84,16 @@ end
     return nothing
 end
 
+# Bands `r` of the same product, walked serially: the slab the team's reverse differentiates,
+# one derivative per task (`_asm_reverse`).
+function _mf_bands_slab!(s::Base.RefValue, form::Base.RefValue, info::Base.RefValue,
+        nbands::Int, r)
+    for b in r
+        _mf_parts_task(nbands, b, nothing, s, info, form, nbands)
+    end
+    return nothing
+end
+
 # What a band reads of the plan and the walk, constant: the walk, the plan's geometry and row
 # reach, and the banded axis's length.
 @inline function _mf_info(parts::Base.RefValue)
