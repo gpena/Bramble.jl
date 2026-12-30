@@ -38,6 +38,16 @@ team_case("ldiv! chebyshev complex Dual 2D", 2) do policy
     (ldiv!, zero(x), chebyshev_preconditioner(VariableDiffusion()(W)), x)
 end
 
+# Twelve partials are more parts than are read and written an entry at a time, so the vectors
+# are split and joined by blocks.
+solver_wide(i, s) = ForwardDiff.Dual{:solver_cases}(s * i, ntuple(k -> s / (i + k), Val(12)))
+
+team_case("ldiv! chebyshev Dual of 12 partials 2D", 2) do policy
+    W = space(policy, 2)
+    x = [solver_wide(i, 0.7) for i in 1:ndofs(W)]
+    (ldiv!, zero(x), chebyshev_preconditioner(VariableDiffusion()(W)), x)
+end
+
 team_case("v_cycle! complex Dual 2D", 2) do policy
     Ω, P = multigrid(policy, 2)
     n = npoints(Ω)

@@ -32,27 +32,57 @@ const FAMILY_MACROS = ("@operator_family", "@node_family")
 
 # The classes of a function that no case reaches, tried in this order. A function is in a
 # class when its name matches `name`, or when every file that defines it matches `file`.
-# What matches neither stays `unmeasured`.
+# `reason` says why, in the note's table too. What matches nothing stays `unmeasured`.
 const RULES = (
-    # Hooks of `CpuSerial`, `CpuThreaded`, `CpuPolyester` and the static schedules. The team
-    # falls back to `_serial_partials!`, so that one is left out.
+    # The team falls back to `_serial_partials!`, so that one is left out.
     (class = "other policy",
         name = Regex("static|polyester|spawn|^_(threaded|batch)_|^_serial_(?!partials)|" *
                      "^_sweep_(linear_band_|band_|bilinear_)?colour!|^_launch_(colour|band)_replay!"),
-        file = r"(?!)"),
-    # GPU and KernelAbstractions kernels and what only a device launch reaches. A
-    # `_launch_*colour!` is a CPU loop.
+        file = r"(?!)",
+        reason = "a hook of `CpuSerial`, `CpuThreaded`, `CpuPolyester` or a static schedule"),
+    (class = "other policy", name = r"^_jf_(value|beta)_band_split!$", file = r"(?!)",
+        reason = "called from the `CpuPolyester` methods only"),
+    (class = "other policy", name = r"^_replay_walk_line!$", file = r"(?!)",
+        reason = "`_WalkLines` is built for `CpuPolyester` only"),
+    (class = "other policy", name = r"^_ghost_mf_(bands|walk_band)!$", file = r"(?!)",
+        reason = "the cut list of the ghost product is empty unless `CpuThreaded`"),
+    (class = "other policy", name = r"^_kron_lines!$", file = r"(?!)",
+        reason = "the line kernel of the generic Kronecker product, `CpuSerial` only"),
+    # A `_launch_*colour!` is a CPU loop.
     (class = "device",
         name = Regex("^_gpu_|_device|^_launch_(?!(cut_)?(band_)?colour)|^_offload_|_mirror!|" *
                      "^_copy_back!"),
-        file = r"src/utils/device_kernels\.jl"),
-    # Tangent, adjoint and graph-copy kernels of the AD rules.
+        file = r"src/utils/device_kernels\.jl",
+        reason = "a GPU or KernelAbstractions kernel, or what only a device launch reaches"),
+    (class = "device", name = r"^_nonuniform_mesh1d_metrics!$", file = r"(?!)",
+        reason = "the fused mesh metrics of a device-backed mesh"),
+    (class = "device", name = r"^_zero_fill!$", file = r"(?!)",
+        reason = "the masked projection on `DeviceLocality` only"),
+    (class = "device", name = r"^_strain_(diag|pair|offdiag|rows)", file = r"(?!)",
+        reason = "the strain run on `DeviceLocality`; the host runs `_strain_band!`"),
     (class = "AD only", name = r"tangent|adjoint",
-        file = r"src/utils/(adjoint_kernels|graph_copy)\.jl")
+        file = r"src/utils/(adjoint_kernels|graph_copy)\.jl",
+        reason = "a tangent, adjoint or graph-copy kernel of the AD rules"),
+    (class = "AD only", name = r"^_ghost_mf_route_mul!$", file = r"(?!)",
+        reason = "called by the Enzyme rule of the ghost product only"),
+    # By name: what runs only while an object is built, where no warm call can follow.
+    (class = "build", name = r"^(_kron_type_refs|_gated_expr)!$", file = r"(?!)",
+        reason = "a helper of a generated function, run at compile time"),
+    (class = "build", name = r"^_relocate!$", file = r"(?!)",
+        reason = "a helper of a macro, run while the macro expands"),
+    (class = "build", name = r"^refill!$", file = r"(?!)",
+        reason = "a closure of the precompile workload"),
+    (class = "build",
+        name = r"^(accelerate_refactor|mumps_refactor|_default_refactor|_fall_back_to_lu)!$",
+        file = r"(?!)",
+        reason = "called by `refactor!`, which is in `EXCLUDED`"),
+    (class = "build", name = r"^_seed_mesh1d_rng!$", file = r"(?!)",
+        reason = "seeds the draws of a mesh about to be built, for tests and benchmarks; " *
+                 "`Random.seed!` allocates, so no case can measure it")
 )
 
 const CLASSES = ("measured", "setup only", "excluded", "other policy", "device", "AD only",
-    "unmeasured")
+    "build", "unmeasured")
 
 # ---------------------------------------------------------------------------------------
 # The children
@@ -333,7 +363,7 @@ end
 function write_note(path, rows)
     n(class) = count(r -> r[3] == class, rows)
     rule(r) = "| $(r.class) | `$(replace(r.name.pattern, "|" => "\\|"))` " *
-              "| `$(replace(r.file.pattern, "|" => "\\|"))` |"
+              "| `$(replace(r.file.pattern, "|" => "\\|"))` | $(r.reason) |"
     open(path, "w") do io
         print(io,
             """
@@ -372,14 +402,15 @@ function write_note(path, rows)
                counts here and in the next class.
             3. `setup only`: a line of it ran while the cases were built, and no call added
                to it.
-            4. `other policy` (a hook of `CpuSerial`, `CpuThreaded`, `CpuPolyester` or a
-               static schedule), `device` (a GPU or KernelAbstractions kernel) and `AD only`
-               (a tangent, adjoint or graph-copy kernel): no case ran it and it matches the
-               pattern below, by name, or by file when all its definitions match.
+            4. `other policy` (only another execution policy reaches it), `device` (only a
+               device reaches it), `AD only` (only an AD rule reaches it) and `build` (it runs
+               only while an object is built, and no warm call can follow it): no case ran it
+               and it matches a pattern below, by name, or by file when all its definitions
+               match.
             5. `unmeasured`: the rest, including any function the patterns cannot place.
 
-            | class | name pattern | file pattern |
-            |:--|:--|:--|
+            | class | name pattern | file pattern | reason |
+            |:--|:--|:--|:--|
             """)
         foreach(r -> println(io, rule(r)), RULES)
         print(io,
