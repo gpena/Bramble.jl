@@ -1062,7 +1062,9 @@ const CELLS = (
     cell(:pde_solve, "pde_solve", :solve, build_pde_solve),
     cell(:semidiscretize, "semidiscretize", :solve, build_semidiscretize),
     # The ghost residual (gpena/Bramble.jl#1434), both modes under the three policies.
-    cell(:ghost_residual, "semidiscretize", :solve, build_ghost_residual, kinds = (:nonuniform,)),
+    # Under the team too: Enzyme's reverse fails there when the time data share one region.
+    cell(:ghost_residual, "semidiscretize", :solve, build_ghost_residual,
+        kinds = (:nonuniform,), team = true),
     cell(:matrix_free, "matrix_free", :operators, build_matrix_free),
     cell(:kronecker, "kronecker", :operators, build_kronecker),
     # `mul!` through a banded Kronecker line (gpena/Bramble.jl#1585).
