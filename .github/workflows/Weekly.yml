@@ -114,9 +114,9 @@ jobs:
     # under GitHub's 360. On 2026-11-16 ad_coverage.jl ran 3 h without finishing, so its
     # Enzyme cells are split by policy: CpuSerial on `ad-2`, CpuPolyester on `ad-5` (2 h 46
     # min that day) and CpuThreaded on `ad-6`. CpuSerial and CpuThreaded together had passed
-    # 4.5 h. On 2026-12-01 the seven shards took 74 to 171 minutes and, with at most five
-    # macOS jobs running at a time, the run 5.7 h; they are now eleven of about 75 to 95
-    # minutes (`ENZYME_FILE_SHARDS`, `AD_COVERAGE_SHARDS`).
+    # 4.5 h. On 2026-12-28 ten of the eleven shards took 145 to 254 minutes and `ad-7` ran out
+    # of time in an Enzyme crash since worked around; by those times they are now balanced at
+    # 190 to 211 minutes each (`ENZYME_FILE_SHARDS`, `AD_COVERAGE_SHARDS`).
     timeout-minutes: ${{ startsWith(matrix.shard, 'ad-') && 300 || 90 }}
     # Nothing here gates a merge, but a red run should still mean something specific.
     # Julia nightly is not in this matrix (see below), so a failure here is Bramble's own —

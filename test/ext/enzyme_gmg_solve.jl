@@ -72,6 +72,16 @@ function gmg_point_build(V)
                   innerₕ(Rₕ(V, gmg_point_χ) * Bramble.D₋ₓ(u), v))
 end
 
+# The tangent of a forward-mode call, or `:refused` where the rule refuses its `build` by name.
+function tangent_or_refusal(call)
+    try
+        return only(call())
+    catch err
+        err isa ArgumentError && occursin("forward mode", err.msg) || rethrow()
+        return :refused
+    end
+end
+
 @testset "BrambleEnzymeExt: gmg_solve" begin
     # `gmg_solve` in its right-hand side (#1168). `build` is called inside the differentiated
     # function, as a user writes it, so the rule sits on `gmg_solve` and Enzyme never enters
@@ -334,17 +344,21 @@ end
                 Enzyme.BatchDuplicated(copy(xr), (ḃr, wr))))
             @test parent(u̇γ[1]) ≈ Aκ \ ḃr rtol=1e-7
             @test parent(u̇γ[2]) ≈ Aκ \ wr rtol=1e-7
-            # With the scalar nonzero, its value fills the shadow, and forward mode refuses
-            # the `build` by name; reverse mode and ForwardDiff give `A⁻ᴴ w` and `A⁻¹ ḃ`. A
-            # `build` bound to a `const` global, or holding its number in a `Ref`, is a
-            # constant.
+            # With the scalar nonzero, Enzyme 0.13.238 fills the shadow with its value, and
+            # forward mode refuses the `build` by name; 0.13.242 leaves the shadow without
+            # data, and forward mode gives `A⁻¹ ḃ`. Either will do, a wrong tangent will not.
+            # Reverse mode and ForwardDiff give `A⁻ᴴ w` and `A⁻¹ ḃ`. A `build` bound to a
+            # `const` global, or holding its number in a `Ref`, is a constant.
             Am = Matrix(assemble(gmg_mixed(0.3, gmg_mixed_γ)(Wa)))
             solve_m(b) = gmg_solve(gmg_mixed(0.3, gmg_mixed_γ), Ωr, b; tol = 1e-10)
-            @test_throws ArgumentError "forward mode" Enzyme.autodiff(fwd,
-                Enzyme.Const(solve_m), Enzyme.Duplicated, Enzyme.Duplicated(copy(xr), ḃr))
-            @test_throws ArgumentError "forward mode" Enzyme.autodiff(fwd,
-                Enzyme.Const(solve_m), Enzyme.BatchDuplicated,
-                Enzyme.BatchDuplicated(copy(xr), (ḃr, wr)))
+            u̇m = tangent_or_refusal(() -> Enzyme.autodiff(fwd, Enzyme.Const(solve_m),
+                Enzyme.Duplicated, Enzyme.Duplicated(copy(xr), ḃr)))
+            @test u̇m === :refused || isapprox(parent(u̇m), Am \ ḃr; rtol = 1e-7)
+            u̇m = tangent_or_refusal(() -> Enzyme.autodiff(fwd, Enzyme.Const(solve_m),
+                Enzyme.BatchDuplicated, Enzyme.BatchDuplicated(copy(xr), (ḃr, wr))))
+            @test u̇m === :refused ||
+                  (isapprox(parent(u̇m[1]), Am \ ḃr; rtol = 1e-7) &&
+                   isapprox(parent(u̇m[2]), Am \ wr; rtol = 1e-7))
             b̄m = zeros(length(xr))
             Enzyme.autodiff(rev, Enzyme.Const(b -> sum(wr .* parent(solve_m(b)))),
                 Enzyme.Active, Enzyme.Duplicated(copy(xr), b̄m))

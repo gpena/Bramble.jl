@@ -925,115 +925,106 @@ const TEST_FILE = get(ENV, "BRAMBLE_TEST_FILE", "")
 isempty(TEST_FILE) || TEST_FILE in ENZYME_FILES ||
     throw(ArgumentError("unknown BRAMBLE_TEST_FILE $(repr(TEST_FILE)); expected one of $ENZYME_FILES"))
 
-# The `ad-*` shard of each of the `ENZYME_FILES`. GitHub runs at most five macOS jobs at a
-# time, so a Weekly run queues its jobs, and the one that starts last and runs longest sets
-# its end: on the 2026-12-01 run seven shards took 74 to 171 minutes and the run 5.7 hours.
-# These eleven are balanced by that run's per-child times to about 75 to 95 minutes each, so
-# the last wave ends together. Every unit moved is a child process of its own, so a split
-# adds no compilation: ad_coverage.jl's groups (`AD_COVERAGE_SHARDS`) and
-# enzyme_threadteams_ext.jl's cases (`THREADTEAMS_GHOST_MF_SHARD`). `ad-4` also runs
-# ext/sparse_ad_ext.jl and ext/ad_backend_verification.jl, which need no Enzyme.
+# The `ad-*` shard of each of the `ENZYME_FILES`. The shards run at once on Linux runners, so
+# the longest sets when a Weekly run ends. Each has 300 minutes, and a slow runner has taken
+# 1.6 times as long as a fast one, so a shard should stay near 190. Every unit is a child
+# process of its own, so moving one adds no compilation.
 #
-# Measured on that run, in minutes: enzyme_polyester_hooks.jl 61 and the two corner files
-# 13 each (`ad-1`); enzyme_threaded_ext.jl 79 (`ad-3`); the six small files of `ad-4` 70;
-# ad_coverage.jl 133 to 148 a policy; enzyme_threadteams_ext.jl 158, of which the
-# `_threaded_ghost_mf` case's five children took 95; enzyme_polyester_ext.jl 35 and the
-# relation and gmg files 11 to 16 each. ext/enzyme_relations_composite3.jl came after that
-# run (#1508) and went to `ad-4`, the lightest shard whose figure holds every file it runs.
-# ext/enzyme_relations_parameter.jl (#1515, 8 minutes) went to `ad-3`, which then held one file
-# of 79, and enzyme_relations_parameter3.jl (15 minutes, a footprint near 10 GB) to `ad-8`,
-# among the lightest at about 80.
-# ext/enzyme_ghost_mf_dynamic.jl (#1525) runs one policy a shard (`GHOST_MF_DYNAMIC_SHARDS`),
-# CpuSerial on `ad-7`, CpuThreaded on `ad-6`, CpuPolyester on `ad-5`, CpuThreadTeams on
-# `ad-2`. Alone, at 2 threads on the imac (2026-12-25), CpuSerial with the inferred cell took
-# 27 minutes and 5.7 GB, CpuThreaded 16 and 5.0 GB, CpuPolyester 15 and 5.3 GB and
-# CpuThreadTeams 16 and 6.0 GB. All four in one process went over julia_slot's 10 GB cap, so a
-# run that holds them all starts a child process for each.
-# ext/enzyme_ghost_mf_beta_zero.jl (#1595, split off the file above for #1643) runs each
-# part of each policy in a child process of its own (`GHOST_MF_BETA_ZERO_SHARDS`). The three
-# of CpuSerial run on `ad-7`, 20 minutes in all and up to 2.9 GB, and the three of CpuThreaded
-# on `ad-6`, 32 minutes and up to 6.8 GB (the same day and machine).
-# CpuSerial left `ad-10` for `ad-7` after `kronecker_many` grew that shard's ad_coverage.jl
-# half to 3.3 hours: on the 2026-12-20 Weekly a slow runner took ad-10 past its 300 minutes.
-# ext/enzyme_beta_zero.jl (#1622) went to `ad-1`, which held 87 minutes.
-# ext/enzyme_kron_mixed_precision.jl (#1624, 3.5 minutes and 2.2 GB at 2 threads locally)
-# went to `ad-3`, which held 87 minutes.
-# ext/enzyme_constant_destination.jl (#1630, about 8 minutes at 2 threads locally) joined it.
-# ext/enzyme_kron_inside.jl (#1599 to #1601, 21 minutes and a footprint of 8.4 GB at 2
-# threads locally) went to `ad-4`.
-# ext/enzyme_threadteams_one_thread.jl left `ad-9` for `ad-1`, the shortest at 59 to 80 minutes.
-# Its 59 minutes (95 on a slow runner) took `ad-9` past its 300 minutes on 2026-12-22.
-# ext/enzyme_kron_leaves.jl (#1653 and #1654, 10 minutes and a footprint of 6.4 GB at 2
-# threads locally) went to `ad-1`, the shortest on the 2026-12-25 Weekly at 127 minutes.
-# ext/enzyme_threaded_corner.jl (#1507, about 10 minutes and a footprint of 8.3 GB at 2 threads
-# locally) went to `ad-9`, one of the lightest without that hour.
-# ext/enzyme_3d_store.jl (#1657, about 7 minutes at 2 threads locally) went to `ad-7`, whose
-# mean job time over the three green Weekly runs of 2026-12-25 to 27 was the lowest.
-# ext/enzyme_relations_dense.jl was split off ext/enzyme_relations.jl on 2026-12-28 and stays on
-# `ad-5` with it. At 2 threads on the imac (Enzyme 0.13.238) the one file peaked at a footprint
-# of 8.4 GB, and the two peak at 3.4 and 6.6 GB.
+# Minutes per unit on the 2026-12-28 Weekly (Enzyme 0.13.238), the slower figure where a shard
+# ran twice; each shard adds about 4 of setup:
+#
+#   ad-1   ad_coverage.jl CpuSerial :c 110, enzyme_threadteams_one_thread.jl 71,
+#          enzyme_relations_corner_reverse.jl 10
+#   ad-2   ad_coverage.jl CpuSerial :a 140, enzyme_ghost_mf_dynamic.jl CpuThreadTeams 38,
+#          enzyme_relations_parameter.jl 7, enzyme_kron_mixed_precision.jl 4
+#   ad-3   enzyme_threaded_ext.jl 190
+#   ad-4   ad_coverage.jl CpuThreaded :c 133, enzyme_upstream_pins.jl 55,
+#          inverse_diffusion.jl and the files that need no Enzyme 2
+#   ad-5   ad_coverage.jl CpuPolyester :a 97, enzyme_forward_assembly.jl 49,
+#          enzyme_ghost_mf_dynamic.jl CpuPolyester 25, enzyme_relations.jl 22 as one file with
+#          enzyme_relations_dense.jl
+#   ad-6   ad_coverage.jl CpuThreaded :a 98, enzyme_ghost_mf_beta_zero.jl CpuThreaded 53,
+#          enzyme_ghost_mf_dynamic.jl CpuThreaded 29, autodiff_policies.jl 11
+#   ad-7   ad_coverage.jl CpuPolyester :c 113, enzyme_threadteams_ext.jl's `_threaded_ghost_mf`
+#          case 63, enzyme_3d_store.jl 11
+#   ad-8   ad_coverage.jl CpuSerial :b 94, enzyme_ghost_mf_dynamic.jl CpuSerial 54,
+#          enzyme_constant_destination.jl 19, enzyme_relations_threaded.jl 15,
+#          enzyme_relations_parameter3.jl 11
+#   ad-9   ad_coverage.jl CpuPolyester :b 96, enzyme_polyester_hooks.jl 53,
+#          enzyme_threaded_corner.jl 23, enzyme_relations_composite.jl 18
+#   ad-10  ad_coverage.jl CpuThreaded :b 99, enzyme_ghost_mf_beta_zero.jl CpuSerial 40,
+#          enzyme_kron_inside.jl 38, enzyme_gmg_solve.jl 15
+#   ad-11  enzyme_threadteams_ext.jl's other cases 119, chainrules_enzyme_ext.jl 31,
+#          enzyme_polyester_ext.jl 23, enzyme_relations_corner.jl 14
+#
+# The rest are short: enzyme_kron_leaves.jl 17 (`ad-3`), enzyme_relations_composite3.jl 9
+# (`ad-4`), enzyme_beta_zero.jl 4 (`ad-7`) and autodiff_heavy.jl under 1 (`ad-4`).
+#
+# enzyme_ghost_mf_dynamic.jl (#1525) runs one policy a shard (`GHOST_MF_DYNAMIC_SHARDS`): all
+# four in one process went over julia_slot's 10 GB cap. enzyme_ghost_mf_beta_zero.jl (#1595)
+# runs each part of each policy in a child of its own (`GHOST_MF_BETA_ZERO_SHARDS`), and
+# enzyme_threadteams_ext.jl is cut in two (`THREADTEAMS_GHOST_MF_SHARD`). `ad-4` also runs
+# ext/sparse_ad_ext.jl and ext/ad_backend_verification.jl, which need no Enzyme.
 const AD_SHARDS = ("ad-1", "ad-2", "ad-3", "ad-4", "ad-5", "ad-6", "ad-7", "ad-8", "ad-9",
     "ad-10", "ad-11")
 const ENZYME_FILE_SHARDS = Dict(
-    "ext/enzyme_polyester_hooks.jl" => "ad-1",
-    "ext/enzyme_relations_corner.jl" => "ad-1",
+    "ext/enzyme_threadteams_one_thread.jl" => "ad-1",
     "ext/enzyme_relations_corner_reverse.jl" => "ad-1",
-    "ext/enzyme_beta_zero.jl" => "ad-1",
-    "ext/enzyme_kron_leaves.jl" => "ad-1",
-    "space/ad_coverage.jl" => ("ad-2", "ad-5", "ad-6", "ad-8", "ad-9", "ad-10"),
+    "ext/enzyme_relations_parameter.jl" => "ad-2",
+    "ext/enzyme_kron_mixed_precision.jl" => "ad-2",
     "ext/enzyme_threaded_ext.jl" => "ad-3",
-    "ext/enzyme_relations_parameter.jl" => "ad-3",
-    "ext/enzyme_kron_mixed_precision.jl" => "ad-3",
-    "ext/enzyme_constant_destination.jl" => "ad-3",
-    "ext/enzyme_relations_parameter3.jl" => "ad-8",
-    "ext/enzyme_forward_assembly.jl" => "ad-4",
-    "ext/chainrules_enzyme_ext.jl" => "ad-4",
-    "space/autodiff_policies.jl" => "ad-4",
-    "space/autodiff_heavy.jl" => "ad-4",
-    "examples/inverse_diffusion.jl" => "ad-4",
+    "ext/enzyme_kron_leaves.jl" => "ad-3",
     "ext/enzyme_upstream_pins.jl" => "ad-4",
+    "examples/inverse_diffusion.jl" => "ad-4",
+    "space/autodiff_heavy.jl" => "ad-4",
     "ext/enzyme_relations_composite3.jl" => "ad-4",
-    "ext/enzyme_kron_inside.jl" => "ad-4",
-    "ext/enzyme_3d_store.jl" => "ad-7",
+    "ext/enzyme_forward_assembly.jl" => "ad-5",
     "ext/enzyme_relations.jl" => "ad-5",
     "ext/enzyme_relations_dense.jl" => "ad-5",
-    "ext/enzyme_threadteams_ext.jl" => ("ad-7", "ad-11"),
-    "ext/enzyme_threadteams_one_thread.jl" => "ad-1",
+    "space/autodiff_policies.jl" => "ad-6",
+    "ext/enzyme_3d_store.jl" => "ad-7",
+    "ext/enzyme_beta_zero.jl" => "ad-7",
+    "ext/enzyme_constant_destination.jl" => "ad-8",
     "ext/enzyme_relations_threaded.jl" => "ad-8",
-    "ext/enzyme_relations_composite.jl" => "ad-9",
+    "ext/enzyme_relations_parameter3.jl" => "ad-8",
+    "ext/enzyme_polyester_hooks.jl" => "ad-9",
     "ext/enzyme_threaded_corner.jl" => "ad-9",
+    "ext/enzyme_relations_composite.jl" => "ad-9",
+    "ext/enzyme_kron_inside.jl" => "ad-10",
     "ext/enzyme_gmg_solve.jl" => "ad-10",
-    "ext/enzyme_ghost_mf_dynamic.jl" => ("ad-2", "ad-5", "ad-6", "ad-7"),
-    "ext/enzyme_ghost_mf_beta_zero.jl" => ("ad-6", "ad-7"),
-    "ext/enzyme_polyester_ext.jl" => "ad-11"
+    "ext/chainrules_enzyme_ext.jl" => "ad-11",
+    "ext/enzyme_polyester_ext.jl" => "ad-11",
+    "ext/enzyme_relations_corner.jl" => "ad-11",
+    "space/ad_coverage.jl" => ("ad-1", "ad-2", "ad-4", "ad-5", "ad-6", "ad-7", "ad-8", "ad-9",
+        "ad-10"),
+    "ext/enzyme_threadteams_ext.jl" => ("ad-7", "ad-11"),
+    "ext/enzyme_ghost_mf_dynamic.jl" => ("ad-2", "ad-5", "ad-6", "ad-8"),
+    "ext/enzyme_ghost_mf_beta_zero.jl" => ("ad-6", "ad-10")
 )
 issetequal(keys(ENZYME_FILE_SHARDS), ENZYME_FILES) ||
     error("ENZYME_FILE_SHARDS must give every one of the ENZYME_FILES a shard")
 
-# The policy and half of ad_coverage.jl's Enzyme cells each of its shards runs; an unset
-# shard runs them all. Half `:b` is the groups in `AD_COVERAGE_B_GROUPS`. Half `:a` is the
-# rest, with the sparse Jacobians and, under CpuSerial, the DI settings. On the 2026-12-01
-# run the halves measure 62 and 72 minutes under CpuSerial, 66 and 66 under CpuPolyester,
-# 77 and 71 under CpuThreaded. The ForwardDiff half of the file, every policy in this
-# process, runs on the CpuSerial `:a` shard only. It took 12 to 17 minutes on each of the
-# three shards before. `kronecker_many` (a 33-term reverse of 16 to 18 minutes and a forward
-# that throws after about 10 minutes, a policy at 1 thread, 2026-12-13) joined `:b` after
-# those figures.
+# The policy and part of ad_coverage.jl's Enzyme cells each of its shards runs; an unset
+# shard runs them all. Part `:b` is the groups in `AD_COVERAGE_B_GROUPS` and `:c` is
+# `kronecker_many` alone, 110 to 133 minutes a policy on the 2026-12-28 Weekly. Part `:a` is
+# the rest, with the sparse Jacobians and, under CpuSerial, the DI settings. The ForwardDiff
+# half of the file, every policy in this process, runs on the CpuSerial `:a` shard only.
 const AD_COVERAGE_SHARDS = Dict("ad-2" => (:CpuSerial, :a), "ad-8" => (:CpuSerial, :b),
-    "ad-5" => (:CpuPolyester, :a), "ad-9" => (:CpuPolyester, :b),
-    "ad-6" => (:CpuThreaded, :a), "ad-10" => (:CpuThreaded, :b))
+    "ad-1" => (:CpuSerial, :c), "ad-5" => (:CpuPolyester, :a), "ad-9" => (:CpuPolyester, :b),
+    "ad-7" => (:CpuPolyester, :c), "ad-6" => (:CpuThreaded, :a), "ad-10" => (:CpuThreaded, :b),
+    "ad-4" => (:CpuThreaded, :c))
 const AD_COVERAGE_B_GROUPS = (:threed, :ghost_fast, :ghost_composite, :relation_data,
-    :relation_robin, :relation_conormal, :relation_composite, :kronecker_many)
+    :relation_robin, :relation_conormal, :relation_composite)
 
-# The policy of ext/enzyme_ghost_mf_dynamic.jl's cells each of its shards runs, `ad-7` with
+# The policy of ext/enzyme_ghost_mf_dynamic.jl's cells each of its shards runs, `ad-8` with
 # the inferred cell too; an unset shard runs each of these in a child process of its own.
-const GHOST_MF_DYNAMIC_SHARDS = Dict("ad-7" => :CpuSerial, "ad-6" => :CpuThreaded,
+const GHOST_MF_DYNAMIC_SHARDS = Dict("ad-8" => :CpuSerial, "ad-6" => :CpuThreaded,
     "ad-5" => :CpuPolyester, "ad-2" => :CpuThreadTeams)
 
 # The policy and part of ext/enzyme_ghost_mf_beta_zero.jl each of its shards runs, a child
 # process each; an unset shard runs all six, one after another.
 const GHOST_MF_BETA_ZERO_SHARDS = Dict(
-    "ad-7" => ((:CpuSerial, :loop), (:CpuSerial, :constants), (:CpuSerial, :float32)),
+    "ad-10" => ((:CpuSerial, :loop), (:CpuSerial, :constants), (:CpuSerial, :float32)),
     "ad-6" => ((:CpuThreaded, :loop), (:CpuThreaded, :constants), (:CpuThreaded, :float32)))
 issetequal(Iterators.flatten(values(GHOST_MF_BETA_ZERO_SHARDS)),
     Iterators.product((:CpuSerial, :CpuThreaded), (:loop, :constants, :float32))) ||
