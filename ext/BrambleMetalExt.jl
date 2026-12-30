@@ -112,7 +112,7 @@ end
 if isdefined(Metal, :MtlSparseMatrixCSR)
     const MetalSparseMatrixCSR = Metal.MtlSparseMatrixCSR
 else
-    """
+    @doc """
         MetalSparseMatrixCSR{Tv, Ti} <: GPUArrays.AbstractGPUSparseMatrixCSR{Tv, Ti}
 
     A sparse matrix in compressed sparse row (CSR) format, stored in Metal device memory as
@@ -166,7 +166,7 @@ end
 if isdefined(Metal, :MtlSparseMatrixCSC)
     const MetalSparseMatrixCSC = Metal.MtlSparseMatrixCSC
 else
-    """
+    @doc """
         MetalSparseMatrixCSC{Tv, Ti} <: GPUArrays.AbstractGPUSparseMatrixCSC{Tv, Ti}
 
     A sparse matrix in compressed sparse column (CSC) format, stored in Metal device memory as
