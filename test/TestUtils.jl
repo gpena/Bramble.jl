@@ -935,7 +935,8 @@ isempty(TEST_FILE) || TEST_FILE in ENZYME_FILES ||
 #
 #   ad-1   ad_coverage.jl CpuSerial :c 110, enzyme_threadteams_one_thread.jl 71,
 #          enzyme_relations_corner_reverse.jl 10
-#   ad-2   ad_coverage.jl CpuSerial :a 140, enzyme_ghost_mf_dynamic.jl CpuThreadTeams 38,
+#   ad-2   ad_coverage.jl CpuSerial :a 140, enzyme_ghost_mf_dynamic.jl CpuThreadTeams 38 and
+#          its forward check (27 on a workstation, not yet in a Weekly),
 #          enzyme_relations_parameter.jl 7, enzyme_kron_mixed_precision.jl 4
 #   ad-3   enzyme_threaded_ext.jl 190
 #   ad-4   ad_coverage.jl CpuThreaded :c 133, enzyme_upstream_pins.jl 55,
