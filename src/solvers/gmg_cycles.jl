@@ -38,7 +38,8 @@ with [`gmg_preconditioner`](@ref); the cycles themselves are [`v_cycle!`](@ref),
 [`w_cycle!`](@ref) and [`fmg!`](@ref).
 
 A real `P` applied to a complex `x` acts on its real and imaginary parts separately,
-`P⁻¹ x = P⁻¹ re(x) + i P⁻¹ im(x)`, and that application allocates its real scratch vectors.
+`P⁻¹ x = P⁻¹ re(x) + i P⁻¹ im(x)`, and the first such application allocates its real
+scratch vectors, which `P` keeps.
 A [`ForwardDiff.Dual`](https://juliadiff.org/ForwardDiff.jl/stable/) `x` is applied to its
 value and to each partial apart, in the same way (see [`gmg_preconditioner`](@ref)).
 
@@ -69,7 +70,11 @@ struct GMGPreconditioner{T, H <: GeometricMeshHierarchy, Op, S, F, V <: Abstract
     ν₂::Int
     "`nothing`, or on ghost spaces the physical nodes of each level's degrees of freedom."
     transfer::G
+    "the scratch of a complex or `Dual` call, by element type (`_kept_parts`)."
+    parts::Dict{Type, Any}
 end
+
+_kept_parts(P::GMGPreconditioner) = P.parts
 
 Base.size(P::GMGPreconditioner) = size(last(P.ops))
 
@@ -165,8 +170,8 @@ the grid size.
 A `ForwardDiff.Dual` vector on a real `P` is not copied into the work vectors, which are
 real. `P \\ x`, `ldiv!`, [`v_cycle!`](@ref), [`w_cycle!`](@ref) and [`fmg!`](@ref) apply `P`
 to the value of the vector and to each of its partials, and combine the results: the
-cycle is linear in its vector, so this is the `Dual` result. That path allocates the real
-parts and the combined vector on every call; a real vector still allocates nothing. A
+cycle is linear in its vector, so this is the `Dual` result. The first such call
+allocates the vectors of the parts, which `P` keeps, so later ones allocate nothing. A
 hierarchy built with `Dual` coefficients applies a `Dual` vector of the same tag
 directly. A real iterate cannot hold the result of a `Dual` right-hand side. A complex
 `Dual` vector is split into its real and imaginary parts first, and each part goes as
@@ -275,7 +280,8 @@ function _gmg_preconditioner(H, forms, cycle::Symbol, ν₁::Integer, ν₂::Int
     return GMGPreconditioner{
         T, typeof(H), eltype(ops), eltype(smoothers), typeof(coarse), eltype(x),
         typeof(transfer)}(
-        H, ops, smoothers, coarse, x, b, r, cycle, Int(ν₁), Int(ν₂), transfer
+        H, ops, smoothers, coarse, x, b, r, cycle, Int(ν₁), Int(ν₂), transfer,
+        Dict{Type, Any}()
     )
 end
 
@@ -400,13 +406,13 @@ on a [`CpuSerial`](@ref) policy. The work vectors live in `P`, so it must not ru
 from two tasks at once.
 
 A real `P` applied to a complex `x` or `b` runs the cycle on the real and imaginary parts of
-both separately and writes the two results back into `x`, which must be complex. That call
-allocates real copies of both parts of `x` and `b`.
+both separately and writes the two results back into `x`, which must be complex. The first
+such call allocates the vectors the parts are copied to, which `P` keeps.
 
 A `ForwardDiff.Dual` `x`, `b` or both on a real `P` are cycled by parts: the cycle is affine
 in the pair `(x, b)`, so the value and each partial of the pair are cycled apart and
-combined. A complex `Dual` is split into real and imaginary parts first. Either path
-allocates, and the work vectors of `P` stay real.
+combined. A complex `Dual` is split into real and imaginary parts first. The first
+such call for an element type allocates the vectors of the parts, which `P` keeps.
 
 # Arguments
 - `x`: The iterate, overwritten: a vector of length `ndofs`, or a [`VectorElement`](@ref).
@@ -460,9 +466,9 @@ succession (the second from the first's result) instead of one. The coarsest lev
 once per visit. Allocates nothing on a [`CpuSerial`](@ref) policy.
 
 A real `P` applied to a complex `x` or `b` runs the cycle on the real and imaginary parts of
-both separately and writes the two results back into `x`, which must be complex. That call
-allocates real copies of both parts of `x` and `b`. A `ForwardDiff.Dual` `x` or `b`, complex
-or not, is cycled by parts and allocates, as for [`v_cycle!`](@ref).
+both separately and writes the two results back into `x`, which must be complex. The first
+such call allocates the vectors the parts are copied to, which `P` keeps. A
+`ForwardDiff.Dual` `x` or `b`, complex or not, is cycled by parts, as for [`v_cycle!`](@ref).
 
 # Arguments
 - `x`: The iterate, overwritten: a vector of length `ndofs`, or a [`VectorElement`](@ref).
@@ -511,9 +517,9 @@ but not symmetric. Allocates nothing on a [`CpuSerial`](@ref) policy.
 
 A real `P` applied to a complex `x` or `b` runs full multigrid on the real and imaginary
 parts of both separately and writes the two results back into `x`, which must be complex.
-That call allocates real copies of both parts of `x` and `b`. A `ForwardDiff.Dual` `b`,
-complex or not, is solved by parts, its value and each partial apart; that path allocates
-too, and `x` must then hold a `Dual`.
+The first such call allocates the vectors the parts are copied to, which `P` keeps. A
+`ForwardDiff.Dual` `b`, complex or not, is solved by parts, its value and each partial apart,
+and `x` must then hold a `Dual`.
 
 # Arguments
 - `x`: The solution, overwritten: a vector of length `ndofs`, or a [`VectorElement`](@ref).
@@ -553,7 +559,7 @@ See also: [`v_cycle!`](@ref), [`w_cycle!`](@ref), [`gmg_preconditioner`](@ref).
 """
 function fmg!(x::AbstractVector, P::GMGPreconditioner, b::AbstractVector)
     xd, bd = _checked_data(:fmg!, P, x, b, true)
-    _run_by_parts!((xr, br) -> _gmg_fmg!(P, xr, br), eltype(P), "fmg!", xd, bd)
+    _run_by_parts!((xr, br) -> _gmg_fmg!(P, xr, br), eltype(P), "fmg!", xd, bd, P.parts)
     return x
 end
 
@@ -562,7 +568,7 @@ function ldiv!(y::AbstractVector, P::GMGPreconditioner, x::AbstractVector)
     _ldiv_by_parts(P, y, x) && return _ldiv_by_parts!(y, P, x)
     if _dual_by_parts(eltype(P), eltype(xd)) || _dual_by_parts(eltype(P), eltype(yd))
         return _apply_by_parts!((yr, w) -> _gmg_ldiv!(yr, P, w), eltype(P), "ldiv!",
-            ("`y`", "`x`"), y, x)
+            ("`y`", "`x`"), y, x, P.parts)
     end
     _gmg_ldiv!(yd, P, xd)
     return y
@@ -591,7 +597,8 @@ end
 # affine in the pair.
 @inline function _gmg_run!(fname, P::GMGPreconditioner, xd, bd, γ::Int)
     L = length(P.hierarchy)
-    return _run_by_parts!((xr, br) -> _gmg_cycle!(P, L, xr, br, γ), eltype(P), fname, xd, bd)
+    return _run_by_parts!((xr, br) -> _gmg_cycle!(P, L, xr, br, γ), eltype(P), fname, xd, bd,
+        P.parts)
 end
 
 # One cycle on level `l` for `A_l x = b` from the iterate `x`, with `γ` coarse cycles per

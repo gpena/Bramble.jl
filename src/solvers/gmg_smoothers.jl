@@ -24,9 +24,9 @@
 A multigrid smoother for the matrix `A` of a [`BilinearForm`](@ref): [`smooth!`](@ref)`(s, x,
 b)` moves the iterate `x` towards the solution of `A x = b` in place, damping the
 high-frequency part of its error. A subtype stores its operator, the Jacobi diagonal and its
-work vectors, so `smooth!` allocates nothing on a serial policy (except a real smoother on
-complex or `Dual` vectors, see [`smooth!`](@ref)), and one smoother must not be used from
-two tasks at once.
+work vectors, so `smooth!` allocates nothing on a serial policy (a real smoother's first
+call on complex or `Dual` vectors aside, see [`smooth!`](@ref)), and one smoother must not
+be used from two tasks at once.
 
 All three smoothers are point smoothers: each unknown is updated from its own equation. They
 damp the high frequencies of an isotropic problem, but where cells are stretched the error
@@ -55,9 +55,9 @@ Base.size(s::AbstractSmoother, d::Integer) = d <= 2 ? size(s)[d] : 1
     JacobiSmoother{T, Op, V <: AbstractVector{T}, R <: Real} <: AbstractSmoother{T}
 
 Damped Jacobi: one sweep of [`smooth!`](@ref) sets `x ← x + ω D⁻¹ (b - A x)`, with `D` the
-diagonal of `A`. A sweep costs one product with `A` and allocates nothing (a real `A` on
-complex or `Dual` vectors aside, see [`smooth!`](@ref)): the residual vector is stored in
-the smoother, so one smoother must not be used from two tasks at once.
+diagonal of `A`. A sweep costs one product with `A` and allocates nothing (a real `A`'s
+first call on complex or `Dual` vectors aside, see [`smooth!`](@ref)): the residual vector
+is stored in the smoother, so one smoother must not be used from two tasks at once.
 `A` is SPD or complex Hermitian positive definite, and `ω` is real. Build one with
 [`jacobi_smoother`](@ref).
 
@@ -75,6 +75,8 @@ struct JacobiSmoother{T, Op, V <: AbstractVector{T}, R <: Real} <: AbstractSmoot
     ω::R
     sweeps::Int
     r::V
+    "the scratch of a complex or `Dual` call, by element type (`_run_by_parts!`)."
+    parts::Dict{Type, Any}
 end
 
 """
@@ -86,9 +88,9 @@ spectrum of `D⁻¹A` (the recurrence of [`ChebyshevPreconditioner`](@ref)). The
 `x - A⁻¹ b` is multiplied by ``T_k((θ - D⁻¹A) / δ) / T_k(θ / δ)``, with ``θ = 5 λ_{\\max} /
 8``, ``δ = 3 λ_{\\max} / 8`` and ``k`` the degree, whose modulus on the interval is at most
 ``1 / T_k(5 / 3)``. An application costs `degree` products with `A` and allocates nothing
-(a real `A` on complex or `Dual` vectors aside, see [`smooth!`](@ref)): the two work
-vectors are stored in the smoother, so one smoother must not be used from two tasks at
-once. `A` is SPD or complex Hermitian positive definite, and the interval ends are real.
+(a real `A`'s first call on complex or `Dual` vectors aside, see [`smooth!`](@ref)): the
+two work vectors are stored in the smoother, so one smoother must not be used from two tasks
+at once. `A` is SPD or complex Hermitian positive definite, and the interval ends are real.
 Build one with [`chebyshev_smoother`](@ref).
 
 # Type parameters
@@ -107,6 +109,8 @@ struct ChebyshevSmoother{T, Op, V <: AbstractVector{T}, R <: Real} <: AbstractSm
     degree::Int
     r::V
     d::V
+    "the scratch of a complex or `Dual` call, by element type (`_run_by_parts!`)."
+    parts::Dict{Type, Any}
 end
 
 """
@@ -127,8 +131,8 @@ function, cannot take it. Serially its sweep is the old one (1.00), and on two t
 banded update gives 0.94 (2D) and 0.98 (3D). So a V-cycle (2D 449², four levels, two sweeps
 before and after, live weights) is no faster, at 1.01 of the old time serially and 1.00 on two
 threads, smoothing being about 3.1 of its 8.7 ms threaded. A sweep allocates nothing (a real
-`A` on complex or `Dual` vectors aside, see [`smooth!`](@ref)). The product vector is stored in
-the smoother, so one smoother must not be used from two tasks at once.
+`A`'s first call on complex or `Dual` vectors aside, see [`smooth!`](@ref)). The product
+vector is stored in the smoother, so one smoother must not be used from two tasks at once.
 `smooth!(s, x, b; reverse = true)`
 updates the black points first, and that sweep is backward Gauss-Seidel in the red-then-black
 ordering, the adjoint of the forward one, and is what a symmetric multigrid cycle
@@ -149,6 +153,8 @@ struct RedBlackGaussSeidel{T, Op, V <: AbstractVector{T}, D} <: AbstractSmoother
     sweeps::Int
     r::V
     sink::Int
+    "the scratch of a complex or `Dual` call, by element type (`_run_by_parts!`)."
+    parts::Dict{Type, Any}
 end
 
 # --- Construction ------------------------------------------------------------------- #
@@ -241,7 +247,8 @@ function jacobi_smoother(
         throw(ArgumentError("jacobi_smoother needs a finite ω > 0, got $ω"))
     J = jacobi_preconditioner(op)
     d = J.inv_diagonal
-    return JacobiSmoother{T, typeof(op), typeof(d), R}(op, d, w, Int(sweeps), similar(d))
+    return JacobiSmoother{T, typeof(op), typeof(d), R}(
+        op, d, w, Int(sweeps), similar(d), Dict{Type, Any}())
 end
 
 """
@@ -334,7 +341,7 @@ function chebyshev_smoother(
     J, λ = _chebyshev_lambda_max(op, λmax, "chebyshev_smoother")
     d = J.inv_diagonal
     return ChebyshevSmoother{T, typeof(op), typeof(d), real(T)}(
-        op, d, λ / 4, λ, Int(degree), similar(d), similar(d)
+        op, d, λ / 4, λ, Int(degree), similar(d), similar(d), Dict{Type, Any}()
     )
 end
 
@@ -435,7 +442,7 @@ function red_black_gauss_seidel(op::MatrixFreeOperator{T}; sweeps::Integer = 1) 
     J = jacobi_preconditioner(op)
     d = J.inv_diagonal
     return RedBlackGaussSeidel{T, typeof(op), typeof(d), length(dims)}(
-        op, d, dims, Int(sweeps), similar(d), _rb_sink_unit(op)
+        op, d, dims, Int(sweeps), similar(d), _rb_sink_unit(op), Dict{Type, Any}()
     )
 end
 
@@ -542,11 +549,12 @@ and `reverse = true` runs each sweep black then red, its adjoint (backward Gauss
 the same ordering).
 
 A real smoother applied to a complex `x` or `b` smooths the real and imaginary parts of both
-separately and writes the two results back into `x`, which must be complex. That call
-allocates real copies of both parts of `x` and `b`. A `ForwardDiff.Dual` `x`, `b` or both on
-a real smoother are swept by parts: a sweep is affine in the pair `(x, b)`, so the value and
-each partial of the pair are swept apart and combined. A complex `Dual` is split into real
-and imaginary parts first. These paths allocate, and the work vectors of `s` stay real.
+separately and writes the two results back into `x`, which must be complex. A
+`ForwardDiff.Dual` `x`, `b` or both on a real smoother are swept by parts: a sweep is affine
+in the pair `(x, b)`, so the value and each partial of the pair are swept apart and combined.
+A complex `Dual` is split into real and imaginary parts first. The first such call for an
+element type allocates the vectors the parts are copied to, which `s` then keeps, so later
+ones allocate no more than a real call.
 
 # Arguments
 - `s`: The smoother.
@@ -671,13 +679,15 @@ end
 end
 
 # The Dirichlet rows of `colour` after an in-place half-sweep: each the identity row's value
-# `0 + x[i]` (`_mf_identity_rows!`), then `_rb_update!`'s step.
+# `0 + x[i]` (`_mf_identity_rows!`), then `_rb_update!`'s step. The index sum is no `sum`:
+# under a caller already inside a Base reduction, inference takes that for a recursion and
+# leaves the loop uninferred, which boxed its closure once per colour (#1651).
 @inline _rb_identity_update!(_, _, _, _, ::Nothing, _, ::Int) = nothing
 function _rb_identity_update!(xd, dinv, bd, r, mask::BitVector, dims::NTuple{D, Int},
         colour::Int) where {D}
     ci = CartesianIndices(dims)
     _each_marked(mask, 0) do i
-        if mod(sum(Tuple(@inbounds ci[i]); init = 0) - D, 2) == colour
+        if mod(+(-D, Tuple(@inbounds ci[i])...), 2) == colour
             @inbounds r[i] += true * xd[i]
             @inbounds xd[i] += dinv[i] * (bd[i] - r[i])
         end
@@ -690,7 +700,7 @@ end
 # `(x, b)` with real coefficients.
 @inline function _smooth!(sweep!::F, s::AbstractSmoother, x, b, extra...) where {F}
     xd, bd = _checked_data(:smooth!, s, x, b, true)
-    _run_by_parts!((xr, br) -> sweep!(s, xr, br, extra...), eltype(s), "smooth!", xd, bd)
+    _run_by_parts!((xr, br) -> sweep!(s, xr, br, extra...), eltype(s), "smooth!", xd, bd, s.parts)
     return x
 end
 

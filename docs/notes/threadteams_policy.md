@@ -52,8 +52,8 @@ column counts the team regions one call opens, from a counting `_team_chunks!` (
 086a36ca), so a nonzero count shows the call really ran on the team.
 
 The ghost row ran only under the serial and threaded policies here. The ghost paths under
-the team are in `test/ext/zero_allocations_threadteams.jl`, where every case is 0 B except
-two `_mf_colour_mul!` cases when a closure compiles them first (gpena/Bramble.jl#1649).
+the team are in `test/ext/zero_allocations_threadteams.jl`, where every ghost case is 0 B
+whether a direct call or a closure compiles it first.
 
 | Path | Mesh | serial | threaded | polyester | team | team regions per call |
 |---|---|---|---|---|---|---|

@@ -958,7 +958,7 @@ LinearAlgebra.ldiv!(c::_MGCountedCoarse, x::AbstractVector) = (c.n += 1; ldiv!(c
 # `P` with its coarsest solves counted in `coarse.n`.
 function _mg_counted(P)
     return GMGPreconditioner(P.hierarchy, P.ops, P.smoothers, _MGCountedCoarse(P.coarse, 0), P.x, P.b, P.r,
-        P.cycle, P.ν₁, P.ν₂, P.transfer)
+        P.cycle, P.ν₁, P.ν₂, P.transfer, P.parts)
 end
 
 # The cycle as it was before #1190: `γ` cycles on every coarser level, the coarsest included.
@@ -1410,6 +1410,47 @@ end
             @test any(!iszero, ForwardDiff.partials.(imag.(ref), 1))
             @test smooth!(s, copy(xC), bC; reverse = rev) == ref
         end
+    end
+end
+
+@testset "gmg: scratch of a run by parts (#1651)" begin
+    # Each number of a Dual is run on its own, whatever its tags and nesting. `leaves` are
+    # those numbers, one row each, and are compared themselves: `==` on Duals reads the value.
+    D(tag, N, T = Float64) = ForwardDiff.Dual{tag, T, N}
+    leaves(x) = (N = sizeof(eltype(x)) ÷ 8; reshape(collect(reinterpret(Float64, Vector(x))), N, :))
+    fromleaves(::Type{X}, M) where {X} = collect(vec(reinterpret(X, vec(M))))
+    Ω = _mg_jitter_mesh(2, 17)
+    n = npoints(Ω)
+    P = gmg_preconditioner(_mg_spd, Ω)
+    s = red_black_gauss_seidel(_mg_spd(gridspace(Ω)))
+    Random.seed!(MG_SEED)
+    # 4 numbers are read an entry at a time, 12 and 16 in blocks. The first two share scratch.
+    types = (D(:a, 3), D(:b, 1, D(:a, 1)), D(:a, 11), D(:b, 3, D(:a, 3)), Complex{D(:a, 5)})
+    for _ in 1:2, X in types
+
+        N = sizeof(X) ÷ 8
+        Mx, Mb = randn(N, n), randn(N, n)
+        x, b = fromleaves(X, Mx), fromleaves(X, Mb)
+        rows(f, M...) = reduce(vcat, permutedims(f((m[k, :] for m in M)...)) for k in 1:N)
+        solved = rows(v -> P \ v, Mb)
+        @test leaves(ldiv!(similar(b), P, b)) == solved
+        @test leaves(ldiv!(P, copy(b))) == solved
+        @test leaves(ldiv!(view(similar(b, n + 2), 2:(n + 1)), P, view([b; b], (n + 1):2n))) == solved
+        for f! in ((x, b) -> v_cycle!(x, P, b), (x, b) -> smooth!(s, x, b))
+            @test leaves(f!(copy(x), b)) == rows(f!, Mx, Mb)
+            # A real right-hand side is the value of the pair's.
+            M0 = zeros(N, n)
+            M0[1, :] = Mb[1, :]
+            @test leaves(f!(copy(x), Mb[1, :])) == rows(f!, Mx, M0)
+        end
+    end
+    # Scratch is kept by the numbers of a type and not by its tag.
+    for X in (tag -> D(tag, 11), tag -> D(tag, 3, D(:a, 3)), tag -> Complex{D(tag, 5)})
+        run!(tag) = (x = fill(one(X(tag)), n); smooth!(s, x, copy(x)); ldiv!(P, v_cycle!(x, P, copy(x))))
+        run!(:t0)
+        kept = (length(P.parts), length(s.parts), Base.summarysize((P.parts, s.parts)))
+        foreach(i -> run!(Symbol(:t, i)), 1:3)
+        @test (length(P.parts), length(s.parts), Base.summarysize((P.parts, s.parts))) == kept
     end
 end
 

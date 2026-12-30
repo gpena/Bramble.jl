@@ -11,10 +11,9 @@
 # direct order runs here: the test's own call is the first. The closure order runs in one
 # child process that this file starts, where a closure over the case's arguments calls first.
 #
-# Every case is `== 0` in both orders, except `_mf_colour_mul!` in the closure order, a
-# `@test_broken` of #1649, and the cases of `TEAM_BROKEN`, each with its issue. A case that
-# fails is a defect in `src/` to fix, never an entry to add here. A name in `FRESH_CLOSURE` is
-# also measured in the closure order in a process that builds no other case.
+# Every case is `== 0` in both orders, except the cases of `TEAM_BROKEN`, each with its issue.
+# A case that fails is a defect in `src/` to fix, never an entry to add here. A name in
+# `FRESH_CLOSURE` is also measured in the closure order in a process that builds no other case.
 #
 # Gated like every other ext/*.jl file (test/runtests.jl reaches this group under
 # BRAMBLE_TEST_GROUP=ext or full). Standalone:
@@ -73,9 +72,6 @@ wanted(c) = c.dim < 3 || WITH_3D_TESTS
 
 const ALL_CASES = filter(wanted, vcat(CASES, THREADED_CASES, TEAM_CASES))
 
-# Allocate in the closure order until #1649 is fixed.
-const CLOSURE_BROKEN = ("_mf_colour_mul! matrix-free 2D", "_mf_colour_mul! matrix-free 3D")
-
 # The main thread's first `yield()` builds its work queue, 80 B once per process, which a
 # team call that waits long enough would otherwise pay inside its measurement (#1651):
 # docs/notes/threadteams_policy.md.
@@ -85,8 +81,6 @@ yield()
 function test_closure_order(name, direct, closure)
     if haskey(TEAM_BROKEN, name)
         @test_broken direct == 0 && closure == 0
-    elseif name in CLOSURE_BROKEN
-        @test_broken closure == 0
     else
         @test closure == 0
     end

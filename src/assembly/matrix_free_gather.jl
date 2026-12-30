@@ -275,7 +275,10 @@ end
 # The first row of `colour` (`0` red, `1` black) at or after row `i1` on the line `J`: the
 # row whose zero-based index sum has the colour's parity.
 @inline function _rb_first_row(i1::Int, J::CartesianIndex, colour::Int)
-    return i1 + mod(i1 - 1 + sum(Tuple(J); init = 0) - length(J) - colour, 2)
+    # Not `sum(Tuple(J))`: under a caller already inside a Base reduction (`minimum` over a
+    # generator), inference takes the nested one for a recursion and leaves every caller of
+    # this row uninferred (#1649).
+    return i1 + mod(+(i1 - 1, Tuple(J)...) - length(J) - colour, 2)
 end
 
 # The rows of one colour (`live`, `_ColourRows`) among `rows`: on each line every other row,
