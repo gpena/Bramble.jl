@@ -232,10 +232,9 @@ methods = [
     "_host_weights(::DeviceLocality, Wₕ::ScalarGridSpace",
     "_host_weights(::DeviceLocality, w::SeparableWeights",
     "_host_space_weights(w::SpaceWeights",
-    "_innerh_weights!(u::AbstractVector, Ωₕ::AbstractMeshType{1}",
     "_innerplus_weights!(u::AbstractVector",
 ]
-reason = "device-only: the ::DeviceLocality methods copy device-resident weights to the host (_host_space_weights is called only by them), the AbstractVector weight fills are the non-Array counterparts a host Array never dispatches to, and _throw_device_scalar_weights fires only for a device-backed factor."
+reason = "device-only: the ::DeviceLocality methods copy device-resident weights to the host (_host_space_weights is called only by them), the AbstractVector weight fill is the non-Array counterpart a host Array never dispatches to, and _throw_device_scalar_weights fires only for a device-backed factor."
 
 [[exempt_function]]
 path = "src/space/inner_gamma.jl"

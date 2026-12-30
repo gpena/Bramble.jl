@@ -154,16 +154,21 @@ end
 end
 @inline _nparts(::Type{X}) where {X} = sizeof(X) ÷ sizeof(_dual_leaf(X))
 
+# `_solve_by_parts`, called at run time, as `_splits` calls `_check_tag_order`.
+# BrambleForwardDiffExt adds a method to each, which would otherwise invalidate the code
+# compiled here before it loads.
+_solve_split(solve::S, F) where {S} = Base.inferencebarrier(_solve_by_parts)(solve, F)
+
 # Whether `_solve_by_parts` splits the real type `D` of `X` into its plain numbers; if it
 # does not, `D` is no `Dual`. The answer depends on the types `D` nests and not on their
 # tags, so it is kept without them. Tags nested against ForwardDiff's order are refused on
 # every call.
 @noinline function _splits(parts, ::Type{X}) where {X}
     D = real(X)
-    _check_tag_order(D)
+    Base.inferencebarrier(_check_tag_order)(D)
     kept = _kept!(parts, Tuple{:splits, _dual_shape(D)}) do
         plain = Ref(0)
-        _solve_by_parts(zeros(D, 1)) do w
+        _solve_split(zeros(D, 1)) do w
             eltype(w) === _dual_leaf(D) && (plain[] += 1)
             return w
         end
@@ -295,7 +300,7 @@ end
         _join_parts!(yd, outs, promote_type(T, X), parts)
         return y
     end
-    whole = _solve_by_parts(xd) do part
+    whole = _solve_split(xd) do part
         out = similar(part, promote_type(T, eltype(part)))
         kernel!(out, part)
         return out
@@ -367,8 +372,8 @@ end
         end
         return _join_parts!(x, xs, promote_type(T, X), parts)
     end
-    whole = _solve_by_parts(vcat(x, b)) do part
-        out = similar(part, promote_type(T, eltype(part)), n)
+    whole = _solve_split(vcat(x, b)) do part
+        out = Vector{promote_type(T, eltype(part))}(undef, n)
         copyto!(out, 1, part, 1, n)
         run!(out, part[(n + 1):end])
         return out
