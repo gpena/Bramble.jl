@@ -53,6 +53,9 @@ refactors that keep behaviour do not.
   `CpuThreadTeams`, down from 56 (M4, 2 threads) (#1612).
 - Enzyme's reverse of a fill under `CpuThreadTeams` allocates 58 kB, down from 183 kB, and of a
   scatter 102 kB, down from 241 kB (2 threads); `CpuPolyester` gains as much (#1660).
+- These in-place calls no longer allocate under `CpuThreadTeams`, whichever caller compiles them
+  first: red-black smoothers, composite gradients, `Rₕ!` on polygon spaces, and `ldiv!` or
+  `smooth!` of a real solver on complex or `Dual` vectors (#1651, #1649, #1628).
 
 ### Fixed
 
