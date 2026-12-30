@@ -29,6 +29,7 @@ composite_stencil_case(Bramble.S₊ₓ!, "S₊ₓ!")
 # Every dimension, with three leaves in 3D: a `map` over the leaves that reads 0 B in 2D
 # allocated there (#1628). In 1D the destination is one grid function, not a tuple of them.
 for (op!, name) in ((Bramble.∇cₕ!, "∇cₕ!"), (Bramble.∇̃ₕ!, "∇̃ₕ!"), (Bramble.∇̽ₕ!, "∇̽ₕ!")), D in 1:3
+
     team_case("$name composite $(D)D", D) do policy
         u = composite_field(policy, D, D == 3 ? 3 : 2)
         (op!, D == 1 ? similar(u) : ntuple(_ -> similar(u), D), u)
