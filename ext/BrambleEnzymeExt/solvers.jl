@@ -438,7 +438,8 @@ end
 # Forward mode is width 1. `fdm_solve` infers a `Vector` of unknown element type (the
 # operator's `T` is not in the form's type), and Enzyme asserts in LLVM, aborting the process,
 # when it builds a batched forward call to a rule whose return type is not concrete. A wider
-# batch reaches the second method, which refuses by name.
+# batch reaches the second method, which refuses by name. The `::Vector` assertions keep the
+# rule's inferred return type equal to the one Enzyme expects: 0.13.243 rejects an `Any`.
 function EnzymeRules.forward(
         config::EnzymeRules.FwdConfigWidth{1},
         ::Const{typeof(Bramble.fdm_solve)},
@@ -448,10 +449,10 @@ function EnzymeRules.forward(
         kwargs...
 ) where {RT}
     _active_shadow(a, 1) && _throw_active_operator(get(kwargs, :dirichlet, nothing))
-    u = Bramble.fdm_solve(a.val, F.val; kwargs...)
+    u = Bramble.fdm_solve(a.val, F.val; kwargs...)::Vector
     RT <: Const && return EnzymeRules.needs_primal(config) ? u : nothing
     Ḟ = _shadow(F, 1)
-    u̇ = Ḟ === nothing ? zero(u) : Bramble.fdm_solve(a.val, Ḟ; kwargs...)
+    u̇ = (Ḟ === nothing ? zero(u) : Bramble.fdm_solve(a.val, Ḟ; kwargs...))::Vector
     return _forward_result(config, RT, u, u̇)
 end
 
