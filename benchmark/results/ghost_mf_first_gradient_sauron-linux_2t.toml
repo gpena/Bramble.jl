@@ -1,0 +1,353 @@
+# First Enzyme gradient of the `_threaded_ghost_mf` case (gpena/Bramble.jl#1543), one process a row.
+# `operator`: "inside" builds the matrix-free operator in the differentiated function, "outside" before it.
+# `concurrent`: how many of these processes ran at once; one other 2-thread Julia job ran beside the
+# "after" and "after_three" rows. `after` is the tree with the closed plan type.
+
+[meta]
+commit = "adffbb09"
+base_commit = "159146b7"
+date = "2026-12-30"
+cpu = "Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz"
+threads = 2
+grid = [19, 19]
+julia = "1.13.5"
+enzyme = "0.13.234"
+arch = "x86_64"
+os = "Linux"
+machine = "sauron"
+
+[[rows]]
+policy = "CpuThreadTeams"
+mode = "reverse"
+operator = "inside"
+phase = "base"
+concurrent = 6
+commit = "159146b7"
+first_s = 1669.9
+warm_us = 3025.6
+bytes = 608584
+relerr = 9.116187982948892e-16
+forwarddiff_first_s = 21.5
+peak_gb = 3.54
+
+[[rows]]
+policy = "CpuThreadTeams"
+mode = "reverse"
+operator = "inside"
+phase = "after"
+concurrent = 6
+commit = "adffbb09"
+first_s = 883.3
+warm_us = 1343.9
+bytes = 590240
+relerr = 9.116187982948892e-16
+forwarddiff_first_s = 21.0
+peak_gb = 3.05
+
+[[rows]]
+policy = "CpuThreadTeams"
+mode = "reverse"
+operator = "inside"
+phase = "after_three"
+concurrent = 3
+commit = "adffbb09"
+first_s = 852.5
+warm_us = 1172.3
+bytes = 590240
+relerr = 9.116187982948892e-16
+forwarddiff_first_s = 20.3
+peak_gb = 3.07
+
+[[rows]]
+policy = "CpuThreadTeams"
+mode = "reverse"
+operator = "outside"
+phase = "base"
+concurrent = 6
+commit = "159146b7"
+first_s = 648.8
+warm_us = 3929.0
+bytes = 2084552
+relerr = 9.116187982948892e-16
+forwarddiff_first_s = 20.0
+peak_gb = 2.91
+
+[[rows]]
+policy = "CpuThreadTeams"
+mode = "forward"
+operator = "inside"
+phase = "base"
+concurrent = 6
+commit = "159146b7"
+first_s = 1421.2
+warm_us = 194.7
+bytes = 133864
+relerr = 7.292950386359114e-16
+forwarddiff_first_s = 21.2
+peak_gb = 3.25
+
+[[rows]]
+policy = "CpuThreadTeams"
+mode = "forward"
+operator = "inside"
+phase = "after"
+concurrent = 6
+commit = "adffbb09"
+first_s = 746.0
+warm_us = 180.1
+bytes = 129624
+relerr = 7.292950386359114e-16
+forwarddiff_first_s = 20.7
+peak_gb = 2.94
+
+[[rows]]
+policy = "CpuThreadTeams"
+mode = "forward"
+operator = "inside"
+phase = "after_three"
+concurrent = 3
+commit = "adffbb09"
+first_s = 725.7
+warm_us = 160.7
+bytes = 129624
+relerr = 7.292950386359114e-16
+forwarddiff_first_s = 20.3
+peak_gb = 2.93
+
+[[rows]]
+policy = "CpuThreadTeams"
+mode = "forward"
+operator = "outside"
+phase = "base"
+concurrent = 6
+commit = "159146b7"
+first_s = 551.6
+warm_us = 8184.5
+bytes = 5305432
+relerr = 7.292950386359114e-16
+forwarddiff_first_s = 20.1
+peak_gb = 2.72
+
+[[rows]]
+policy = "CpuThreaded"
+mode = "reverse"
+operator = "inside"
+phase = "base"
+concurrent = 6
+commit = "159146b7"
+first_s = 1839.1
+warm_us = 4537.3
+bytes = 1131064
+relerr = 9.116187982948892e-16
+forwarddiff_first_s = 7.4
+peak_gb = 2.51
+
+[[rows]]
+policy = "CpuThreaded"
+mode = "reverse"
+operator = "inside"
+phase = "after"
+concurrent = 6
+commit = "adffbb09"
+first_s = 749.1
+warm_us = 3928.4
+bytes = 1129064
+relerr = 9.116187982948892e-16
+forwarddiff_first_s = 7.0
+peak_gb = 1.94
+
+[[rows]]
+policy = "CpuThreaded"
+mode = "reverse"
+operator = "inside"
+phase = "after_three"
+concurrent = 3
+commit = "adffbb09"
+first_s = 719.9
+warm_us = 3539.3
+bytes = 1129064
+relerr = 9.116187982948892e-16
+forwarddiff_first_s = 7.0
+peak_gb = 1.95
+
+[[rows]]
+policy = "CpuThreaded"
+mode = "reverse"
+operator = "outside"
+phase = "base"
+concurrent = 6
+commit = "159146b7"
+first_s = 510.4
+warm_us = 9912.9
+bytes = 6249256
+relerr = 9.116187982948892e-16
+forwarddiff_first_s = 5.5
+peak_gb = 1.69
+
+[[rows]]
+policy = "CpuThreaded"
+mode = "forward"
+operator = "inside"
+phase = "base"
+concurrent = 6
+commit = "159146b7"
+first_s = 1449.6
+warm_us = 256.5
+bytes = 139992
+relerr = 7.292950386359114e-16
+forwarddiff_first_s = 7.4
+peak_gb = 2.14
+
+[[rows]]
+policy = "CpuThreaded"
+mode = "forward"
+operator = "inside"
+phase = "after"
+concurrent = 6
+commit = "adffbb09"
+first_s = 735.8
+warm_us = 322.7
+bytes = 135752
+relerr = 7.292950386359114e-16
+forwarddiff_first_s = 6.7
+peak_gb = 1.9
+
+[[rows]]
+policy = "CpuThreaded"
+mode = "forward"
+operator = "inside"
+phase = "after_three"
+concurrent = 3
+commit = "adffbb09"
+first_s = 695.2
+warm_us = 200.2
+bytes = 135752
+relerr = 7.292950386359114e-16
+forwarddiff_first_s = 6.6
+peak_gb = 1.95
+
+[[rows]]
+policy = "CpuThreaded"
+mode = "forward"
+operator = "outside"
+phase = "base"
+concurrent = 6
+commit = "159146b7"
+first_s = 530.9
+warm_us = 8271.3
+bytes = 5342808
+relerr = 7.292950386359114e-16
+forwarddiff_first_s = 5.5
+peak_gb = 1.67
+
+[[rows]]
+policy = "CpuPolyester"
+mode = "reverse"
+operator = "inside"
+phase = "base"
+concurrent = 6
+commit = "159146b7"
+first_s = 1414.7
+warm_us = 1913.2
+bytes = 538696
+relerr = 9.116187982948892e-16
+forwarddiff_first_s = 18.4
+peak_gb = 2.54
+
+[[rows]]
+policy = "CpuPolyester"
+mode = "reverse"
+operator = "inside"
+phase = "after"
+concurrent = 6
+commit = "adffbb09"
+first_s = 691.1
+warm_us = 3305.0
+bytes = 536776
+relerr = 9.116187982948892e-16
+forwarddiff_first_s = 18.3
+peak_gb = 2.25
+
+[[rows]]
+policy = "CpuPolyester"
+mode = "reverse"
+operator = "inside"
+phase = "after_three"
+concurrent = 3
+commit = "adffbb09"
+first_s = 672.0
+warm_us = 2712.6
+bytes = 536776
+relerr = 9.116187982948892e-16
+forwarddiff_first_s = 17.4
+peak_gb = 2.27
+
+[[rows]]
+policy = "CpuPolyester"
+mode = "reverse"
+operator = "outside"
+phase = "base"
+concurrent = 6
+commit = "159146b7"
+first_s = 455.3
+warm_us = 5823.1
+bytes = 2028760
+relerr = 9.116187982948892e-16
+forwarddiff_first_s = 18.0
+peak_gb = 2.02
+
+[[rows]]
+policy = "CpuPolyester"
+mode = "forward"
+operator = "inside"
+phase = "base"
+concurrent = 6
+commit = "159146b7"
+first_s = 1282.0
+warm_us = 227.7
+bytes = 138408
+relerr = 7.292950386359114e-16
+forwarddiff_first_s = 18.5
+peak_gb = 2.55
+
+[[rows]]
+policy = "CpuPolyester"
+mode = "forward"
+operator = "inside"
+phase = "after"
+concurrent = 6
+commit = "adffbb09"
+first_s = 633.1
+warm_us = 206.7
+bytes = 134168
+relerr = 7.292950386359114e-16
+forwarddiff_first_s = 18.4
+peak_gb = 2.4
+
+[[rows]]
+policy = "CpuPolyester"
+mode = "forward"
+operator = "inside"
+phase = "after_three"
+concurrent = 3
+commit = "adffbb09"
+first_s = 626.6
+warm_us = 206.8
+bytes = 134168
+relerr = 7.292950386359114e-16
+forwarddiff_first_s = 17.2
+peak_gb = 2.37
+
+[[rows]]
+policy = "CpuPolyester"
+mode = "forward"
+operator = "outside"
+phase = "base"
+concurrent = 6
+commit = "159146b7"
+first_s = 456.5
+warm_us = 7735.7
+bytes = 5432216
+relerr = 7.292950386359114e-16
+forwarddiff_first_s = 18.0
+peak_gb = 2.17
