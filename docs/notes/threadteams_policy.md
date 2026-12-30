@@ -175,8 +175,13 @@ The allocation test (`test/ext/zero_allocations_threadteams.jl`) warms the queue
 `yield()` before it measures. Nothing in `src/` changes. A `yield()` in the extension's
 `__init__` would hide a runtime cost from every user to make a test simpler.
 
-Two readings of 112 B in the `ext` test group are only partly accounted for. 80 B would be
-this queue, but the other 32 B were never reproduced, and their source is unknown.
+This does not explain every stray. Two readings of 112 B in the `ext` test group came before
+the `yield()` was added: 80 B would be this queue, the other 32 B are unaccounted for. On
+2026-12-30, with the `yield()` in place, one `ext` run on the macbook read 112 B on
+`curl̽ₕ! 3D` and 288 B on `semidiscrete residual, hidden face in time 2D`, in the direct order.
+The next run read 0 B on both, and so did three passes over all 291 cases with
+`Profile.Allocs` recording, two of them in the full group. The source is unknown. The test
+still measures once, so a stray fails it.
 
 The bytes of every case of the allocation table, per policy and compile order, are in
 `benchmark/results/zero_allocation_orders_imac-macos_2t.toml` and
