@@ -90,7 +90,7 @@ LinearAlgebra.ldiv!(c::CountedCoarse, x::AbstractVector) = (c.n += 1; ldiv!(c.f,
 # `P` with its coarsest solves counted in `coarse.n`.
 function counted(P)
     return GMGPreconditioner(P.hierarchy, P.ops, P.smoothers, CountedCoarse(P.coarse, 0), P.x, P.b, P.r,
-        P.cycle, P.ν₁, P.ν₂, P.transfer)
+        P.cycle, P.ν₁, P.ν₂, P.transfer, P.parts)
 end
 
 # The cycle as it was before #1190: `γ` cycles on every coarser level, the coarsest included.

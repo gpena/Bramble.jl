@@ -706,4 +706,43 @@ const EXCLUDED = Tuple{String, String}[
             "_one_sided_corner!"])...
 ]
 
+# ---------------------------------------------------------------------------------------
+# Cases of `CpuThreadTeams` alone
+
+# Under the team `!` promises 0 B for every function (STANDARDS.md), not only for the runtime
+# entry points above. The cases this takes beyond those are a list of their own, one file per
+# family in test/zero_allocation_team/:
+#
+#     team_case("D₋ₓ! example 2D", 2) do policy
+#         u = Rₕ(space(policy, 2), f_of_x)
+#         (Bramble.D₋ₓ!, similar(u), u)
+#     end
+#
+# `BRAMBLE_TEAM_DIR` reads the files from another directory, and `BRAMBLE_TEAM_FAMILIES`, a
+# comma list of file names without `.jl`, loads only those, so that one family loads while
+# the file of another is half written. The files share this module: give a helper a name
+# that no other family would take.
+
+const TEAM_CASES = Case[]
+team_case(setup::Function, name, dim) = (push!(TEAM_CASES, Case(name, dim, setup)); nothing)
+
+# Team cases that allocate and have an open issue, case name => bytes, cause and issue. The
+# team's test marks each `@test_broken`, so a fix turns it red and the entry has to go.
+const TEAM_BROKEN = Dict{String, String}()
+
+# Names of cases, of any list, that the team's test also measures in a process of their own
+# with the closure compiled first. In a shared process an earlier case may compile a kernel
+# first and hide what that order allocates.
+const FRESH_CLOSURE = String[]
+
+let dir = get(ENV, "BRAMBLE_TEAM_DIR", joinpath(@__DIR__, "zero_allocation_team")),
+    keep = strip.(split(get(ENV, "BRAMBLE_TEAM_FAMILIES", ""), ','; keepempty = false))
+
+    for file in sort!(readdir(dir))
+        endswith(file, ".jl") || continue
+        isempty(keep) || chopsuffix(file, ".jl") in keep || continue
+        include(joinpath(dir, file))
+    end
+end
+
 end # module

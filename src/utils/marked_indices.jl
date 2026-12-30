@@ -62,7 +62,8 @@ All `masks` must have the same length, which becomes `len`; the constructor thro
 reaction walk uses it to shift a leaf's positions into the parent vector. It applies to
 iteration only. The masked dots (`space/dot_kernels.jl`) and the word accessors below read `chunks` and `len` and
 never `offset`, so a union built with a non-zero offset must not reach them: only
-`_reaction_marked` (postprocessing/reaction.jl) builds one, and it only iterates.
+`_reaction_marked` (postprocessing/reaction.jl) and `_symmetrize_union!`
+(assembly/dirichlet_constraints.jl) build one, and both only iterate.
 """
 struct MarkedIndicesUnion{N}
     chunks::NTuple{N, Vector{UInt64}}

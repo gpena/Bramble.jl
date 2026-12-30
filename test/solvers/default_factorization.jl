@@ -679,6 +679,42 @@ using ..ExtSolverContracts: ZERO_BC, poisson_system, convection_diffusion_system
             @test (@allocated solve!(x, fact, b)) == 0
         end
     end
+
+    # The two libraries' matrices for the in-place solves below, of the same pattern.
+    in_place_matrix(n, upper) = spdiagm(-1 => fill(-1.0, n - 1), 0 => fill(4.0, n), 1 => fill(upper, n - 1))
+    in_place_cases = (("CHOLMOD", :spd, -1.0), ("UMFPACK", :unsymmetric, -2.0))
+
+    # CHOLMOD's own `ldiv!` allocates, so its in-place solve is held to the bytes of the
+    # out-of-place one: a copy of the load would add `8n` to them.
+    @testset "ldiv!(fact, b) allocates no copy: $library" for (library, sym, upper) in in_place_cases
+        solve!(args...) = ldiv!(args...)
+        n = 256
+        fact = sparse_factorize(in_place_matrix(n, upper); sym)
+        b = rand(n)
+        x = similar(b)
+        solve!(x, fact, b)
+        solve!(fact, copy(b))
+        out_of_place = @allocated solve!(x, fact, b)
+        @test (@allocated solve!(fact, b)) <= out_of_place
+        @test b == x
+    end
+
+    # The in-place solves of one factorization share its scratch vector: without the lock,
+    # one task reads the other's solution.
+    if Threads.nthreads() > 1
+        @testset "ldiv!(fact, b) from two tasks: $library" for (library, sym, upper) in in_place_cases
+            n = 2000
+            fact = sparse_factorize(in_place_matrix(n, upper); sym)
+            loads = [[k + sin(0.1i * k) for i in 1:n] for k in 1:2]
+            expected = [ldiv!(similar(b), fact, b) for b in loads]
+            wrong = map(1:2) do k
+                Threads.@spawn count(1:2000) do _
+                    ldiv!(fact, copy(loads[k])) != expected[k]
+                end
+            end
+            @test fetch.(wrong) == [0, 0]
+        end
+    end
 end
 
 end # module

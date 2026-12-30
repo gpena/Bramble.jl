@@ -1,5 +1,6 @@
-# The warm bytes of every case of test/zero_allocation_cases.jl in both compile orders, under
-# CpuThreadTeams and CpuPolyester, one fresh process each (#1651).
+# The warm bytes of every case of test/zero_allocation_cases.jl, the team's own `TEAM_CASES`
+# included, in both compile orders, under CpuThreadTeams and CpuPolyester, one fresh process
+# each (#1651).
 #
 # The full run, from the repository root, N being 2 or 4:
 #
@@ -36,7 +37,7 @@ module ZeroAllocationOrders
 
 using TOML: TOML
 using Main.PolicyParityCommon: default_dir, meta, parse_args, write_toml
-using Main.ZeroAllocationCases: CASES, THREADED_CASES
+using Main.ZeroAllocationCases: CASES, THREADED_CASES, TEAM_CASES
 
 const ROOT = dirname(@__DIR__)
 const SCRIPT = "zero_allocation_orders"
@@ -45,12 +46,13 @@ const ORDERS = ("closure", "direct")
 const MARK = "ORDER_BYTES"
 const ERROR_CHARS = 300
 
-# The child's program. ARGS are the case file, the policy, the order and the case's index.
+# The child's program. ARGS are the case file, the policy, the order, and the case's index
+# and name.
 # `args` is not inferable in `main`, so `closure` and `direct` compile in the order called.
 const CHILD = raw"""
 using Bramble, ThreadTeams, Polyester
 Base.include(Main, ARGS[1])
-using Main.ZeroAllocationCases: CASES, THREADED_CASES
+using Main.ZeroAllocationCases: CASES, THREADED_CASES, TEAM_CASES
 function bytes(f::F, args...) where {F}
     f(args...)
     f(args...)
@@ -58,13 +60,15 @@ function bytes(f::F, args...) where {F}
 end
 direct(args::T) where {T} = bytes(args...)
 closure(args::T) where {T} = minimum(bytes(args...) for _ in 1:3)
-function main(policy, order, k)
+function main(policy, order, k, name)
     yield()
-    args = vcat(CASES, THREADED_CASES)[k].setup(getfield(Bramble, policy)())
+    case = vcat(CASES, THREADED_CASES, TEAM_CASES)[k]
+    case.name == name || error("case $k is $(case.name), not $name")
+    args = case.setup(getfield(Bramble, policy)())
     a, b = order == "closure" ? (closure(args), direct(args)) : (direct(args), closure(args))
     println("ORDER_BYTES ", a, " ", b)
 end
-main(Symbol(ARGS[2]), ARGS[3], parse(Int, ARGS[4]))
+main(Symbol(ARGS[2]), ARGS[3], parse(Int, ARGS[4]), ARGS[5])
 """
 
 # Children at a time: two at most, and one at 4 threads, so that they fit the imac's pool of 4
@@ -89,7 +93,7 @@ function _child(k::Int, name::AbstractString, policy::AbstractString, order::Abs
     threads = Threads.nthreads()
     cases_file = joinpath(ROOT, "test", "zero_allocation_cases.jl")
     julia = `$(Base.julia_cmd()[1]) --startup-file=no --project=$(joinpath(ROOT, "test"))
-             --threads=$threads -e $CHILD $cases_file $policy $order $k`
+             --threads=$threads -e $CHILD $cases_file $policy $order $k $name`
     slot = joinpath(ROOT, ".claude", "scripts", "julia_slot.sh")
     cmd = isfile(slot) ? `$slot $threads $julia` : julia
     cmd = addenv(cmd, "BRAMBLE_SLOT_LABEL" => first("orders: $name $policy $order", 60),
@@ -121,15 +125,15 @@ end
 """
     run(; machine = nothing, cases = nothing, dir) -> path
 
-Measure the cases of `CASES` and `THREADED_CASES` at the indices `cases` (all by default) of
-their concatenation, each in its own child per policy and compile order, at this process's
+Measure the cases of `CASES`, `THREADED_CASES` and `TEAM_CASES` at the indices `cases` (all by
+default) of their concatenation, each in its own child per policy and compile order, at this process's
 thread count, and write `zero_allocation_orders_<machine>-<os>_<n>t.toml` into `dir`,
 returning its path.
 """
 function run(; machine::Union{Nothing, AbstractString} = nothing, cases = nothing,
         dir::AbstractString = default_dir())
     load1 = Sys.loadavg()[1]
-    table = vcat(CASES, THREADED_CASES)
+    table = vcat(CASES, THREADED_CASES, TEAM_CASES)
     todo = cases === nothing ? eachindex(table) : cases
     rows = Dict{String, Any}[]
     for (n, k) in enumerate(todo)

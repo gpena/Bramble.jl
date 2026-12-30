@@ -298,11 +298,12 @@ end
 
 # --- Walking a boundary mask -------------------------------------------------------- #
 
-# The one way this file iterates constrained indices. A thin caller over `MarkedIndices`
+# How this file iterates constrained indices. A thin caller over `MarkedIndices`
 # (utils/marked_indices.jl): the chunk-skipping bit-walk itself is a linear-algebra utility,
 # not something specific to Dirichlet boundary conditions, so it lives there and this file
 # just calls it (gpena/Bramble.jl#71). `_dot_masked` walks the same set of indices for the
-# same reason.
+# same reason. The walks that write boundary values and symmetrize loop over the iterator
+# themselves.
 #
 # `offset` is where this mask's leaf starts in the global system (zero for a scalar space),
 # so `f` always receives a global index.
@@ -557,9 +558,7 @@ end
 @inline function _apply_conditions!(markers::Tuple, v, Ωₕ, labels, offset)
     marker = first(markers)
     if label(marker) in labels
-        _dirichlet_bc_indices!(
-            v, Ωₕ, index_in_marker(Ωₕ, label(marker)), identifier(marker), offset
-        )
+        _dirichlet_bc_label!(v, Ωₕ, label(marker), identifier(marker), offset)
     end
     return _apply_conditions!(Base.tail(markers), v, Ωₕ, labels, offset)
 end
@@ -670,6 +669,9 @@ function _launch_dirichlet_rows_csr!(rowPtr, colVal, nzVal, rows)
     )
 end
 
+# A loop, not `_each_marked` with a closure. When `func` calls a Base reduction (`sum(x)`) and
+# the caller is inside one too, inference leaves this call dynamic, which boxed the closure
+# (64 B). Now only the `t` that `func` holds is boxed, 16 B (gpena/Bramble.jl#1651).
 @inline function _dirichlet_bc_indices!(
         v::AbstractVector,
         Ωₕ::AbstractMeshType,
@@ -682,10 +684,26 @@ end
     # Walked at offset zero, not at `offset`: the index is needed twice over, once against
     # the leaf's own mesh points and once against the global vector, and only the latter is
     # shifted.
-    _each_marked(index_in_marker, 0) do idx
+    for idx in MarkedIndices(index_in_marker)
         @inbounds v[idx + offset] = func(point(Ωₕ, cart_indices[idx]))
     end
 
+    return v
+end
+
+# The same at the points `label` marks. A face name that a remapped alias hides has no
+# stored mask, so its face is walked, in the order the mask's walk would take, without the
+# `BitVector` that `index_in_marker` builds for it (as `_each_marker_point` does).
+@inline function _dirichlet_bc_label!(
+        v::AbstractVector, Ωₕ::AbstractMeshType, label::Symbol, func::F, offset::Int
+) where {F}
+    m = _marker_points(Ωₕ, label)
+    bits = m.bits
+    bits === nothing || return _dirichlet_bc_indices!(v, Ωₕ, bits, func, offset)
+    lin = LinearIndices(m.cis)
+    for I in m.face
+        @inbounds v[lin[I] + offset] = func(point(Ωₕ, I))
+    end
     return v
 end
 
@@ -741,29 +759,43 @@ Takes the same `components` keyword as composite `dirichlet_bc!`, restricting wh
 components `labels` binds to (1-based positions in `leaf_spaces_offsets(Wₕ)`). `components = nothing`
 (the default) applies to every leaf.
 
-Combines every label into one mask per leaf (`_combined_mask`, mesh/marker_masks.jl)
-rather than visiting each leaf once per label: by the time `symmetrize!` runs, `dirichlet_bc!`
-has already zeroed every marked row of `A` off its diagonal (the documented order of use),
-so for any two marked indices `i`, `k` in the combined set, `A[k, i] == 0`. That makes each
-marked index's elimination read/write entries that no other marked index's elimination
-touches, so the order they are visited in cannot change the result, and a row marked by several
-labels is visited once.
+Walks the union of the labels' masks once per leaf rather than visiting each leaf once per
+label: by the time `symmetrize!` runs, `dirichlet_bc!` has already zeroed every marked row of
+`A` off its diagonal (the documented order of use), so for any two marked indices `i`, `k` in
+the combined set, `A[k, i] == 0`. That makes each marked index's elimination read/write
+entries that no other marked index's elimination touches, so the order they are visited in
+changes the result by rounding at most, and a row marked by several labels is visited once.
 """
 function symmetrize!(
         A::AbstractMatrix,
         F::AbstractVector,
         Wₕ::CompositeGridSpace,
-        labels::Symbol...;
+        labels::Vararg{Symbol, N};
         components = nothing
-)
+) where {N}
     _check_symmetrize_square(A)
     isempty(labels) && return nothing
     leaves = leaf_spaces_offsets(Wₕ)
     _validate_dirichlet_components(components, length(leaves))
     _each_selected_leaf(leaves, components) do sp, offset
-        return symmetrize!(A, F, _combined_mask(mesh(sp), labels), offset)
+        return _symmetrize_union!(A, F, mesh(sp), labels, offset)
     end
     return nothing
+end
+
+# One leaf of the composite `symmetrize!`. The two walks below read the union of several
+# labels lazily, so no mask is built. Going label by label would build none either, but a
+# row next to two labels would subtract its terms in another order and round differently.
+# Any other matrix type (a CSR one tests its columns against the mask) gets the union as a
+# `BitVector`.
+@inline _symmetrize_union!(A::AbstractMatrix, F, Ωₕ, labels::Tuple, offset::Int) = symmetrize!(
+    A, F, _combined_mask(Ωₕ, labels), offset)
+@inline function _symmetrize_union!(
+        A::Union{SparseMatrixCSC, DenseMatrix}, F, Ωₕ,
+        labels::Tuple{Symbol, Symbol, Vararg{Symbol}}, offset::Int
+)
+    masks = map(p -> index_in_marker(Ωₕ, p), labels)
+    return _symmetrize_marked!(A, F, MarkedIndicesUnion(masks, offset))
 end
 
 # A marked index is a test-space dof that the sweeps below use as a column index, without
@@ -785,8 +817,13 @@ end
 
 function symmetrize!(A::AbstractMatrix, F::AbstractVector, mask::BitVector, offset::Int = 0)
     _check_symmetrize_square(A)
+    return _symmetrize_marked!(A, F, MarkedIndices(mask, offset))
+end
+
+# `marked` iterates the marked global indices, each once and in increasing order.
+function _symmetrize_marked!(A::AbstractMatrix, F::AbstractVector, marked)
     T = eltype(A)
-    _each_marked(mask, offset) do i
+    for i in marked
         dirichlet_val = F[i]
         @inbounds for k in axes(A, 1)
             if i != k
@@ -795,6 +832,7 @@ function symmetrize!(A::AbstractMatrix, F::AbstractVector, mask::BitVector, offs
             end
         end
     end
+    return nothing
 end
 
 # Implementation for sparse matrices
@@ -809,11 +847,15 @@ end
 # No `@simd`: the branch rules it out, and `F[rows[k]]` is an indirect scatter.
 function symmetrize!(A::SparseMatrixCSC, F::AbstractVector, mask::BitVector, offset::Int = 0)
     _check_symmetrize_square(A)
+    return _symmetrize_marked!(A, F, MarkedIndices(mask, offset))
+end
+
+function _symmetrize_marked!(A::SparseMatrixCSC, F::AbstractVector, marked)
     T = eltype(A)
     rows = rowvals(A)
     vals = nonzeros(A)
 
-    _each_marked(mask, offset) do i
+    for i in marked
         dirichlet_val = F[i]
         value_is_zero = iszero(dirichlet_val)
         diagonal_found = false
@@ -831,6 +873,7 @@ function symmetrize!(A::SparseMatrixCSC, F::AbstractVector, mask::BitVector, off
             end
         end
 
-        return diagonal_found || (A[i, i] = one(T))
+        diagonal_found || (A[i, i] = one(T))
     end
+    return nothing
 end

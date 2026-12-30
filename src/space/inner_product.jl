@@ -124,7 +124,9 @@ end
 
 # Summed over the leaves (`components` flattens any nesting), so the leaf counts are
 # compared at run time: a nested composite's type parameter `N` counts top-level
-# sub-spaces, not leaves. `markers` restricts each leaf to the same regions.
+# sub-spaces, not leaves. `markers` restricts each leaf to the same regions. The terms are
+# added by `+`, left to right as `sum` adds them: inside another reduction `sum` was left
+# uninferred and boxed them.
 @inline function innerₕ(
         uₕ::VectorElement{<:CompositeGridSpace},
         vₕ::VectorElement{<:CompositeGridSpace};
@@ -133,7 +135,7 @@ end
     uc = components(_checked_length(:innerₕ, uₕ))
     vc = components(_checked_length(:innerₕ, vₕ))
     length(uc) == length(vc) || _throw_innerh_leaf_mismatch(length(uc), length(vc))
-    return sum(map((u, v) -> innerₕ(u, v; markers = markers), uc, vc))
+    return +(map((u, v) -> innerₕ(u, v; markers = markers), uc, vc)...)
 end
 
 @noinline function _throw_innerh_leaf_mismatch(n::Int, m::Int)

@@ -102,7 +102,9 @@ jobs:
     # precompiling. By the test times of that run the two shards split the tests about 9 to
     # 14 minutes, `ext-solvers` the shorter. In the first sharded run (2026-10-21) the shards
     # took 33 and 52 minutes, `ext-polyester` with 19 minutes of tests, so the limit is 90
-    # rather than 60: a runner slower by a sixth would have timed it out.
+    # rather than 60: a runner slower by a sixth would have timed it out. On 2026-12-30
+    # `ext-polyester` ran out of those 90 with nine of its twelve files done, twenty minutes
+    # of them in zero_allocations_threadteams.jl, so the limit is 120.
     #
     # The `ad-*` shards run each Enzyme file in a Julia process of its own (test/runtests.jl),
     # each compiling Enzyme and its rules afresh, so their limit is higher. As one `ad` shard
@@ -117,7 +119,7 @@ jobs:
     # 4.5 h. On 2026-12-28 ten of the eleven shards took 145 to 254 minutes and `ad-7` ran out
     # of time in an Enzyme crash since worked around; by those times they are now balanced at
     # 190 to 211 minutes each (`ENZYME_FILE_SHARDS`, `AD_COVERAGE_SHARDS`).
-    timeout-minutes: ${{ startsWith(matrix.shard, 'ad-') && 300 || 90 }}
+    timeout-minutes: ${{ startsWith(matrix.shard, 'ad-') && 300 || 120 }}
     # Nothing here gates a merge, but a red run should still mean something specific.
     # Julia nightly is not in this matrix (see below), so a failure here is Bramble's own —
     # on the 1.13 release.

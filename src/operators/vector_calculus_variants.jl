@@ -120,16 +120,23 @@ end
     all(vs -> length(vs) == length(us), vss) || _throw_grid_mismatch_error(
         length(parent(first(outs))), _grid_dims(first(outs)), length(parent(uₕ)), _grid_dims(uₕ)
     )
-    map(us, vss...) do u, vs...
-        _check_gradient(dest isa VectorElement ? first(vs) : vs, u, dir, family, op)
-    end
+    _check_gradient_leaves(dest, us, vss, dir, family, op)
     _gradient_leaves!(dest, us, vss, dir)
     return dest
 end
 
-# Writes leaf after leaf. A `map` with a closure here, as the checks use, was not inlined
-# once the fused band sat inside it: the closure was boxed and called by dynamic dispatch,
-# 960 B on a two-leaf 2D composite. Recursion on the leaf tuple keeps every call static.
+# The checks and the writes each walk the leaves by recursion on the leaf tuple, which keeps
+# every call static. A `map` with a closure over the leaves was not always inlined: the closure
+# was then boxed and called by dynamic dispatch, 960 B around the fused band on a two-leaf 2D
+# composite, 576 B around the checks on a two-leaf 3D one.
+@inline _check_gradient_leaves(dest, ::Tuple{}, vss, dir, family::Symbol, op::String) = nothing
+@inline function _check_gradient_leaves(dest, us::Tuple, vss, dir, family::Symbol, op::String)
+    vs = map(first, vss)
+    _check_gradient(dest isa VectorElement ? first(vs) : vs, first(us), dir, family, op)
+    return _check_gradient_leaves(dest, Base.tail(us), map(Base.tail, vss), dir, family, op)
+end
+
+# Writes leaf after leaf.
 @inline _gradient_leaves!(dest, ::Tuple{}, vss, dir) = nothing
 @inline function _gradient_leaves!(dest, us::Tuple, vss, dir)
     vs = map(first, vss)
