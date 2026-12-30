@@ -270,15 +270,15 @@ runs marks all of them.
 | `_mf_visit!` | src/assembly/matrix_free.jl:695 | measured |
 | `_mf_visit_pair!` | src/assembly/matrix_free.jl:717 | measured |
 | `_mf_walk!` | src/assembly/matrix_free_gather.jl:70 | measured |
-| `_mf_rb_walk!` | src/assembly/matrix_free_gather.jl:93 | measured |
-| `_mf_scatter_shell!` | src/assembly/matrix_free_gather.jl:134 | measured |
-| `_mf_gather_unit!` | src/assembly/matrix_free_gather.jl:151 | measured |
-| `_mf_gather!` | src/assembly/matrix_free_gather.jl:177 | measured |
-| `_mf_gather_rows!` | src/assembly/matrix_free_gather.jl:224 | measured |
-| `_mf_gather_colour_line!` | src/assembly/matrix_free_gather.jl:316 | measured |
-| `_mf_gather_line!` | src/assembly/matrix_free_gather.jl:331 | measured |
-| `_mf_row_sum!` | src/assembly/matrix_free_gather.jl:412 | measured |
-| `_mf_guarded_row!` | src/assembly/matrix_free_gather.jl:427 | measured |
+| `_mf_rb_walk!` | src/assembly/matrix_free_gather.jl:92 | measured |
+| `_mf_scatter_shell!` | src/assembly/matrix_free_gather.jl:133 | measured |
+| `_mf_gather_unit!` | src/assembly/matrix_free_gather.jl:150 | measured |
+| `_mf_gather!` | src/assembly/matrix_free_gather.jl:176 | measured |
+| `_mf_gather_rows!` | src/assembly/matrix_free_gather.jl:223 | measured |
+| `_mf_gather_colour_line!` | src/assembly/matrix_free_gather.jl:315 | measured |
+| `_mf_gather_line!` | src/assembly/matrix_free_gather.jl:330 | measured |
+| `_mf_row_sum!` | src/assembly/matrix_free_gather.jl:411 | measured |
+| `_mf_guarded_row!` | src/assembly/matrix_free_gather.jl:426 | measured |
 | `_mf_collect!` | src/assembly/matrix_free_threaded.jl:184 | excluded |
 | `_mf_visit_band!` | src/assembly/matrix_free_threaded.jl:285 | measured |
 | `_mf_visit_slab!` | src/assembly/matrix_free_threaded.jl:315 | measured |
@@ -599,19 +599,19 @@ runs marks all of them.
 | `_ilu0_refactor!` | src/solvers/ilu_rows.jl:303 | measured |
 | `_kept!` | src/solvers/matrix_free_preconditioners.jl:57 | measured |
 | `_ldiv_by_parts!` | src/solvers/matrix_free_preconditioners.jl:97 | measured |
-| `_split_parts!` | src/solvers/matrix_free_preconditioners.jl:193 | measured |
-| `_join_parts!` | src/solvers/matrix_free_preconditioners.jl:220 | measured |
-| `_read_block!` | src/solvers/matrix_free_preconditioners.jl:246 | measured |
-| `_write_block!` | src/solvers/matrix_free_preconditioners.jl:255 | measured |
-| `_apply_by_parts!` | src/solvers/matrix_free_preconditioners.jl:275 | measured |
-| `_run_by_parts!` | src/solvers/matrix_free_preconditioners.jl:314 | measured |
-| `_complex_pair_by_parts!` | src/solvers/matrix_free_preconditioners.jl:329 | measured |
-| `_pair_by_parts!` | src/solvers/matrix_free_preconditioners.jl:354 | measured |
-| `_diagonal_walk!` | src/solvers/matrix_free_preconditioners.jl:689 | setup only |
-| `_diagonal_band_task!` | src/solvers/matrix_free_preconditioners.jl:699 | setup only |
-| `_reduced_diagonal_walk!` | src/solvers/matrix_free_preconditioners.jl:715 | setup only |
-| `_reduced_band_task!` | src/solvers/matrix_free_preconditioners.jl:729 | setup only |
-| `_sum_parts_band!` | src/solvers/matrix_free_preconditioners.jl:740 | setup only |
+| `_split_parts!` | src/solvers/matrix_free_preconditioners.jl:198 | measured |
+| `_join_parts!` | src/solvers/matrix_free_preconditioners.jl:225 | measured |
+| `_read_block!` | src/solvers/matrix_free_preconditioners.jl:251 | measured |
+| `_write_block!` | src/solvers/matrix_free_preconditioners.jl:260 | measured |
+| `_apply_by_parts!` | src/solvers/matrix_free_preconditioners.jl:280 | measured |
+| `_run_by_parts!` | src/solvers/matrix_free_preconditioners.jl:319 | measured |
+| `_complex_pair_by_parts!` | src/solvers/matrix_free_preconditioners.jl:334 | measured |
+| `_pair_by_parts!` | src/solvers/matrix_free_preconditioners.jl:359 | measured |
+| `_diagonal_walk!` | src/solvers/matrix_free_preconditioners.jl:694 | setup only |
+| `_diagonal_band_task!` | src/solvers/matrix_free_preconditioners.jl:704 | setup only |
+| `_reduced_diagonal_walk!` | src/solvers/matrix_free_preconditioners.jl:720 | setup only |
+| `_reduced_band_task!` | src/solvers/matrix_free_preconditioners.jl:734 | setup only |
+| `_sum_parts_band!` | src/solvers/matrix_free_preconditioners.jl:745 | setup only |
 | `mumps_refactor!` | src/solvers/mumps_solver.jl:148 | build |
 | `_release!` | src/solvers/sparse_solvers.jl:161 | measured |
 | `refactor!` | src/solvers/sparse_solvers.jl:242 | excluded |
