@@ -934,7 +934,8 @@ isempty(TEST_FILE) || TEST_FILE in ENZYME_FILES ||
 # ran twice; each shard adds about 4 of setup:
 #
 #   ad-1   ad_coverage.jl CpuSerial `:c` 110, enzyme_threadteams_one_thread.jl 71,
-#          enzyme_relations_corner_reverse.jl 10
+#          enzyme_relations_corner_reverse.jl 10, ad_coverage.jl CpuThreadTeams sparse Jacobians
+#          (8 on a workstation, not yet in a Weekly)
 #   ad-2   ad_coverage.jl CpuSerial `:a` 140, enzyme_ghost_mf_dynamic.jl CpuThreadTeams 38,
 #          enzyme_relations_parameter.jl 7, enzyme_kron_mixed_precision.jl 4
 #   ad-3   enzyme_threaded_ext.jl 190

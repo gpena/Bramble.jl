@@ -96,6 +96,8 @@ refactors that keep behaviour do not.
   no longer gives a silent zero gradient when the loss depends on the partials (#1660).
 - Compiling Enzyme's reverse of the 3D `εₕ!` under `CpuThreaded` no longer crashes or hangs
   on x86-64 Linux.
+- `semidiscretize(build, l)` no longer throws at a `Dual` time after a call with a `Dual` `du`
+  and a plain time, and a plain time no longer builds a second operator there (#1673).
 
 ## [4.4.0] - 2026-12-16
 
