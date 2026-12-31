@@ -284,8 +284,12 @@ if Bramble.PRECOMPILE_WORKLOAD
     @setup_workload begin
         mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
         Ω = Bramble.domain(Bramble.box((0.0, 0.0), (1.0, 1.0)))
+        # On Julia 1.14 a threaded reverse gradient crashes (gpena/Bramble.jl#1379), which
+        # here would stop the extension from precompiling.
+        policies = VERSION < v"1.14-" ? (Bramble.CpuSerial(), CpuThreaded()) :
+                   (Bramble.CpuSerial(),)
         @compile_workload begin
-            for policy in (Bramble.CpuSerial(), CpuThreaded())
+            for policy in policies
                 W = Bramble.gridspace(Bramble.mesh(Ω, (5, 5), (true, true);
                     backend = Bramble.backend(policy = policy)))
                 Enzyme.gradient(mode, Const(_pc_operator_loss), [1.0, 2.0], Const(W))
