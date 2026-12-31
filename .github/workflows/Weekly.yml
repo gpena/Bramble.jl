@@ -182,6 +182,14 @@ jobs:
 
       - uses: julia-actions/julia-buildpkg@v1
 
+      # The precompile workloads are off on the `ad-*` shards, as in CI.yml (its step of the same
+      # name says how the setting reaches the tests). `BrambleEnzymeExt`'s takes about 30 s to
+      # build and saves 1.5 to 4.6 s on a process's first gradient (M2, 2026-12-31), and a shard
+      # runs only a few Enzyme files. It comes before "Add Enzyme", which precompiles too.
+      - name: Turn the precompile workloads off
+        if: startsWith(matrix.shard, 'ad-')
+        run: printf '[Bramble]\nprecompile_workload = false\n' > LocalPreferences.toml
+
       # Enzyme is not in test/Project.toml, so no other run resolves it or compiles its
       # extension; the `ad-*` shards add it here. It is the only heavy backend the tests use,
       # and the step carries no fallback: a failed add must fail the job, since each Enzyme
