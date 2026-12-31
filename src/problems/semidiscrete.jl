@@ -403,7 +403,8 @@ end
 end
 
 @noinline function _build_cached_entry(op::TypeCachedOperator, ::Type{T}, t) where {T}
-    a, refill! = op.build(t)
+    # Built at the key's own type, so the buffers hold every `t` that reaches this entry.
+    a, refill! = op.build(convert(T, t))
     # Populated before the pattern walk, not after -- same reason `type_cached_assemble!`
     # does: a coefficient buffer built `undef` and read before `refill!` ever ran throws
     # inside `allocate_system_matrix` for a non-`isbits` `T`.
@@ -512,7 +513,7 @@ function (sd::Semidiscretization)(du::AbstractVector, u::AbstractVector, p, t)
     # the operator's assembly fills (`ghost_semidiscrete.jl`), and a `build` whose
     # `refill!` also sets data the source reads would otherwise leave `F` at the previous
     # call's `t`. The order changes values, so `SemidiscretizeRHS` keeps the same one.
-    A = _refresh_operator!(sd, sd.reassemble, du, t)
+    A = _refresh_operator!(sd, sd.reassemble, t)
 
     F = _source_buffer(sd, du, t)
     _assemble_source!(F, sd, sd.constraints, p, t)
@@ -760,14 +761,14 @@ function _assemble_source!(F::AbstractVector, sd, ::LabelsOnly, p, t)
     return F
 end
 
-@inline _refresh_operator!(sd::Semidiscretization, ::Val{false}, x, t) = sd.operator_matrix
-@inline function _refresh_operator!(sd::Semidiscretization, ::Val{true}, x, t)
-    return _reassemble_operator!(sd.operator, sd, x, t)
+@inline _refresh_operator!(sd::Semidiscretization, ::Val{false}, t) = sd.operator_matrix
+@inline function _refresh_operator!(sd::Semidiscretization, ::Val{true}, t)
+    return _reassemble_operator!(sd.operator, sd, t)
 end
 
 # The `BilinearForm` path: one fixed matrix, of its assembled element type, refilled in
 # place every step -- unaffected by, and exactly as before, `TypeCachedOperator` existing.
-@inline function _reassemble_operator!(op::BilinearForm, sd::Semidiscretization, x, t)
+@inline function _reassemble_operator!(op::BilinearForm, sd::Semidiscretization, t)
     A = sd.operator_matrix
     assemble!(A, op; dirichlet = sd.labels, dirichlet_components = sd.components)
     return A
@@ -775,11 +776,12 @@ end
 
 # The `build`-based path. At the key the probe was built under (`K`, folded at compile time
 # against `T`) it refills and reassembles the typed `primary`, whose matrix is
-# `sd.operator_matrix`; any other element type goes through the barrier below.
+# `sd.operator_matrix`; any other element type goes through the barrier below. The key is the
+# type of `t` alone: a `Dual` `du` at a plain `t` needs no `Dual` operator (#1673).
 function _reassemble_operator!(
-        op::TypeCachedOperator{F, K}, sd::Semidiscretization, x, t
+        op::TypeCachedOperator{F, K}, sd::Semidiscretization, t
 ) where {F, K}
-    T = promote_type(eltype(x), typeof(t))
+    T = promote_type(K, typeof(t))
     T === K || return _reassemble_cached!(op, T, sd, t)
     a, refill!, A = op.primary
     refill!(t)
@@ -787,7 +789,7 @@ function _reassemble_operator!(
     return A
 end
 
-# A fresh matrix, of whichever element type `x` and `t` are running at, fetched from (or
+# A fresh matrix, of whichever element type `t` is running at, fetched from (or
 # added to) `op`'s cache. Its entries are untyped, so this path dispatches at run time; the
 # barrier keeps that out of the typed path above. As in `type_cached_assemble!`, the
 # arguments cross in a typed `Ref` kept on the entry, so the one dynamic call boxes nothing.
@@ -836,7 +838,7 @@ function jacobian!(J, sd::Semidiscretization, u, p, t)
 end
 
 @inline function _sd_jacobian!(J, ::Nothing, sd, u, t)
-    A = _refresh_operator!(sd, sd.reassemble, u, t)
+    A = _refresh_operator!(sd, sd.reassemble, t)
     # A matrix from the untyped cache is most often of `J`'s own type. Asking first makes
     # that call static, and returning `J` itself drops the untyped result: neither boxes.
     A isa typeof(J) ? _negate_into!(J, A) : _negate_into!(J, A)
