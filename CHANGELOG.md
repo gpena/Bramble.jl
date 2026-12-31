@@ -18,9 +18,11 @@ refactors that keep behaviour do not.
   take 1.54 s, down from 2.19 s (M4, 2 threads). EnzymeCore is a new dependency (#1617).
 - The AppleAccelerate extension supports AppleAccelerate 0.9 (#1573).
 - The autodiff tutorial no longer warns against summing a form over two indices under Enzyme reverse:
-  the gradient is right at the 0.13.226 floor (#1537).
-- Compat floors raised: Enzyme 0.13.226, whose forward mode no longer segfaults on ghost
-  spaces, and AppleAccelerate 0.8.2, which works on Julia 1.14.
+  the gradient is right from Enzyme 0.13.226 on (#1537).
+- The Enzyme extension precompiles small gradients, so a script's first one takes 1.8 to 4.7 s,
+  down from 3.3 to 9.3 s (M2); its image is 61 MB, up from 1 MB, and takes about 30 s to build.
+- Compat floors raised: Enzyme 0.13.238, below which a gradient precompiled in a package
+  crashes, and AppleAccelerate 0.8.2, which works on Julia 1.14.
 - 100 Dirac sources at 257² points assemble in 6 µs, down from 198 ms; a node several sources
   share may round differently in the last bit (#993).
 - `innerₕ(Δₕ(Δₕ(u)), Δₕ(Δₕ(v)))` assembles in 1.7 GB at 257² points, down from 4.2 GB (#1542).
