@@ -39,7 +39,7 @@ refactors that keep behaviour do not.
 - Bilinear forms with such a scale or minus sign over two or more restricted products also refill
   without allocating, in `assemble!` and matrix-free `mul!` (#1591).
 - Chains of five or more alternating differences applied to a `restrict_to` term refill without
-  allocating (2.3 MB per call before for six), and Enzyme reverse no longer crashes on them (#1594).
+  allocating (six of them took 2.3 MB per call), and Enzyme reverse no longer crashes on them (#1594).
 - `jacobian!` refuses a `u` its state cannot hold (a `ForwardDiff.Dual`) with an
   `ArgumentError` naming the element type, instead of failing inside `copyto!`.
 - `CpuThreadTeams` at one thread runs the serial algorithm, and the row-wise ILU sweep walks

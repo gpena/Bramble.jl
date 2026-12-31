@@ -137,8 +137,8 @@ end
     return @noinline _fixed_shift(inner_op, space, I, markers, Val(Dim), _shift_delta(delta))
 end
 
-# A leaf does as the generic method does, in a method of its own. A `ShiftNode` takes the
-# generic one with `inner = nothing`; when the leaf below it took that one too, its tuple
+# A leaf makes the generic method's call, but needs a method of its own. A `ShiftNode` takes
+# the generic one with `inner = nothing`; when the leaf below it took that one too, its tuple
 # made inference widen `inner` to `Any`, and with the `Int` of `_off_tap`
 # `D₊ₓ(D₋ₓ(Rₕ(:c, S₋(D₊ₓ(Rₕ(:l, v)), Val(1)))))` boxed 46080 B on 9x8 (#1594).
 @inline shifted_inner_stencil(
