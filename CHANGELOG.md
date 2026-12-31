@@ -36,6 +36,8 @@ refactors that keep behaviour do not.
   linear forms, refill without allocating (#1289, #1329).
 - The same holds when those summands sit under a constant scale or a minus sign,
   `x + 2.0 * (a + b)` or `x - (a + b)`, and Enzyme now differentiates such forms (#1577).
+- Bilinear forms with such a scale or minus sign over two or more restricted products also refill
+  without allocating, in `assemble!` and matrix-free `mul!` (#1591).
 - `jacobian!` refuses a `u` its state cannot hold (a `ForwardDiff.Dual`) with an
   `ArgumentError` naming the element type, instead of failing inside `copyto!`.
 - `CpuThreadTeams` at one thread runs the serial algorithm, and the row-wise ILU sweep walks
