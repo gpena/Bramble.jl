@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Automatic differentiation — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=8995e933">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=8664544c">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Automatic differentiation — Bramble.jl">
   <meta property="og:title" content="Automatic differentiation — Bramble.jl">
@@ -135,7 +135,7 @@ dJ = DifferentiationInterface.derivative(energy, AutoForwardDiff(), a_val)
 @assert isapprox(dJ, 2 * a_val * energy(1.0); rtol = 1e-12)
 round(dJ, digits = 4)</code></pre>
 </div>
-<pre class="md-output md-output-text"><code class="nohighlight ansi">1.9945</code></pre>
+<pre class="md-output md-output-text"><code class="nohighlight ansi">2.0046</code></pre>
 </div>
 <p><code class="md-code-inline">energy</code> restricts a function to the grid and takes its discrete norm. Nothing in it mentions differentiation.</p>
 <h2 id="Differentiate-with-respect-to-several-parameters" class="md-heading">Differentiate with respect to several parameters<a href="#Differentiate-with-respect-to-several-parameters" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
@@ -163,8 +163,8 @@ g_forward = DifferentiationInterface.gradient(loss, AutoForwardDiff(), p0)
 round.(g_forward, digits = 4)</code></pre>
 </div>
 <pre class="md-output md-output-text"><code class="nohighlight ansi">2-element Vector{Float64}:
- 16.3858
-  4.2464</code></pre>
+ 16.3995
+  4.247</code></pre>
 </div>
 <p>Reverse mode with Enzyme differentiates the same function. Enzyme needs two annotations whenever the closure captures a mesh or a grid space, which in this package it almost always does. <code class="md-code-inline">set_runtime_activity</code> lets Enzyme track activity through the captured geometry, and <code class="md-code-inline">Enzyme.Const</code> declares the function object, which holds those references, as not differentiated.</p>
 <div class="md-multi-output">
@@ -181,8 +181,8 @@ g_enzyme = DifferentiationInterface.gradient(loss, enzyme_backend, p0)
 round.(g_enzyme, digits = 4)</code></pre>
 </div>
 <pre class="md-output md-output-text"><code class="nohighlight ansi">2-element Vector{Float64}:
- 16.3858
-  4.2464</code></pre>
+ 16.3995
+  4.247</code></pre>
 </div>
 <h2 id="Differentiate-through-a-linear-solve" class="md-heading">Differentiate through a linear solve<a href="#Differentiate-through-a-linear-solve" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
 <p>A parameter can enter the boundary data and the source of a linear system <span class="md-math md-math-inline">\(A u = F(\mathbf{p})\)</span> while <span class="md-math md-math-inline">\(A\)</span> stays fixed. Three things matter:</p>
@@ -218,8 +218,8 @@ grad_solve = DifferentiationInterface.gradient(solve_objective, AutoForwardDiff(
 round.(grad_solve, digits = 4)</code></pre>
 </div>
 <pre class="md-output md-output-text"><code class="nohighlight ansi">2-element Vector{Float64}:
- 71.3053
-  4.2405</code></pre>
+ 71.9981
+  4.6596</code></pre>
 </div>
 <p>The two entries are the sensitivities with respect to the boundary value and the source scale.</p>
 <p>The same objective differentiates in reverse mode, because <a href="../../api/solvers/#Bramble.pde_solve"><code class="md-code-inline">pde_solve</code></a> carries its own <code class="md-code-inline">EnzymeRules</code> adjoint:</p>
@@ -231,8 +231,8 @@ round.(grad_solve, digits = 4)</code></pre>
 round.(g_solve_enzyme, digits = 4)</code></pre>
 </div>
 <pre class="md-output md-output-text"><code class="nohighlight ansi">2-element Vector{Float64}:
- 71.3053
-  4.2405</code></pre>
+ 71.9981
+  4.6596</code></pre>
 </div>
 <h2 id="Differentiate-through-a-matrix" class="md-heading">Differentiate through a matrix<a href="#Differentiate-through-a-matrix" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
 <p>A parameter in a coefficient enters the matrix itself. Here the diffusion scale is <span class="md-math md-math-inline">\(p_1\)</span>, and the objective is the squared norm of the solution:</p>
@@ -252,7 +252,7 @@ g_matrix = DifferentiationInterface.gradient(matrix_objective, AutoForwardDiff()
 round.(g_matrix, digits = 4)</code></pre>
 </div>
 <pre class="md-output md-output-text"><code class="nohighlight ansi">1-element Vector{Float64}:
- -0.0873</code></pre>
+ -0.0988</code></pre>
 </div>
 <p>A <code class="md-code-inline">Dual</code> matrix goes to <code class="md-code-inline">pde_solve</code> directly, as the load does above. A non-square <code class="md-code-inline">Dual</code> matrix throws an <code class="md-code-inline">ArgumentError</code>: the derivative of a least-squares solve has a residual term that this path does not compute.</p>
 <h2 id="Differentiate-a-nonlinear-residual" class="md-heading">Differentiate a nonlinear residual<a href="#Differentiate-a-nonlinear-residual" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
@@ -340,7 +340,7 @@ g_ghost = DifferentiationInterface.gradient(ghost_objective, AutoForwardDiff(), 
 round.(g_ghost, digits = 4)</code></pre>
 </div>
 <pre class="md-output md-output-text"><code class="nohighlight ansi">1-element Vector{Float64}:
- 117.2229</code></pre>
+ 118.2936</code></pre>
 </div>
 <p>The solution is affine in the boundary datum, so the objective is quadratic in <span class="md-math md-math-inline">\(p_1\)</span>.</p>
 <h2 id="Differentiate-a-semidiscrete-right-hand-side" class="md-heading">Differentiate a semidiscrete right-hand side<a href="#Differentiate-a-semidiscrete-right-hand-side" class="md-heading-anchor" aria-label="Link to this section">#</a></h2>
@@ -412,8 +412,6 @@ size(J_rhs)</code></pre>
 </li>
 <li><p>Both backends differentiate under <code class="md-code-inline">CpuSerial</code>, <code class="md-code-inline">CpuThreaded</code> and <code class="md-code-inline">CpuPolyester</code>. <code class="md-code-inline">CpuPolyester</code> under Enzyme needs <code class="md-code-inline">using Polyester</code>, which loads <code class="md-code-inline">BrambleEnzymePolyesterExt</code>. The coverage matrix marks the cells not run.</p>
 </li>
-<li><p>Enzyme reverse returns a zero gradient, with no error, for a form whose terms are summed by a generator over two indices, <code class="md-code-inline">sum(p[i + 3(j - 1)] * innerₕ(u(i), v(j)) for i in 1:3, j in 1:3)</code>. The cause is in Enzyme, a <code class="md-code-inline">sum</code> over a generator of <code class="md-code-inline">Iterators.product</code>, not in the form. Sum over one index (<code class="md-code-inline">for k in 1:9</code>), accumulate in a loop, or write the terms out.</p>
-</li>
 </ul>
 <p>The full matrix of what each backend differentiates, with the failures, is in <code class="md-code-inline">docs/notes/internals/ad_coverage.md</code> in the repository.</p>
 <p>Bramble offers no other AD backend. The measurements behind the choice are in the repository&#39;s notes.</p>
@@ -452,6 +450,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=8995e933"></script>
+  <script src="../../assets/materialdocs.js?v=8664544c"></script>
 </body>
 </html>

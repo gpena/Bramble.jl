@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Coupled nonlinear reaction-diffusion system — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=4a6995f8">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=5ff8e1e5">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Coupled nonlinear reaction-diffusion system — Bramble.jl">
   <meta property="og:title" content="Coupled nonlinear reaction-diffusion system — Bramble.jl">
@@ -524,7 +524,7 @@ prob = nonlinear_problem(residual!, zeros(ndofs(Vₕ)); jac_prototype = J_native
 sol_ns = solve(prob, NewtonRaphson(); abstol = 1e-10)
 sol_ns.retcode, maximum(abs, sol_ns.u .- w_native)</code></pre>
 </div>
-<pre class="md-output md-output-text"><code class="nohighlight ansi">(SciMLBase.ReturnCode.Success, 1.6482926135097387e-11)</code></pre>
+<pre class="md-output md-output-text"><code class="nohighlight ansi">(SciMLBase.ReturnCode.Success, 1.2743894828304292e-10)</code></pre>
 </div>
 <p><code class="md-code-inline">NewtonRaphson</code> reaches the same solution as the hand-written loops. Against the exact fields, per species:</p>
 <div class="md-multi-output">
@@ -1605,6 +1605,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=4a6995f8"></script>
+  <script src="../../assets/materialdocs.js?v=5ff8e1e5"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Solvers and preconditioners — Bramble.jl</title>
-  <link rel="stylesheet" href="../../assets/materialdocs.css?v=49769e0f">
+  <link rel="stylesheet" href="../../assets/materialdocs.css?v=c624a1b3">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <meta name="title" content="Solvers and preconditioners — Bramble.jl">
   <meta property="og:title" content="Solvers and preconditioners — Bramble.jl">
@@ -504,7 +504,7 @@ ic0!(P::IC0Preconditioner, A::Union{Symmetric, Hermitian}) -&gt; IC0Precondition
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
 <pre><code class="language-julia">AbstractMatrixFreePreconditioner{T}</code></pre>
 </div>
-<p>A preconditioner <code class="md-code-inline">P ≈ A</code> for the matrix <code class="md-code-inline">A</code> of a <a href="../../internals/form/#Bramble.BilinearForm"><code class="md-code-inline">BilinearForm</code></a>, applied as <code class="md-code-inline">P⁻¹</code> without storing <code class="md-code-inline">A</code>. A subtype supplies <code class="md-code-inline">ldiv!(y, P, x)</code> (<code class="md-code-inline">y = P⁻¹ x</code>) and <code class="md-code-inline">ldiv!(P, x)</code> (in place); <code class="md-code-inline">P \ x</code> returns <code class="md-code-inline">P⁻¹ x</code> in a new vector. That is the interface <code class="md-code-inline">LinearSolve</code>&#39;s <code class="md-code-inline">Pl</code> and <code class="md-code-inline">Pr</code> keywords take, so any subtype preconditions a Krylov solve of <a href="../../api/forms/#Bramble.assemble"><code class="md-code-inline">assemble</code></a><code class="md-code-inline">(a)</code> or of <a href="../../api/forms/#Bramble.matrix_free_operator"><code class="md-code-inline">matrix_free_operator</code></a><code class="md-code-inline">(a)</code>.</p>
+<p>A preconditioner <code class="md-code-inline">P ≈ A</code> for the matrix <code class="md-code-inline">A</code> of a <a href="../../internals/form/#Bramble.BilinearForm"><code class="md-code-inline">BilinearForm</code></a>, applied as <code class="md-code-inline">P⁻¹</code> without storing <code class="md-code-inline">A</code>. A subtype supplies <code class="md-code-inline">ldiv!(y, P, x)</code> (<code class="md-code-inline">y = P⁻¹ x</code>); <code class="md-code-inline">ldiv!(P, x)</code> (in place) follows from it, and <code class="md-code-inline">P \ x</code> returns <code class="md-code-inline">P⁻¹ x</code> in a new vector. That is the interface <code class="md-code-inline">LinearSolve</code>&#39;s <code class="md-code-inline">Pl</code> and <code class="md-code-inline">Pr</code> keywords take, so any subtype preconditions a Krylov solve of <a href="../../api/forms/#Bramble.assemble"><code class="md-code-inline">assemble</code></a><code class="md-code-inline">(a)</code> or of <a href="../../api/forms/#Bramble.matrix_free_operator"><code class="md-code-inline">matrix_free_operator</code></a><code class="md-code-inline">(a)</code>.</p>
 <p><strong>Type parameters</strong></p>
 <ul class="md-list-tight">
 <li><p><code class="md-code-inline">T</code>: The element type of <code class="md-code-inline">P⁻¹ x</code> for a vector <code class="md-code-inline">x</code> of element type <code class="md-code-inline">T</code>.</p>
@@ -516,7 +516,7 @@ ic0!(P::IC0Preconditioner, A::Union{Symmetric, Hermitian}) -&gt; IC0Precondition
 <div class="md-docstring" id="Bramble.jacobi_preconditioner">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.jacobi_preconditioner</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/matrix_free_preconditioners.jl#L167-L220" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/matrix_free_preconditioners.jl#L419-L472" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -573,7 +573,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.JacobiPreconditioner">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.JacobiPreconditioner</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/matrix_free_preconditioners.jl#L140-L155" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/matrix_free_preconditioners.jl#L392-L407" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -595,7 +595,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.chebyshev_preconditioner">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.chebyshev_preconditioner</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/chebyshev.jl#L72-L148" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/chebyshev.jl#L77-L153" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -607,7 +607,7 @@ chebyshev_preconditioner(op::Bramble.GhostMatrixFreeOperator; degree = 4, λmax 
 </div>
 <p>The Chebyshev preconditioner of <code class="md-code-inline">A = assemble(a; dirichlet, dirichlet_components)</code>, or of the matrix <code class="md-code-inline">op</code> stands for. It is a fixed polynomial in <code class="md-code-inline">D⁻¹A</code>, with <code class="md-code-inline">D = diag(A)</code>, on the interval <code class="md-code-inline">[λmax / ratio, λmax]</code>. It is applied through products with the matrix-free operator, and <code class="md-code-inline">D</code> is read off one stencil walk as by <a href="../../api/solvers/#Bramble.jacobi_preconditioner"><code class="md-code-inline">jacobi_preconditioner</code></a>, so <code class="md-code-inline">A</code> is never built. <code class="md-code-inline">A</code> must be symmetric positive definite, or complex Hermitian positive definite, and every eigenvalue of <code class="md-code-inline">D⁻¹A</code> at most <code class="md-code-inline">λmax</code>: one above it can make the preconditioner indefinite. With <code class="md-code-inline">dirichlet</code>, use it in conjugate gradients only for a right-hand side that vanishes on the Dirichlet rows (see <a href="../../api/solvers/#Bramble.ChebyshevPreconditioner"><code class="md-code-inline">ChebyshevPreconditioner</code></a>).</p>
 <p>Eigenvalues below <code class="md-code-inline">λmax / ratio</code> are damped less, not lost, so <code class="md-code-inline">ratio</code> trades how far the polynomial reaches into the low spectrum against how flat it is on its interval. Construction allocates three vectors of length <code class="md-code-inline">ndofs</code> and, when <code class="md-code-inline">λmax</code> is not given, the four of <a href="../../api/solvers/#Bramble.max_eigenvalue_estimate"><code class="md-code-inline">max_eigenvalue_estimate</code></a> with a preconditioner (two with Dirichlet rows).</p>
-<p>A <code class="md-code-inline">ForwardDiff.Dual</code> vector on a real <code class="md-code-inline">P</code> is not copied into the work vectors, which are real: <code class="md-code-inline">P \ x</code> and <code class="md-code-inline">ldiv!</code> apply <code class="md-code-inline">P</code> to the value and to each partial and combine the results, which is the <code class="md-code-inline">Dual</code> result since <code class="md-code-inline">P⁻¹</code> is linear. That path allocates the real parts and the combined vector on every call; a real vector still allocates nothing. <code class="md-code-inline">ldiv!(y, P, x)</code> with a <code class="md-code-inline">Dual</code> <code class="md-code-inline">x</code> needs a <code class="md-code-inline">y</code> whose element type holds it.</p>
+<p>A <code class="md-code-inline">ForwardDiff.Dual</code> vector on a real <code class="md-code-inline">P</code> is not copied into the work vectors, which are real: <code class="md-code-inline">P \ x</code> and <code class="md-code-inline">ldiv!</code> apply <code class="md-code-inline">P</code> to the value and to each partial and combine the results, which is the <code class="md-code-inline">Dual</code> result since <code class="md-code-inline">P⁻¹</code> is linear. The first such call allocates the vectors of the parts, which <code class="md-code-inline">P</code> keeps, so later ones allocate nothing. <code class="md-code-inline">ldiv!(y, P, x)</code> with a <code class="md-code-inline">Dual</code> <code class="md-code-inline">x</code> needs a <code class="md-code-inline">y</code> whose element type holds it.</p>
 <p>On a form over ghost spaces (<a href="../../api/spaces/#Bramble.GhostGridSpace"><code class="md-code-inline">GhostGridSpace</code></a>), <code class="md-code-inline">A</code> is the reduced matrix <code class="md-code-inline">assemble(a)</code> returns, applied by <a href="../../api/forms/#Bramble.matrix_free_operator"><code class="md-code-inline">matrix_free_operator</code></a><code class="md-code-inline">(a)</code>, and <code class="md-code-inline">D</code> its diagonal as <a href="../../api/solvers/#Bramble.jacobi_preconditioner"><code class="md-code-inline">jacobi_preconditioner</code></a> reads it; <code class="md-code-inline">policy</code> defaults to the padded space&#39;s. That operator applies one product at a time, so neither it nor <code class="md-code-inline">P</code> may be shared between tasks.</p>
 <p><strong>Arguments</strong></p>
 <ul class="md-list-tight">
@@ -663,7 +663,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.ChebyshevPreconditioner">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.ChebyshevPreconditioner</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/chebyshev.jl#L22-L59" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/chebyshev.jl#L22-L60" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -673,7 +673,7 @@ true</code></pre>
 <p>The Chebyshev preconditioner of an SPD, or complex Hermitian positive definite, operator <code class="md-code-inline">A</code>, scaled by its diagonal <code class="md-code-inline">D</code>: <code class="md-code-inline">ldiv!(y, P, x)</code> sets <code class="md-code-inline">y = p(D⁻¹A) D⁻¹ x</code>, the result of <code class="md-code-inline">degree</code> steps of Jacobi-preconditioned Chebyshev iteration for <code class="md-code-inline">A y = x</code> from <code class="md-code-inline">y = 0</code> on the interval <span class="md-math md-math-inline">\([λ_{\min}, λ_{\max}]\)</span>. The residual polynomial <span class="md-math md-math-inline">\(1 - λ p(λ)\)</span> is the scaled Chebyshev polynomial <span class="md-math md-math-inline">\(T_k((θ - λ) / δ) / T_k(θ / δ)\)</span>, with <span class="md-math md-math-inline">\(θ = (λ_{\max} + λ_{\min}) / 2\)</span>, <span class="md-math md-math-inline">\(δ = (λ_{\max} - λ_{\min}) / 2\)</span> and <span class="md-math md-math-inline">\(k\)</span> the degree, whose modulus is below <code class="md-code-inline">1</code> on <span class="md-math md-math-inline">\((0, λ_{\max}]\)</span>. So <code class="md-code-inline">P⁻¹</code> is a fixed SPD (or Hermitian positive definite) operator whenever the spectrum of <code class="md-code-inline">D⁻¹A</code> lies in <span class="md-math md-math-inline">\((0, λ_{\max}]\)</span>, and plain conjugate gradients stays valid with it. The interval ends are of type <code class="md-code-inline">real(T)</code>, so they are real for a complex <code class="md-code-inline">A</code> too. Build one with <a href="../../api/solvers/#Bramble.chebyshev_preconditioner"><code class="md-code-inline">chebyshev_preconditioner</code></a>.</p>
 <p>With Dirichlet rows <code class="md-code-inline">A</code> is not symmetric (only its rows are replaced), and neither is <code class="md-code-inline">P⁻¹</code>: the Dirichlet part of <code class="md-code-inline">x</code> feeds the interior part of <code class="md-code-inline">y</code>. Conjugate gradients with <code class="md-code-inline">P</code> is then valid only for a right-hand side and starting guess that vanish on the Dirichlet rows; for any other it can report convergence on a wrong solution.</p>
 <p>An application costs <code class="md-code-inline">degree - 1</code> products with <code class="md-code-inline">A</code> and allocates nothing: the two work vectors are stored in <code class="md-code-inline">P</code>, so one <code class="md-code-inline">P</code> must not be applied from two tasks at once.</p>
-<p>A real <code class="md-code-inline">P</code> applied to a complex <code class="md-code-inline">x</code> acts on its real and imaginary parts separately, <code class="md-code-inline">P⁻¹ x = P⁻¹ re(x) + i P⁻¹ im(x)</code>, and that application allocates its real scratch vectors. A <code class="md-code-inline">ForwardDiff.Dual</code> <code class="md-code-inline">x</code> is applied to its value and to each partial apart, likewise (see <a href="../../api/solvers/#Bramble.chebyshev_preconditioner"><code class="md-code-inline">chebyshev_preconditioner</code></a>).</p>
+<p>A real <code class="md-code-inline">P</code> applied to a complex <code class="md-code-inline">x</code> acts on its real and imaginary parts separately, <code class="md-code-inline">P⁻¹ x = P⁻¹ re(x) + i P⁻¹ im(x)</code>, and the first such application allocates its real scratch vectors, which <code class="md-code-inline">P</code> keeps. A <code class="md-code-inline">ForwardDiff.Dual</code> <code class="md-code-inline">x</code> is applied to its value and to each partial apart, likewise (see <a href="../../api/solvers/#Bramble.chebyshev_preconditioner"><code class="md-code-inline">chebyshev_preconditioner</code></a>).</p>
 <p><strong>Type parameters</strong></p>
 <ul class="md-list-tight">
 <li><p><code class="md-code-inline">T</code>: The element type of <code class="md-code-inline">A</code>.</p>
@@ -729,7 +729,7 @@ sol = solve(LinearProblem(A, F), KrylovJL_GMRES(); Pl = P)</code></pre>
 <div class="md-docstring" id="Bramble.FDMPreconditioner">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.FDMPreconditioner</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/matrix_free_preconditioners.jl#L288-L303" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/matrix_free_preconditioners.jl#L552-L567" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -750,7 +750,7 @@ sol = solve(LinearProblem(A, F), KrylovJL_GMRES(); Pl = P)</code></pre>
 <div class="md-docstring" id="Bramble.max_eigenvalue_estimate">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.max_eigenvalue_estimate</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/chebyshev.jl#L245-L317" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/chebyshev.jl#L244-L316" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -947,7 +947,7 @@ xc = coarsen!(zeros(npoints(H[1])), H, 2, xf)
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
 <pre><code class="language-julia">AbstractSmoother{T}</code></pre>
 </div>
-<p>A multigrid smoother for the matrix <code class="md-code-inline">A</code> of a <a href="../../internals/form/#Bramble.BilinearForm"><code class="md-code-inline">BilinearForm</code></a>: <a href="../../api/solvers/#Bramble.smooth!"><code class="md-code-inline">smooth!</code></a><code class="md-code-inline">(s, x, b)</code> moves the iterate <code class="md-code-inline">x</code> towards the solution of <code class="md-code-inline">A x = b</code> in place, damping the high-frequency part of its error. A subtype stores its operator, the Jacobi diagonal and its work vectors, so <code class="md-code-inline">smooth!</code> allocates nothing on a serial policy (except a real smoother on complex or <code class="md-code-inline">Dual</code> vectors, see <a href="../../api/solvers/#Bramble.smooth!"><code class="md-code-inline">smooth!</code></a>), and one smoother must not be used from two tasks at once.</p>
+<p>A multigrid smoother for the matrix <code class="md-code-inline">A</code> of a <a href="../../internals/form/#Bramble.BilinearForm"><code class="md-code-inline">BilinearForm</code></a>: <a href="../../api/solvers/#Bramble.smooth!"><code class="md-code-inline">smooth!</code></a><code class="md-code-inline">(s, x, b)</code> moves the iterate <code class="md-code-inline">x</code> towards the solution of <code class="md-code-inline">A x = b</code> in place, damping the high-frequency part of its error. A subtype stores its operator, the Jacobi diagonal and its work vectors, so <code class="md-code-inline">smooth!</code> allocates nothing on a serial policy (a real smoother&#39;s first call on complex or <code class="md-code-inline">Dual</code> vectors aside, see <a href="../../api/solvers/#Bramble.smooth!"><code class="md-code-inline">smooth!</code></a>), and one smoother must not be used from two tasks at once.</p>
 <p>All three smoothers are point smoothers: each unknown is updated from its own equation. They damp the high frequencies of an isotropic problem, but where cells are stretched the error that oscillates only along the long side of a cell is smooth for them and oscillatory for the coarse grid, and neither removes it. With one application before and after an exact Galerkin coarse correction, on mass plus variable diffusion, the two-grid contraction factors quoted for each smoother (uniform meshes) rose to 0.74–0.93 on a 2D mesh of 33² graded 7.4-fold along each axis (cell aspect ratio 6.9), and to 0.68–0.995 on the random non-uniform meshes of <code class="md-code-inline">mesh(…, false)</code> (2D 33², 3D 9³, six seeds), tracking the largest cell aspect ratio: 0.69 at 36, 0.995 at 27400. This held for every smoother and degree; in 1D, where no cell is stretched, they did not change.</p>
 <p><strong>Type parameters</strong></p>
 <ul class="md-list-tight">
@@ -967,7 +967,7 @@ xc = coarsen!(zeros(npoints(H[1])), H, 2, xf)
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
 <pre><code class="language-julia">JacobiSmoother{T, Op, V &lt;: AbstractVector{T}, R &lt;: Real} &lt;: AbstractSmoother{T}</code></pre>
 </div>
-<p>Damped Jacobi: one sweep of <a href="../../api/solvers/#Bramble.smooth!"><code class="md-code-inline">smooth!</code></a> sets <code class="md-code-inline">x ← x + ω D⁻¹ (b - A x)</code>, with <code class="md-code-inline">D</code> the diagonal of <code class="md-code-inline">A</code>. A sweep costs one product with <code class="md-code-inline">A</code> and allocates nothing (a real <code class="md-code-inline">A</code> on complex or <code class="md-code-inline">Dual</code> vectors aside, see <a href="../../api/solvers/#Bramble.smooth!"><code class="md-code-inline">smooth!</code></a>): the residual vector is stored in the smoother, so one smoother must not be used from two tasks at once. <code class="md-code-inline">A</code> is SPD or complex Hermitian positive definite, and <code class="md-code-inline">ω</code> is real. Build one with <a href="../../api/solvers/#Bramble.jacobi_smoother"><code class="md-code-inline">jacobi_smoother</code></a>.</p>
+<p>Damped Jacobi: one sweep of <a href="../../api/solvers/#Bramble.smooth!"><code class="md-code-inline">smooth!</code></a> sets <code class="md-code-inline">x ← x + ω D⁻¹ (b - A x)</code>, with <code class="md-code-inline">D</code> the diagonal of <code class="md-code-inline">A</code>. A sweep costs one product with <code class="md-code-inline">A</code> and allocates nothing (a real <code class="md-code-inline">A</code>&#39;s first call on complex or <code class="md-code-inline">Dual</code> vectors aside, see <a href="../../api/solvers/#Bramble.smooth!"><code class="md-code-inline">smooth!</code></a>): the residual vector is stored in the smoother, so one smoother must not be used from two tasks at once. <code class="md-code-inline">A</code> is SPD or complex Hermitian positive definite, and <code class="md-code-inline">ω</code> is real. Build one with <a href="../../api/solvers/#Bramble.jacobi_smoother"><code class="md-code-inline">jacobi_smoother</code></a>.</p>
 <p><strong>Type parameters</strong></p>
 <ul class="md-list-tight">
 <li><p><code class="md-code-inline">T</code>: The element type of <code class="md-code-inline">A</code>.</p>
@@ -985,14 +985,14 @@ xc = coarsen!(zeros(npoints(H[1])), H, 2, xf)
 <div class="md-docstring" id="Bramble.ChebyshevSmoother">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.ChebyshevSmoother</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L80-L101" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L82-L103" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
 <pre><code class="language-julia">ChebyshevSmoother{T, Op, V &lt;: AbstractVector{T}, R &lt;: Real} &lt;: AbstractSmoother{T}</code></pre>
 </div>
-<p>Chebyshev smoothing: <a href="../../api/solvers/#Bramble.smooth!"><code class="md-code-inline">smooth!</code></a> runs <code class="md-code-inline">degree</code> steps of Jacobi-scaled Chebyshev iteration from the iterate passed in, on the interval <span class="md-math md-math-inline">\([λ_{\max} / 4, λ_{\max}]\)</span> of the spectrum of <code class="md-code-inline">D⁻¹A</code> (the recurrence of <a href="../../api/solvers/#Bramble.ChebyshevPreconditioner"><code class="md-code-inline">ChebyshevPreconditioner</code></a>). The error <code class="md-code-inline">x - A⁻¹ b</code> is multiplied by <span class="md-math md-math-inline">\(T_k((θ - D⁻¹A) / δ) / T_k(θ / δ)\)</span>, with <span class="md-math md-math-inline">\(θ = 5 λ_{\max} / 8\)</span>, <span class="md-math md-math-inline">\(δ = 3 λ_{\max} / 8\)</span> and <span class="md-math md-math-inline">\(k\)</span> the degree, whose modulus on the interval is at most <span class="md-math md-math-inline">\(1 / T_k(5 / 3)\)</span>. An application costs <code class="md-code-inline">degree</code> products with <code class="md-code-inline">A</code> and allocates nothing (a real <code class="md-code-inline">A</code> on complex or <code class="md-code-inline">Dual</code> vectors aside, see <a href="../../api/solvers/#Bramble.smooth!"><code class="md-code-inline">smooth!</code></a>): the two work vectors are stored in the smoother, so one smoother must not be used from two tasks at once. <code class="md-code-inline">A</code> is SPD or complex Hermitian positive definite, and the interval ends are real. Build one with <a href="../../api/solvers/#Bramble.chebyshev_smoother"><code class="md-code-inline">chebyshev_smoother</code></a>.</p>
+<p>Chebyshev smoothing: <a href="../../api/solvers/#Bramble.smooth!"><code class="md-code-inline">smooth!</code></a> runs <code class="md-code-inline">degree</code> steps of Jacobi-scaled Chebyshev iteration from the iterate passed in, on the interval <span class="md-math md-math-inline">\([λ_{\max} / 4, λ_{\max}]\)</span> of the spectrum of <code class="md-code-inline">D⁻¹A</code> (the recurrence of <a href="../../api/solvers/#Bramble.ChebyshevPreconditioner"><code class="md-code-inline">ChebyshevPreconditioner</code></a>). The error <code class="md-code-inline">x - A⁻¹ b</code> is multiplied by <span class="md-math md-math-inline">\(T_k((θ - D⁻¹A) / δ) / T_k(θ / δ)\)</span>, with <span class="md-math md-math-inline">\(θ = 5 λ_{\max} / 8\)</span>, <span class="md-math md-math-inline">\(δ = 3 λ_{\max} / 8\)</span> and <span class="md-math md-math-inline">\(k\)</span> the degree, whose modulus on the interval is at most <span class="md-math md-math-inline">\(1 / T_k(5 / 3)\)</span>. An application costs <code class="md-code-inline">degree</code> products with <code class="md-code-inline">A</code> and allocates nothing (a real <code class="md-code-inline">A</code>&#39;s first call on complex or <code class="md-code-inline">Dual</code> vectors aside, see <a href="../../api/solvers/#Bramble.smooth!"><code class="md-code-inline">smooth!</code></a>): the two work vectors are stored in the smoother, so one smoother must not be used from two tasks at once. <code class="md-code-inline">A</code> is SPD or complex Hermitian positive definite, and the interval ends are real. Build one with <a href="../../api/solvers/#Bramble.chebyshev_smoother"><code class="md-code-inline">chebyshev_smoother</code></a>.</p>
 <p><strong>Type parameters</strong></p>
 <ul class="md-list-tight">
 <li><p><code class="md-code-inline">T</code>: The element type of <code class="md-code-inline">A</code>.</p>
@@ -1010,14 +1010,14 @@ xc = coarsen!(zeros(npoints(H[1])), H, 2, xf)
 <div class="md-docstring" id="Bramble.RedBlackGaussSeidel">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.RedBlackGaussSeidel</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L112-L144" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L116-L148" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
 <button class="md-copy-btn" title="Copy to clipboard" aria-label="Copy code"><span class="md-copy-icon">⧉</span><span class="md-copy-feedback">Copied!</span></button>
 <pre><code class="language-julia">RedBlackGaussSeidel{T, Op, V &lt;: AbstractVector{T}, D} &lt;: AbstractSmoother{T}</code></pre>
 </div>
-<p>Red-black Gauss-Seidel on a scalar grid space: the grid points are coloured by the parity of the sum of their (zero-based) indices, red when it is even, so the first point is red. One sweep of <a href="../../api/solvers/#Bramble.smooth!"><code class="md-code-inline">smooth!</code></a> updates the red points, then the black ones, each by <code class="md-code-inline">x[i] ← x[i] + (b - A x)[i] / A[i, i]</code> with the residual of the current iterate. As no entry of <code class="md-code-inline">A</code> couples two distinct points of one colour (checked by <a href="../../api/solvers/#Bramble.red_black_gauss_seidel"><code class="md-code-inline">red_black_gauss_seidel</code></a>), each half-sweep is exact Gauss-Seidel on its colour, and a sweep equals forward Gauss-Seidel in the red-then-black ordering. Each half-sweep forms <code class="md-code-inline">A x</code> on its colour&#39;s rows only. Against a sweep that forms that product and then updates in a separate serial pass, on graded 449² and 57³ meshes, a sweep on a form with cached geometry takes 0.89 (2D) and 0.95 (3D) of the time serially and 0.70 and 0.84 on two threads, since the update runs inside the product. A form with live weights, such as one with a coefficient function, cannot take it. Serially its sweep is the old one (1.00), and on two threads the banded update gives 0.94 (2D) and 0.98 (3D). So a V-cycle (2D 449², four levels, two sweeps before and after, live weights) is no faster, at 1.01 of the old time serially and 1.00 on two threads, smoothing being about 3.1 of its 8.7 ms threaded. A sweep allocates nothing (a real <code class="md-code-inline">A</code> on complex or <code class="md-code-inline">Dual</code> vectors aside, see <a href="../../api/solvers/#Bramble.smooth!"><code class="md-code-inline">smooth!</code></a>). The product vector is stored in the smoother, so one smoother must not be used from two tasks at once. <code class="md-code-inline">smooth!(s, x, b; reverse = true)</code> updates the black points first, and that sweep is backward Gauss-Seidel in the red-then-black ordering, the adjoint of the forward one, and is what a symmetric multigrid cycle post-smooths with. The two-grid factors quoted below are for red then black on both sides.</p>
+<p>Red-black Gauss-Seidel on a scalar grid space: the grid points are coloured by the parity of the sum of their (zero-based) indices, red when it is even, so the first point is red. One sweep of <a href="../../api/solvers/#Bramble.smooth!"><code class="md-code-inline">smooth!</code></a> updates the red points, then the black ones, each by <code class="md-code-inline">x[i] ← x[i] + (b - A x)[i] / A[i, i]</code> with the residual of the current iterate. As no entry of <code class="md-code-inline">A</code> couples two distinct points of one colour (checked by <a href="../../api/solvers/#Bramble.red_black_gauss_seidel"><code class="md-code-inline">red_black_gauss_seidel</code></a>), each half-sweep is exact Gauss-Seidel on its colour, and a sweep equals forward Gauss-Seidel in the red-then-black ordering. Each half-sweep forms <code class="md-code-inline">A x</code> on its colour&#39;s rows only. Against a sweep that forms that product and then updates in a separate serial pass, on graded 449² and 57³ meshes, a sweep on a form with cached geometry takes 0.89 (2D) and 0.95 (3D) of the time serially and 0.70 and 0.84 on two threads, since the update runs inside the product. A form with live weights, such as one with a coefficient function, cannot take it. Serially its sweep is the old one (1.00), and on two threads the banded update gives 0.94 (2D) and 0.98 (3D). So a V-cycle (2D 449², four levels, two sweeps before and after, live weights) is no faster, at 1.01 of the old time serially and 1.00 on two threads, smoothing being about 3.1 of its 8.7 ms threaded. A sweep allocates nothing (a real <code class="md-code-inline">A</code>&#39;s first call on complex or <code class="md-code-inline">Dual</code> vectors aside, see <a href="../../api/solvers/#Bramble.smooth!"><code class="md-code-inline">smooth!</code></a>). The product vector is stored in the smoother, so one smoother must not be used from two tasks at once. <code class="md-code-inline">smooth!(s, x, b; reverse = true)</code> updates the black points first, and that sweep is backward Gauss-Seidel in the red-then-black ordering, the adjoint of the forward one, and is what a symmetric multigrid cycle post-smooths with. The two-grid factors quoted below are for red then black on both sides.</p>
 <p><strong>Type parameters</strong></p>
 <ul class="md-list-tight">
 <li><p><code class="md-code-inline">T</code>: The element type of <code class="md-code-inline">A</code>.</p>
@@ -1035,7 +1035,7 @@ xc = coarsen!(zeros(npoints(H[1])), H, 2, xf)
 <div class="md-docstring" id="Bramble.jacobi_smoother">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.jacobi_smoother</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L156-L221" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L162-L227" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1100,7 +1100,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.chebyshev_smoother">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.chebyshev_smoother</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L247-L318" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L254-L325" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1165,7 +1165,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.red_black_gauss_seidel">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.red_black_gauss_seidel</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L341-L408" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L348-L415" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1230,7 +1230,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.smooth!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.smooth!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L528-L587" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_smoothers.jl#L535-L595" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1240,7 +1240,7 @@ smooth!(s::RedBlackGaussSeidel, x, b; reverse::Bool = false) -&gt; x</code></pre
 </div>
 <p>Apply the smoother <code class="md-code-inline">s</code> to the iterate <code class="md-code-inline">x</code> for <code class="md-code-inline">A x = b</code>, in place: the sweeps of a <a href="../../api/solvers/#Bramble.JacobiSmoother"><code class="md-code-inline">JacobiSmoother</code></a> or <a href="../../api/solvers/#Bramble.RedBlackGaussSeidel"><code class="md-code-inline">RedBlackGaussSeidel</code></a>, the Chebyshev steps of a <a href="../../api/solvers/#Bramble.ChebyshevSmoother"><code class="md-code-inline">ChebyshevSmoother</code></a>. Allocates nothing on a <a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a> policy; on a threaded one, only its task launches: each product with <code class="md-code-inline">A</code>, and a red-black sweep&#39;s banded update on a form with live weights. The work vectors live in <code class="md-code-inline">s</code>, so one smoother must not be used from two tasks at once.</p>
 <p>The Jacobi and Chebyshev error propagators are polynomials in <code class="md-code-inline">D⁻¹A</code>, self-adjoint in the <code class="md-code-inline">A</code> inner product. A red-black sweep is forward Gauss-Seidel in the red-then-black ordering, and <code class="md-code-inline">reverse = true</code> runs each sweep black then red, its adjoint (backward Gauss-Seidel in the same ordering).</p>
-<p>A real smoother applied to a complex <code class="md-code-inline">x</code> or <code class="md-code-inline">b</code> smooths the real and imaginary parts of both separately and writes the two results back into <code class="md-code-inline">x</code>, which must be complex. That call allocates real copies of both parts of <code class="md-code-inline">x</code> and <code class="md-code-inline">b</code>. A <code class="md-code-inline">ForwardDiff.Dual</code> <code class="md-code-inline">x</code>, <code class="md-code-inline">b</code> or both on a real smoother are swept by parts: a sweep is affine in the pair <code class="md-code-inline">(x, b)</code>, so the value and each partial of the pair are swept apart and combined. A complex <code class="md-code-inline">Dual</code> is split into real and imaginary parts first. These paths allocate, and the work vectors of <code class="md-code-inline">s</code> stay real.</p>
+<p>A real smoother applied to a complex <code class="md-code-inline">x</code> or <code class="md-code-inline">b</code> smooths the real and imaginary parts of both separately and writes the two results back into <code class="md-code-inline">x</code>, which must be complex. A <code class="md-code-inline">ForwardDiff.Dual</code> <code class="md-code-inline">x</code>, <code class="md-code-inline">b</code> or both on a real smoother are swept by parts: a sweep is affine in the pair <code class="md-code-inline">(x, b)</code>, so the value and each partial of the pair are swept apart and combined. A complex <code class="md-code-inline">Dual</code> is split into real and imaginary parts first. The first such call for an element type allocates the vectors the parts are copied to, which <code class="md-code-inline">s</code> then keeps, so later ones allocate no more than a real call.</p>
 <p><strong>Arguments</strong></p>
 <ul class="md-list-tight">
 <li><p><code class="md-code-inline">s</code>: The smoother.</p>
@@ -1290,7 +1290,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.gmg_preconditioner">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.gmg_preconditioner</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L106-L229" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L111-L234" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1302,7 +1302,7 @@ true</code></pre>
 <p><code class="md-code-inline">build(W)</code> must return a square <a href="../../internals/form/#Bramble.BilinearForm"><code class="md-code-inline">BilinearForm</code></a> on the scalar grid space <code class="md-code-inline">W</code> it is given, with no Dirichlet rows (a form carries none; <code class="md-code-inline">A</code> is <code class="md-code-inline">assemble(build(W))</code>), or a square form on ghost spaces built on <code class="md-code-inline">mesh(W)</code>, such as <code class="md-code-inline">form(Cₕ, Cₕ, f)</code> with <code class="md-code-inline">Cₕ = constrained(gridspace(mesh(W); ghosts = ...), relations)</code>. On ghost spaces, every level has ghosts on the same facets and every ghost is eliminated by a relation; Dirichlet relations <code class="md-code-inline">u =&gt; g</code> are allowed, and the unknowns of each level are its <a href="../../api/spaces/#Bramble.ndofs"><code class="md-code-inline">ndofs</code></a>. Neumann, Robin, mixed and pure Neumann relations all work. The smoothers read the reduced diagonal, and red-black Gauss-Seidel is refused. Conjugate gradients needs <code class="md-code-inline">A</code> SPD, such as mass plus diffusion with natural boundary conditions. A Dirichlet problem needs its constrained rows eliminated or lifted into the right-hand side before a form without them is passed here. Every grid function in the form (a coefficient <code class="md-code-inline">Rₕ(W, κ)</code>, say) must be built from <code class="md-code-inline">W</code> inside <code class="md-code-inline">build</code>: one built on the finest space and captured is accepted on every level and gives a wrong coarse operator.</p>
 <p>On meshes whose cells have bounded aspect ratio, CG iteration counts do not grow with the mesh: with the defaults, mass plus variable diffusion took 6 iterations (relative residual <code class="md-code-inline">1e-8</code>) at every size from 2D 33² to 513², and 7 from 3D 17³ to 129³, on uniform points each jittered by up to <code class="md-code-inline">±0.3h</code>; the W-cycle took 5 and full multigrid 4 at 65². The smoothers are point smoothers, and they stall where cells are stretched (see <a href="../../api/solvers/#Bramble.AbstractSmoother"><code class="md-code-inline">AbstractSmoother</code></a>). On the random meshes of <code class="md-code-inline">mesh(…, false)</code>, whose largest cell aspect ratio grows with <code class="md-code-inline">n</code> (96 at 33², 52600 at 513²), CG took 14–25, 26–37 and 32–116 iterations at 2D 33², 65² and 129² over four draws, and 87 at 513² in one. A random base mesh refined with <a href="../../api/meshes/#Bramble.iterative_refinement!"><code class="md-code-inline">iterative_refinement!</code></a> keeps its aspect ratio, but each stretched base cell becomes a block of stretched cells, and iterations still grow per level: 11, 16, 21, 26, 26 from 17² to 257² from a 2D base of 9² (aspect ratio 10.9); 23 to 56 over 33² to 257² from a base of 17² (aspect ratio 43); 14 to 29 over 9³ to 65³ from a 3D base of 5³ (aspect ratio 15); 21 to 41 over 17³ to 65³ from a base of 9³ (aspect ratio 36). Red-black Gauss-Seidel gave the same counts.</p>
 <p>Construction builds one form, operator and smoother per level (the default smoother runs <a href="../../api/solvers/#Bramble.max_eigenvalue_estimate"><code class="md-code-inline">max_eigenvalue_estimate</code></a>&#39;s 10 products per level), assembles the coarsest matrix, and allocates three work vectors per level. The work vectors live in <code class="md-code-inline">P</code>, so one preconditioner must not be applied from two tasks at once. On a threaded policy an application allocates only the task launches of its products with <code class="md-code-inline">A</code> and its transfers: that grows with the number of products (a W-cycle doubles the cycles per level) but not with the grid size.</p>
-<p>A <code class="md-code-inline">ForwardDiff.Dual</code> vector on a real <code class="md-code-inline">P</code> is not copied into the work vectors, which are real. <code class="md-code-inline">P \ x</code>, <code class="md-code-inline">ldiv!</code>, <a href="../../api/solvers/#Bramble.v_cycle!"><code class="md-code-inline">v_cycle!</code></a>, <a href="../../api/solvers/#Bramble.w_cycle!"><code class="md-code-inline">w_cycle!</code></a> and <a href="../../api/solvers/#Bramble.fmg!"><code class="md-code-inline">fmg!</code></a> apply <code class="md-code-inline">P</code> to the value of the vector and to each of its partials, and combine the results: the cycle is linear in its vector, so this is the <code class="md-code-inline">Dual</code> result. That path allocates the real parts and the combined vector on every call; a real vector still allocates nothing. A hierarchy built with <code class="md-code-inline">Dual</code> coefficients applies a <code class="md-code-inline">Dual</code> vector of the same tag directly. A real iterate cannot hold the result of a <code class="md-code-inline">Dual</code> right-hand side. A complex <code class="md-code-inline">Dual</code> vector is split into its real and imaginary parts first, and each part goes as above.</p>
+<p>A <code class="md-code-inline">ForwardDiff.Dual</code> vector on a real <code class="md-code-inline">P</code> is not copied into the work vectors, which are real. <code class="md-code-inline">P \ x</code>, <code class="md-code-inline">ldiv!</code>, <a href="../../api/solvers/#Bramble.v_cycle!"><code class="md-code-inline">v_cycle!</code></a>, <a href="../../api/solvers/#Bramble.w_cycle!"><code class="md-code-inline">w_cycle!</code></a> and <a href="../../api/solvers/#Bramble.fmg!"><code class="md-code-inline">fmg!</code></a> apply <code class="md-code-inline">P</code> to the value of the vector and to each of its partials, and combine the results: the cycle is linear in its vector, so this is the <code class="md-code-inline">Dual</code> result. The first such call allocates the vectors of the parts, which <code class="md-code-inline">P</code> keeps, so later ones allocate nothing. A hierarchy built with <code class="md-code-inline">Dual</code> coefficients applies a <code class="md-code-inline">Dual</code> vector of the same tag directly. A real iterate cannot hold the result of a <code class="md-code-inline">Dual</code> right-hand side. A complex <code class="md-code-inline">Dual</code> vector is split into its real and imaginary parts first, and each part goes as above.</p>
 <p><strong>Arguments</strong></p>
 <ul class="md-list-tight">
 <li><p><code class="md-code-inline">build</code>: A function of a <a href="../../api/spaces/#Bramble.ScalarGridSpace"><code class="md-code-inline">ScalarGridSpace</code></a> <code class="md-code-inline">W</code> returning a square <a href="../../internals/form/#Bramble.BilinearForm"><code class="md-code-inline">BilinearForm</code></a> on <code class="md-code-inline">W</code>, or a square form on ghost spaces built on <code class="md-code-inline">mesh(W)</code>.</p>
@@ -1364,7 +1364,7 @@ x, y = rand(33^2), rand(33^2)
 <div class="md-docstring" id="Bramble.GMGPreconditioner">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.GMGPreconditioner</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L28-L57" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L28-L58" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1372,7 +1372,7 @@ x, y = rand(33^2), rand(33^2)
 <pre><code class="language-julia">GMGPreconditioner{T, H, Op, S, F, V &lt;: AbstractVector{T}, G} &lt;: AbstractMatrixFreePreconditioner{T}</code></pre>
 </div>
 <p>A geometric multigrid cycle as a preconditioner: <code class="md-code-inline">ldiv!(y, P, x)</code> sets <code class="md-code-inline">y</code> to one cycle for <code class="md-code-inline">A y = x</code> from <code class="md-code-inline">y = 0</code>, where <code class="md-code-inline">A</code> is the finest level&#39;s form. It holds the <a href="../../api/solvers/#Bramble.GeometricMeshHierarchy"><code class="md-code-inline">GeometricMeshHierarchy</code></a>, one <a href="../../api/forms/#Bramble.MatrixFreeOperator"><code class="md-code-inline">MatrixFreeOperator</code></a> and one smoother per level, the dense factorisation of the coarsest level&#39;s matrix, and the per-level work vectors (of each level&#39;s <a href="../../api/spaces/#Bramble.ndofs"><code class="md-code-inline">ndofs</code></a>), so an application allocates nothing on a <a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a> policy and one <code class="md-code-inline">P</code> must not be applied from two tasks at once. Build one with <a href="../../api/solvers/#Bramble.gmg_preconditioner"><code class="md-code-inline">gmg_preconditioner</code></a>; the cycles themselves are <a href="../../api/solvers/#Bramble.v_cycle!"><code class="md-code-inline">v_cycle!</code></a>, <a href="../../api/solvers/#Bramble.w_cycle!"><code class="md-code-inline">w_cycle!</code></a> and <a href="../../api/solvers/#Bramble.fmg!"><code class="md-code-inline">fmg!</code></a>.</p>
-<p>A real <code class="md-code-inline">P</code> applied to a complex <code class="md-code-inline">x</code> acts on its real and imaginary parts separately, <code class="md-code-inline">P⁻¹ x = P⁻¹ re(x) + i P⁻¹ im(x)</code>, and that application allocates its real scratch vectors. A <a href="https://juliadiff.org/ForwardDiff.jl/stable/"><code class="md-code-inline">ForwardDiff.Dual</code></a> <code class="md-code-inline">x</code> is applied to its value and to each partial apart, in the same way (see <a href="../../api/solvers/#Bramble.gmg_preconditioner"><code class="md-code-inline">gmg_preconditioner</code></a>).</p>
+<p>A real <code class="md-code-inline">P</code> applied to a complex <code class="md-code-inline">x</code> acts on its real and imaginary parts separately, <code class="md-code-inline">P⁻¹ x = P⁻¹ re(x) + i P⁻¹ im(x)</code>, and the first such application allocates its real scratch vectors, which <code class="md-code-inline">P</code> keeps. A <a href="https://juliadiff.org/ForwardDiff.jl/stable/"><code class="md-code-inline">ForwardDiff.Dual</code></a> <code class="md-code-inline">x</code> is applied to its value and to each partial apart, in the same way (see <a href="../../api/solvers/#Bramble.gmg_preconditioner"><code class="md-code-inline">gmg_preconditioner</code></a>).</p>
 <p><strong>Type parameters</strong></p>
 <ul class="md-list-tight">
 <li><p><code class="md-code-inline">T</code>: The element type of <code class="md-code-inline">A</code>.</p>
@@ -1396,7 +1396,7 @@ x, y = rand(33^2), rand(33^2)
 <div class="md-docstring" id="Bramble.gmg_solve">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.gmg_solve</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L675-L741" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L669-L735" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1459,7 +1459,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.v_cycle!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.v_cycle!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L393-L447" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L399-L453" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1467,8 +1467,8 @@ true</code></pre>
 <pre><code class="language-julia">v_cycle!(x, P::GMGPreconditioner, b) -&gt; x</code></pre>
 </div>
 <p>One V-cycle for <code class="md-code-inline">A x = b</code> from the iterate <code class="md-code-inline">x</code>, in place, with <code class="md-code-inline">A</code> the finest level&#39;s form of <code class="md-code-inline">P</code>: <code class="md-code-inline">ν₁</code> smoothing steps, the coarse correction by one V-cycle on the next level from zero (an exact solve on the coarsest), then <code class="md-code-inline">ν₂</code> adjoint smoothing steps. Allocates nothing on a <a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a> policy. The work vectors live in <code class="md-code-inline">P</code>, so it must not run on one <code class="md-code-inline">P</code> from two tasks at once.</p>
-<p>A real <code class="md-code-inline">P</code> applied to a complex <code class="md-code-inline">x</code> or <code class="md-code-inline">b</code> runs the cycle on the real and imaginary parts of both separately and writes the two results back into <code class="md-code-inline">x</code>, which must be complex. That call allocates real copies of both parts of <code class="md-code-inline">x</code> and <code class="md-code-inline">b</code>.</p>
-<p>A <code class="md-code-inline">ForwardDiff.Dual</code> <code class="md-code-inline">x</code>, <code class="md-code-inline">b</code> or both on a real <code class="md-code-inline">P</code> are cycled by parts: the cycle is affine in the pair <code class="md-code-inline">(x, b)</code>, so the value and each partial of the pair are cycled apart and combined. A complex <code class="md-code-inline">Dual</code> is split into real and imaginary parts first. Either path allocates, and the work vectors of <code class="md-code-inline">P</code> stay real.</p>
+<p>A real <code class="md-code-inline">P</code> applied to a complex <code class="md-code-inline">x</code> or <code class="md-code-inline">b</code> runs the cycle on the real and imaginary parts of both separately and writes the two results back into <code class="md-code-inline">x</code>, which must be complex. The first such call allocates the vectors the parts are copied to, which <code class="md-code-inline">P</code> keeps.</p>
+<p>A <code class="md-code-inline">ForwardDiff.Dual</code> <code class="md-code-inline">x</code>, <code class="md-code-inline">b</code> or both on a real <code class="md-code-inline">P</code> are cycled by parts: the cycle is affine in the pair <code class="md-code-inline">(x, b)</code>, so the value and each partial of the pair are cycled apart and combined. A complex <code class="md-code-inline">Dual</code> is split into real and imaginary parts first. The first such call for an element type allocates the vectors of the parts, which <code class="md-code-inline">P</code> keeps.</p>
 <p><strong>Arguments</strong></p>
 <ul class="md-list-tight">
 <li><p><code class="md-code-inline">x</code>: The iterate, overwritten: a vector of length <code class="md-code-inline">ndofs</code>, or a <a href="../../api/spaces/#Bramble.VectorElement"><code class="md-code-inline">VectorElement</code></a>.</p>
@@ -1518,7 +1518,7 @@ v_cycle!(x, P, b)
 <div class="md-docstring" id="Bramble.w_cycle!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.w_cycle!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L454-L497" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L460-L503" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1526,7 +1526,7 @@ v_cycle!(x, P, b)
 <pre><code class="language-julia">w_cycle!(x, P::GMGPreconditioner, b) -&gt; x</code></pre>
 </div>
 <p>One W-cycle for <code class="md-code-inline">A x = b</code> from the iterate <code class="md-code-inline">x</code>, in place: as <a href="../../api/solvers/#Bramble.v_cycle!"><code class="md-code-inline">v_cycle!</code></a>, but the coarse correction on every level below the finest, except the coarsest, runs two cycles in succession (the second from the first&#39;s result) instead of one. The coarsest level is solved once per visit. Allocates nothing on a <a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a> policy.</p>
-<p>A real <code class="md-code-inline">P</code> applied to a complex <code class="md-code-inline">x</code> or <code class="md-code-inline">b</code> runs the cycle on the real and imaginary parts of both separately and writes the two results back into <code class="md-code-inline">x</code>, which must be complex. That call allocates real copies of both parts of <code class="md-code-inline">x</code> and <code class="md-code-inline">b</code>. A <code class="md-code-inline">ForwardDiff.Dual</code> <code class="md-code-inline">x</code> or <code class="md-code-inline">b</code>, complex or not, is cycled by parts and allocates, as for <a href="../../api/solvers/#Bramble.v_cycle!"><code class="md-code-inline">v_cycle!</code></a>.</p>
+<p>A real <code class="md-code-inline">P</code> applied to a complex <code class="md-code-inline">x</code> or <code class="md-code-inline">b</code> runs the cycle on the real and imaginary parts of both separately and writes the two results back into <code class="md-code-inline">x</code>, which must be complex. The first such call allocates the vectors the parts are copied to, which <code class="md-code-inline">P</code> keeps. A <code class="md-code-inline">ForwardDiff.Dual</code> <code class="md-code-inline">x</code> or <code class="md-code-inline">b</code>, complex or not, is cycled by parts, as for <a href="../../api/solvers/#Bramble.v_cycle!"><code class="md-code-inline">v_cycle!</code></a>.</p>
 <p><strong>Arguments</strong></p>
 <ul class="md-list-tight">
 <li><p><code class="md-code-inline">x</code>: The iterate, overwritten: a vector of length <code class="md-code-inline">ndofs</code>, or a <a href="../../api/spaces/#Bramble.VectorElement"><code class="md-code-inline">VectorElement</code></a>.</p>
@@ -1570,7 +1570,7 @@ true</code></pre>
 <div class="md-docstring" id="Bramble.fmg!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.fmg!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L504-L553" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/gmg_cycles.jl#L510-L559" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1578,7 +1578,7 @@ true</code></pre>
 <pre><code class="language-julia">fmg!(x, P::GMGPreconditioner, b) -&gt; x</code></pre>
 </div>
 <p>Full multigrid for <code class="md-code-inline">A x = b</code>, overwriting <code class="md-code-inline">x</code> (its input is not used): <code class="md-code-inline">b</code> is restricted by <a href="../../api/solvers/#Bramble.coarsen!"><code class="md-code-inline">coarsen!</code></a> to every level, the coarsest is solved exactly, and on each finer level the prolongated solution of the level below starts one V-cycle. The result is linear in <code class="md-code-inline">b</code> but not symmetric. Allocates nothing on a <a href="../../api/utilities/#Bramble.CpuSerial"><code class="md-code-inline">CpuSerial</code></a> policy.</p>
-<p>A real <code class="md-code-inline">P</code> applied to a complex <code class="md-code-inline">x</code> or <code class="md-code-inline">b</code> runs full multigrid on the real and imaginary parts of both separately and writes the two results back into <code class="md-code-inline">x</code>, which must be complex. That call allocates real copies of both parts of <code class="md-code-inline">x</code> and <code class="md-code-inline">b</code>. A <code class="md-code-inline">ForwardDiff.Dual</code> <code class="md-code-inline">b</code>, complex or not, is solved by parts, its value and each partial apart; that path allocates too, and <code class="md-code-inline">x</code> must then hold a <code class="md-code-inline">Dual</code>.</p>
+<p>A real <code class="md-code-inline">P</code> applied to a complex <code class="md-code-inline">x</code> or <code class="md-code-inline">b</code> runs full multigrid on the real and imaginary parts of both separately and writes the two results back into <code class="md-code-inline">x</code>, which must be complex. The first such call allocates the vectors the parts are copied to, which <code class="md-code-inline">P</code> keeps. A <code class="md-code-inline">ForwardDiff.Dual</code> <code class="md-code-inline">b</code>, complex or not, is solved by parts, its value and each partial apart, and <code class="md-code-inline">x</code> must then hold a <code class="md-code-inline">Dual</code>.</p>
 <p><strong>Arguments</strong></p>
 <ul class="md-list-tight">
 <li><p><code class="md-code-inline">x</code>: The solution, overwritten: a vector of length <code class="md-code-inline">ndofs</code>, or a <a href="../../api/spaces/#Bramble.VectorElement"><code class="md-code-inline">VectorElement</code></a>.</p>
@@ -1753,7 +1753,7 @@ sparse_refactor!(fact::Factorization, a::BilinearForm; kwargs...) -&gt; Factoriz
 <div class="md-docstring" id="Bramble.accelerate_factorize">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.accelerate_factorize</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/accelerate_solver.jl#L27-L88" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/accelerate_solver.jl#L28-L91" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1765,7 +1765,7 @@ accelerate_factorize(a::BilinearForm; dirichlet = nothing, dirichlet_components 
 <p>Compute the sparse direct factorization of <code class="md-code-inline">A</code> (or the assembled matrix of <code class="md-code-inline">a</code>) using Apple Accelerate&#39;s native <code class="md-code-inline">libSparse</code> on macOS.</p>
 <p><strong>Symmetry and factorization options</strong></p>
 <ul class="md-list-tight">
-<li><p><code class="md-code-inline">sym = :auto</code> (default) detects symmetry. A Hermitian <code class="md-code-inline">A</code> (for a real <code class="md-code-inline">A</code>, a symmetric one) with a positive real diagonal is tried with Cholesky (<code class="md-code-inline">SparseFactorizationCholesky</code>), and when that fails (<code class="md-code-inline">A</code> is not positive definite) it is refactored as <span class="md-math md-math-inline">\(LDL^T\)</span> (<code class="md-code-inline">SparseFactorizationLDLT</code>) on the same object. A Hermitian <code class="md-code-inline">A</code> with a non-positive diagonal uses <span class="md-math md-math-inline">\(LDL^T\)</span> directly. Any other <code class="md-code-inline">A</code>, a complex symmetric one that is not Hermitian included, uses threshold partial pivoting LU (<code class="md-code-inline">SparseFactorizationLUTPP</code>). None of these reports a singular matrix itself, so <code class="md-code-inline">:auto</code> (and <code class="md-code-inline">nothing</code>) solves once against a fixed vector and throws a <code class="md-code-inline">SingularException</code> when the backward error is large. A singular <code class="md-code-inline">A</code> with a zero pivot throws, whatever the right-hand side. A nearly singular one may return a large solution without an error, and so may a singular one whose zero pivot rounds to about <code class="md-code-inline">eps</code>, as a pure-Neumann Laplacian&#39;s does. A structurally singular <code class="md-code-inline">A</code>, one whose stored pattern has a zero row or column or no matching of rows to columns, throws a <code class="md-code-inline">SingularException</code> on the LU route, where libSparse refuses it, and on the <span class="md-math md-math-inline">\(LDL^T\)</span> route, where Bramble checks the pattern before factoring. Stored zeros count as entries. An explicit Cholesky throws libSparse&#39;s <code class="md-code-inline">ErrorException</code> (not positive definite) instead, and QR throws a <code class="md-code-inline">SingularException</code> for a zero row or column but returns for a pattern with no matching. The index of an Accelerate <code class="md-code-inline">SingularException</code> is always <code class="md-code-inline">0</code> and is not a pivot position: libSparse reports none, so Julia&#39;s &quot;zero pivot found at index 0&quot; message does not mean the first pivot.</p>
+<li><p><code class="md-code-inline">sym = :auto</code> (default) detects symmetry. A Hermitian <code class="md-code-inline">A</code> (for a real <code class="md-code-inline">A</code>, a symmetric one) with a positive real diagonal is tried with Cholesky (<code class="md-code-inline">SparseFactorizationCholesky</code>), and when that fails (<code class="md-code-inline">A</code> is not positive definite) it is refactored as <span class="md-math md-math-inline">\(LDL^T\)</span> (<code class="md-code-inline">SparseFactorizationLDLT</code>) on the same object, in the fill-reducing ordering the Cholesky computed (the one <span class="md-math md-math-inline">\(LDL^T\)</span> would compute). A Hermitian <code class="md-code-inline">A</code> with a non-positive diagonal uses <span class="md-math md-math-inline">\(LDL^T\)</span> directly. Any other <code class="md-code-inline">A</code>, a complex symmetric one that is not Hermitian included, uses threshold partial pivoting LU (<code class="md-code-inline">SparseFactorizationLUTPP</code>). None of these reports a singular matrix itself, so <code class="md-code-inline">:auto</code> (and <code class="md-code-inline">nothing</code>) solves once against a fixed vector and throws a <code class="md-code-inline">SingularException</code> when the backward error is large. A singular <code class="md-code-inline">A</code> with a zero pivot throws, whatever the right-hand side. A nearly singular one may return a large solution without an error, and so may a singular one whose zero pivot rounds to about <code class="md-code-inline">eps</code>, as a pure-Neumann Laplacian&#39;s does. A structurally singular <code class="md-code-inline">A</code>, one whose stored pattern has a zero row or column or no matching of rows to columns, throws a <code class="md-code-inline">SingularException</code> on the LU route, where libSparse refuses it, and on the <span class="md-math md-math-inline">\(LDL^T\)</span> route, where Bramble checks the pattern before factoring. Stored zeros count as entries. An explicit Cholesky throws libSparse&#39;s <code class="md-code-inline">ErrorException</code> (not positive definite) instead, and QR throws a <code class="md-code-inline">SingularException</code> for a zero row or column but returns for a pattern with no matching. The index of an Accelerate <code class="md-code-inline">SingularException</code> is always <code class="md-code-inline">0</code> and is not a pivot position: libSparse reports none, so Julia&#39;s &quot;zero pivot found at index 0&quot; message does not mean the first pivot.</p>
 </li>
 <li><p><code class="md-code-inline">sym = :spd</code>, <code class="md-code-inline">:definite</code>, or <code class="md-code-inline">1</code> (or <code class="md-code-inline">kind = :cholesky</code>) selects Hermitian positive definite Cholesky.</p>
 </li>
@@ -1817,7 +1817,7 @@ u = fact \ F</code></pre>
 <div class="md-docstring" id="Bramble.accelerate_solve">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.accelerate_solve</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/accelerate_solver.jl#L155-L173" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/accelerate_solver.jl#L158-L176" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1835,7 +1835,7 @@ accelerate_solve(a::BilinearForm, l::LinearForm; dirichlet = nothing, dirichlet_
 <div class="md-docstring" id="Bramble.accelerate_refactor!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.accelerate_refactor!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/accelerate_solver.jl#L191-L210" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/accelerate_solver.jl#L194-L214" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1843,7 +1843,7 @@ accelerate_solve(a::BilinearForm, l::LinearForm; dirichlet = nothing, dirichlet_
 <pre><code class="language-julia">accelerate_refactor!(fact::AccelerateFactorization, A::SparseMatrixCSC) -&gt; AccelerateFactorization</code></pre>
 </div>
 <p>Recompute the numeric factorization of <code class="md-code-inline">A</code> stored in <code class="md-code-inline">fact</code> <strong>reusing the existing symbolic factorization</strong> (fill-reducing ordering and sparsity analysis). <code class="md-code-inline">A</code> must have the exact same sparsity pattern as the matrix originally factored.</p>
-<p>A failed refactor of any kind leaves the old factors unusable. Every later solve then throws the exception the refactor threw, until a refactor succeeds: a <code class="md-code-inline">SingularException</code> (its index is not a pivot position, as for <code class="md-code-inline">accelerate_factorize</code>) for a singular <code class="md-code-inline">A</code> with a zero pivot under <code class="md-code-inline">sym = :auto</code> or a structurally singular one, libSparse&#39;s error for an <code class="md-code-inline">A</code> that is not positive definite under an explicit <code class="md-code-inline">sym = :spd</code>. When <code class="md-code-inline">:auto</code> chose Cholesky and <code class="md-code-inline">A</code> is not positive definite, <code class="md-code-inline">A</code> is factored afresh as <span class="md-math md-math-inline">\(LDL^T\)</span>, as <code class="md-code-inline">accelerate_factorize</code> would, without the symbolic reuse. A Cholesky or <span class="md-math md-math-inline">\(LDL^T\)</span> factorization, from <code class="md-code-inline">:auto</code> or chosen, refuses an <code class="md-code-inline">A</code> that is not Hermitian with an <code class="md-code-inline">ArgumentError</code> and keeps its old factors, as every kind does for an <code class="md-code-inline">A</code> with another number of stored entries.</p>
+<p>A failed refactor of any kind leaves the old factors unusable. Every later solve then throws the exception the refactor threw, until a refactor succeeds: a <code class="md-code-inline">SingularException</code> (its index is not a pivot position, as for <code class="md-code-inline">accelerate_factorize</code>) for a singular <code class="md-code-inline">A</code> with a zero pivot under <code class="md-code-inline">sym = :auto</code> or a structurally singular one, libSparse&#39;s error for an <code class="md-code-inline">A</code> that is not positive definite under an explicit <code class="md-code-inline">sym = :spd</code>. When <code class="md-code-inline">:auto</code> chose Cholesky and <code class="md-code-inline">A</code> is not positive definite, <code class="md-code-inline">A</code> is factored afresh as <span class="md-math md-math-inline">\(LDL^T\)</span>, as <code class="md-code-inline">accelerate_factorize</code> would, reusing the Cholesky&#39;s fill-reducing ordering but not the rest of its symbolic factorization. A Cholesky or <span class="md-math md-math-inline">\(LDL^T\)</span> factorization, from <code class="md-code-inline">:auto</code> or chosen, refuses an <code class="md-code-inline">A</code> that is not Hermitian with an <code class="md-code-inline">ArgumentError</code> and keeps its old factors, as every kind does for an <code class="md-code-inline">A</code> with another number of stored entries.</p>
 <p>See also <a href="../../api/solvers/#Bramble.refactor!"><code class="md-code-inline">refactor!</code></a>, <a href="../../api/solvers/#Bramble.accelerate_factorize"><code class="md-code-inline">accelerate_factorize</code></a>.</p>
 </div>
 </div>
@@ -1864,7 +1864,7 @@ accelerate_solve(a::BilinearForm, l::LinearForm; dirichlet = nothing, dirichlet_
 <div class="md-docstring" id="Bramble.mumps_factorize">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.mumps_factorize</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/mumps_solver.jl#L18-L67" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/mumps_solver.jl#L19-L68" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1913,7 +1913,7 @@ u = fact \ F</code></pre>
 <div class="md-docstring" id="Bramble.mumps_solve">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.mumps_solve</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/mumps_solver.jl#L83-L116" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/mumps_solver.jl#L84-L117" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -1952,7 +1952,7 @@ u = mumps_solve(A, F)</code></pre>
 <div class="md-docstring" id="Bramble.mumps_refactor!">
 <div class="md-docstring-header">
 <h4 class="md-docstring-binding"><code>Bramble.mumps_refactor!</code></h4>
-<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/mumps_solver.jl#L132-L146" title="View source">source</a>
+<a class="md-docstring-source" href="https://github.com/gpena/Bramble.jl/blob/main/src/solvers/mumps_solver.jl#L133-L147" title="View source">source</a>
 </div>
 <div class="md-docstring-content">
 <div class="md-code-block">
@@ -2001,6 +2001,6 @@ document.querySelectorAll('.md-math').forEach(function (el) {
 });</script>
   <script src="../../siteinfo.js"></script>
   <script src="../../../versions.js"></script>
-  <script src="../../assets/materialdocs.js?v=49769e0f"></script>
+  <script src="../../assets/materialdocs.js?v=c624a1b3"></script>
 </body>
 </html>
