@@ -42,17 +42,17 @@ end
     end
 end
 
-@inline _each_entry_outlined(f::F, s::Tuple) where {F} = _outlined(_each_entry_inlined, f, s)
+@inline _each_entry_outlined(f::F, s::Tuple) where {F} = _outlined_entries(f, s)
 
 const _INLINED_ENTRIES = 32
 
-# `g(f, ts...)` out of line, each tuple of `ts` of more than `_TYPED_BYTES` handed over in
-# chunks, one argument each, and joined again inside. Enzyme types an argument's memory only
-# up to its `maxtypeoffset`, 512 bytes, and an inlined caller stores a tap's offsets there as
-# constants, which carry no type of their own: a stencil of more than 512 B passed whole
-# failed with `EnzymeNoTypeError` in a threaded slab's reverse (#1575; 32 entries of 24 B
-# from `D₊ₓ(D₋ₓ(…))` six deep). The chunks are spelled out by generated bodies, never
-# splatted: past 32 a splat runs generically.
+# The outlined builders take each tuple of more than `_TYPED_BYTES` in chunks, one argument
+# each. Enzyme types an argument's memory only up to its `maxtypeoffset`, 512 bytes, and an
+# inlined caller stores a tap's offsets there as constants, which carry no type of their
+# own: a stencil of more than 512 B passed whole failed with `EnzymeNoTypeError` in a
+# threaded slab's reverse (#1575; 32 entries of 24 B from `D₊ₓ(D₋ₓ(…))` six deep). The
+# chunks are spelled out by generated bodies, never splatted: past 32 a splat runs
+# generically.
 const _TYPED_BYTES = 512
 
 # `t[k]` for every entry of a tuple of type `T`, grouped into tuples of at most
@@ -68,26 +68,32 @@ function _chunk_exprs(t, @nospecialize(T))
     return Any[Expr(:tuple, (:($t[$k]) for k in i:min(i + m - 1, n))...) for i in 1:m:n]
 end
 
-@generated function _outlined(g::G, f::F, ts::Vararg{Tuple, N}) where {G, F, N}
-    parts = [_chunk_exprs(:(ts[$i]), ts[i]) for i in 1:N]
-    call = Expr(:call, :_outlined_chunks, :g, :f, Val(Tuple(length.(parts))), vcat(parts...)...)
-    return Expr(:block, Expr(:meta, :inline), call)
+# The entries of `chunks[js]` as expressions, `Ts` the chunks' types.
+_entry_exprs(Ts, js) = [:(chunks[$j][$k]) for j in js for k in 1:fieldcount(Ts[j])]
+
+# `f` over every entry of the tuples `ts`, first to last, as one tuple built out of line. Each
+# entry is read from its chunk by a literal index. Joining the chunks back into whole tuples
+# first copied every entry once more: a warm `assemble!` of `innerₕ(Δₕ(Δₕ(Δₕ(u))), v)` on
+# 129x129 took 2.7 times as long (gpena/Bramble.jl#1688).
+@generated function _outlined_entries(f::F, ts::Vararg{Tuple, N}) where {F, N}
+    chunks = reduce(vcat, [_chunk_exprs(:(ts[$i]), ts[i]) for i in 1:N])
+    return Expr(:block, Expr(:meta, :inline), :(_entries_of(f, $(chunks...))))
 end
 
-@noinline function _outlined_chunks(g::G, f::F, counts::Val, chunks::Vararg{Tuple, M}) where {G, F, M}
-    return g(f, _regroup(counts, chunks)...)
+@noinline @generated function _entries_of(f::F, chunks::Vararg{Tuple, M}) where {F, M}
+    return Expr(:tuple, (:(@inline f($e)) for e in _entry_exprs(chunks, 1:M))...)
 end
 
-# The chunks joined back into the tuples they came from, `C[i]` chunks for the `i`-th.
-@generated function _regroup(::Val{C}, chunks::Tuple) where {C}
-    out, c = Expr(:tuple), 0
-    for n in C
-        push!(out.args,
-            n == 1 ? :(chunks[$(c + 1)]) :
-            Expr(:tuple, (:(chunks[$j][$k]) for j in (c + 1):(c + n) for k in 1:fieldcount(fieldtype(chunks, j)))...))
-        c += n
-    end
-    return Expr(:block, Expr(:meta, :inline), out)
+# The same over every pair, left-major, `left` being the first `L` chunks.
+@generated function _outlined_pairs(f::F, left::Tuple, right::Tuple) where {F}
+    ls, rs = _chunk_exprs(:left, left), _chunk_exprs(:right, right)
+    return Expr(:block, Expr(:meta, :inline),
+        :(_pairs_of(f, $(Val(length(ls))), $(ls...), $(rs...))))
+end
+
+@noinline @generated function _pairs_of(f::F, ::Val{L}, chunks::Vararg{Tuple, M}) where {F, L, M}
+    ls, rs = _entry_exprs(chunks, 1:L), _entry_exprs(chunks, (L + 1):M)
+    return Expr(:tuple, (:(@inline f($l, $r)) for l in ls for r in rs)...)
 end
 
 # `f` over each entry of a tuple, returning a tuple. Under `_INLINED_ENTRIES` entries this
@@ -138,15 +144,7 @@ end
     return _concatenate_outlined(left, right)
 end
 
-@inline _concatenate_outlined(left::Tuple, right::Tuple) = _outlined(_concatenate_inlined, nothing, left, right)
-
-@inline function _concatenate_inlined(::Nothing, left::Tuple, right::Tuple)
-    n = length(left)
-    return ntuple(Val(n + length(right))) do k
-        @inline
-        return k <= n ? left[k] : right[k - n]
-    end
-end
+@inline _concatenate_outlined(left::Tuple, right::Tuple) = _outlined_entries(identity, left, right)
 
 # Recursion on tuple structure (`_flatten_tuples`, below) rather than `Iterators.flatten`:
 # the latter does not stay type-stable for a tuple-of-tuples
@@ -171,8 +169,8 @@ end
     return _each_entry(r -> f(l, r), right)
 end
 
-@inline _each_pair_outlined(f::F, left::Tuple, right::Tuple) where {F} = _outlined(
-    _each_pair_inlined, f, left, right)
+@inline _each_pair_outlined(f::F, left::Tuple, right::Tuple) where {F} = _outlined_pairs(
+    f, left, right)
 
 @inline function _each_pair_inlined(f::F, left::Tuple, right::Tuple) where {F}
     n = length(right)
@@ -232,7 +230,7 @@ nested operands (`innerₕ(D̽ₓ(D₋ₓ(u)), D̽ₓ(D₋ₓ(v)))`) is that lon
 
 # `_each_entry` kept inline up to what an inline splat makes, `2 * _INLINED_ENTRIES`: a
 # looped product reads both halves of each factor at every point, and out of line each call
-# handed the factor over in chunks again (`_outlined`), a copy per call. A warm `assemble!`
+# handed the factor over in chunks again (`_outlined_entries`), a copy per call. A warm `assemble!`
 # was 45% slower for `innerₕ(Δₕ(Δₕ(u)), v)` (36 entries) on 9x8, and 8% slower for
 # `innerₕ(Δₕ(Δₕ(u)), Δₕ(Δₕ(v)))` on 65x65.
 @inline function _each_short_entry(f::F, s::Tuple) where {F}
