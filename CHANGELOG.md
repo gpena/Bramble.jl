@@ -53,6 +53,13 @@ refactors that keep behaviour do not.
   `CpuThreadTeams`, down from 56 (M4, 2 threads) (#1612).
 - Enzyme's reverse of a fill under `CpuThreadTeams` allocates 58 kB, down from 183 kB, and of a
   scatter 102 kB, down from 241 kB (2 threads); `CpuPolyester` gains as much (#1660).
+- The first Enzyme reverse gradient through a ghost matrix-free operator built in the loss
+  compiles in 225 s under `CpuThreadTeams`, down from 406 s on an M-series Mac at 2 threads (#1543).
+- The reverse gradient through a ghost matrix-free product under `CpuThreadTeams` allocates no
+  more than under `CpuPolyester` (#1613).
+- On x86, small Kronecker products under `CpuThreadTeams` take at most 1.08 times the faster of
+  `CpuThreaded` and `CpuPolyester`, down from up to 1.20; at 4 threads the timed `lift!` is 17 to
+  29% faster and `prolongate!` 21 to 27% faster on the smaller grids (#1550).
 
 ### Fixed
 
