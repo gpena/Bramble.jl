@@ -13,6 +13,7 @@ using Enzyme: Enzyme, Const, Annotation, Active, Duplicated, DuplicatedNoNeed,
 using Enzyme.EnzymeRules: EnzymeRules, RevConfig, FwdConfig, AugmentedReturn
 using SparseArrays: SparseMatrixCSC, rowvals, nonzeros, nzrange
 using LinearAlgebra: Factorization, dot, ldiv!, lu, mul!, norm
+using PrecompileTools: @setup_workload, @compile_workload
 
 # A native Enzyme reverse rule for `pde_solve`, used instead of `Enzyme.@import_rrule`.
 #
@@ -261,5 +262,41 @@ include("BrambleEnzymeExt/geometry.jl")
 
 # The reverse rule for the ghost matrix-free product.
 include("BrambleEnzymeExt/ghost_matrix_free.jl")
+
+# The gradients a session meets first: a loss through the grid operators (serial and
+# threaded), `pde_solve` and `gmg_solve`, on a mesh small enough to cost only compilation.
+# A user's loss is a type of its own and still compiles. What this image spares it is the
+# rules' own code and the parts of Enzyme's compiler they reach. Below Enzyme 0.13.238 a
+# derivative kept in a package image crashes the session that calls it
+# (EnzymeAD/Enzyme.jl#4439), hence the floor in Project.toml.
+function _pc_operator_loss(p, W)
+    u = Bramble.Rₕ(W, x -> p[1] * x[1] + p[2] * x[2])
+    return Bramble.normₕ(u)^2 + sum(abs2, parent(Bramble.D₋ₓ(u)))
+end
+_pc_solve_loss(F, A) = sum(abs2, pde_solve(A, F))
+function _pc_form(V)
+    return Bramble.form(V, V,
+        (u, v) -> Bramble.innerₕ(u, v) + 0.7 * Bramble.inner₊(Bramble.∇ₕ(u), Bramble.∇ₕ(v)))
+end
+_pc_gmg_loss(b, Ωₕ) = sum(abs2, parent(Bramble.gmg_solve(_pc_form, Ωₕ, b; tol = 1e-8)))
+
+if Bramble.PRECOMPILE_WORKLOAD
+    @setup_workload begin
+        mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
+        Ω = Bramble.domain(Bramble.box((0.0, 0.0), (1.0, 1.0)))
+        @compile_workload begin
+            for policy in (Bramble.CpuSerial(), CpuThreaded())
+                W = Bramble.gridspace(Bramble.mesh(Ω, (5, 5), (true, true);
+                    backend = Bramble.backend(policy = policy)))
+                Enzyme.gradient(mode, Const(_pc_operator_loss), [1.0, 2.0], Const(W))
+            end
+            W = Bramble.gridspace(Bramble.mesh(Ω, (5, 5), (true, true)))
+            b = ones(Bramble.ndofs(W))
+            A = Bramble.assemble(_pc_form(W))
+            Enzyme.gradient(mode, Const(_pc_solve_loss), b, Const(A))
+            Enzyme.gradient(mode, Const(_pc_gmg_loss), b, Const(Bramble.mesh(W)))
+        end
+    end
+end
 
 end
