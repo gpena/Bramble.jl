@@ -225,14 +225,15 @@ end
                 :_DiagonalReplayTarget,
                 :ActionSink,
                 :_PairActionSink,
-                # `_AvgKernel`, `_MaskedKernel`, `_RₕKernel`, `__prod`:
-                # the per-point kernels of the cell-average, projection and restriction
-                # operators, run by the extension's `@batch` bodies as the `CpuThreaded` sweeps
-                # run them, and the diagonal product the separable weights share.
-                :_AvgKernel,
+                # `_MaskedKernel`: the per-point kernel of a masked projection, run by the
+                # extension's `@batch` bodies as the `CpuThreaded` sweeps run it.
                 :_MaskedKernel,
-                :_RₕKernel,
-                :__prod,
+                # `_Raw`, `_Rawable`, `_splits_kernel` (src/utils/team.jl): the pointer form of a
+                # dense array and the test for a kernel that may be rebuilt around it, which
+                # the extension's fills share with the team's.
+                :_Raw,
+                :_Rawable,
+                :_splits_kernel,
                 # `_split_or_whole`, `_rejoin`, `_Whole` (src/utils/batch_split.jl): `@batch`
                 # cannot capture a struct that holds GC references, so the extension splits
                 # one into a bits-only skeleton plus its arrays and rebuilds it inside the task,

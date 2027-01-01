@@ -64,6 +64,8 @@ refactors that keep behaviour do not.
   `CpuPolyester`'s time on an iMac M4, down from up to 1.29 (#1395).
 - On x86, `jacobian!` of a 3D form under `CpuThreadTeams` takes at most 1.05 times
   `CpuPolyester`'s time, down from up to 1.32 (#1395).
+- `Rₕ!` and `project!` in 2D under `CpuThreadTeams` take at most 1.09 times `CpuPolyester`'s time
+  on an iMac M4, down from up to 1.37; composites only when given one function a component (#1395).
 
 ### Fixed
 
