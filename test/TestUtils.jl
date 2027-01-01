@@ -933,22 +933,23 @@ isempty(TEST_FILE) || TEST_FILE in ENZYME_FILES ||
 # Minutes per unit on the 2026-12-28 Weekly (Enzyme 0.13.238), the slower figure where a shard
 # ran twice; each shard adds about 4 of setup:
 #
-#   ad-1   ad_coverage.jl CpuSerial :c 110, enzyme_threadteams_one_thread.jl 71,
-#          enzyme_relations_corner_reverse.jl 10
-#   ad-2   ad_coverage.jl CpuSerial :a 140, enzyme_ghost_mf_dynamic.jl CpuThreadTeams 38 and
+#   ad-1   ad_coverage.jl CpuSerial `:c` 110, enzyme_threadteams_one_thread.jl 71,
+#          enzyme_relations_corner_reverse.jl 10, ad_coverage.jl CpuThreadTeams sparse Jacobians
+#          (8 on a workstation, not yet in a Weekly)
+#   ad-2   ad_coverage.jl CpuSerial `:a` 140, enzyme_ghost_mf_dynamic.jl CpuThreadTeams 38 and
 #          its forward check (27 on a workstation, not yet in a Weekly),
 #          enzyme_relations_parameter.jl 7, enzyme_kron_mixed_precision.jl 4
 #   ad-3   enzyme_threaded_ext.jl 190
-#   ad-4   ad_coverage.jl CpuThreaded :c 133, enzyme_upstream_pins.jl 55,
+#   ad-4   ad_coverage.jl CpuThreaded `:c` 133, enzyme_upstream_pins.jl 55,
 #          inverse_diffusion.jl and the files that need no Enzyme 2
-#   ad-5   ad_coverage.jl CpuPolyester :a 97, enzyme_forward_assembly.jl 49,
+#   ad-5   ad_coverage.jl CpuPolyester `:a` 97, enzyme_forward_assembly.jl 49,
 #          enzyme_ghost_mf_dynamic.jl CpuPolyester 25, enzyme_relations.jl 22 as one file with
 #          enzyme_relations_dense.jl
-#   ad-6   ad_coverage.jl CpuThreaded :a 98, enzyme_ghost_mf_beta_zero.jl CpuThreaded 53,
+#   ad-6   ad_coverage.jl CpuThreaded `:a` 98, enzyme_ghost_mf_beta_zero.jl CpuThreaded 53,
 #          enzyme_ghost_mf_dynamic.jl CpuThreaded 29, autodiff_policies.jl 11
-#   ad-7   ad_coverage.jl CpuPolyester :c 113, enzyme_threadteams_ext.jl's `_threaded_ghost_mf`
+#   ad-7   ad_coverage.jl CpuPolyester `:c` 113, enzyme_threadteams_ext.jl's `_threaded_ghost_mf`
 #          case 63, enzyme_3d_store.jl 11
-#   ad-8   ad_coverage.jl CpuSerial :b 94, enzyme_ghost_mf_dynamic.jl CpuSerial 54,
+#   ad-8   ad_coverage.jl CpuSerial `:b` 94, enzyme_ghost_mf_dynamic.jl CpuSerial 54,
 #          enzyme_constant_destination.jl 19, enzyme_relations_threaded.jl 15,
 #          enzyme_relations_parameter3.jl 11
 #   ad-9   ad_coverage.jl CpuPolyester :b 96, enzyme_polyester_hooks.jl 53,
@@ -1008,8 +1009,8 @@ issetequal(keys(ENZYME_FILE_SHARDS), ENZYME_FILES) ||
 # The policy and part of ad_coverage.jl's Enzyme cells each of its shards runs; an unset
 # shard runs them all. Part `:b` is the groups in `AD_COVERAGE_B_GROUPS` and `:c` is
 # `kronecker_many` alone, 110 to 133 minutes a policy on the 2026-12-28 Weekly. Part `:a` is
-# the rest, with the sparse Jacobians and, under CpuSerial, the DI settings. The ForwardDiff
-# half of the file, every policy in this process, runs on the CpuSerial `:a` shard only.
+# the rest. It has the sparse Jacobians too and, under CpuSerial, the DI settings and the
+# ForwardDiff half of the file, which runs every policy in this process and on no other shard.
 const AD_COVERAGE_SHARDS = Dict("ad-2" => (:CpuSerial, :a), "ad-8" => (:CpuSerial, :b),
     "ad-1" => (:CpuSerial, :c), "ad-5" => (:CpuPolyester, :a), "ad-9" => (:CpuPolyester, :b),
     "ad-7" => (:CpuPolyester, :c), "ad-6" => (:CpuThreaded, :a), "ad-10" => (:CpuThreaded, :b),

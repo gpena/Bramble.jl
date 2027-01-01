@@ -841,9 +841,8 @@ function symmetrize!(K::RankOneUpdate, F::AbstractVector, Wₕ::GhostGridSpace,
 end
 
 # `Σⱼ∈D wₜ[j] F[j]` over the Dirichlet indices `D`, zeroing `wₜ[D]` as it goes (a point two
-# labels share adds once: its `wₜ` is zero the second time). A scalar or ghost space sums in
-# a loop over its labels, which keeps the sum off the heap; a composite one walks its leaves
-# through a closure, the sum held in a `Ref`.
+# labels share adds once: its `wₜ` is zero the second time). The sum is a local or an argument,
+# never captured by a closure, which put it on the heap (16 B on a composite space, #1651).
 function _take_dirichlet_columns!(wt, F, Wₕ::Union{ScalarGridSpace, GhostGridSpace}, labels,
         components)
     c = zero(promote_type(eltype(wt), eltype(F)))
@@ -855,12 +854,24 @@ function _take_dirichlet_columns!(wt, F, Wₕ::Union{ScalarGridSpace, GhostGridS
     return c
 end
 
-function _take_dirichlet_columns!(wt, F, Wₕ, labels, components)
-    c = Ref(zero(promote_type(eltype(wt), eltype(F))))
-    _each_dirichlet_mask(Wₕ, labels, components) do mask, offset
-        c[] += _take_marked!(wt, F, mask, offset)
+function _take_dirichlet_columns!(wt, F, Wₕ::CompositeGridSpace, labels, components)
+    leaves = leaf_spaces_offsets(Wₕ)
+    _validate_dirichlet_components(components, length(leaves))
+    c = zero(promote_type(eltype(wt), eltype(F)))
+    return _take_leaf_columns!(wt, F, leaves, labels, components, c, 1)
+end
+
+# The sum `c` with the columns of the selected leaves added, `leaves` from leaf `i` on. One
+# tuple step at a time, as `_each_selected_leaf` walks them.
+@inline _take_leaf_columns!(wt, F, ::Tuple{}, labels, components, c, i::Int) = c
+@inline function _take_leaf_columns!(wt, F, leaves::Tuple, labels, components, c, i::Int)
+    sp, offset = first(leaves)
+    if _leaf_selected(components, i)
+        for label in labels
+            c += _take_marked!(wt, F, index_in_marker(mesh(sp), label), offset)
+        end
     end
-    return c[]
+    return _take_leaf_columns!(wt, F, Base.tail(leaves), labels, components, c, i + 1)
 end
 
 _dirichlet_label_mask(Wₕ::ScalarGridSpace, label) = index_in_marker(mesh(Wₕ), label)

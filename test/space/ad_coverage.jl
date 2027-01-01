@@ -1314,7 +1314,7 @@ end
 
 # The residual's sparse Jacobian through `AutoSparse`, against ForwardDiff's dense one.
 function _sparse_cell(policy, kind, mode, backend)
-    residual, a, u = sparse_problem(POLICIES[policy], kind)
+    residual, a, u = sparse_problem(ALL_POLICIES[policy], kind)
     ref = DifferentiationInterface.jacobian(residual, AutoForwardDiff(), u)
     ad = AutoSparse(backend; sparsity_detector = ast_sparsity_detector(a, U -> Mₕ(U)),
         coloring_algorithm = GreedyColoringAlgorithm())
@@ -1694,6 +1694,18 @@ if CHILD == ""
                             "$(c.name) $kind reverse")
                         check_cell(get(res, (c.name, kind, :forward), nothing), c.fwd, c.fwd_err,
                             "$(c.name) $kind forward")
+                    end
+                end
+            end
+            # The sparse Jacobians under `CpuThreadTeams` (#1678), on the CpuSerial `:c` shard.
+            if THREADED && in_this_shard(:CpuSerial, :c)
+                @testset "CpuThreadTeams, sparse Jacobian" begin
+                    ok, res, _ = run_child("CpuThreadTeams:sparse")
+                    @test ok
+                    for kind in MESHES, mode in (:forward, :reverse)
+
+                        check_cell(get(res, (:sparse_jacobian, kind, mode), nothing), :ok, "",
+                            "sparse $kind $mode")
                     end
                 end
             end

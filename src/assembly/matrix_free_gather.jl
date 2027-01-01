@@ -84,11 +84,11 @@ end
 
 # The updating unit of a red-black half-sweep (`_RBSink`, matrix_free.jl): the gather with
 # the update store in place of `y`, which finishes every row. `_rb_sink_unit` picks only a
-# unit the cached geometry answers, and a mesh moved since then makes the sweep throw first
-# (stale weights), so the other branch, the colour product's walk then the update of every
-# row of the colour as `_rb_update!` does it, is a guard no test mesh reaches. The
-# `Val{false}` method exists only so that the code compiles, and never runs: the updating
-# unit always gathers (`_rb_sink_unit` checks `_mf_gathers`).
+# unit the cached geometry answers, and a mesh moved since then makes the sweep throw
+# first (stale weights). The other branch walks the colour product, then updates every row
+# of the colour as `_rb_update!` does. It runs only on a grid with a one-point axis, which
+# has no interior to gather. The `Val{false}` method never runs. It is there so that the code
+# compiles, since the updating unit always gathers (`_rb_sink_unit` checks `_mf_gathers`).
 @inline function _mf_rb_walk!(s::_RBSink, term, sp, ro::Int, co::Int, ::Val{false})
     visit_bilinear_stencil(s.action, term, sp, ro, co)
     _mf_rb_band_rows!(s, sp, ro, _full_range(last(axes(indices(mesh(_unwalk(sp)))))))
@@ -274,7 +274,10 @@ end
 # The first row of `colour` (`0` red, `1` black) at or after row `i1` on the line `J`: the
 # row whose zero-based index sum has the colour's parity.
 @inline function _rb_first_row(i1::Int, J::CartesianIndex, colour::Int)
-    return i1 + mod(i1 - 1 + sum(Tuple(J); init = 0) - length(J) - colour, 2)
+    # Not `sum(Tuple(J))`: under a caller already inside a Base reduction (`minimum` over a
+    # generator), inference takes the nested one for a recursion and leaves every caller of
+    # this row uninferred (#1649).
+    return i1 + mod(+(i1 - 1, Tuple(J)...) - length(J) - colour, 2)
 end
 
 # The rows of one colour (`live`, `_ColourRows`) among `rows`: on each line every other row,

@@ -298,8 +298,9 @@ the new `t` rather than the one `build` first saw. Same build/refill!/cache disc
 The probe at construction calls `build` at `zero(eltype(Wₕ))`, `Wₕ` the space of `l`, so the
 time span of the solve should use that same element type: a `Float32` space solved over a
 `Float64` time span reaches a second element type and builds once more for it. A step at
-any element type other than the probe's goes through an untyped cache, so the residual and
-[`jacobian!`](@ref) allocate on every call there, not only for a source buffer.
+any element type other than the probe's goes through an untyped cache and dispatches at run
+time. The first call at a type builds and allocates; the later ones allocate nothing beyond
+what `refill!` does, given a `Vector` `du` or a `J` of the operator matrix's type.
 
 `build` should be a named function, not a closure literal written inline -- the same reason
 [`type_cached_assemble!`](@ref)'s own docstring gives: a `do ... end` block re-literalised on
@@ -392,11 +393,18 @@ end
 # `VectorElement` iterate -- as the thing a fresh element type is ever reached through: the
 # only way a `Semidiscretization`'s operator becomes `T`-typed is a Rosenbrock stepper
 # differentiating its right-hand side through `t` (see `TypeCachedOperator`'s docstring).
-# The entry is the same `_TypeCachedEntry`, so the fill crosses the same barrier.
-function _fetch_or_build!(op::TypeCachedOperator, ::Type{T}, t) where {T}
+# The entry is the same `_TypeCachedEntry`, so the fill crosses the same barrier. A hit costs
+# the lookup alone: the build is behind `inferencebarrier`, because inferring it here, below
+# the residual, left this call dynamic, and it boxed `op` and `t` on every hit (#1651).
+@inline function _fetch_or_build!(op::TypeCachedOperator, ::Type{T}, t) where {T}
     found = get(op.cache, T, nothing)
     found === nothing || return found::_TypeCachedEntry
-    a, refill! = op.build(t)
+    return Base.inferencebarrier(_build_cached_entry)(op, T, t)::_TypeCachedEntry
+end
+
+@noinline function _build_cached_entry(op::TypeCachedOperator, ::Type{T}, t) where {T}
+    # Built at the key's own type, so the buffers hold every `t` that reaches this entry.
+    a, refill! = op.build(convert(T, t))
     # Populated before the pattern walk, not after -- same reason `type_cached_assemble!`
     # does: a coefficient buffer built `undef` and read before `refill!` ever ran throws
     # inside `allocate_system_matrix` for a non-`isbits` `T`.
@@ -474,10 +482,10 @@ Evaluate `du = F(t) - A u`, the right-hand side of `M u_h' = F(t) - A u_h`.
 Allocates nothing (**0 bytes**) whenever `eltype(du)` and `typeof(t)` match the assembled
 element type (the space's element type, for a `build`-based operator) -- the path every step
 of a real solve takes. A wider element type (a `ForwardDiff.Dual` `t`, from the time
-gradient a Rosenbrock method needs) is met by allocating a matching source buffer for that
-call. On a `build`-based operator, a step at any element type other than the probe's also
-goes through an untyped operator cache, and allocates on every call (as does
-[`jacobian!`](@ref)).
+gradient a Rosenbrock method needs) assembles the source in `du` itself when `du` is a
+`Vector` of that type, and in a new buffer otherwise. On a `build`-based operator, a step at
+any element type other than the probe's also goes through an untyped operator cache, which
+allocates at the first call there (as does [`jacobian!`](@ref)).
 
 A `u` of a non-plain element type `state` cannot hold (a `ForwardDiff.Dual` `u`, from
 automatic differentiation of the residual) is evaluated by a twin of `sd` at that type, built once and
@@ -505,7 +513,7 @@ function (sd::Semidiscretization)(du::AbstractVector, u::AbstractVector, p, t)
     # the operator's assembly fills (`ghost_semidiscrete.jl`), and a `build` whose
     # `refill!` also sets data the source reads would otherwise leave `F` at the previous
     # call's `t`. The order changes values, so `SemidiscretizeRHS` keeps the same one.
-    A = _refresh_operator!(sd, sd.reassemble, du, t)
+    A = _refresh_operator!(sd, sd.reassemble, t)
 
     F = _source_buffer(sd, du, t)
     _assemble_source!(F, sd, sd.constraints, p, t)
@@ -719,11 +727,14 @@ end
 end
 
 # `eltype(F)` and `T` are both fixed by the argument types, so the comparison folds away and
-# only one branch is ever compiled into a given specialisation.
+# only one branch is ever compiled into a given specialisation. A `Vector` `du` of the wider
+# type is its own buffer, since the callers copy `F` into `du` next: a warm call at a `Dual`
+# time allocates nothing (#1651).
 @inline function _source_buffer(sd::Semidiscretization, du::AbstractVector, t)
     T = promote_type(eltype(du), typeof(t))
     F = sd.source_vector
-    return eltype(F) === T ? F : similar(du, T)
+    eltype(F) === T && return F
+    return du isa Vector{T} ? du : similar(du, T)
 end
 
 @inline _assemble_source!(F::AbstractVector, sd, ::NoConstraints, p, t) = assemble!(F, sd.source)
@@ -750,14 +761,14 @@ function _assemble_source!(F::AbstractVector, sd, ::LabelsOnly, p, t)
     return F
 end
 
-@inline _refresh_operator!(sd::Semidiscretization, ::Val{false}, x, t) = sd.operator_matrix
-@inline function _refresh_operator!(sd::Semidiscretization, ::Val{true}, x, t)
-    return _reassemble_operator!(sd.operator, sd, x, t)
+@inline _refresh_operator!(sd::Semidiscretization, ::Val{false}, t) = sd.operator_matrix
+@inline function _refresh_operator!(sd::Semidiscretization, ::Val{true}, t)
+    return _reassemble_operator!(sd.operator, sd, t)
 end
 
 # The `BilinearForm` path: one fixed matrix, of its assembled element type, refilled in
 # place every step -- unaffected by, and exactly as before, `TypeCachedOperator` existing.
-@inline function _reassemble_operator!(op::BilinearForm, sd::Semidiscretization, x, t)
+@inline function _reassemble_operator!(op::BilinearForm, sd::Semidiscretization, t)
     A = sd.operator_matrix
     assemble!(A, op; dirichlet = sd.labels, dirichlet_components = sd.components)
     return A
@@ -765,11 +776,12 @@ end
 
 # The `build`-based path. At the key the probe was built under (`K`, folded at compile time
 # against `T`) it refills and reassembles the typed `primary`, whose matrix is
-# `sd.operator_matrix`; any other element type goes through the barrier below.
+# `sd.operator_matrix`; any other element type goes through the barrier below. The key is the
+# type of `t` alone: a `Dual` `du` at a plain `t` needs no `Dual` operator (#1673).
 function _reassemble_operator!(
-        op::TypeCachedOperator{F, K}, sd::Semidiscretization, x, t
+        op::TypeCachedOperator{F, K}, sd::Semidiscretization, t
 ) where {F, K}
-    T = promote_type(eltype(x), typeof(t))
+    T = promote_type(K, typeof(t))
     T === K || return _reassemble_cached!(op, T, sd, t)
     a, refill!, A = op.primary
     refill!(t)
@@ -777,7 +789,7 @@ function _reassemble_operator!(
     return A
 end
 
-# A fresh matrix, of whichever element type `x` and `t` are running at, fetched from (or
+# A fresh matrix, of whichever element type `t` is running at, fetched from (or
 # added to) `op`'s cache. Its entries are untyped, so this path dispatches at run time; the
 # barrier keeps that out of the typed path above. As in `type_cached_assemble!`, the
 # arguments cross in a typed `Ref` kept on the entry, so the one dynamic call boxes nothing.
@@ -826,8 +838,11 @@ function jacobian!(J, sd::Semidiscretization, u, p, t)
 end
 
 @inline function _sd_jacobian!(J, ::Nothing, sd, u, t)
-    A = _refresh_operator!(sd, sd.reassemble, u, t)
-    return _negate_into!(J, A)
+    A = _refresh_operator!(sd, sd.reassemble, t)
+    # A matrix from the untyped cache is most often of `J`'s own type. Asking first makes
+    # that call static, and returning `J` itself drops the untyped result: neither boxes.
+    A isa typeof(J) ? _negate_into!(J, A) : _negate_into!(J, A)
+    return J
 end
 
 # `jacobian!` of the form sets the coefficients from `u` and assembles `A + ∂A` into `J`
@@ -858,6 +873,15 @@ function _negate_into_generic!(J, A)
     copyto!(J, A)
     @. J = -J
     return J
+end
+
+# The same values and pattern without the copy of `J` that a sparse broadcast onto itself
+# makes on every call (#1651). That broadcast stores no zeros, hence `dropzeros!`.
+function _negate_into_generic!(J::SparseMatrixCSC, A)
+    copyto!(J, A)
+    nzJ = nonzeros(J)
+    @. nzJ = -nzJ
+    return SparseArrays.dropzeros!(J)
 end
 
 """

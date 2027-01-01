@@ -43,7 +43,8 @@ An application costs `degree - 1` products with `A` and allocates nothing: the t
 vectors are stored in `P`, so one `P` must not be applied from two tasks at once.
 
 A real `P` applied to a complex `x` acts on its real and imaginary parts separately,
-`P⁻¹ x = P⁻¹ re(x) + i P⁻¹ im(x)`, and that application allocates its real scratch vectors.
+`P⁻¹ x = P⁻¹ re(x) + i P⁻¹ im(x)`, and the first such application allocates its real
+scratch vectors, which `P` keeps.
 A `ForwardDiff.Dual` `x` is applied to its value and to each partial apart, likewise (see
 [`chebyshev_preconditioner`](@ref)).
 
@@ -65,7 +66,11 @@ struct ChebyshevPreconditioner{T, Op, V <: AbstractVector{T}, R <: Real} <: Abst
     degree::Int
     r::V
     d::V
+    "the scratch of a complex or `Dual` call, by element type (`_kept_parts`)."
+    parts::Dict{Type, Any}
 end
+
+_kept_parts(P::ChebyshevPreconditioner) = P.parts
 
 Base.size(P::ChebyshevPreconditioner) = size(P.op)
 
@@ -92,8 +97,8 @@ allocates three vectors of length `ndofs` and, when `λmax` is not given, the fo
 
 A `ForwardDiff.Dual` vector on a real `P` is not copied into the work vectors, which are
 real: `P \\ x` and `ldiv!` apply `P` to the value and to each partial and combine the
-results, which is the `Dual` result since `P⁻¹` is linear. That path allocates the real
-parts and the combined vector on every call; a real vector still allocates nothing.
+results, which is the `Dual` result since `P⁻¹` is linear. The first such call
+allocates the vectors of the parts, which `P` keeps, so later ones allocate nothing.
 `ldiv!(y, P, x)` with a `Dual` `x` needs a `y` whose element type holds it.
 
 On a form over ghost spaces ([`GhostGridSpace`](@ref)), `A` is the reduced matrix
@@ -167,7 +172,8 @@ function chebyshev_preconditioner(
     J, λ = _chebyshev_lambda_max(op, λmax, "chebyshev_preconditioner")
     R = real(T)
     return ChebyshevPreconditioner{T, typeof(op), Vector{T}, R}(
-        op, J.inv_diagonal, λ / R(ratio), λ, Int(degree), zeros(T, n), zeros(T, n)
+        op, J.inv_diagonal, λ / R(ratio), λ, Int(degree), zeros(T, n), zeros(T, n),
+        Dict{Type, Any}()
     )
 end
 
@@ -192,7 +198,7 @@ function ldiv!(y::AbstractVector, P::ChebyshevPreconditioner, x::AbstractVector)
     _ldiv_by_parts(P, y, x) && return _ldiv_by_parts!(y, P, x)
     if _dual_by_parts(eltype(P), eltype(xd))
         return _apply_by_parts!((yr, w) -> _chebyshev_ldiv!(yr, P, w), eltype(P), "ldiv!",
-            ("`y`", "`x`"), y, x)
+            ("`y`", "`x`"), y, x, P.parts)
     end
     _chebyshev_ldiv!(yd, P, xd)
     return y

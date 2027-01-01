@@ -296,7 +296,7 @@ function (rhs::SemidiscretizeRHS)(du::AbstractVector, u::AbstractVector, p, t)
     # The operator before the source, as in the `Semidiscretization` residual: a `build`
     # whose `refill!` also sets data the source reads would otherwise leave `F` at the
     # previous call's `t`.
-    A = _refresh_operator!(sd, sd.reassemble, du, t)
+    A = _refresh_operator!(sd, sd.reassemble, t)
 
     F = _source_buffer(sd, du, t)
     _assemble_source!(F, sd, sd.constraints, p, t)

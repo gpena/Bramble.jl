@@ -3,9 +3,10 @@
 # so what a one-thread team cost over `CpuSerial` was the threaded algorithm: guarded replay
 # entries in two colour passes, the parallel linear core, the row-gather product.
 #
-# A child process at `--threads=1` runs every case of test/zero_allocation_cases.jl under
-# `Serial()` and under `CpuThreadTeams()`, and reports per case whether the team's result is
-# `isequal` to the serial one and the bytes of a warm call. The parent runs at two threads or
+# A child process at `--threads=1` runs every case of test/zero_allocation_cases.jl, the
+# team's own `TEAM_CASES` included, under `Serial()` and under `CpuThreadTeams()`, and reports
+# per case whether the team's result is `isequal` to the serial one and the bytes of a warm
+# call. The parent runs at two threads or
 # more and could not see either. It also checks, in its own process, that the replay mode is
 # one concrete type and that the serial route follows the thread count.
 #
@@ -23,15 +24,16 @@ using ..TestUtils: WITH_3D_TESTS
 
 const CASES_FILE = joinpath(@__DIR__, "..", "zero_allocation_cases.jl")
 
-# One line per case: `name <TAB> bytes <TAB> compared <TAB> equal`. `compared` is the number
-# of numeric arrays the case's arguments held after the call, so a case that exposes none
-# shows as 0 and cannot pass on an empty comparison.
+# One line per case: `name <TAB> bytes <TAB> compared <TAB> equal <TAB> broken`. `compared` is
+# the number of numeric arrays the case's arguments held after the call, so a case that
+# exposes none shows as 0 and cannot pass on an empty comparison. `broken` says the case is in
+# `TEAM_BROKEN`.
 const CHILD = raw"""
 using Bramble, ThreadTeams
 using Bramble: D₋ₓ
 using LinearAlgebra: mul!
 Base.include(Main, ARGS[1])
-using Main.ZeroAllocationCases: CASES, THREADED_CASES
+using Main.ZeroAllocationCases: CASES, THREADED_CASES, TEAM_CASES, TEAM_BROKEN
 const WITH_3D = ARGS[2] == "3d"
 
 snap(x::AbstractArray{<:Number}) = copy(x)
@@ -62,12 +64,13 @@ end
 # does not have until its sweep takes the serial path too (S4.1 of the same plan).
 is_ilu_rows(c) = occursin("ilu0! rows", c.name) || occursin("ldiv! ilu rows", c.name)
 
-for c in vcat(CASES, THREADED_CASES)
+for c in vcat(CASES, THREADED_CASES, TEAM_CASES)
     (c.dim < 3 || WITH_3D) || continue
     is_ilu_rows(c) && continue
     serial, _ = run_case(c, Bramble.Serial())
     team, bytes = run_case(c, Bramble.CpuThreadTeams())
-    println(c.name, '\t', bytes, '\t', count_arrays(team), '\t', same(serial, team))
+    println(c.name, '\t', bytes, '\t', count_arrays(team), '\t', same(serial, team), '\t',
+        haskey(TEAM_BROKEN, c.name))
 end
 
 # The matrix-free product of an unfused composite form: two meshes of one grid family, a
@@ -89,7 +92,7 @@ const COMPOSITE = (name = "matrix-free composite 2D", dim = 2, setup = function 
 end)
 serial, _ = run_case(COMPOSITE, Bramble.Serial())
 team, bytes = run_case(COMPOSITE, Bramble.CpuThreadTeams())
-println(COMPOSITE.name, '\t', bytes, '\t', count_arrays(team), '\t', same(serial, team))
+println(COMPOSITE.name, '\t', bytes, '\t', count_arrays(team), '\t', same(serial, team), "\tfalse")
 println("replay\t", Bramble._team_serial())
 """
 
@@ -124,7 +127,9 @@ println("replay\t", Bramble._team_serial())
         @test length(cases) > 100
         for r in cases
             @testset "$(r[1])" begin
-                @test parse(Int, r[2]) == 0
+                # A case of `TEAM_BROKEN` may or may not allocate on the serial route:
+                # the two-thread file is where it stays `@test_broken`.
+                @test parse(Int, r[2]) == 0 skip=(r[5] == "true")
                 @test r[4] == "true"
             end
         end

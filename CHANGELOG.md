@@ -36,6 +36,10 @@ refactors that keep behaviour do not.
   linear forms, refill without allocating (#1289, #1329).
 - The same holds when those summands sit under a constant scale or a minus sign,
   `x + 2.0 * (a + b)` or `x - (a + b)`, and Enzyme now differentiates such forms (#1577).
+- Bilinear forms with such a scale or minus sign over two or more restricted products also refill
+  without allocating, in `assemble!` and matrix-free `mul!` (#1591).
+- Chains of five or more alternating differences applied to a `restrict_to` term refill without
+  allocating (six of them took 2.3 MB per call), and Enzyme reverse no longer crashes on them (#1594).
 - `jacobian!` refuses a `u` its state cannot hold (a `ForwardDiff.Dual`) with an
   `ArgumentError` naming the element type, instead of failing inside `copyto!`.
 - `CpuThreadTeams` at one thread runs the serial algorithm, and the row-wise ILU sweep walks
@@ -69,6 +73,9 @@ refactors that keep behaviour do not.
 - Filling a composite with one function for all components under `CpuThreadTeams` takes at most
   1.03 times `CpuPolyester`'s time on an iMac M4, down from up to 1.84, and 1.13 on x86. A
   function that returns no tuple now throws a clear `ArgumentError` (#1395).
+- These in-place calls no longer allocate under `CpuThreadTeams`, whichever caller compiles them
+  first: red-black smoothers, composite gradients, `Rₕ!` on polygon spaces, and `ldiv!` or
+  `smooth!` of a real solver on complex or `Dual` vectors (#1651, #1649, #1628).
 
 ### Fixed
 
@@ -109,6 +116,8 @@ refactors that keep behaviour do not.
   no longer gives a silent zero gradient when the loss depends on the partials (#1660).
 - Compiling Enzyme's reverse of the 3D `εₕ!` under `CpuThreaded` no longer crashes or hangs
   on x86-64 Linux.
+- `semidiscretize(build, l)` no longer throws at a `Dual` time after a call with a `Dual` `du`
+  and a plain time, and a plain time no longer builds a second operator there (#1673).
 
 ## [4.4.0] - 2026-12-16
 

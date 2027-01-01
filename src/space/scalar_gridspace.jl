@@ -652,30 +652,6 @@ See also: [`backend`](@ref)
 @inline eltype(::Type{<:ScalarGridSpace{D, T}}) where {D, T} = T
 
 """
-    _innerh_weights!(u, Ωₕ::AbstractMeshType)
-
-Builds the weights for the standard discrete ``L^2`` inner product, ``inner_h(\\cdot, \\cdot)``, on the space of grid functions, following the order of the points provided by `indices(Ωₕ)`. The values are stored in vector `u`.
-"""
-function _innerh_weights!(u::Array, Ωₕ::AbstractMeshType{1})
-    idxs = indices(Ωₕ)
-    @inbounds @simd for idx in idxs
-        i = idx[1]
-        u[i] = cell_measure(Ωₕ, i)
-    end
-    return nothing
-end
-
-# Device counterpart (gpena/Bramble.jl#94, #174): `cell_measure(Ωₕ, i)` is
-# `_apply_hs_logic(half_spacing(Ωₕ, i))` (mesh/mesh1d.jl), the same formula at
-# every index with no boundary special case, so it needs no `@kernel` of its own -- it is
-# `_apply_hs_logic` broadcast over the mesh's own `half_spacings` vector, which dispatches
-# to a GPUArrays broadcast kernel instead of scalar `getindex`/`setindex!`.
-function _innerh_weights!(u::AbstractVector, Ωₕ::AbstractMeshType{1})
-    u .= _apply_hs_logic.(half_spacings(Ωₕ))
-    return nothing
-end
-
-"""
     _innerplus_weights!(u::VT, Ωₕ, component = 1) where VT
 
 Builds a set of weights based on the spacings, associated with the `component`-th direction, for the modified discrete ``L^2`` inner product on the space of grid functions, following the order of the points provided by `indices(Ωₕ)`. The values are stored in vector `u`.

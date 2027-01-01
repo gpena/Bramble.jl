@@ -177,6 +177,28 @@ function (p::ScaledRestricted)(v)
     return innerₕ(p.f, v) + p.scale * pair
 end
 
+# The same pair in a bilinear form, scaled or negated: `form` distributes the scale here
+# too (#1591).
+function scaled_bilinear_pair(u, v)
+    r = Bramble.restrict_to
+    pair = innerₕ(u, r(:boundary, Bramble.D₋ₓ(v))) + innerₕ(u, r(:boundary, v))
+    return innerₕ(u, v) + 2.0 * pair
+end
+function negated_bilinear_pair(u, v)
+    r = Bramble.restrict_to
+    pair = innerₕ(u, r(:boundary, Bramble.D₋ₓ(v))) + innerₕ(u, r(:boundary, v))
+    return innerₕ(u, v) - pair
+end
+
+# Six alternating differences over two restrictions (#1594). Add no case with a shorter such
+# chain before it: once that has compiled, this one reads 0 B with or without the fix.
+function deep_restricted_chain(u, v)
+    r = Bramble.restrict_to
+    chain = foldl((a, k) -> isodd(k) ? Bramble.D₋ₓ(a) : Bramble.D₊ₓ(a), 1:6;
+        init = r(:boundary, v) + r(:interior, v))
+    return innerₕ(u, chain)
+end
+
 # `assemble!(A, a; dirichlet = labels)` as one callable of two arguments.
 struct WithDirichlet{L}
     labels::L
@@ -491,6 +513,8 @@ function mul_case(name, D, make)
     end
 end
 matrix_free(W) = matrix_free_operator(form(W, W, mass_stiffness))
+matrix_free_scaled_pair(W) = matrix_free_operator(form(W, W, scaled_bilinear_pair))
+matrix_free_deep_chain(W) = matrix_free_operator(form(W, W, deep_restricted_chain))
 kronecker(W) = kronecker_operator(form(W, W, mass_stiffness))
 
 # The matrix-free product on the black rows alone (`_mf_colour_mul!`, #875), Dirichlet rows
@@ -610,6 +634,11 @@ function build_cases()
             W -> ScaledRestricted(Rₕ(W, f_of_x), 2.0)),
         vector_case("assemble! negated restricted", 2,
             W -> ScaledRestricted(Rₕ(W, f_of_x), :negated)),
+        matrix_case("assemble! scaled bilinear pair", 2, scaled_bilinear_pair),
+        matrix_case("assemble! negated bilinear pair", 2, negated_bilinear_pair),
+        mul_case("matrix-free scaled pair", 2, matrix_free_scaled_pair),
+        matrix_case("assemble! deep restricted chain", 2, deep_restricted_chain),
+        mul_case("matrix-free deep restricted chain", 2, matrix_free_deep_chain),
         lift_case(), update_ghosts_case(),
         smoother_case("jacobi", jacobi_smoother),
         smoother_case("chebyshev", chebyshev_smoother),
@@ -714,5 +743,44 @@ const EXCLUDED = Tuple{String, String}[
             "_mf_collect!", "_factored_products!", "_factored_point!",
             "_one_sided_corner!"])...
 ]
+
+# ---------------------------------------------------------------------------------------
+# Cases of `CpuThreadTeams` alone
+
+# Under the team `!` promises 0 B for every function (STANDARDS.md), not only for the runtime
+# entry points above. The cases this takes beyond those are a list of their own, one file per
+# family in test/zero_allocation_team/:
+#
+#     team_case("D₋ₓ! example 2D", 2) do policy
+#         u = Rₕ(space(policy, 2), f_of_x)
+#         (Bramble.D₋ₓ!, similar(u), u)
+#     end
+#
+# `BRAMBLE_TEAM_DIR` reads the files from another directory, and `BRAMBLE_TEAM_FAMILIES`, a
+# comma list of file names without `.jl`, loads only those, so that one family loads while
+# the file of another is half written. The files share this module: give a helper a name
+# that no other family would take.
+
+const TEAM_CASES = Case[]
+team_case(setup::Function, name, dim) = (push!(TEAM_CASES, Case(name, dim, setup)); nothing)
+
+# Team cases that allocate and have an open issue, case name => bytes, cause and issue. The
+# team's test marks each `@test_broken`, so a fix turns it red and the entry has to go.
+const TEAM_BROKEN = Dict{String, String}()
+
+# Names of cases, of any list, that the team's test also measures in a process of their own
+# with the closure compiled first. In a shared process an earlier case may compile a kernel
+# first and hide what that order allocates.
+const FRESH_CLOSURE = String[]
+
+let dir = get(ENV, "BRAMBLE_TEAM_DIR", joinpath(@__DIR__, "zero_allocation_team")),
+    keep = strip.(split(get(ENV, "BRAMBLE_TEAM_FAMILIES", ""), ','; keepempty = false))
+
+    for file in sort!(readdir(dir))
+        endswith(file, ".jl") || continue
+        isempty(keep) || chopsuffix(file, ".jl") in keep || continue
+        include(joinpath(dir, file))
+    end
+end
 
 end # module

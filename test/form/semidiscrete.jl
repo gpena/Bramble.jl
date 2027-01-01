@@ -6,7 +6,7 @@ using Bramble: matrix_type
 using LinearAlgebra: LinearAlgebra, diag
 using SparseArrays
 using SciMLBase: SciMLBase # loads the `ode_problem` extension
-using ForwardDiff: Dual, value
+using ForwardDiff: Dual, partials, value
 using FiniteDiff: FiniteDiff
 using DifferentiationInterface: AutoForwardDiff
 import DifferentiationInterface as DI
@@ -403,7 +403,7 @@ _sd_negate_allocs(J, A) = @allocated Bramble._negate_into!(J, A)
         R = only(
             Base.return_types(
             Bramble._reassemble_operator!,
-            (typeof(sd_bc.operator), typeof(sd_bc), Vector{Float64}, Float64)
+            (typeof(sd_bc.operator), typeof(sd_bc), Float64)
         ),
         )
         @test isconcretetype(R)
@@ -443,6 +443,48 @@ _sd_negate_allocs(J, A) = @allocated Bramble._negate_into!(J, A)
         sd(zeros(n), zeros(n), nothing, 1.0)
         @test operator_matrix(sd) ≈ 2 .* A₀      # α(1.0) = 1 + 1 = 2
         @test build_calls[] == built + 1
+    end
+
+    # A hand-written time loop differentiated with respect to its step size: the first `t` is
+    # a plain 0.0 and the later ones are `Dual`, all with a `Dual` `du`. α(t) = 2 + t².
+    @testset "type-cached: Dual du, plain t (#1673)" begin
+        build_calls = Ref(0)
+        function build_square(t)
+            build_calls[] += 1
+            αₕ = Bramble.element(Wₕ, typeof(t))
+            aα = form(Wₕ, Wₕ, (u, v) -> αₕ * innerₕ(u, v))
+            return aα, s -> (fill!(parent(αₕ), 2 + s^2); nothing)
+        end
+        A₀ = assemble(form(Wₕ, Wₕ, (u, v) -> innerₕ(u, v)))
+        u0 = collect(range(0.2, 1.7; length = n))
+        dt = 2 * 0.3 .* (A₀ * u0)               # A'(0.3) u, and the source is constant
+        t_dual = Dual(0.3, 1.0)
+        F = assemble(l)
+
+        for plain_first in (true, false)
+            sd = semidiscretize(build_square, l)
+            build_calls[] = 0
+            du_plain, du_dual = zeros(typeof(t_dual), n), zeros(typeof(t_dual), n)
+            plain_first && sd(du_plain, u0, nothing, 0.3)
+            sd(du_dual, u0, nothing, t_dual)
+            plain_first || sd(du_plain, u0, nothing, 0.3)
+            @test partials.(du_dual, 1) ≈ -dt
+            @test all(iszero, partials.(du_plain, 1))
+            @test value.(du_plain) ≈ value.(du_dual) ≈ F .- (2 + 0.3^2) .* (A₀ * u0)
+            # A plain `t` runs on the entry built at construction, so only the Dual one builds.
+            @test build_calls[] == 1
+            _sd_residual_allocs(sd, du_plain, u0, 0.3)
+            @test _sd_residual_allocs(sd, du_plain, u0, 0.3) == 0
+            _sd_residual_allocs(sd, du_dual, u0, t_dual)
+            @test _sd_residual_allocs(sd, du_dual, u0, t_dual) == 0
+        end
+
+        # An entry is built at the type it is stored under: a narrower `Dual` first.
+        sd = semidiscretize(build_square, l)
+        du = zeros(typeof(t_dual), n)
+        sd(du, u0, nothing, Dual(0.5f0, 1.0f0))
+        sd(du, u0, nothing, t_dual)
+        @test partials.(du, 1) ≈ -dt
     end
 
     @testset "type-cached: Float32 space (#555)" begin

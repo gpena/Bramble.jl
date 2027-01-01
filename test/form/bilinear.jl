@@ -1696,6 +1696,44 @@ end
     @test !differ(D₋ₓ(π * v))
 end
 
+# A constant scale or a sign over two restricted summands was walked as one summand of
+# four stencil types: 21888 B per `assemble!` and 20304 B per matrix-free `mul!` on 9x11
+# (gpena/Bramble.jl#1591). `form` distributes it, as it does on the linear side (#1577).
+# The two summands differ in shape: a scaled pair of one shape already refilled with 0 B.
+@testset "Scaled restricted sums: 0 B (#1591)" begin
+    R = restrict_to
+    W = gridspace(_graded_mesh((9, 11)))
+    x(u, v) = innerₕ(u, v)
+    a₁(u, v) = innerₕ(u, R(:boundary, D₋ₓ(v)))
+    a₂(u, v) = innerₕ(u, R(:boundary, v))
+    pair(u, v) = a₁(u, v) + a₂(u, v)
+    X = assemble(form(W, W, x))
+    P = assemble(form(W, W, a₁)) + assemble(form(W, W, a₂))
+    @test count(!iszero, P) > 0
+    rows = (("2.0 * (a + b)", (u, v) -> x(u, v) + 2.0 * pair(u, v), X + 2.0 * P),
+        ("3 * (a + b)", (u, v) -> x(u, v) + 3 * pair(u, v), X + 3 * P),
+        ("-(a + b)", (u, v) -> -pair(u, v), -P),
+        ("x - (a + b)", (u, v) -> x(u, v) - pair(u, v), X - P))
+    for (name, f, want) in rows
+        @testset "$name" begin
+            a = form(W, W, f)
+            A = assemble(a)
+            fill!(nonzeros(A), NaN)
+            assemble!(A, a)
+            @test isapprox(A, want; rtol = 1.0e-12)
+            @test _loop_bytes(A, a) == 0
+            op = matrix_free_operator(a)
+            z = collect(range(1.0, 2.0; length = size(op, 2)))
+            y = fill(NaN, size(op, 1))
+            mul!(y, op, z)
+            @test isapprox(y, want * z; rtol = 1.0e-12)
+            @test alloc_test(mul!, y, op, z) == 0
+        end
+    end
+    # A scale over at most one restricted summand keeps the form's type.
+    @test form(W, W, (u, v) -> 2.0 * (x(u, v) + a₂(u, v))).ast isa Bramble.OperatorScale
+end
+
 @testset "Cached nzval positions (#26)" begin
     # `assemble!` used to search for every scattered entry's nzval position on every
     # call. It now records that search's result the first time a given matrix is

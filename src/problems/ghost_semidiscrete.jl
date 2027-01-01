@@ -220,7 +220,7 @@ end
 
 @inline _constraint_description(::GhostConstraints) = "relations"
 
-@inline function _reassemble_operator!(op::GhostBilinearForm, sd::Semidiscretization, x, t)
+@inline function _reassemble_operator!(op::GhostBilinearForm, sd::Semidiscretization, t)
     return _assemble_ghost!(sd.operator_matrix, op)
 end
 

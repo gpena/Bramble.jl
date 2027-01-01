@@ -137,6 +137,15 @@ end
     return @noinline _fixed_shift(inner_op, space, I, markers, Val(Dim), _shift_delta(delta))
 end
 
+# A leaf makes the generic method's call, but needs a method of its own. A `ShiftNode` takes
+# the generic one with `inner = nothing`; when the leaf below it took that one too, its tuple
+# made inference widen `inner` to `Any`, and with the `Int` of `_off_tap`
+# `D₊ₓ(D₋ₓ(Rₕ(:c, S₋(D₊ₓ(Rₕ(:l, v)), Val(1)))))` boxed 46080 B on 9x8 (#1594).
+@inline shifted_inner_stencil(
+    leaf::_AnyLeaf, inner, space, I::CartesianIndex{D}, markers, ::Val{Dim}, delta
+) where {D, Dim} = _shifted_inner_stencil(
+    stencil_shift_trait(leaf), leaf, inner, space, I, markers, Val(Dim), delta)
+
 # `_reevaluated_shift` with the node's stencil at the neighbour of fixed length.
 @inline function _fixed_shift(
         op, space, I::CartesianIndex{D}, markers, ::Val{Dim}, delta::Int
@@ -258,8 +267,11 @@ end
 end
 
 # A node's first tap other than 0 (`D₋ₓ`'s is its second): every node with a tap 0 has one.
-@inline _off_tap(taps::Tuple{Val{0}, Any, Vararg}) = taps[2]
-@inline _off_tap(taps::Tuple) = taps[1]
+# It is an `Int`, not the tap's own `Val`: down an alternating chain `Val(1)` and `Val(-1)`
+# take turns, which inference takes for a growing type and widens `_fixed_taps` to `Any`
+# (six of `D₋ₓ`, `D₊ₓ` over a restriction boxed 2344896 B on 9x8, gpena/Bramble.jl#1594).
+@inline _off_tap(taps::Tuple{Val{0}, Any, Vararg}) = _shift_delta(taps[2])
+@inline _off_tap(taps::Tuple) = _shift_delta(taps[1])
 
 @inline local_stencil(
     ::TrialFunction{D}, space, I::CartesianIndex{D}, markers, lin_idx::Int
