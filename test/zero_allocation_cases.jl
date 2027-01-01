@@ -169,6 +169,28 @@ function (p::ScaledRestricted)(v)
     return innerₕ(p.f, v) + p.scale * pair
 end
 
+# The same pair in a bilinear form, scaled or negated: `form` distributes the scale here
+# too (#1591).
+function scaled_bilinear_pair(u, v)
+    r = Bramble.restrict_to
+    pair = innerₕ(u, r(:boundary, Bramble.D₋ₓ(v))) + innerₕ(u, r(:boundary, v))
+    return innerₕ(u, v) + 2.0 * pair
+end
+function negated_bilinear_pair(u, v)
+    r = Bramble.restrict_to
+    pair = innerₕ(u, r(:boundary, Bramble.D₋ₓ(v))) + innerₕ(u, r(:boundary, v))
+    return innerₕ(u, v) - pair
+end
+
+# Six alternating differences over two restrictions (#1594). Add no case with a shorter such
+# chain before it: once that has compiled, this one reads 0 B with or without the fix.
+function deep_restricted_chain(u, v)
+    r = Bramble.restrict_to
+    chain = foldl((a, k) -> isodd(k) ? Bramble.D₋ₓ(a) : Bramble.D₊ₓ(a), 1:6;
+        init = r(:boundary, v) + r(:interior, v))
+    return innerₕ(u, chain)
+end
+
 # `assemble!(A, a; dirichlet = labels)` as one callable of two arguments.
 struct WithDirichlet{L}
     labels::L
@@ -483,6 +505,8 @@ function mul_case(name, D, make)
     end
 end
 matrix_free(W) = matrix_free_operator(form(W, W, mass_stiffness))
+matrix_free_scaled_pair(W) = matrix_free_operator(form(W, W, scaled_bilinear_pair))
+matrix_free_deep_chain(W) = matrix_free_operator(form(W, W, deep_restricted_chain))
 kronecker(W) = kronecker_operator(form(W, W, mass_stiffness))
 
 # The matrix-free product on the black rows alone (`_mf_colour_mul!`, #875), Dirichlet rows
@@ -601,6 +625,11 @@ function build_cases()
             W -> ScaledRestricted(Rₕ(W, f_of_x), 2.0)),
         vector_case("assemble! negated restricted", 2,
             W -> ScaledRestricted(Rₕ(W, f_of_x), :negated)),
+        matrix_case("assemble! scaled bilinear pair", 2, scaled_bilinear_pair),
+        matrix_case("assemble! negated bilinear pair", 2, negated_bilinear_pair),
+        mul_case("matrix-free scaled pair", 2, matrix_free_scaled_pair),
+        matrix_case("assemble! deep restricted chain", 2, deep_restricted_chain),
+        mul_case("matrix-free deep restricted chain", 2, matrix_free_deep_chain),
         lift_case(), update_ghosts_case(),
         smoother_case("jacobi", jacobi_smoother),
         smoother_case("chebyshev", chebyshev_smoother),
