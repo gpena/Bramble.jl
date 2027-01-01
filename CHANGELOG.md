@@ -62,6 +62,8 @@ refactors that keep behaviour do not.
   29% faster and `prolongate!` 21 to 27% faster on the smaller grids (#1550).
 - `innerₕ(Δₕ(Δₕ(u)), Δₕ(Δₕ(v)))` in 2D reassembles under `CpuThreadTeams` in at most 1.06 times
   `CpuPolyester`'s time on an iMac M4, down from up to 1.29 (#1395).
+- On x86, `jacobian!` of a 3D form under `CpuThreadTeams` takes at most 1.05 times
+  `CpuPolyester`'s time, down from up to 1.32 (#1395).
 
 ### Fixed
 
