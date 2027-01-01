@@ -113,6 +113,14 @@ function fill_composite_case(D)
     end
 end
 
+# One function for every component returns a tuple, which one sweep scatters.
+f_of_x_each(x) = ntuple(d -> d * f_of_x(x), length(x))
+function fill_scatter_case(name, fill!, D)
+    return Case("$name one function, composite $(D)D", D) do policy
+        (fill!, element(vspace(policy, D)), f_of_x_each)
+    end
+end
+
 # ---------------------------------------------------------------------------------------
 # Forms and assembly
 
@@ -554,7 +562,8 @@ function build_cases()
         for (name, dk, sk) in CALCULUS
             D >= 2 && push!(cases, calculus_case(name, dk, sk, D))
         end
-        push!(cases, fill_case("Rₕ!", Rₕ!, D), fill_case("avgₕ!", avgₕ!, D), fill_composite_case(D))
+        push!(cases, fill_case("Rₕ!", Rₕ!, D), fill_case("avgₕ!", avgₕ!, D), fill_composite_case(D),
+            fill_scatter_case("Rₕ!", Rₕ!, D), fill_scatter_case("avgₕ!", avgₕ!, D))
         push!(cases, matrix_case("assemble!", D, mass_stiffness),
             matrix_case("assemble! boundary", D, mass_stiffness; dirichlet = :boundary),
             matrix_case("assemble! one label", D, mass_stiffness; dirichlet = :l, marked = :aliased),

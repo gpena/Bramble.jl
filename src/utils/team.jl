@@ -94,6 +94,11 @@ const _Rawable{T} = Union{Array{T}, Base.FastContiguousSubArray{T, <:Any, <:Arra
 @inline _raw(a::_Rawable{T}) where {T} = _Raw{T, ndims(a)}(pointer(a), size(a))
 @inline _takes_raw(v) = false
 @inline _takes_raw(v::_Rawable{T}) where {T} = isbitstype(T) && !Base.has_offset_axes(v)
+# A scatter's destinations go together: one that cannot keeps them all as arrays.
+@inline _raw(d::_ScatterTo) = _ScatterTo(map(_raw, d.mats))
+@inline _takes_raw(d::_ScatterTo) = all(_takes_raw, d.mats)
+# The destinations of a sweep on pointers.
+const _RawDest = Union{_Raw, _ScatterTo{<:Tuple{Vararg{_Raw}}}}
 
 # Whether a kernel of type `K` may be split and rebuilt around other arrays: one Bramble
 # defines, around a user function that is isbits, so no user code sees the arrays change
@@ -105,10 +110,11 @@ _splits_kernel(::Type) = false
 # unwrapped here, before the region, as `_static_for_ref!` does, so the `Ref` never reaches
 # the closure.
 #
-# An unmasked `Rₕ!` or `avgₕ!` sweep (a unit range, a dense destination, a kernel that
+# An unmasked `Rₕ!` or `avgₕ!` sweep (a unit range, dense destinations, a kernel that
 # splits) runs on raw pointers, as `CpuPolyester`'s `_split_slab!` does. Types alone choose,
 # so a new user function compiles one region. The team joins every chunk before
 # `_team_chunks!` returns or throws, so the `GC.@preserve` outlives each use of a pointer.
+# An exception outlives both, so no store may throw one that holds its destination.
 # The Enzyme rules on `_team_for!` sit above this choice and never see a `_Raw`.
 @inline function _team_for!(v, idxs, f::F) where {F}
     if _splits_kernel(F) && _batch_splittable(F) && _takes_raw(v) &&
@@ -131,7 +137,7 @@ end
 @inline function _team_slabs!(v, idxs, f::F) where {F}
     nb = Threads.nthreads()
     slab = b -> begin
-        if v isa _Raw && first(idxs) == 1
+        if v isa _RawDest && first(idxs) == 1
             @inbounds for i in _band_range(Base.OneTo(last(idxs)), nb, b)
                 v[i] = f(i)
             end
