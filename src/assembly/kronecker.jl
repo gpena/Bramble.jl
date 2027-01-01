@@ -314,7 +314,9 @@ end
 # A factor's rows as the host kernels gather them: a `Diagonal` as it is, a symmetric CSC
 # factor as itself (column `i` is row `i`), any other factor as a CSC of its transpose.
 _kron_rows(F::Diagonal, ::Bool) = F
-_kron_rows(F::SparseMatrixCSC, sym::Bool) = sym ? F : copy(transpose(F))
+# `@noinline`: inlined into `_kron_term`, the choice between `F` and its copy is a pointer Enzyme
+# cannot keep rooted, and its reverse mode throws, or segfaults before 0.13.247 (#1694).
+@noinline _kron_rows(F::SparseMatrixCSC, sym::Bool) = sym ? F : copy(transpose(F))
 _kron_rows(F::AbstractMatrix, sym::Bool) = _kron_rows(sparse(F), sym)
 
 """

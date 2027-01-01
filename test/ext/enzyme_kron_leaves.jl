@@ -4,10 +4,11 @@ module ExtEnzymeKronLeavesTests
 # differentiated function: a `Ref` scale in one block beside a number scale in the other
 # (gpena/Bramble.jl#1653), and a grid function of the parameters as the coefficient of two
 # blocks, one of them scaled (gpena/Bramble.jl#1654). Enzyme's reverse refused to walk those
-# leaves. Each `f` captures what it reads, so it is inferred, and runs under `CpuSerial` and
-# `CpuThreadTeams` in reverse and batch reverse (width 3), against ForwardDiff. These cases
-# have a file of their own because ext/enzyme_kron_inside.jl already peaks near the memory
-# limit of a run.
+# leaves. A third case builds a 3D operator from terms of unlike factor kinds, which crashed
+# Enzyme's compiler (gpena/Bramble.jl#1694). Each `f` captures what it reads, so it is
+# inferred, and runs under `CpuSerial` and `CpuThreadTeams` in reverse and batch reverse
+# (width 3), against ForwardDiff. These cases have a file of their own because
+# ext/enzyme_kron_inside.jl already peaks near the memory limit of a run.
 #
 # Enzyme is not in test/Project.toml: load it first, through a temporary environment
 # (test/ext/enzyme_policy_cases.jl says how). Without it the file runs nothing, and with it
@@ -15,9 +16,11 @@ module ExtEnzymeKronLeavesTests
 
 using Test
 using Bramble
-using Bramble: CpuSerial, CpuThreadTeams, kronecker_operator
+using Bramble: CpuSerial, CpuThreadTeams, KroneckerLinearOperator, kronecker_operator
 using ForwardDiff
-using LinearAlgebra: mul!
+using LinearAlgebra: Bidiagonal, Diagonal, SymTridiagonal, mul!
+using Random: MersenneTwister
+using SparseArrays: sparse
 using ThreadTeams
 using ..TestUtils: _have, TEST_FILE, with_mesh_seed
 
@@ -69,6 +72,28 @@ function _coefficient_twice(policy)
     return f
 end
 
+# Four terms with parameter scales on a 4 × 3 × 5 grid, each axis factor diagonal,
+# tridiagonal or upper bidiagonal, so both symmetric and not (#1694).
+function _unlike_factors(policy)
+    rng = MersenneTwister(4)
+    dims = (4, 3, 5)
+    factor(n, k) = k == 0 ? Diagonal(rand(rng, n)) :
+                   k == 1 ? sparse(SymTridiagonal(rand(rng, n), rand(rng, n - 1))) :
+                   sparse(Bidiagonal(rand(rng, n), rand(rng, n - 1), :U))
+    w = Tuple([ntuple(d -> factor(dims[d], (t * (d + 1) + d) % 3), 3) for t in 1:4])
+    x = sin.(1:prod(dims))
+    function f(p::AbstractVector{T}) where {T}
+        term(c, factors) = Bramble._kron_term((c,), factors)
+        terms = (term(p[1], w[1]), term(p[2] * p[1], w[2]), term(p[3], w[3]), term(p[4], w[4]))
+        K = KroneckerLinearOperator{T, 3, typeof(terms), typeof(policy)}(
+            terms, dims, prod(dims), policy)
+        y = zeros(T, prod(dims))
+        mul!(y, K, x)
+        return sum(abs2, y)
+    end
+    return f
+end
+
 _relerr(g, ref) = maximum(abs, g .- ref) / maximum(abs, ref)
 
 # The reverse and batch reverse gradients of `f` against ForwardDiff's. Each lane of the
@@ -98,6 +123,11 @@ end
         @testset "Coefficient in two blocks (#1654)" begin
             @testset "$pname" for pname in keys(POLICIES)
                 _check_gradients(_coefficient_twice(POLICIES[pname]))
+            end
+        end
+        @testset "Unlike factor kinds (#1694)" begin
+            @testset "$pname" for pname in keys(POLICIES)
+                _check_gradients(_unlike_factors(POLICIES[pname]))
             end
         end
     end
