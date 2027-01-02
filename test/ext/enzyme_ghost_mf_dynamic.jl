@@ -7,7 +7,10 @@ module ExtEnzymeGhostMfDynamicTests
 # fixup"; BrambleEnzymeExt's reverse rule for that `mul!` (ext/BrambleEnzymeExt/
 # ghost_matrix_free.jl) takes the call now. One cell a policy, each 15 to 27 minutes and up
 # to 6 GB alone, so a Weekly `ad-*` shard runs one of them (`GHOST_MF_DYNAMIC_SHARDS`). The
-# product at `β = 0` is test/ext/enzyme_ghost_mf_beta_zero.jl.
+# team's shard also takes forward mode, in a child process, the form's coefficient active: on
+# `-Δₕ`, whose operator infers as a union of two concrete types (gpena/Bramble.jl#1543); a
+# form reading the geometry leaves it open. The product at `β = 0` is
+# test/ext/enzyme_ghost_mf_beta_zero.jl.
 #
 # Enzyme is not in test/Project.toml: load it first, through a temporary environment
 # (test/ext/enzyme_policy_cases.jl says how). Without it the file runs nothing, and with it
@@ -47,7 +50,22 @@ function _loss(p)
             (u, v) -> p[1] * innerₕ(u, v) + inner₊(∇ₕ(u), ∇ₕ(v))); policy = pol) * xg)
 end
 
+# The forward check's loss, over the same globals.
+function _lap_loss(p)
+    sum(abs2, matrix_free_operator(form(Wg, Wg,
+            (u, v) -> p[1] * innerₕ(-Δₕ(u), v)); policy = pol) * xg)
+end
+
 _central(f, p, h) = (f([p[1] + h]) - f([p[1] - h])) / (2h)
+
+function _set_cell(pname)
+    global pol = POLICIES[pname]
+    global Wg = gridspace(ghost_mesh(pol, (7, 6)); ghosts = (:xmin, :xmax, :ymax))
+    global xg = collect(range(0.1, 1.0; length = ndofs(Wg)))
+end
+
+# The forward check runs in a process of its own: its compile adds gigabytes to the team's.
+const FORWARD = get(ENV, "BRAMBLE_GHOST_MF_FORWARD", "") == "true"
 
 @testset verbose=true "ghost matrix-free, reverse (#1525)" begin
     # The cells' compiled code adds up past 10 GB in one process (gpena/Bramble.jl#1643), so a
@@ -56,11 +74,28 @@ _central(f, p, h) = (f([p[1] + h]) - f([p[1] - h])) / (2h)
         @testset "$pname" for (shard, pname) in GHOST_MF_DYNAMIC_SHARDS
             @test run_enzyme_child(@__FILE__, "$pname dynamic", "BRAMBLE_TEST_SHARD" => shard)
         end
+    elseif RUN_ENZYME && FORWARD
+        @testset "CpuThreadTeams, forward" begin
+            _set_cell(:CpuThreadTeams)
+            p0 = [1.3]
+            ref = ForwardDiff.gradient(_lap_loss, p0)
+            @test abs(ref[1]) > 1e-6
+            n = Bramble._rule_entries(:ghost_matrix_free_mul)
+            @test _relerr(DI.gradient(_lap_loss, _auto(Enzyme.Forward), p0), ref) < TOL
+            @test Bramble._rule_entries(:ghost_matrix_free_mul) > n
+        end
     elseif RUN_ENZYME
+        # Forward mode under the team alone, so that one shard compiles it. The child runs
+        # before the reverse cell, whose compiled code would otherwise stay in memory beside it.
+        if _in_shard(:CpuThreadTeams)
+            @testset "CpuThreadTeams, forward, child" begin
+                @test run_enzyme_child(@__FILE__, "CpuThreadTeams forward",
+                    "BRAMBLE_GHOST_MF_FORWARD" => "true")
+            end
+        end
+
         @testset "$pname, dynamic" for pname in filter(_in_shard, keys(POLICIES))
-            global pol = POLICIES[pname]
-            global Wg = gridspace(ghost_mesh(pol, (7, 6)); ghosts = (:xmin, :xmax, :ymax))
-            global xg = collect(range(0.1, 1.0; length = ndofs(Wg)))
+            _set_cell(pname)
             p0 = [1.3]
             ref = ForwardDiff.gradient(_loss, p0)
             @test abs(ref[1]) > 1e-6

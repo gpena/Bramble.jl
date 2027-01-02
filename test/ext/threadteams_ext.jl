@@ -434,6 +434,22 @@ end
     end
 end
 
+# A composite filled by one function that returns a vector. The error must not hold the
+# destinations: the team passes them as pointers, which nothing roots after the throw.
+@testset "One function that returns no tuple" begin
+    for policy in (CpuSerial(), CpuThreaded(), CpuPolyester(), CpuThreadTeams())
+        W = case_space(policy, 2)
+        u = element(W × W)
+        for fill! in (Rₕ!, avgₕ!)
+            err = thrown(() -> fill!(u, x -> [x[1], x[2]]))
+            # `CpuThreaded` wraps its tasks' errors.
+            @test err isa (policy isa CpuThreaded ? CompositeException : ArgumentError)
+            @test occursin("ArgumentError: a function for every component must return a tuple",
+                sprint(showerror, err))
+        end
+    end
+end
+
 @testset "A team sweep's error in a threaded loop" begin
     rows = _sweep_rows(CpuThreadTeams())
     errs = Vector{Any}(nothing, _K)

@@ -185,15 +185,30 @@ end
     r[], ax, bidx, nbands, rest)
 @noinline _team_band_colour!(point::P, ax, bidx, nbands, rest) where {P} = _launch_band_colour!(
     CpuThreadTeams(), point, ax, bidx, nbands, rest)
-@noinline function _launch_band_colour!(::CpuThreadTeams, point::P, ax, bidx, nbands,
-        rest) where {P}
+# The band itself is out of line and takes the point's parts one by one, the target's fields
+# too, and rebuilds the point around them. With the point read through the region's closure,
+# `innerₕ(Δₕ(Δₕ(u)), Δₕ(Δₕ(v)))` in 2D replayed in 1.17 to 1.29 times `CpuPolyester`'s time
+# (33² and 129², 2 and 4 threads, iMac M4); this way it takes 0.94 to 1.06 times. The band
+# out of line with the target passed whole gained nothing (#1395).
+@noinline function _launch_band_colour!(::CpuThreadTeams, point::_BilinearPoint{T}, ax, bidx,
+        nbands, rest) where {T}
     _team_bands!(length(bidx)) do _, k
-        for I in CartesianIndices((rest..., _band_range(ax, nbands, @inbounds bidx[k])))
-            point(I)
-        end
+        inds = CartesianIndices((rest..., _band_range(ax, nbands, @inbounds bidx[k])))
+        _team_replay_band!(T, inds, point.sp, point.term, point.lin_indices,
+            point.mesh_markers, point.row_offset, point.col_offset, _fields(point.target)...)
     end
     return nothing
 end
+@noinline function _team_replay_band!(::Type{T}, inds, sp, term, lin_indices, mesh_markers,
+        row_offset::Int, col_offset::Int, fields::Vararg{Any, N}) where {T, N}
+    point = _BilinearPoint(
+        T(fields...), sp, term, lin_indices, mesh_markers, row_offset, col_offset)
+    for I in inds
+        point(I)
+    end
+    return nothing
+end
+@inline _fields(t::T) where {T} = ntuple(i -> getfield(t, i), Val(fieldcount(T)))
 
 @inline _team_cut_band_colour!(r::Base.RefValue, span, bidx, nbands) = _team_cut_band_colour!(
     r[], span, bidx, nbands)

@@ -109,6 +109,11 @@ plain arguments, `parts_tape` what `_asm_tape` kept, and `run!` the runner above
 `run!(task, n, p)` with one struct `p`. `_asm_reverse_tasks` runs the tasks of a reverse
 whose lanes `live` and per-task arguments `task(w)` the caller set up, then
 `add!(j, w, args)` per live lane. Defined in `BrambleEnzymeExt`.
+
+For an action target (a sink behind a `Ref`), `_asm_reverse` takes in place of `run!` a
+launcher called `launch!(config, slab, n, len, live, task, add!)`, which is
+`_asm_reverse_tasks` on a runner, and an optional last argument `add_input!(dx, copies)`,
+which adds the tasks' shadows of the input into the caller's.
 """
 function _asm_forward end
 function _asm_reverse_tasks end

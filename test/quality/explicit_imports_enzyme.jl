@@ -196,16 +196,18 @@ const ENZYME_EXT_IGNORE = (
     :_mf_apply_parts!,
     :_mf_with_geom,
     :_mf_data,
-    # `_ActionTarget`, `_ReplayTarget`, `ActionSink`, `_replay_point!`,
+    # `_ActionTarget`, `_ReplayTarget`, `ActionSink`, `_PairActionSink`, `_replay_point!`,
     # `_scatter_linear_point!`, `_write_components!`, `_mask_bit`, `SeparableWeights`,
     # `_BandArg`, `MarkedIndicesUnion`: the assembly and replay
     # targets, sinks and per-point steps, the mask word reader and the separable weights
-    # the `@batch` bodies take in their signatures. `_mask_chunks` passes a union mask's
-    # word vectors across `@batch` for both Polyester extensions; the main list already
-    # declares `MarkedIndicesUnion` for that extension. Not public.
+    # the `@batch` bodies take in their signatures. The team's matrix-free band rule takes
+    # both action sinks apart and rebuilds them around a task's shadows. `_mask_chunks`
+    # passes a union mask's word vectors across `@batch` for both Polyester extensions; the
+    # main list already declares `MarkedIndicesUnion` for that extension. Not public.
     :_ActionTarget,
     :_ReplayTarget,
     :ActionSink,
+    :_PairActionSink,
     :_replay_point!,
     :_scatter_linear_point!,
     :_write_components!,

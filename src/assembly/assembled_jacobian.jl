@@ -431,7 +431,7 @@ end
 function _jf_values!(r::_JFRefill, policy, u, beta = r.beta)
     _jf_skips(beta, r.writes_values) && return nothing
     W = r.space_L
-    _run_bands!(policy, _jf_value_band!, _jf_band_head(identity, beta, r.values,
+    _run_bands!(policy, _jf_value_kernel(policy), _jf_band_head(identity, beta, r.values,
             r.writes_values)...,
         r.L, r.markers_L, (r.f,), W, size(indices(mesh(W))),
         _jf_slice(u, r.offset_L, W))
@@ -448,10 +448,20 @@ function _jf_betas!(refills::Tuple, policy, u)
 end
 function _jf_betas!(r::_JFRefill, policy, u)
     W = r.space_T
-    _run_bands!(policy, _jf_beta_band!, r.beta, r.T, r.markers_T, W,
+    _run_bands!(policy, _jf_beta_kernel(policy), r.beta, r.T, r.markers_T, W,
         size(indices(mesh(W))), _jf_slice(u, r.offset_T, W))
     return nothing
 end
+
+# The team runs the bands through a `@noinline` forward: compiled inside the region's
+# closure, a 3D refill takes 1.6 to 2.0 times `CpuPolyester`'s time on 2x Xeon E5-2630;
+# behind the forward, 0.9 to 1.0. The other policies take the bands themselves.
+@noinline _jf_value_outline!(args::Vararg{Any, N}) where {N} = _jf_value_band!(args...)
+@noinline _jf_beta_outline!(args::Vararg{Any, N}) where {N} = _jf_beta_band!(args...)
+@inline _jf_value_kernel(policy) = _jf_value_band!
+@inline _jf_value_kernel(::CpuThreadTeams) = _jf_value_outline!
+@inline _jf_beta_kernel(policy) = _jf_beta_band!
+@inline _jf_beta_kernel(::CpuThreadTeams) = _jf_beta_outline!
 
 # Under `CpuPolyester` a space, a stencil or a `VectorElement` among the band arguments
 # puts Polyester's argument box on the heap: each holds a GC reference. So the values cross

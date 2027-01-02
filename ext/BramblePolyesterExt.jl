@@ -74,7 +74,7 @@
 #
 # A kernel the split cannot take apart (a user closure over an array, or data it cannot
 # split) crosses `@batch` whole, so that a method typed on `Vector` and an `isa Vector`
-# branch in user code still see the `Vector` and not a `PtrArray` (`_splits_kernel`, batch_for.jl).
+# branch in user code still see the `Vector` and not a `PtrArray` (`_splits_kernel`, src/utils/team.jl).
 # Captured by the loop, it would put a GC reference in the box and heap-allocate it. So it
 # crosses in the type-erased payload the split kernels use (`_erased_batch`, batch_for.jl): every
 # object it holds crosses as its address, and each task rebuilds the kernel around the same
@@ -109,7 +109,7 @@ using Bramble: MarkedIndicesUnion, SeparableWeights, _throw_dot_dim_error,
                CpuPolyester, _ReplayTarget, _ActionTarget, _replay_point!,
                _broadcast_band!, _kron_line_init!,
                _kron_line_terms!, _kron_host_raw, _kron_host_rebuild, _bc_host_raw,
-               _bc_host_rebuild, _MaskedKernel, __prod, _RₕKernel, _AvgKernel,
+               _bc_host_rebuild, _MaskedKernel, _splits_kernel, _Raw, _Rawable,
                ReplaySink, _PairReplaySink, _DiagonalReplayTarget, ActionSink,
                _PairActionSink, _Whole, _split_or_whole, _rejoin, _MFFusedPlan, _MFPass,
                _MF_BAND, _MF_NO_COLLECT, _mf_apply_parts!, _mf_host_ast,
