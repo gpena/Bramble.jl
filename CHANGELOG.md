@@ -61,7 +61,7 @@ refactors that keep behaviour do not.
   compiles in 225 s under `CpuThreadTeams`, down from 406 s on an M-series Mac at 2 threads (#1543).
 - The reverse gradient through a ghost matrix-free product under `CpuThreadTeams` allocates no
   more than under `CpuPolyester` (#1613).
-- On x86, small Kronecker products under `CpuThreadTeams` take at most 1.08 times the faster of
+- On x86, small Kronecker products under `CpuThreadTeams` take at most 1.11 times the faster of
   `CpuThreaded` and `CpuPolyester`, down from up to 1.20; at 4 threads the timed `lift!` is 17 to
   29% faster and `prolongate!` 21 to 27% faster on the smaller grids (#1550).
 - `innerₕ(Δₕ(Δₕ(u)), Δₕ(Δₕ(v)))` in 2D reassembles under `CpuThreadTeams` in at most 1.06 times
