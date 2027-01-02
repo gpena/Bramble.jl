@@ -201,12 +201,15 @@ _mul_seconds(y, b, x) = @elapsed mul!(y, matrix_free_operator(b), x)
         # the rest of the stencil algebra builds the same long tuples, without allocating
         @test scale_stencil(s40, 2.0) == map(t -> (t[1], t[2] * 2.0), s40)
         @test shift_stencil(s40, Val(2), 3) == map(t -> (shift_offset(t[1], 2, 3), t[2]), s40)
+        @test concatenate_stencils(s40, s2) == Tuple(e for s in (s40, s2) for e in s)
+        @test concatenate_stencils(s2, s40) == Tuple(e for s in (s2, s40) for e in s)
         @test multiply_stencils_bilinear(s2, s40, 0.5) ==
               Tuple((l[1], r[1], l[2] * r[2] * 0.5) for l in s2 for r in s40)
         @test multiply_stencils_linear(s40, s2, 0.5) ==
               Tuple((r[1], l[2] * r[2] * 0.5) for l in s40 for r in s2)
         @test bytes(scale_stencil, s40, 2.0) == 0
         @test bytes(shift_stencil, s40, Val(2), 3) == 0
+        @test bytes(concatenate_stencils, s40, s2) == 0
         @test bytes(multiply_stencils_bilinear, s2, s40, 0.5) == 0
         @test bytes(multiply_stencils_bilinear, s40, s2, 0.5) == 0
         @test bytes(multiply_stencils_linear, s2, s40, 0.5) == 0

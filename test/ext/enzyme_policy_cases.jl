@@ -663,7 +663,10 @@ end
 function _build_scatter_alias_sizes(policy)
     function f(p)
         A = zeros(Complex{eltype(p)}, 3)
-        Bramble._sweep_scatter_for!(policy, (A, reinterpret(eltype(p), A)), 1:3,
+        # Every other real: point `i` writes the real part of `A[i]` alone, never an entry of
+        # another point's, so no two threads store to one address.
+        R = view(reinterpret(eltype(p), A), 1:2:5)
+        Bramble._sweep_scatter_for!(policy, (A, R), 1:3,
             i -> (complex(p[1] * i, p[2] * i), p[3] * i))
         return sum(abs2, A)
     end

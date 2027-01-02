@@ -182,10 +182,8 @@ function update_ghosts!(v::GhostVector, Cₕ::GhostGridSpace, t::Number,
     _is_time_dependent(Cₕ) || return update_ghosts!(v, Cₕ)
     gu = _check_update(v, Cₕ, _affine_eltype(Cₕ, t))
     td = Cₕ.td
-    length(g) == length(td.g0) || _throw_affine_buffer(td, g)
     pol = execution_policy(Cₕ.padded)
-    copyto!(g, td.g0)
-    _time_data!(pol, g, td.groups, t)
+    _time_data!(pol, g, td, t)
     isempty(gu.slot) && return v
     _run_bands!(pol, _ghost_update_time_band!, v.ghosts, v.physical, gu.slot, gu.colptr,
         gu.rowval, gu.nz, gu.prow, td.colptr, td.rowval, td.nz, g)

@@ -173,6 +173,8 @@ struct _AvgKernel{F, X, IX, Q <: Tuple}
     nodes::Q
     wts::Q
 end
+_splits_kernel(::Type{<:_AvgKernel{F}}) where {F} = isbitstype(F)
+
 @inline (k::_AvgKernel)(i) = _cell_average(k.f, k.x, k.idxs[i], k.nodes, k.wts)
 
 # `CellAverage`'s side of the `project!` contract (`operators/projection.jl`). The rule

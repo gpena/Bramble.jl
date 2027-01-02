@@ -124,6 +124,23 @@ the wake-up at the price of busy cores between calls. Bramble leaves the default
 ThreadTeams.set_spin_time!(0.002)   # spin for 2 ms before sleeping
 ```
 
+That setting holds for the whole Julia session. To keep the workers awake only during a
+loop with serial work between its threaded calls, wrap the loop in
+`ThreadTeams.parallel_phase`:
+
+```julia
+uₕ = element(gridspace(Ωₕ))
+ThreadTeams.parallel_phase() do
+    for t in 0.1:0.1:1.0
+        Rₕ!(uₕ, x -> sin(t * x))   # threaded
+        # serial work: write a file, update a parameter
+    end
+end
+```
+
+Either way, a waiting worker keeps its core busy, which slows anything else that needs the
+core, such as BLAS threads or another program.
+
 ## Choose between the policies
 
 There is no size threshold. A `Parallel()` backend threads every call that can thread, small

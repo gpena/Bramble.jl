@@ -1,0 +1,421 @@
+[idle]
+case = "explicit"
+size = [33, 33]
+
+    [idle.CpuPolyester]
+    cpu_ms_per_s_idle = 20.715468288694524
+    cpu_ms_runs = [20.715468288694524, 20.380763051074304, 21.522564403126335, 21.49430489407551, 19.90706580342237]
+    wake_us = 750.959
+    wake_us_runs = [603.725, 622.466, 1006.6, 750.959, 1043.923]
+    warm_us = 331.397
+
+    [idle.CpuSerial]
+    cpu_ms_per_s_idle = 0.104776577155743
+    cpu_ms_runs = [0.10677130041598398, 0.08980972504673025, 0.10078466392950367, 0.104776577155743, 10.842887247860974]
+    wake_us = 1083.564
+    wake_us_runs = [550.472, 1131.809, 1083.564, 1073.987, 1124.078]
+    warm_us = 476.856
+
+    [idle.CpuThreadTeams]
+    cpu_ms_per_s_idle = 18.171357951509265
+    cpu_ms_runs = [1.3022130157151963, 18.171357951509265, 18.53704286907283, 1.9787383377655843, 19.401484264183015]
+    wake_us = 1126.468
+    wake_us_runs = [537.044, 1059.388, 1126.468, 1151.396, 1155.829]
+    warm_us = 341.719
+
+    [idle.CpuThreaded]
+    cpu_ms_per_s_idle = 1.5925841743369966
+    cpu_ms_runs = [1.5017925191398673, 0.3382842369392975, 1.5925841743369966, 2.7112633998410907, 2.75222307423158]
+    wake_us = 1551.998
+    wake_us_runs = [843.284, 1122.608, 1693.306, 1551.998, 1588.633]
+    warm_us = 651.156
+
+[meta]
+arch = "x86_64"
+commit = "0369e512"
+cpu = "Intel(R) Xeon(R) CPU E5-2630 0 @ 2.30GHz"
+date = "2026-12-31T01:04:20"
+governor = "schedutil"
+julia = "1.13.5"
+julia_exclusive = "1"
+load1_end = 4.25
+load1_start = 1.36
+machine = "sauron"
+os = "linux"
+phase = "close"
+scale = "full"
+script = "policy_parity_workloads"
+threads = 2
+
+[[rows]]
+case = "implicit"
+dim = 2
+eq_threaded = "bitwise"
+family = "workload"
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+size = [65, 65]
+steps = 4
+team_regions = -1
+
+    [rows.bytes]
+    CpuPolyester = 4558496
+    CpuSerial = 4558608
+    CpuThreadTeams = 4558496
+    CpuThreaded = 4580896
+
+    [rows.eq_serial]
+    CpuPolyester = "approx"
+    CpuThreadTeams = "approx"
+    CpuThreaded = "approx"
+
+    [rows.ratios]
+    team_over_polyester = [1.0130672141440527, 1.007949382950709, 1.0105042698052782, 1.0103331862647142, 1.0103699366007615]
+    team_over_serial = [1.0132210375108173, 1.0147093273750083, 1.0148771765514317, 1.0157094229155184, 1.0165070322325838]
+    team_over_threaded = [0.9932247186966755, 0.9863204661840196, 0.9859576216167452, 0.9874537193672505, 0.9898894957876238]
+
+    [rows.runs_us]
+    CpuPolyester = [15334.332, 15178.285, 15141.557, 15162.99, 15164.22]
+    CpuSerial = [15332.004, 15077.168, 15076.315, 15082.731, 15072.667]
+    CpuThreadTeams = [15534.709, 15298.943, 15300.608, 15319.672, 15321.472]
+    CpuThreaded = [15640.679, 15511.128, 15518.525, 15514.319, 15477.962]
+[[rows]]
+case = "implicit"
+dim = 2
+eq_threaded = "bitwise"
+family = "workload"
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+size = [257, 257]
+steps = 4
+team_regions = -1
+
+    [rows.bytes]
+    CpuPolyester = 53115168
+    CpuSerial = 53115216
+    CpuThreadTeams = 53115168
+    CpuThreaded = 53137680
+
+    [rows.eq_serial]
+    CpuPolyester = "approx"
+    CpuThreadTeams = "approx"
+    CpuThreaded = "approx"
+
+    [rows.ratios]
+    team_over_polyester = [1.004463783619673, 1.0055815579937795, 1.004007598632036, 1.0057344505394925, 0.9967553378997615]
+    team_over_serial = [1.0033124047418722, 1.005694577108457, 1.0058569823816361, 1.0059488590471435, 0.9968856287595208]
+    team_over_threaded = [0.995552280151285, 0.9974967399798306, 0.9970805156906665, 0.9954749822855, 0.9883105919778314]
+
+    [rows.runs_us]
+    CpuPolyester = [408814.171, 408474.301, 408728.306, 408312.703, 408330.963]
+    CpuSerial = [409283.317, 408428.397, 407976.812, 408225.675, 408277.595]
+    CpuThreadTeams = [410639.029, 410754.224, 410366.325, 410654.152, 407006.067]
+    CpuThreaded = [412473.596, 411785.029, 411567.891, 412520.816, 411819.999]
+[[rows]]
+case = "implicit"
+dim = 3
+eq_threaded = "bitwise"
+family = "workload"
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+size = [17, 17, 17]
+steps = 4
+team_regions = -1
+
+    [rows.bytes]
+    CpuPolyester = 8925024
+    CpuSerial = 8925104
+    CpuThreadTeams = 8925024
+    CpuThreaded = 8955552
+
+    [rows.eq_serial]
+    CpuPolyester = "approx"
+    CpuThreadTeams = "approx"
+    CpuThreaded = "approx"
+
+    [rows.ratios]
+    team_over_polyester = [1.0017543488038672, 1.002781939248591, 1.0016366947320765, 0.9937599434291772, 1.0031576388152137]
+    team_over_serial = [1.0042358963521414, 1.0056500718817423, 1.0069997500294225, 1.0039014565116582, 1.0053148018716949]
+    team_over_threaded = [0.9917646113280233, 1.000561603017633, 0.9986686765999314, 0.9953402642906906, 1.0001666806339848]
+
+    [rows.runs_us]
+    CpuPolyester = [103201.826, 103382.919, 103362.586, 104042.326, 103230.616]
+    CpuSerial = [102946.806, 103088.069, 102812.1, 102991.28, 103009.108]
+    CpuThreadTeams = [103382.878, 103670.524, 103531.759, 103393.096, 103556.581]
+    CpuThreaded = [104241.346, 103612.335, 103669.777, 103877.136, 103539.323]
+[[rows]]
+case = "implicit"
+dim = 3
+eq_threaded = "bitwise"
+family = "workload"
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+size = [33, 33, 33]
+steps = 4
+team_regions = -1
+
+    [rows.bytes]
+    CpuPolyester = 113891680
+    CpuSerial = 113891888
+    CpuThreadTeams = 113891680
+    CpuThreaded = 113922080
+
+    [rows.eq_serial]
+    CpuPolyester = "approx"
+    CpuThreadTeams = "approx"
+    CpuThreaded = "approx"
+
+    [rows.ratios]
+    team_over_polyester = [1.0012660833635638, 0.9997883363565726, 0.9999998346014908, 0.9995932597334225, 1.000516756640952]
+    team_over_serial = [1.000530435752336, 0.9995005784114793, 0.9988592990289612, 1.001593571202093, 1.0000553923950921]
+    team_over_threaded = [0.9969378258333982, 0.992166449884641, 0.9982223987924058, 1.0000605331441752, 0.9985415371014852]
+
+    [rows.runs_us]
+    CpuPolyester = [1.636066044e6, 1.638826557e6, 1.638467005e6, 1.63924021e6, 1.637501936e6]
+    CpuSerial = [1.637268974e6, 1.639298378e6, 1.640337869e6, 1.635966436e6, 1.638257379e6]
+    CpuThreadTeams = [1.63813744e6, 1.638479677e6, 1.638466734e6, 1.638573465e6, 1.638348126e6]
+    CpuThreaded = [1.64316911e6, 1.651416128e6, 1.641384461e6, 1.638474283e6, 1.640741086e6]
+[[rows]]
+case = "newton"
+dim = 2
+eq_threaded = "bitwise"
+family = "workload"
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+size = [65, 65]
+steps = 4
+team_regions = -1
+
+    [rows.bytes]
+    CpuPolyester = 15289104
+    CpuSerial = 15288640
+    CpuThreadTeams = 15288576
+    CpuThreaded = 15336832
+
+    [rows.eq_serial]
+    CpuPolyester = "approx"
+    CpuThreadTeams = "approx"
+    CpuThreaded = "approx"
+
+    [rows.ratios]
+    team_over_polyester = [0.9998267680346365, 0.9977630885310012, 0.9994435635477433, 1.0009124109403083, 1.000723663169834]
+    team_over_serial = [0.9886365916999302, 0.9986221490603286, 1.0048743285030304, 1.001589955955187, 0.9973018611698654]
+    team_over_threaded = [0.9804314862613551, 0.9901503489694592, 0.9915942049670263, 0.9949413738321599, 0.985442591701359]
+
+    [rows.runs_us]
+    CpuPolyester = [46509.892, 47000.519, 46991.889, 46850.6, 46604.555]
+    CpuSerial = [47036.328, 46960.087, 46737.925, 46818.907, 46764.458]
+    CpuThreadTeams = [46501.835, 46895.383, 46965.741, 46893.347, 46638.281]
+    CpuThreaded = [47429.969, 47361.881, 47363.872, 47131.769, 47327.243]
+[[rows]]
+case = "newton"
+dim = 2
+eq_threaded = "bitwise"
+family = "workload"
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+size = [257, 257]
+steps = 4
+team_regions = -1
+
+    [rows.bytes]
+    CpuPolyester = 283532000
+    CpuSerial = 283532000
+    CpuThreadTeams = 283532000
+    CpuThreaded = 283580192
+
+    [rows.eq_serial]
+    CpuPolyester = "approx"
+    CpuThreadTeams = "approx"
+    CpuThreaded = "approx"
+
+    [rows.ratios]
+    team_over_polyester = [1.0009200217796685, 0.9996555353602387, 1.0010566159522272, 1.0002486743288002, 1.0014892173650336]
+    team_over_serial = [0.9966729803636094, 0.997934464666673, 1.0008744895200454, 0.9968885919286087, 0.995995085553019]
+    team_over_threaded = [0.9976732613683236, 1.0003030649651807, 0.9998813554045973, 0.9968070110686704, 0.9967332964414813]
+
+    [rows.runs_us]
+    CpuPolyester = [1.117857232e6, 1.115255256e6, 1.115469625e6, 1.11282496e6, 1.111026529e6]
+    CpuSerial = [1.122620666e6, 1.117178662e6, 1.115672604e6, 1.116575814e6, 1.1171552e6]
+    CpuThreadTeams = [1.118885685e6, 1.11487109e6, 1.116648248e6, 1.113101691e6, 1.112681089e6]
+    CpuThreaded = [1.121495111e6, 1.114533314e6, 1.116780748e6, 1.116667197e6, 1.116327801e6]
+[[rows]]
+case = "newton"
+dim = 3
+eq_threaded = "bitwise"
+family = "workload"
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+size = [17, 17, 17]
+steps = 4
+team_regions = -1
+
+    [rows.bytes]
+    CpuPolyester = 80921040
+    CpuSerial = 80921024
+    CpuThreadTeams = 80921040
+    CpuThreaded = 80985152
+
+    [rows.eq_serial]
+    CpuPolyester = "approx"
+    CpuThreadTeams = "approx"
+    CpuThreaded = "approx"
+
+    [rows.ratios]
+    team_over_polyester = [1.0073734477697873, 0.9676630022047675, 0.9614421193602982, 1.0180639414515362, 1.0047362392198793]
+    team_over_serial = [0.9479661431662545, 1.0420674485336825, 0.9543687077467995, 1.0385474672544404, 0.9679069300828695]
+    team_over_threaded = [0.9365693191510646, 0.9579779978383745, 0.9486196343755201, 0.9756818688971022, 0.95473348239671]
+
+    [rows.runs_us]
+    CpuPolyester = [197154.309, 215424.08, 211667.417, 204178.474, 207808.549]
+    CpuSerial = [209509.609, 200042.629, 213236.214, 200151.412, 215715.761]
+    CpuThreadTeams = [198608.016, 208457.912, 203505.97, 207866.742, 208792.78]
+    CpuThreaded = [212059.067, 217601.983, 214528.524, 213047.663, 218692.215]
+[[rows]]
+case = "newton"
+dim = 3
+eq_threaded = "bitwise"
+family = "workload"
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+size = [33, 33, 33]
+steps = 4
+team_regions = -1
+
+    [rows.bytes]
+    CpuPolyester = 1451552672
+    CpuSerial = 1451552672
+    CpuThreadTeams = 1451552672
+    CpuThreaded = 1451616768
+
+    [rows.eq_serial]
+    CpuPolyester = "approx"
+    CpuThreadTeams = "approx"
+    CpuThreaded = "approx"
+
+    [rows.ratios]
+    team_over_polyester = [1.0007861283868236, 1.0009248125856867, 1.0013772952507225, 1.0004808435162966, 1.0000783643613838]
+    team_over_serial = [0.9990234796476444, 1.0006133041914937, 0.9993027972244468, 0.9983795572312659, 0.9973757533707117]
+    team_over_threaded = [0.9964679922523418, 0.9968989936968393, 0.9985635737513535, 0.9984913260585668, 0.9974154340427287]
+
+    [rows.runs_us]
+    CpuPolyester = [3.983870895e6, 3.987505206e6, 3.981052717e6, 3.976632595e6, 3.977484082e6]
+    CpuSerial = [3.990899924e6, 3.988746586e6, 3.989317165e6, 3.985002201e6, 3.988261958e6]
+    CpuThreadTeams = [3.987002729e6, 3.991192901e6, 3.986535802e6, 3.978544733e6, 3.977795775e6]
+    CpuThreaded = [4.001134768e6, 4.003608115e6, 3.992270404e6, 3.984556129e6, 3.988103291e6]
+[[rows]]
+case = "explicit"
+dim = 2
+eq_threaded = "approx"
+family = "workload"
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+size = [33, 33]
+steps = 4
+team_regions = -1
+
+    [rows.bytes]
+    CpuPolyester = 146784
+    CpuSerial = 146720
+    CpuThreadTeams = 146784
+    CpuThreaded = 169920
+
+    [rows.eq_serial]
+    CpuPolyester = "approx"
+    CpuThreadTeams = "approx"
+    CpuThreaded = "approx"
+
+    [rows.ratios]
+    team_over_polyester = [1.0460824235894348, 1.0416056784845944, 1.0462827238002168, 1.048532025592134, 1.0461809271758764]
+    team_over_serial = [0.8339362675006695, 0.8607654836464858, 0.8643336760468628, 0.865932645782348, 0.8652839884441446]
+    team_over_threaded = [0.5884449055406413, 0.6162002257176862, 0.6031084154662623, 0.6037707066926585, 0.6043308969675928]
+
+    [rows.runs_us]
+    CpuPolyester = [315.565, 326.566, 325.413, 324.631, 326.087]
+    CpuSerial = [395.842, 395.175, 393.915, 393.086, 394.259]
+    CpuThreadTeams = [330.107, 340.153, 340.474, 340.386, 341.146]
+    CpuThreaded = [560.982, 552.017, 564.532, 563.767, 564.502]
+[[rows]]
+case = "explicit"
+dim = 2
+eq_threaded = "approx"
+family = "workload"
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+size = [129, 129]
+steps = 4
+team_regions = -1
+
+    [rows.bytes]
+    CpuPolyester = 2137440
+    CpuSerial = 2137376
+    CpuThreadTeams = 2137440
+    CpuThreaded = 2160576
+
+    [rows.eq_serial]
+    CpuPolyester = "approx"
+    CpuThreadTeams = "approx"
+    CpuThreaded = "approx"
+
+    [rows.ratios]
+    team_over_polyester = [0.8697633439001791, 0.8765718182287344, 1.0467744888592752, 0.9948417220499244, 1.0353619955735787]
+    team_over_serial = [0.8079468442146858, 0.8138734753127926, 0.8077921767327273, 0.8109469291833455, 0.8095656432684492]
+    team_over_threaded = [0.7229407410337404, 0.7322951859913861, 0.7238679370049521, 0.7292704427284591, 0.7252192919614192]
+
+    [rows.runs_us]
+    CpuPolyester = [5883.812, 5909.955, 4904.618, 5193.206, 4962.022]
+    CpuSerial = [6333.986, 6365.24, 6355.631, 6370.846, 6345.982]
+    CpuThreadTeams = [5117.524, 5180.5, 5134.029, 5166.418, 5137.489]
+    CpuThreaded = [7078.76, 7074.333, 7092.494, 7084.365, 7084.049]
+[[rows]]
+case = "explicit"
+dim = 3
+eq_threaded = "approx"
+family = "workload"
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+size = [13, 13, 13]
+steps = 4
+team_regions = -1
+
+    [rows.bytes]
+    CpuPolyester = 288192
+    CpuSerial = 288096
+    CpuThreadTeams = 288192
+    CpuThreaded = 311696
+
+    [rows.eq_serial]
+    CpuPolyester = "approx"
+    CpuThreadTeams = "approx"
+    CpuThreaded = "approx"
+
+    [rows.ratios]
+    team_over_polyester = [0.9816647429702696, 0.9794894616478149, 0.9845847016101608, 0.9882660554100183, 0.979155775458174]
+    team_over_serial = [0.7862883149868798, 0.7856820595400879, 0.7891976582823093, 0.7903281643212188, 0.7861743130672635]
+    team_over_threaded = [0.6563568459930429, 0.6565080932748265, 0.6544453683630471, 0.6558449576158875, 0.6502074675143055]
+
+    [rows.runs_us]
+    CpuPolyester = [809.206, 808.95, 805.758, 806.208, 807.226]
+    CpuSerial = [1010.277, 1008.497, 1005.245, 1008.123, 1005.375]
+    CpuThreadTeams = [794.369, 792.358, 793.337, 796.748, 790.4]
+    CpuThreaded = [1210.27, 1206.928, 1212.228, 1214.842, 1215.612]
+[[rows]]
+case = "explicit"
+dim = 3
+eq_threaded = "approx"
+family = "workload"
+order = [["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"], ["CpuThreaded", "CpuPolyester", "CpuThreadTeams", "CpuSerial"], ["CpuPolyester", "CpuThreadTeams", "CpuSerial", "CpuThreaded"], ["CpuThreadTeams", "CpuSerial", "CpuThreaded", "CpuPolyester"], ["CpuSerial", "CpuThreaded", "CpuPolyester", "CpuThreadTeams"]]
+size = [25, 25, 25]
+steps = 4
+team_regions = -1
+
+    [rows.bytes]
+    CpuPolyester = 2007488
+    CpuSerial = 2007392
+    CpuThreadTeams = 2007488
+    CpuThreaded = 2030992
+
+    [rows.eq_serial]
+    CpuPolyester = "approx"
+    CpuThreadTeams = "approx"
+    CpuThreaded = "approx"
+
+    [rows.ratios]
+    team_over_polyester = [0.8401355810028365, 0.971432823799268, 0.9744025825547793, 0.9772295866365242, 0.8260861023602797]
+    team_over_serial = [0.8170496989724284, 0.7888446577687183, 0.7858013336659295, 0.9532956901614179, 0.8040347633654671]
+    team_over_threaded = [0.7054202619639101, 0.6795320838061194, 0.6794349817312243, 0.8200329635134562, 0.6927637282602117]
+
+    [rows.runs_us]
+    CpuPolyester = [6825.44, 5711.1, 5702.88, 6885.514, 6871.728]
+    CpuSerial = [7018.294, 7033.007, 7071.636, 7058.385, 7060.191]
+    CpuThreadTeams = [5734.295, 5547.95, 5556.901, 6728.728, 5676.639]
+    CpuThreaded = [8128.906, 8164.368, 8178.709, 8205.436, 8194.192]

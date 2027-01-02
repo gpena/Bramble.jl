@@ -673,6 +673,7 @@ end
 @inline function __prod(diags::NTuple{D, Any}, I) where {D}
     return prod(ntuple(i -> @inbounds(diags[i][I[i]]), Val(D)))
 end
+_splits_kernel(::Type{<:Base.Fix1{typeof(__prod), <:Tuple{Vararg{AbstractVector}}}}) = true
 
 # --- Display ---------------------------------------------------------------------- #
 #

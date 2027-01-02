@@ -17,7 +17,8 @@ using ForwardDiff: ForwardDiff
 using DifferentiationInterface: AutoForwardDiff
 import DifferentiationInterface as DI
 
-using ..TestUtils: GHOST_K, WITH_3D_TESTS, alloc, datum_at, ghost_mesh, refuses, relerr
+using ..TestUtils: GHOST_K, WITH_3D_TESTS, alloc, datum_at, ghost_mesh, refuses, relerr,
+                   thrown
 
 const TIMES = (0.0, 0.3, 1.7)
 
@@ -304,6 +305,36 @@ end
     @test bad[] == 0
     # A caller's buffer of the wrong length is refused.
     @test_throws DimensionMismatch Bramble._lift_affine!(similar(C.d), C, 1.0, zeros(2))
+end
+
+# With a time, `lift!` checks the length of `uₕ`, on a space of either kind of data, then that
+# of the buffer, before it writes either: the bands read and write unchecked.
+@testset "Timed lift! checks its lengths" begin
+    W = gridspace(ghost_mesh(CpuSerial(), (9,)); ghosts = :boundary)
+    rels(t) = u -> (:xmin => ∂ₙ(u) => datum_at((x, s) -> sin(s), t), :xmax => ∂ₙ(u) => 0.0)
+    timed = constrained(W, rels(nothing))
+    for (kind, C) in (("timed", timed), ("static", constrained(W, rels(0.4))))
+        @testset "$kind data" begin
+            u, g = ones(Bramble.ndofs(C)), fill(-1.0, length(timed.td.g0))
+            for n in length(C.d) .+ (-3, 2)
+                uₕ = Bramble.lift(C, u, 0.5)
+                U = fill!(resize!(parent(uₕ), n), 3.0)
+                err = thrown(() -> Bramble.lift!(uₕ, C, u, 0.5, g))
+                @test err isa DimensionMismatch
+                # Unchecked, the longer `uₕ` would read past the closure's arrays.
+                err isa DimensionMismatch || break
+                @test occursin("got a vector of length $n", err.msg)
+                @test U == fill(3.0, n)
+                @test all(==(-1.0), g)
+            end
+        end
+    end
+    u, uₕ = ones(Bramble.ndofs(timed)), Bramble.lift(timed, ones(Bramble.ndofs(timed)), 0.5)
+    U = fill!(parent(uₕ), 3.0)
+    @test_throws DimensionMismatch Bramble.lift!(uₕ, timed, u, 0.5, zeros(length(timed.td.g0) + 1))
+    # A buffer is a vector, on every policy.
+    @test_throws MethodError Bramble.lift!(uₕ, timed, u, 0.5, zeros(length(timed.td.g0), 1))
+    @test all(==(3.0), U)
 end
 
 @testset "Data not finite at t = 0" begin
