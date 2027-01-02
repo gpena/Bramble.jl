@@ -113,9 +113,9 @@ _splits_kernel(::Type) = false
 # An unmasked `Rₕ!` or `avgₕ!` sweep (a unit range, dense destinations, a kernel that
 # splits) runs on raw pointers, as `CpuPolyester`'s `_split_slab!` does. Types alone choose,
 # so a new user function compiles one region. The team joins every chunk before
-# `_team_chunks!` returns or throws, so the `GC.@preserve` outlives each use of a pointer.
-# An exception outlives both, so no store may throw one that holds its destination.
-# The Enzyme rules on `_team_for!` sit above this choice and never see a `_Raw`.
+# `_team_chunks!` returns or throws, so the `GC.@preserve` outlives each use of a pointer; an
+# exception outlives both, so no store may throw one that holds its destination. Enzyme's
+# rules on `_team_for!` never see a `_Raw`.
 @inline function _team_for!(v, idxs, f::F) where {F}
     if _splits_kernel(F) && _batch_splittable(F) && _takes_raw(v) &&
        idxs isa AbstractUnitRange
