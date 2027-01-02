@@ -607,13 +607,19 @@ Recursion on tuples unrolls at compile time with zero heap allocations.
     @inbounds mats[1][idx] = vals[1]
     return _write_components!(Base.tail(mats), Base.tail(vals), idx)
 end
+# The `MethodError` this replaces held `mats`, which the team passes as bare pointers.
+@inline _write_components!(::Tuple, vals, idx) = _throw_not_a_tuple()
+
+# The message is constant: a device kernel that reaches it could not compile a type's printing.
+@noinline _throw_not_a_tuple() = throw(ArgumentError(
+    "a function for every component must return a tuple with one value for each"))
 
 # A destination whose store `d[i] = vals` is `_write_components!`: the host scatter sweeps hand
 # it to `_sweep_for!`, so they ride the fill's runners and their Enzyme rules.
 struct _ScatterTo{M <: Tuple}
     mats::M
 end
-@inline function Base.setindex!(d::_ScatterTo, vals::Tuple, idx)
+@inline function Base.setindex!(d::_ScatterTo, vals, idx)
     _write_components!(d.mats, vals, idx)
     return nothing
 end

@@ -470,11 +470,20 @@ end
 end
 
 # Lines `_band_range(1:length(lines), nbands, b)` of the product: band `b` of `nbands`.
-@inline function _kron_line_band!(y, terms, cs, x, β, ss, lines, m::Int, nbands::Int, b::Int)
-    for o in _band_range(1:length(lines), nbands, b)
+# Not inlined, so the loop compiles on its own arguments and not inside the region's closure.
+# The Cartesian index of a line is stepped from the one before: in 3D `lines[o]` costs an
+# integer division on every line. Inlined and with `lines[o]`, `CpuThreadTeams` took 1.14 to
+# 1.24 times as long as `CpuPolyester` on 33² to 33³ grids at 4 threads (#1550).
+@noinline function _kron_line_band!(y, terms, cs, x, β, ss, lines, m::Int, nbands::Int, b::Int)
+    r = _band_range(1:length(lines), nbands, b)
+    isempty(r) && return nothing
+    J = @inbounds lines[first(r)]
+    for o in r
         off = (o - 1) * m
         _kron_line_init!(y, β, off, m)
-        _kron_line_terms!(y, terms, cs, x, Tuple(@inbounds lines[o]), ss, off, m)
+        _kron_line_terms!(y, terms, cs, x, Tuple(J), ss, off, m)
+        next = iterate(lines, J)
+        next === nothing || (J = next[1])
     end
     return nothing
 end

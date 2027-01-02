@@ -286,18 +286,46 @@ function matrix_free_operator(
     end
     T = _matrix_eltype(a, a.ast)
     geom = _mf_geometry(a)
-    plan = _mf_plan(policy, a, geom)
+    plan = _mf_closed_plan(policy, a, geom)
     ncols = ndofs(trial_space(a))
     return _mf_operator(T, a, labels, mask, policy, plan, nrows, ncols,
         _mf_interp_cache(a, geom))
 end
 
+# `_mf_plan`, with the plan's type closed where the types alone give it: a threaded policy on
+# a form of two scalar spaces. The sweep's grid is then the test mesh's, and its policy the
+# operator's under `CpuPolyester` and `CpuThreadTeams`, the test leaf's under `CpuThreaded`
+# (`_mf_collect!`). `_mf_plan` reads both off its untyped build state, so it infers with open
+# parameters, every call taking the operator is then dynamic, and Enzyme compiles those at
+# run time (gpena/Bramble.jl#1543). Any other form or policy keeps the inferred type, and so
+# does a form that reads the geometry or interpolates: what its operator caches depends on the
+# meshes' state, so the operator's type stays open, and a closed plan would only have Enzyme
+# differentiate members of the union that never run.
+@inline _mf_closed_plan(policy, a, geom) = _mf_plan(policy, a, geom)
+@inline function _mf_closed_plan(
+        policy::Union{CpuThreaded, CpuPolyester, CpuThreadTeams},
+        a::BilinearForm{<:Any, <:ScalarGridSpace, <:ScalarGridSpace{D}}, geom
+) where {D}
+    plan = _mf_plan(policy, a, geom)
+    (_mf_reads_geometry(a.ast) || _has_trial_interp(a.ast) || _has_test_interp(a.ast)) &&
+        return plan
+    swept = _mf_sweep_policy(policy, execution_policy(test_space(a)))
+    swept === nothing && return plan
+    return plan::Union{Nothing, _MFFusedPlan{D, typeof(swept), typeof(geom)}}
+end
+
+# The policy the plan of an operator built with the first argument carries over a leaf of the
+# second, or `nothing` where the types do not tell: a device leaf is walked as a host mirror.
+@inline _mf_sweep_policy(policy::Union{CpuPolyester, CpuThreadTeams}, _) = policy
+@inline _mf_sweep_policy(::CpuThreaded, leaf::CpuPolicy) = _coerce_serial_to_threaded(leaf)
+@inline _mf_sweep_policy(::CpuThreaded, _) = nothing
+
 # The operator from its parts, each type parameter read off the value passed. Whether
 # `geom` (and so `plan`) is `nothing` depends on the mesh's state, not on a type, so the
 # caller holds a union; this call takes each member on its own, so `Geom` is always the
-# type of `geom`. `_mf_plan` infers as a Union for the same reason, since `D` and the
-# effective policy are read from runtime values. This barrier resolves both: measured
-# 0 B and ~3 ns per `mul!`, so the Union stays.
+# type of `geom`. `plan` is a Union too, of `nothing` and a plan whose type
+# `_mf_closed_plan` closes where it can. This barrier resolves both: measured 0 B and ~3 ns
+# per `mul!`, so the Union stays.
 function _mf_operator(
         ::Type{T}, a, labels, mask, policy, plan, nrows, ncols, geom
 ) where {T}

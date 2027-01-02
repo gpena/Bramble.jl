@@ -83,13 +83,23 @@ _is_source_only(::LazyOp) = false
 # ordinary calls to `f`, specialized on `F = typeof(f)` like any other higher-order call
 # in Julia.
 
-# The summands of a sum, left to right, in one flat tuple. A splat `(left..., right...)`
-# past `_INLINED_ENTRIES` entries stops unrolling and allocates: 17504 B per warm
-# `assemble!` of a 40-term sum, whose tuple is built twice (`_check_block_meshes`,
-# `_fold_summands`). `concatenate_stencils` builds the longer tuples out of line
-# instead (gpena/Bramble.jl#992).
-@inline _summands(op::OperatorAdd) = concatenate_stencils(
-    _summands(op.left_op), _summands(op.right_op))
+# The summands of a sum, left to right, in one flat tuple, from one generated body that reads
+# each node once (`_bound_summands!`, common.jl). A linear walk builds it at every grid point
+# (`local_stencil`, stencil_eval.jl). Joined pair by pair, each partial sum past
+# `_INLINED_ENTRIES` terms was a call out of line, and those calls took over half of a warm
+# `assemble!` of 40 products (gpena/Bramble.jl#1688). A sum whose type is not concrete cannot
+# run the generator and takes the recursion, joined by `concatenate_stencils`: a splat past
+# `_INLINED_ENTRIES` entries stops unrolling and allocates (17504 B per warm `assemble!` of
+# a 40-term sum, gpena/Bramble.jl#992).
+@inline function _summands(op::OperatorAdd)
+    if @generated
+        body = Expr[]
+        leaves = _bound_summands!(body, [], op, :op, _is_concrete_sum)
+        return Expr(:block, body..., Expr(:tuple, first.(leaves)...))
+    else
+        return concatenate_stencils(_summands(op.left_op), _summands(op.right_op))
+    end
+end
 @inline _summands(op) = (op,)
 
 # `acc = f(t, acc)` for each summand `t` in `ts`, left to right, from one generated body

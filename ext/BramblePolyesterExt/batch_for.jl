@@ -98,14 +98,6 @@ function _for_host_raw(k::_MaskedKernel{K, <:Tuple{Vararg{BitVector}}}) where {K
     return _MaskedKernel(k.kernel, map(m -> _ChunkBits(m.chunks), k.masks), k.zeroval)
 end
 
-# Whether a kernel of type `K` crosses `@batch` split: one Bramble defines, around a user
-# function `F` that is isbits. A type test, so it folds.
-_splits_kernel(::Type) = false
-_splits_kernel(::Type{<:_RₕKernel{F}}) where {F} = isbitstype(F)
-_splits_kernel(::Type{<:_AvgKernel{F}}) where {F} = isbitstype(F)
-_splits_kernel(::Type{<:Base.Fix1{typeof(__prod), <:Tuple{Vararg{AbstractVector}}}}) = true
-_splits_kernel(::Type{<:_MaskedKernel{K}}) where {K} = _splits_kernel(K)
-
 # The kernel as the tasks receive it: split when `_splits_kernel` allows it, whole otherwise.
 @inline function _kernel_parts(f::F, hot...) where {F}
     raw = _for_host_raw(f)
@@ -210,7 +202,7 @@ end
 # non-concrete declared type) as its address (`_Obj`); a field declared as a union of isbits
 # types inline (`_U`); a tuple element by element; and any other immutable value (a
 # `SubArray`, a closure) field by field (`_Fields`). Only an argument itself, or an element
-# of a tuple argument, crosses as `_Raw` (below); a field inside `_Fields` crosses as `_Obj`,
+# of a tuple argument, crosses as `_Raw` (src/utils/team.jl); a field inside `_Fields` crosses as `_Obj`,
 # `_U` or `_Fields` again, never as `_Raw`, so `_dec` rebuilds the value with its own field
 # types. One generated function per argument type emits the whole nested encode as one flat
 # expression, and one the decode, so inference meets no recursion: a recursive encoder
@@ -232,28 +224,6 @@ end
 struct _U{U}
     x::U
 end
-# A dense array of isbits elements (an `Array`, a contiguous view of one, a reshape of one)
-# crosses as `_Raw`, its pointer and dimensions: the band bodies index it with no array
-# object to reload. It stays rooted through `GC.@preserve` on the caller's arguments.
-struct _Raw{T, N} <: AbstractArray{T, N}
-    p::Ptr{T}
-    dims::NTuple{N, Int}
-end
-Base.size(a::_Raw) = a.dims
-Base.IndexStyle(::Type{<:_Raw}) = IndexLinear()
-Base.@propagate_inbounds function Base.getindex(a::_Raw, i::Int)
-    @boundscheck checkbounds(a, i)
-    return unsafe_load(a.p, i)
-end
-# Converted before the store: a value the kernel's inference left abstract would otherwise
-# reach `unsafe_store!` and dispatch on it.
-Base.@propagate_inbounds function Base.setindex!(a::_Raw{T}, x, i::Int) where {T}
-    @boundscheck checkbounds(a, i)
-    unsafe_store!(a.p, convert(T, x)::T, i)
-    return a
-end
-const _Rawable{T} = Union{Array{T}, Base.FastContiguousSubArray{T, <:Any, <:Array{T}},
-    Base.ReshapedArray{T, <:Any, <:Array{T}}}
 # The address of an object held by reference: no box, as the value is one already.
 @inline _vptr(x) = ccall(:jl_value_ptr, Ptr{Cvoid}, (Any,), x)
 # At generation time: how a value declared `T` crosses.

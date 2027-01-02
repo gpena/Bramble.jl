@@ -70,15 +70,15 @@ runs marks all of them.
 
 | class | functions |
 |:--|--:|
-| measured | 390 |
+| measured | 400 |
 | setup only | 66 |
 | excluded | 23 |
-| other policy | 54 |
+| other policy | 51 |
 | device | 33 |
 | AD only | 52 |
 | build | 7 |
 | unmeasured | 0 |
-| total | 625 |
+| total | 632 |
 
 ## Functions
 
@@ -90,10 +90,12 @@ runs marks all of them.
 | `jacobian!` | src/assembly/assembled_jacobian.jl:393 | measured |
 | `_jf_values!` | src/assembly/assembled_jacobian.jl:426 | measured |
 | `_jf_betas!` | src/assembly/assembled_jacobian.jl:444 | measured |
-| `_jf_value_band_split!` | src/assembly/assembled_jacobian.jl:498 | other policy |
-| `_jf_beta_band_split!` | src/assembly/assembled_jacobian.jl:509 | other policy |
-| `_jf_value_band!` | src/assembly/assembled_jacobian.jl:526 | measured |
-| `_jf_beta_band!` | src/assembly/assembled_jacobian.jl:557 | measured |
+| `_jf_value_outline!` | src/assembly/assembled_jacobian.jl:459 | measured |
+| `_jf_beta_outline!` | src/assembly/assembled_jacobian.jl:460 | measured |
+| `_jf_value_band_split!` | src/assembly/assembled_jacobian.jl:508 | other policy |
+| `_jf_beta_band_split!` | src/assembly/assembled_jacobian.jl:519 | other policy |
+| `_jf_value_band!` | src/assembly/assembled_jacobian.jl:536 | measured |
+| `_jf_beta_band!` | src/assembly/assembled_jacobian.jl:567 | measured |
 | `_zero_stored!` | src/assembly/bilinear.jl:212 | measured |
 | `apply_dirichlet_labels!` | src/assembly/bilinear.jl:456 | measured |
 | `_dirichlet_union!` | src/assembly/bilinear.jl:480 | measured |
@@ -140,17 +142,18 @@ runs marks all of them.
 | `_static_colour_ref!` | src/assembly/bilinear_sweep.jl:170 | other policy |
 | `_team_bands_colour!` | src/assembly/bilinear_sweep.jl:179 | measured |
 | `_team_band_colour!` | src/assembly/bilinear_sweep.jl:184 | measured |
-| `_team_cut_band_colour!` | src/assembly/bilinear_sweep.jl:198 | measured |
-| `_team_colour!` | src/assembly/bilinear_sweep.jl:209 | measured |
-| `_sweep_coloured!` | src/assembly/bilinear_sweep.jl:236 | measured |
-| `_sweep_bilinear_colour!` | src/assembly/bilinear_sweep.jl:278 | other policy |
-| `_batch_bilinear_colour_replay!` | src/assembly/bilinear_sweep.jl:307 | other policy |
-| `_launch_colour_replay!` | src/assembly/bilinear_sweep.jl:337 | other policy |
-| `_sweep_band_colour!` | src/assembly/bilinear_sweep.jl:358 | other policy |
-| `_batch_bilinear_band_replay!` | src/assembly/bilinear_sweep.jl:391 | other policy |
-| `_launch_band_replay!` | src/assembly/bilinear_sweep.jl:409 | other policy |
-| `_sweep_bilinear_serial!` | src/assembly/bilinear_sweep.jl:427 | measured |
-| `_sweep_bilinear!` | src/assembly/bilinear_sweep.jl:465 | measured |
+| `_team_replay_band!` | src/assembly/bilinear_sweep.jl:202 | measured |
+| `_team_cut_band_colour!` | src/assembly/bilinear_sweep.jl:213 | measured |
+| `_team_colour!` | src/assembly/bilinear_sweep.jl:224 | measured |
+| `_sweep_coloured!` | src/assembly/bilinear_sweep.jl:251 | measured |
+| `_sweep_bilinear_colour!` | src/assembly/bilinear_sweep.jl:293 | other policy |
+| `_batch_bilinear_colour_replay!` | src/assembly/bilinear_sweep.jl:322 | other policy |
+| `_launch_colour_replay!` | src/assembly/bilinear_sweep.jl:352 | other policy |
+| `_sweep_band_colour!` | src/assembly/bilinear_sweep.jl:373 | other policy |
+| `_batch_bilinear_band_replay!` | src/assembly/bilinear_sweep.jl:406 | other policy |
+| `_launch_band_replay!` | src/assembly/bilinear_sweep.jl:424 | other policy |
+| `_sweep_bilinear_serial!` | src/assembly/bilinear_sweep.jl:442 | measured |
+| `_sweep_bilinear!` | src/assembly/bilinear_sweep.jl:480 | measured |
 | `_step_entry!` | src/assembly/bilinear_traversal.jl:163 | measured |
 | `_step_entry_unguarded!` | src/assembly/bilinear_traversal.jl:196 | measured |
 | `_factored_products!` | src/assembly/bilinear_traversal.jl:309 | excluded |
@@ -236,9 +239,9 @@ runs marks all of them.
 | `_kron_line_terms!` | src/assembly/kronecker_kernels.jl:347 | measured |
 | `_kron_line_init!` | src/assembly/kronecker_kernels.jl:361 | measured |
 | `_kron_lines!` | src/assembly/kronecker_kernels.jl:442 | other policy |
-| `_kron_line_band!` | src/assembly/kronecker_kernels.jl:473 | measured |
-| `_batch_kron_lines!` | src/assembly/kronecker_kernels.jl:503 | other policy |
-| `_launch_kron_fused!` | src/assembly/kronecker_kernels.jl:575 | device |
+| `_kron_line_band!` | src/assembly/kronecker_kernels.jl:477 | measured |
+| `_batch_kron_lines!` | src/assembly/kronecker_kernels.jl:512 | other policy |
+| `_launch_kron_fused!` | src/assembly/kronecker_kernels.jl:584 | device |
 | `apply_dirichlet_conditions!` | src/assembly/linear.jl:240 | measured |
 | `_assemble_linear_core!` | src/assembly/linear.jl:306 | measured |
 | `_route_terms!` | src/assembly/linear.jl:496 | measured |
@@ -256,19 +259,19 @@ runs marks all of them.
 | `_batch_linear_colour_sweep!` | src/assembly/linear_sweeps.jl:158 | other policy |
 | `_sweep_parallel!` | src/assembly/linear_sweeps.jl:178 | measured |
 | `_sweep_rest!` | src/assembly/linear_sweeps.jl:186 | measured |
-| `_mf_fill_mask!` | src/assembly/matrix_free.jl:311 | setup only |
-| `_mf_sink_product!` | src/assembly/matrix_free.jl:359 | measured |
-| `_mf_walked_mul!` | src/assembly/matrix_free.jl:408 | measured |
-| `_mf_colour_mul!` | src/assembly/matrix_free.jl:434 | measured |
-| `_mf_add_row!` | src/assembly/matrix_free.jl:467 | measured |
-| `_mf_colour_update!` | src/assembly/matrix_free.jl:509 | measured |
-| `_mf_rb_units!` | src/assembly/matrix_free.jl:525 | measured |
-| `_mf_identity_rows!` | src/assembly/matrix_free.jl:532 | measured |
-| `_mf_apply!` | src/assembly/matrix_free.jl:574 | setup only |
-| `_mf_apply_parts!` | src/assembly/matrix_free.jl:581 | measured |
-| `_mf_rb_unit!` | src/assembly/matrix_free.jl:634 | measured |
-| `_mf_visit!` | src/assembly/matrix_free.jl:695 | measured |
-| `_mf_visit_pair!` | src/assembly/matrix_free.jl:717 | measured |
+| `_mf_fill_mask!` | src/assembly/matrix_free.jl:339 | setup only |
+| `_mf_sink_product!` | src/assembly/matrix_free.jl:387 | measured |
+| `_mf_walked_mul!` | src/assembly/matrix_free.jl:436 | measured |
+| `_mf_colour_mul!` | src/assembly/matrix_free.jl:462 | measured |
+| `_mf_add_row!` | src/assembly/matrix_free.jl:495 | measured |
+| `_mf_colour_update!` | src/assembly/matrix_free.jl:537 | measured |
+| `_mf_rb_units!` | src/assembly/matrix_free.jl:553 | measured |
+| `_mf_identity_rows!` | src/assembly/matrix_free.jl:560 | measured |
+| `_mf_apply!` | src/assembly/matrix_free.jl:602 | setup only |
+| `_mf_apply_parts!` | src/assembly/matrix_free.jl:609 | measured |
+| `_mf_rb_unit!` | src/assembly/matrix_free.jl:662 | measured |
+| `_mf_visit!` | src/assembly/matrix_free.jl:723 | measured |
+| `_mf_visit_pair!` | src/assembly/matrix_free.jl:745 | measured |
 | `_mf_walk!` | src/assembly/matrix_free_gather.jl:70 | measured |
 | `_mf_rb_walk!` | src/assembly/matrix_free_gather.jl:92 | measured |
 | `_mf_scatter_shell!` | src/assembly/matrix_free_gather.jl:133 | measured |
@@ -306,8 +309,8 @@ runs marks all of them.
 | `_replay_add!` | src/assembly/scatter_seam.jl:114 | measured |
 | `_flush_device_scatter!` | src/assembly/scatter_seam.jl:197 | measured |
 | `_scatter_add_mirror!` | src/assembly/scatter_seam.jl:268 | device |
-| `_scatter_point_terms!` | src/assembly/stencil_eval.jl:481 | measured |
-| `_scatter_dirac_point!` | src/assembly/stencil_eval.jl:497 | measured |
+| `_scatter_point_terms!` | src/assembly/stencil_eval.jl:493 | measured |
+| `_scatter_dirac_point!` | src/assembly/stencil_eval.jl:509 | measured |
 | `_collect_scaled_terms!` | src/assembly/symmetry.jl:188 | excluded |
 | `type_cached_assemble!` | src/assembly/type_cached_assemble.jl:92 | measured |
 | `_type_cached_build!` | src/assembly/type_cached_assemble.jl:122 | setup only |
@@ -385,8 +388,8 @@ runs marks all of them.
 | `Mc₂!` | src/operators/average.jl:429 | measured |
 | `Mcₓ!` | src/operators/average.jl:429 | measured |
 | `centered_average!` | src/operators/average.jl:429 | measured |
-| `_launch_cell_average!` | src/operators/cell_average.jl:230 | device |
-| `_device_project!` | src/operators/cell_average.jl:247 | measured |
+| `_launch_cell_average!` | src/operators/cell_average.jl:232 | device |
+| `_device_project!` | src/operators/cell_average.jl:249 | measured |
 | `diff₊ᵧ!` | src/operators/difference.jl:87 | measured |
 | `diff₊₂!` | src/operators/difference.jl:87 | measured |
 | `diff₊ₓ!` | src/operators/difference.jl:87 | measured |
@@ -447,7 +450,7 @@ runs marks all of them.
 | `_device_masked_project!` | src/operators/projection.jl:171 | device |
 | `_offload_project!` | src/operators/projection.jl:219 | device |
 | `_copy_back!` | src/operators/projection.jl:238 | device |
-| `_launch_restriction!` | src/operators/restriction.jl:181 | device |
+| `_launch_restriction!` | src/operators/restriction.jl:183 | device |
 | `_shift_engine!` | src/operators/shift.jl:27 | measured |
 | `_shifted_unchecked!` | src/operators/shift.jl:46 | measured |
 | `_apply_shifted!` | src/operators/shift.jl:51 | measured |
@@ -528,14 +531,14 @@ runs marks all of them.
 | `_apply_initial_constraints!` | src/problems/ghost_semidiscrete.jl:219 | measured |
 | `_reassemble_operator!` | src/problems/ghost_semidiscrete.jl:223 | measured |
 | `_fetch_or_build!` | src/problems/semidiscrete.jl:399 | measured |
-| `_sd_refill_coefficients!` | src/problems/semidiscrete.jl:627 | measured |
-| `_step_prelude!` | src/problems/semidiscrete.jl:664 | measured |
-| `_update_coefficients!` | src/problems/semidiscrete.jl:712 | measured |
-| `_refresh_operator!` | src/problems/semidiscrete.jl:763 | measured |
-| `_reassemble_cached!` | src/problems/semidiscrete.jl:794 | measured |
-| `_sd_jacobian!` | src/problems/semidiscrete.jl:838 | measured |
-| `_negate_into!` | src/problems/semidiscrete.jl:857 | measured |
-| `_negate_into_generic!` | src/problems/semidiscrete.jl:870 | measured |
+| `_sd_refill_coefficients!` | src/problems/semidiscrete.jl:628 | measured |
+| `_step_prelude!` | src/problems/semidiscrete.jl:665 | measured |
+| `_update_coefficients!` | src/problems/semidiscrete.jl:713 | measured |
+| `_refresh_operator!` | src/problems/semidiscrete.jl:764 | measured |
+| `_reassemble_cached!` | src/problems/semidiscrete.jl:796 | measured |
+| `_sd_jacobian!` | src/problems/semidiscrete.jl:840 | measured |
+| `_negate_into!` | src/problems/semidiscrete.jl:859 | measured |
+| `_negate_into_generic!` | src/problems/semidiscrete.jl:872 | measured |
 | `_rhs_spmv!` | src/problems/semidiscrete_rhs.jl:199 | measured |
 | `_csr_spmv!` | src/problems/semidiscrete_rhs.jl:209 | measured |
 | `_team_csr_spmv!` | src/problems/semidiscrete_rhs.jl:240 | measured |
@@ -578,12 +581,13 @@ runs marks all of them.
 | `_smooth!` | src/solvers/gmg_smoothers.jl:701 | measured |
 | `_residual!` | src/solvers/gmg_smoothers.jl:707 | measured |
 | `_rb_update!` | src/solvers/gmg_smoothers.jl:716 | measured |
-| `prolongate!` | src/solvers/gmg_transfer.jl:73 | measured |
+| `prolongate!` | src/solvers/gmg_transfer.jl:75 | measured |
 | `coarsen!` | src/solvers/gmg_transfer.jl:137 | excluded |
 | `_gmg_inject_band!` | src/solvers/gmg_transfer.jl:204 | measured |
-| `_gmg_axis_band!` | src/solvers/gmg_transfer.jl:217 | measured |
-| `_gmg_coarsen_band!` | src/solvers/gmg_transfer.jl:256 | measured |
-| `_gmg_coarsen_point!` | src/solvers/gmg_transfer.jl:291 | measured |
+| `_gmg_odd_planes_band!` | src/solvers/gmg_transfer.jl:219 | measured |
+| `_gmg_axis_band!` | src/solvers/gmg_transfer.jl:232 | measured |
+| `_gmg_coarsen_band!` | src/solvers/gmg_transfer.jl:271 | measured |
+| `_gmg_coarsen_point!` | src/solvers/gmg_transfer.jl:306 | measured |
 | `_ic0_factor!` | src/solvers/ic_preconditioner.jl:143 | measured |
 | `ic0!` | src/solvers/ic_preconditioner.jl:204 | measured |
 | `_ldiv_start!` | src/solvers/ic_preconditioner.jl:257 | measured |
@@ -617,13 +621,15 @@ runs marks all of them.
 | `refactor!` | src/solvers/sparse_solvers.jl:242 | excluded |
 | `_static_band_partials!` | src/space/dot_kernels.jl:116 | other policy |
 | `_lift_affine!` | src/space/ghost_gridspace.jl:262 | measured |
-| `_time_data!` | src/space/ghost_gridspace.jl:322 | measured |
-| `_lift_values!` | src/space/ghost_gridspace.jl:643 | measured |
-| `_lift_band!` | src/space/ghost_gridspace.jl:695 | measured |
-| `_csc_columns_band!` | src/space/ghost_gridspace.jl:705 | measured |
+| `_time_data!` | src/space/ghost_gridspace.jl:323 | measured |
+| `_time_groups!` | src/space/ghost_gridspace.jl:331 | measured |
+| `_lift_values!` | src/space/ghost_gridspace.jl:651 | measured |
+| `_lift_band!` | src/space/ghost_gridspace.jl:708 | measured |
+| `_lift_time_band!` | src/space/ghost_gridspace.jl:718 | measured |
+| `_csc_columns_band!` | src/space/ghost_gridspace.jl:730 | measured |
 | `setindex!` | src/space/ghost_vector.jl:108 | measured |
-| `_ghost_update_band!` | src/space/ghost_vector.jl:280 | measured |
-| `_ghost_update_time_band!` | src/space/ghost_vector.jl:292 | measured |
+| `_ghost_update_band!` | src/space/ghost_vector.jl:278 | measured |
+| `_ghost_update_time_band!` | src/space/ghost_vector.jl:290 | measured |
 | `_polygon_restrict!` | src/space/polygon_space.jl:160 | measured |
 | `_innerplus_weights!` | src/space/scalar_gridspace.jl:659 | setup only |
 | `fill!` | src/space/vectorelement.jl:83 | setup only |
@@ -635,42 +641,42 @@ runs marks all of them.
 | `_team_bands!` | src/space/vectorelement.jl:522 | measured |
 | `_polyester_broadcast!` | src/space/vectorelement.jl:529 | other policy |
 | `_batch_broadcast!` | src/space/vectorelement.jl:541 | other policy |
-| `_asm_add_output!` | src/utils/adjoint_kernels.jl:134 | AD only |
-| `_store_lanes!` | src/utils/adjoint_kernels.jl:205 | AD only |
-| `_dot_tangent_band!` | src/utils/adjoint_kernels.jl:214 | AD only |
-| `_adjoint_band!` | src/utils/adjoint_kernels.jl:234 | AD only |
-| `_adjoint_lanes!` | src/utils/adjoint_kernels.jl:248 | AD only |
-| `_dot_adjoint_band!` | src/utils/adjoint_kernels.jl:255 | AD only |
-| `_factor_adjoint!` | src/utils/adjoint_kernels.jl:278 | AD only |
-| `_factor_adjoint_lane!` | src/utils/adjoint_kernels.jl:286 | AD only |
-| `_factor_adjoint_lanes!` | src/utils/adjoint_kernels.jl:289 | AD only |
-| `_dot_factor_band!` | src/utils/adjoint_kernels.jl:296 | AD only |
-| `_dot_adjoints!` | src/utils/adjoint_kernels.jl:304 | AD only |
-| `_csr_tangent_lane!` | src/utils/adjoint_kernels.jl:412 | AD only |
-| `_csr_tangent_row!` | src/utils/adjoint_kernels.jl:423 | AD only |
-| `_csr_forward!` | src/utils/adjoint_kernels.jl:429 | AD only |
-| `_csr_gather_lane!` | src/utils/adjoint_kernels.jl:437 | AD only |
-| `_csr_gather_column!` | src/utils/adjoint_kernels.jl:447 | AD only |
-| `_csr_values_lane!` | src/utils/adjoint_kernels.jl:453 | AD only |
-| `_csr_values_row!` | src/utils/adjoint_kernels.jl:462 | AD only |
-| `_csr_reverse!` | src/utils/adjoint_kernels.jl:467 | AD only |
-| `_kron_factor_tangents!` | src/utils/adjoint_kernels.jl:585 | AD only |
-| `_kron_factor_cotangent!` | src/utils/adjoint_kernels.jl:617 | AD only |
-| `_kron_diag_row_cotangent!` | src/utils/adjoint_kernels.jl:622 | AD only |
-| `_kron_csc_row_cotangent!` | src/utils/adjoint_kernels.jl:633 | AD only |
-| `_kron_sweep_row_cotangent!` | src/utils/adjoint_kernels.jl:645 | AD only |
-| `_kron_band_row_cotangent!` | src/utils/adjoint_kernels.jl:658 | AD only |
-| `_kron_factor_adjoints!` | src/utils/adjoint_kernels.jl:670 | AD only |
-| `_kron_axpy_band!` | src/utils/adjoint_kernels.jl:689 | AD only |
-| `_kron_axpy!` | src/utils/adjoint_kernels.jl:697 | AD only |
-| `_kron_dot_part!` | src/utils/adjoint_kernels.jl:710 | AD only |
-| `_fill_slab!` | src/utils/adjoint_kernels.jl:756 | AD only |
-| `_fill_scatter_slab!` | src/utils/adjoint_kernels.jl:779 | AD only |
-| `_mask_dead!` | src/utils/adjoint_kernels.jl:833 | AD only |
-| `_asm_scatter_bands!` | src/utils/adjoint_kernels.jl:939 | AD only |
-| `_batch_split_expr!` | src/utils/batch_split.jl:90 | other policy |
-| `_batch_slot_types!` | src/utils/batch_split.jl:157 | other policy |
-| `_batch_splits!` | src/utils/batch_split.jl:194 | other policy |
+| `_asm_add_output!` | src/utils/adjoint_kernels.jl:139 | AD only |
+| `_store_lanes!` | src/utils/adjoint_kernels.jl:210 | AD only |
+| `_dot_tangent_band!` | src/utils/adjoint_kernels.jl:219 | AD only |
+| `_adjoint_band!` | src/utils/adjoint_kernels.jl:239 | AD only |
+| `_adjoint_lanes!` | src/utils/adjoint_kernels.jl:253 | AD only |
+| `_dot_adjoint_band!` | src/utils/adjoint_kernels.jl:260 | AD only |
+| `_factor_adjoint!` | src/utils/adjoint_kernels.jl:283 | AD only |
+| `_factor_adjoint_lane!` | src/utils/adjoint_kernels.jl:291 | AD only |
+| `_factor_adjoint_lanes!` | src/utils/adjoint_kernels.jl:294 | AD only |
+| `_dot_factor_band!` | src/utils/adjoint_kernels.jl:301 | AD only |
+| `_dot_adjoints!` | src/utils/adjoint_kernels.jl:309 | AD only |
+| `_csr_tangent_lane!` | src/utils/adjoint_kernels.jl:417 | AD only |
+| `_csr_tangent_row!` | src/utils/adjoint_kernels.jl:428 | AD only |
+| `_csr_forward!` | src/utils/adjoint_kernels.jl:434 | AD only |
+| `_csr_gather_lane!` | src/utils/adjoint_kernels.jl:442 | AD only |
+| `_csr_gather_column!` | src/utils/adjoint_kernels.jl:452 | AD only |
+| `_csr_values_lane!` | src/utils/adjoint_kernels.jl:458 | AD only |
+| `_csr_values_row!` | src/utils/adjoint_kernels.jl:467 | AD only |
+| `_csr_reverse!` | src/utils/adjoint_kernels.jl:472 | AD only |
+| `_kron_factor_tangents!` | src/utils/adjoint_kernels.jl:590 | AD only |
+| `_kron_factor_cotangent!` | src/utils/adjoint_kernels.jl:622 | AD only |
+| `_kron_diag_row_cotangent!` | src/utils/adjoint_kernels.jl:627 | AD only |
+| `_kron_csc_row_cotangent!` | src/utils/adjoint_kernels.jl:638 | AD only |
+| `_kron_sweep_row_cotangent!` | src/utils/adjoint_kernels.jl:650 | AD only |
+| `_kron_band_row_cotangent!` | src/utils/adjoint_kernels.jl:663 | AD only |
+| `_kron_factor_adjoints!` | src/utils/adjoint_kernels.jl:675 | AD only |
+| `_kron_axpy_band!` | src/utils/adjoint_kernels.jl:694 | AD only |
+| `_kron_axpy!` | src/utils/adjoint_kernels.jl:702 | AD only |
+| `_kron_dot_part!` | src/utils/adjoint_kernels.jl:715 | AD only |
+| `_fill_slab!` | src/utils/adjoint_kernels.jl:761 | AD only |
+| `_fill_scatter_slab!` | src/utils/adjoint_kernels.jl:784 | AD only |
+| `_mask_dead!` | src/utils/adjoint_kernels.jl:838 | AD only |
+| `_asm_scatter_bands!` | src/utils/adjoint_kernels.jl:944 | AD only |
+| `_batch_split_expr!` | src/utils/batch_split.jl:90 | measured |
+| `_batch_slot_types!` | src/utils/batch_split.jl:157 | measured |
+| `_batch_splits!` | src/utils/batch_split.jl:194 | measured |
 | `_launch_spmv_csr!` | src/utils/device_kernels.jl:103 | device |
 | `_launch_spmm_csr!` | src/utils/device_kernels.jl:124 | device |
 | `_fill_copy!` | src/utils/graph_copy.jl:82 | AD only |
@@ -689,7 +695,8 @@ runs marks all of them.
 | `_team_chunks!` | src/utils/team.jl:25 | measured |
 | `_run_bands!` | src/utils/team.jl:57 | measured |
 | `_team_partials!` | src/utils/team.jl:66 | measured |
-| `_team_for!` | src/utils/team.jl:79 | measured |
+| `_team_for!` | src/utils/team.jl:119 | measured |
+| `_team_slabs!` | src/utils/team.jl:137 | measured |
 | `_sweep_for!` | src/utils/threading.jl:34 | measured |
 | `_gpu_for!` | src/utils/threading.jl:158 | device |
 | `_gpu_scatter_for!` | src/utils/threading.jl:171 | device |
@@ -707,5 +714,5 @@ runs marks all of them.
 | `_serial_for!` | src/utils/threading.jl:484 | other policy |
 | `_threaded_axis_for!` | src/utils/threading.jl:572 | other policy |
 | `_write_components!` | src/utils/threading.jl:605 | measured |
-| `_sweep_scatter_for!` | src/utils/threading.jl:647 | measured |
-| `_batch_scatter_for!` | src/utils/threading.jl:669 | other policy |
+| `_sweep_scatter_for!` | src/utils/threading.jl:653 | measured |
+| `_batch_scatter_for!` | src/utils/threading.jl:675 | other policy |

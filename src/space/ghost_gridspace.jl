@@ -274,10 +274,8 @@ end
 
 function _lift_affine!(d::AbstractVector, Wₕ::GhostGridSpace, td::_TimeData, t,
         g::AbstractVector)
-    length(g) == length(td.g0) || _throw_affine_buffer(td, g)
     pol = execution_policy(Wₕ.padded)
-    copyto!(g, td.g0)
-    _time_data!(pol, g, td.groups, t)
+    _time_data!(pol, g, td, t)
     _run_bands!(pol, _csc_columns_band!, d, td.colptr, td.rowval, td.nz, g)
     return d
 end
@@ -318,12 +316,23 @@ end
     )
 end
 
+# The data at `t` in the buffer `g`: the static ones, then each group's. The groups keep a
+# region each. In one region for all of them, Enzyme's reverse through a semidiscrete ghost
+# residual at a constant time stops under `CpuThreadTeams`, at the runtime query
+# `ijl_in_threaded_region` (as gpena/Bramble.jl#1157 did under `CpuThreaded`).
+@inline function _time_data!(pol, g::AbstractVector, td::_TimeData, t)
+    length(g) == length(td.g0) || _throw_affine_buffer(td, g)
+    copyto!(g, td.g0)
+    _time_groups!(pol, g, td.groups, t)
+    return g
+end
+
 # Each group's data at `t`, unrolled over the groups so that each datum's type is known.
-@inline _time_data!(pol, g, ::Tuple{}, t) = nothing
-@inline function _time_data!(pol, g, groups::Tuple, t)
+@inline _time_groups!(pol, g, ::Tuple{}, t) = nothing
+@inline function _time_groups!(pol, g, groups::Tuple, t)
     grp = first(groups)
     _run_bands!(pol, _TimeDatumBand(grp.f), g, grp.points, grp.first, t)
-    return _time_data!(pol, g, Base.tail(groups), t)
+    return _time_groups!(pol, g, Base.tail(groups), t)
 end
 
 # The band function of a datum `f`: points `j` of band `b` of `nbands` give
@@ -638,22 +647,26 @@ end
     return nothing
 end
 
-# `U = E u + d` in the bands of the mesh's policy; `d` may be `U` itself, as each padded
-# point reads its own `d[i]` before it writes `U[i]`.
-function _lift_values!(U::AbstractVector, Wₕ::GhostGridSpace, u::AbstractVector,
-        d::AbstractVector = Wₕ.d)
+# `U = E u + d` in the bands of the mesh's policy.
+function _lift_values!(U::AbstractVector, Wₕ::GhostGridSpace, u::AbstractVector)
     Et = Wₕ.Et
-    _run_bands!(execution_policy(Wₕ.padded), _lift_band!, U, d, SparseArrays.getcolptr(Et),
-        rowvals(Et), nonzeros(Et), u)
+    _run_bands!(execution_policy(Wₕ.padded), _lift_band!, U, Wₕ.d,
+        SparseArrays.getcolptr(Et), rowvals(Et), nonzeros(Et), u)
     return U
 end
 
-# `U = E u + d(t)`: `d(t)` written into `U` first, through the data buffer `g`, then read
-# back in place.
+# `U = E u + d(t)`, the data at `t` in the buffer `g`. `d(t)` and `E u` are summed point by
+# point in one region: a band reads `g` and `u`, which no band writes, and no entry of `U`.
 function _lift_values!(U::AbstractVector, Wₕ::GhostGridSpace, u::AbstractVector, t::Number,
         g)
-    _lift_affine!(U, Wₕ, t, g)
-    return _lift_values!(U, Wₕ, u, U)
+    length(U) == length(Wₕ.d) || _throw_affine_length(Wₕ, U)
+    td, Et = Wₕ.td, Wₕ.Et
+    td === nothing && return _lift_values!(U, Wₕ, u)
+    pol = execution_policy(Wₕ.padded)
+    _time_data!(pol, g, td, t)
+    _run_bands!(pol, _lift_time_band!, U, td.colptr, td.rowval, td.nz, g,
+        SparseArrays.getcolptr(Et), rowvals(Et), nonzeros(Et), u)
+    return U
 end
 
 # Without a time, a space whose data depend on time has no affine part to lift with.
@@ -696,6 +709,18 @@ end
     @inbounds for i in _band_range(1:length(U), nbands, b)
         U[i] = _csc_column_contract(eltype(U), convert(eltype(U), d[i]), colptr, rowval, nz, 0,
             j -> @inbounds(u[j]), i)
+    end
+    return nothing
+end
+
+# As `_lift_band!`, with `d[i]` summed from the data `g` at `t`, column `i` of `Lᵀ`
+# (`lcolptr`, `lrowval`, `lnz`), in place of the static one.
+@noinline function _lift_time_band!(U, lcolptr, lrowval, lnz, g, colptr, rowval, nz, u,
+        nbands::Int, b::Int)
+    T = eltype(U)
+    @inbounds for i in _band_range(1:length(U), nbands, b)
+        s = _csc_column_contract(T, zero(T), lcolptr, lrowval, lnz, 0, j -> @inbounds(g[j]), i)
+        U[i] = _csc_column_contract(T, s, colptr, rowval, nz, 0, j -> @inbounds(u[j]), i)
     end
     return nothing
 end
