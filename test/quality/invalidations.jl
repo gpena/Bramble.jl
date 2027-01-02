@@ -2,6 +2,7 @@ module QualityInvalidationsTests
 
 using Test
 using Logging: NullLogger, with_logger
+using ..TestUtils: RUN_VERSION_SKIPS, record_known_failure
 
 #===========================================================================#
 # Zero-tolerance gate on package-owned method invalidations.
@@ -136,7 +137,12 @@ end
         @test m !== nothing
         if m !== nothing
             n_owned = parse(Int, something(m.captures[1]))
-            @test n_owned == 0 skip = (VERSION >= v"1.14-" && pkg == "AlgebraicMultigrid")
+            known = VERSION >= v"1.14-" && pkg == "AlgebraicMultigrid"
+            if known && RUN_VERSION_SKIPS
+                record_known_failure("Loading $pkg after Bramble", n_owned == 0)
+            else
+                @test n_owned == 0 skip = known
+            end
             n_owned > 0 && @info "Package-owned invalidations found (using $pkg after Bramble):\n$out"
         end
     end

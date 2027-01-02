@@ -1,6 +1,6 @@
 module FormSplitFileCoverageTests
 
-# Code the file splits of v4.4.0 part 5 left below the Weekly per-file coverage floor (90%):
+# Code the file splits of v4.4.0 part 5 left below the nightly per-file coverage floor (90%):
 # no other test reaches it. A call that the compiler can inline reports no hit, so the
 # one-line methods go through `invokelatest`.
 

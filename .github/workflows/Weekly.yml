@@ -1,291 +1,167 @@
 name: Weekly
 
-# Everything the per-push CI deliberately leaves out, once a week.
+# The canary: the whole suite on a Julia that is not out yet, every test group with the
+# quality group and JETLS. The schedule runs it on the newest build of the 1.14 prerelease
+# series, beta or rc. A dispatch picks the Julia, and `nightly` is Julia's `master`, 1.15-DEV
+# today (setup-julia finds no `1.15` until a 1.15 prerelease is tagged):
 #
-# Not the quality group, though -- Aqua, JET, explicit-imports, exports and invalidations run
-# daily in nightly.yml, and `full` used to drag them in here as well, four times over on this
-# matrix. `full` no longer implies `quality` (see test/runtests.jl).
+#   gh workflow run Weekly.yml --ref <branch> -f julia=nightly
+#   gh workflow run Weekly.yml --ref <branch> -f only=ad-3
 #
-# Nor the `slow` group: nightly.yml's `slow` job runs it daily on the same Julia 1.13, on
-# macOS in four shards, each uploading its part of that half of the coverage; its
-# `convergence` job runs the `convergence` group and uploads a fifth part. This workflow runs
-# the other half, the `backends` group (the package extensions and the Enzyme tests), in
-# shards, and the per-file coverage floor over both halves. Together they cover what
-# `full` does except the manual snippets, which only run locally anyway. It also runs the `grids` group: every
-# combination of the operator and form grids that `slow` only samples (gpena/Bramble.jl#789).
-# The `downgrade` job runs `unit`, in five shards, with the direct dependencies at their [compat] lower bounds.
-# The worked-example pages are in neither half: they are the `examples` group, which
-# docs-on-demand.yml runs before every docs build.
+# Nothing depends on it: a red job means the coming Julia, or a package that hasn't caught up
+# with it, changed something, and it blocks neither a merge nor a release. What this workflow
+# ran on 1.13 until 2027-01 is in nightly.yml.
 #
-# As one job, the `backends` leg took 53 minutes of its 60 on macOS in the 2026-10-19 run, so
-# the group is split over runners (`BRAMBLE_TEST_SHARD`, test/TestUtils.jl) and `grids` has a
-# runner of its own. The `ext-*` shards stay on macOS. The `ad-*` shards, `grids` and
-# `downgrade` run on ubuntu-latest at 4 threads, since GitHub runs at most five macOS jobs at
-# a time and PR CI shares that limit.
+# No version skip applies (`BRAMBLE_TEST_NO_VERSION_SKIPS`, test/TestUtils.jl): what the other
+# runs skip on 1.14 as known to fail runs here. A known failure that fails is recorded as
+# Broken and leaves the job green; one that passes prints a notice, so its skip can go. Skips
+# for a missing GPU, package or thread stay. The Enzyme files known to fail run last in their
+# shard, so a hung one costs no other file its result.
 #
-# GPU tests are switched off in every group until milestone 38 closes (test/TestUtils.jl, `WITH_GPU_TESTS`,
-# and the `gpu` group). The AD tests run: ForwardDiff and DifferentiationInterface in the unit
-# group, Enzyme in the `backends` group's `ad-*` shards. Enzyme is not in test/Project.toml,
-# so those shards install it at run time (the "Add Enzyme" step) and no other test run resolves it.
-#
-# This is a canary rather than a gate: it is not required for a merge, and a failure here
-# most often means an upstream release moved rather than that Bramble regressed. Read it
-# that way before hunting in `src/`.
-#
-# A dispatch with `julia` set to a prerelease series (`gh workflow run Weekly.yml -f
-# julia=1.14`) runs the `full` shards and `grids` on that Julia's newest build, beta or rc.
-# That run skips the coverage floor and the security audit, and neither restores nor saves a
-# cache or uploads coverage: those belong to the 1.13 runs. nightly.yml takes the same input,
-# and julia-nightly.yml runs `unit` on Julia nightly (1.15-DEV).
-#
-# A dispatch with `shard` set runs that one job and nothing else: an `ad-*` or `ext-*` name
-# runs that `full` shard, `grids` the `grids` job, and any other name that `downgrade` shard
-# (`gh workflow run Weekly.yml --ref <branch> -f shard=rest`). The coverage floor and the
-# security audit are skipped. An unknown name fails in test/TestUtils.jl.
+# No job restores or saves a cache: a new build of Julia invalidates every compiled image, and
+# the 10 GB quota belongs to the 1.13 jobs. No job uploads coverage.
 
 on:
   schedule:
-    # Mondays, 04:00 UTC — after CompatHelper's nightly run, so a compat bump it opens has
-    # already landed or not by the time this decides what to install.
-    - cron: "0 4 * * 1"
+    # Saturdays, 12:00 UTC: after nightly.yml's 06:00 run, whose Linux jobs fill GitHub's limit
+    # of 20 at a time.
+    - cron: "0 12 * * 6"
   workflow_dispatch:
     inputs:
       julia:
-        description: "Julia for the test jobs: 1.13, or a prerelease series such as 1.14 (see the header)"
-        default: "1.13"
-      shard:
-        description: "Run only this shard: ad-*, ext-*, grids, or a downgrade shard (see the header). Empty runs everything"
+        description: "Julia version: a prerelease series such as 1.14, or nightly for Julia's master"
+        default: "1.14"
+      only:
+        description: "Run one job (slow, convergence, quality, jetls, grids) or one ad-* or ext-* shard; empty runs everything"
         default: ""
 
 permissions:
   contents: read
 
-# Per Julia, so a prerelease dispatch doesn't wait on a 1.13 run, and per shard, so one-shard
-# dispatches don't queue behind each other.
+# Per Julia and per job, so dispatches don't queue behind each other.
 concurrency:
-  group: ${{ github.workflow }}-${{ inputs.julia || '1.13' }}-${{ inputs.shard }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.julia || '1.14' }}-${{ inputs.only || 'all' }}
   cancel-in-progress: false
 
 env:
-  # Pinned, not `auto`, which follows whatever host a job lands on (see CI.yml): 4 is the
-  # standard ubuntu runner's vCPU count. The test jobs below set 3, the macOS runner's count.
+  BRAMBLE_TEST_NO_VERSION_SKIPS: "true"
+  # Pinned, not `auto`, which follows whatever host a job lands on: 4 is the standard ubuntu
+  # runner's vCPU count. The macOS jobs set 3, that runner's count.
   JULIA_NUM_THREADS: 4
 
 jobs:
-  # As in nightly.yml: a scheduled run on the same `main` commit as the last successful
-  # scheduled run would repeat its `full` legs exactly, so they stop here. A manual
-  # dispatch always runs. The security audit does not wait on this: advisories are published
-  # whether or not `main` moved.
-  changed:
-    name: New commits since the last green weekly
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-    outputs:
-      run: ${{ steps.check.outputs.run }}
-    steps:
-      - id: check
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ "${{ github.event_name }}" != "schedule" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          last=$(gh api "repos/${{ github.repository }}/actions/workflows/Weekly.yml/runs?branch=main&event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')
-          if [ "$last" = "${{ github.sha }}" ]; then echo "run=false" >> "$GITHUB_OUTPUT"; else echo "run=true" >> "$GITHUB_OUTPUT"; fi
-
-  full:
-    name: Package extensions (Julia ${{ matrix.version }}, ${{ startsWith(matrix.shard, 'ad-') && 'ubuntu-latest' || 'macOS-latest' }}, ${{ matrix.shard }})
-    needs: changed
-    if: ${{ needs.changed.outputs.run == 'true' && (!inputs.shard || startsWith(inputs.shard, 'ad-') || startsWith(inputs.shard, 'ext-')) }}
-    runs-on: ${{ startsWith(matrix.shard, 'ad-') && 'ubuntu-latest' || 'macOS-latest' }}
-    # The macOS `backends` leg took 53 minutes as one job (2026-10-19), 23 of them in tests;
-    # compiled images are not cached here (see below), so a leg spends most of its time
-    # precompiling. By the test times of that run the two shards split the tests about 9 to
-    # 14 minutes, `ext-solvers` the shorter. In the first sharded run (2026-10-21) the shards
-    # took 33 and 52 minutes, `ext-polyester` with 19 minutes of tests, so the limit is 90
-    # rather than 60: a runner slower by a sixth would have timed it out. On 2026-12-30
-    # `ext-polyester` ran out of those 90 with nine of its twelve files done, twenty minutes
-    # of them in zero_allocations_threadteams.jl, so the limit is 120.
-    #
-    # The `ad-*` shards run each Enzyme file in a Julia process of its own (test/runtests.jl),
-    # each compiling Enzyme and its rules afresh, so their limit is higher. As one `ad` shard
-    # (2026-11-04) it reached 150 minutes with three of nine files run: 37 minutes of setup,
-    # then 76 for enzyme_polyester_hooks.jl alone. Four shards (`ENZYME_FILE_SHARDS`,
-    # test/TestUtils.jl) put about an hour and a half of tests on each, except `ad-2`, whose
-    # space/ad_coverage.jl alone ran 2 h 20 min. On slower runners (2026-11-05: 31 minutes
-    # of precompilation against 22) it passed 180 minutes unfinished, so the limit is 300,
-    # under GitHub's 360. On 2026-11-16 ad_coverage.jl ran 3 h without finishing, so its
-    # Enzyme cells are split by policy: CpuSerial on `ad-2`, CpuPolyester on `ad-5` (2 h 46
-    # min that day) and CpuThreaded on `ad-6`. CpuSerial and CpuThreaded together had passed
-    # 4.5 h. On 2026-12-28 ten of the eleven shards took 145 to 254 minutes and `ad-7` ran out
-    # of time in an Enzyme crash since worked around; by those times they are now balanced at
-    # 190 to 211 minutes each (`ENZYME_FILE_SHARDS`, `AD_COVERAGE_SHARDS`).
-    timeout-minutes: ${{ startsWith(matrix.shard, 'ad-') && 300 || 120 }}
-    # Nothing here gates a merge, but a red run should still mean something specific.
-    # Julia nightly is not in this matrix (see below), so a failure here is Bramble's own —
-    # on the 1.13 release.
-    #
-    # id-token: write is for the codecov-action step below (`use_oidc: true`). Without it,
-    # requesting an OIDC token throws in the action's own github-script substep, before its
-    # `fail_ci_if_error: false` can apply. A throw there still fails the step, so the step
-    # carries `continue-on-error: true`: the failure stays an annotation and the job stays
-    # green when every test passed (#909).
-    permissions:
-      contents: read
-      actions: write  # lets julia-actions/cache delete the superseded entry (delete-old-caches)
-      id-token: write
+  # CI.yml's test legs, on the same shards.
+  slow:
+    name: Deferred tests (Julia ${{ inputs.julia || '1.14' }}, macOS-latest, ${{ matrix.shard }})
+    if: ${{ inputs.only == '' || inputs.only == 'slow' }}
+    runs-on: macOS-latest
+    timeout-minutes: 180
     env:
-      JULIA_NUM_THREADS: ${{ startsWith(matrix.shard, 'ad-') && 4 || 3 }}
+      JULIA_NUM_THREADS: 3
     strategy:
       fail-fast: false
       matrix:
-        # The 1.13 release. Julia nightly is deliberately not here: what
-        # this workflow tests is how the package extensions behave under their own upstream
-        # releases, and `nightly` itself moves daily for reasons unrelated to Bramble, which would make a
-        # red leg here noise rather than signal.
-        version: ["${{ inputs.julia || '1.13' }}"]
-        # `BRAMBLE_TEST_SHARD`, test/TestUtils.jl: the plotting, solver and Kronecker files, the
-        # Polyester files, and the AD files in eleven parts. Longest first, by the 2026-12-01
-        # times: GitHub starts a matrix's jobs in order and runs five macOS jobs at a time, so
-        # the short ones fill the gaps at the end.
-        # A dispatch's `shard` input narrows it to one.
-        shard: ${{ inputs.shard && fromJSON(format('["{0}"]', inputs.shard)) || fromJSON('["ad-11", "ad-7", "ad-1", "ad-8", "ad-10", "ad-9", "ad-3", "ad-5", "ad-2", "ad-6", "ext-polyester", "ad-4", "ext-solvers"]') }}
+        shard: [forms-1, forms-2, ghost, rest, autodiff]
     steps:
       - uses: actions/checkout@v7
-
       - uses: julia-actions/setup-julia@v3
         with:
-          version: ${{ matrix.version }}
-          # A prerelease series (1.14 today) has only betas and rcs, which setup-julia skips
-          # unless told; 1.13 must not pick up a 1.13.x rc.
-          include-all-prereleases: ${{ (inputs.julia || '1.13') != '1.13' }}
-
-      # Compiled images are not cached here, on purpose. When this job had eight legs they were about 5 GB, and
-      # the repository's cache quota is 10 GB: they evicted the `unit-and-slow` entry that CI
-      # restores for every PR and Nightly saves on `main` (CI.yml, nightly.yml). The registry,
-      # the packages and the artifacts are still cached; the compile cost (a warm leg ran about
-      # half as long) is the price of keeping CI, Nightly and the docs warm. Weekly runs once a
-      # week and on demand.
-      #
-      # One entry for the shards and the `grids` job: the same `cache-name`, and
-      # `include-matrix: "false"` so the shard stays out of the key. Each of the seven used to
-      # save its own, about 230 MB apiece and 1.5 GB a run, which with Nightly's entries took
-      # the repository over the quota (.github/scripts/delete_superseded_cache.sh). The first
-      # job to finish saves; the others' saves find the key taken. An `ad-*` shard that
-      # restores another job's entry downloads Enzyme in the "Add Enzyme" step.
-      - uses: julia-actions/cache@v3
-        id: cache
-        if: ${{ (inputs.julia || '1.13') == '1.13' }}
-        with:
-          cache-name: julia-cache;weekly;julia=1.13
-          include-matrix: "false"
-          cache-compiled: "false"
-
+          version: ${{ inputs.julia || '1.14' }}
+          # A prerelease series has only betas and rcs, which setup-julia skips unless told.
+          include-all-prereleases: true
       - uses: julia-actions/julia-buildpkg@v1
-
-      # Enzyme is not in test/Project.toml, so no other run resolves it or compiles its
-      # extension; the `ad-*` shards add it here. It is the only heavy backend the tests use,
-      # and the step carries no fallback: a failed add must fail the job, since each Enzyme
-      # file skips when it cannot load Enzyme and the shard would pass having tested nothing.
-      # Each Enzyme file then runs in its own Julia process, because one rule file alone
-      # peaks near 7 GB (test/runtests.jl).
-      - name: Add Enzyme
-        if: startsWith(matrix.shard, 'ad-')
-        run: julia --project=test -e 'using Pkg; Pkg.add("Enzyme")'
-
-      # Coverage is collected on every shard, each uploading its part; the `slow` half comes
-      # from nightly.yml.
-      # Every group of the suite runs at `--optimize=1`: julia-runtest's `optimize` input, which
-      # reaches the test process through `julia_args`. On the plain harness it cut the slow
-      # group from 1051 s to 664 s, ext from 283 s to 184 s, backends from 274 s to 190 s,
-      # quality from 173 s to 160 s and examples from 206 s to 184 s, with the same tests
-      # passing and no allocation, inference or AD-gated check changing result. Coverage is
-      # the action's default, on. `JULIA_NUM_THREADS` comes from the job-level `env`.
-      # The `ad-*` shards run at `--check-bounds=auto`, Julia's default, the flags a user
-      # differentiates under: forced bounds checks change what Enzyme's type analysis sees
-      # (gpena/Bramble.jl#1134) and every AD cell in test/space/ad_coverage.jl is recorded
-      # without them. The other shards keep `yes`, the action's default.
-      #
-      # `Pkg.test` precompiles the whole test environment before it runs anything: 571
-      # packages, 29 to 33 minutes on each `ad-*` shard (2026-11-05). The AD files load 111 of
-      # them, about a quarter of that compile time; NonlinearSolve, OrdinaryDiffEq, JET and
-      # Makie are never loaded. `JULIA_PKG_PRECOMPILE_AUTO=0` skips that pass on the `ad-*`
-      # shards, so each package compiles when a test first loads it.
       - uses: julia-actions/julia-runtest@v1
         with:
           optimize: "1"
-          coverage: ${{ (inputs.julia || '1.13') == '1.13' }}
-          check_bounds: ${{ startsWith(matrix.shard, 'ad-') && 'auto' || 'yes' }}
+          coverage: "false"
         env:
-          BRAMBLE_TEST_GROUP: backends
+          BRAMBLE_TEST_GROUP: slow
           BRAMBLE_TEST_SHARD: ${{ matrix.shard }}
-          JULIA_PKG_PRECOMPILE_AUTO: ${{ startsWith(matrix.shard, 'ad-') && '0' || '1' }}
+          BRAMBLE_TEST_MAXRSS_FRACTION: 0.7
 
-      - uses: julia-actions/julia-processcoverage@v1
-        if: ${{ (inputs.julia || '1.13') == '1.13' }}
-      - uses: codecov/codecov-action@v7
-        if: ${{ (inputs.julia || '1.13') == '1.13' }}
-        continue-on-error: true  # an upload failure must not fail a job whose tests passed (#909)
-        with:
-          files: lcov.info
-          token: ${{ secrets.CODECOV_TOKEN }}
-          use_oidc: true
-          flags: backends
-          fail_ci_if_error: false
-      # Kept for the `coverage-floor` job below: each part sees only its own files.
-      - uses: actions/upload-artifact@v7
-        if: ${{ always() && (inputs.julia || '1.13') == '1.13' }}
-        with:
-          name: lcov-backends-${{ matrix.shard }}
-          path: lcov.info
-          if-no-files-found: warn
-      # As in nightly.yml's `slow`: julia-actions/cache never deletes on `main`, so each run's
-      # entry stayed next to the last until Nightly's `prune-caches`; a day of dispatches left
-      # four pairs (4.4 GB) and took the repository over its quota.
-      - name: Delete the superseded cache entry
-        if: ${{ github.ref == 'refs/heads/main' && (inputs.julia || '1.13') == '1.13' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/delete_superseded_cache.sh "${{ steps.cache.outputs.cache-key }}"
-
-  # The combinatorial grids in full (gpena/Bramble.jl#789): operator pairs, taps over
-  # operands and matrix-free form cases. nightly.yml's `slow` runs each grid's cover plus a
-  # random draw from the rest, a different draw every night; this job runs every combination,
-  # so a pair no draw has reached is still checked once a week. One platform: the grids test
-  # the symbolic layer, which does not vary by OS. It took 26 minutes on ubuntu-latest
-  # (2026-10-19), 10 of them in tests, and runs there again (see the header).
-  grids:
-    name: Full combinatorial grids (Julia ${{ inputs.julia || '1.13' }}, ubuntu-latest)
-    needs: changed
-    if: ${{ needs.changed.outputs.run == 'true' && (!inputs.shard || inputs.shard == 'grids') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    permissions:
-      contents: read
-      actions: write  # lets julia-actions/cache delete the superseded entry (delete-old-caches)
+  convergence:
+    name: Convergence studies (Julia ${{ inputs.julia || '1.14' }}, macOS-latest)
+    if: ${{ inputs.only == '' || inputs.only == 'convergence' }}
+    runs-on: macOS-latest
+    timeout-minutes: 120
     env:
-      JULIA_NUM_THREADS: 4
+      JULIA_NUM_THREADS: 3
     steps:
       - uses: actions/checkout@v7
-
       - uses: julia-actions/setup-julia@v3
         with:
-          version: ${{ inputs.julia || '1.13' }}
-          include-all-prereleases: ${{ (inputs.julia || '1.13') != '1.13' }}
-
-      # Compiled images are not cached, for the cache quota, and the entry is the one the
-      # `full` job's shards share (see there).
-      - uses: julia-actions/cache@v3
-        id: cache
-        if: ${{ (inputs.julia || '1.13') == '1.13' }}
-        with:
-          cache-name: julia-cache;weekly;julia=1.13
-          include-matrix: "false"
-          cache-compiled: "false"
-
+          version: ${{ inputs.julia || '1.14' }}
+          # A prerelease series has only betas and rcs, which setup-julia skips unless told.
+          include-all-prereleases: true
       - uses: julia-actions/julia-buildpkg@v1
+      - uses: julia-actions/julia-runtest@v1
+        with:
+          optimize: "1"
+          coverage: "false"
+        env:
+          BRAMBLE_TEST_GROUP: convergence
+          BRAMBLE_TEST_MAXRSS_FRACTION: 0.7
 
-      # As the `full` job's test step, without coverage: the `slow` half already covers these
-      # files' src/ lines through each grid's cover.
+  quality:
+    name: Quality (Aqua & JET, Julia ${{ inputs.julia || '1.14' }})
+    if: ${{ inputs.only == '' || inputs.only == 'quality' }}
+    runs-on: ubuntu-latest
+    # With nothing cached a run precompiles for 25 to 31 minutes before its tests.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: ${{ inputs.julia || '1.14' }}
+          # A prerelease series has only betas and rcs, which setup-julia skips unless told.
+          include-all-prereleases: true
+      - uses: julia-actions/julia-buildpkg@v1
+      # As nightly.yml's `quality` job: the explicit-imports check loads the Enzyme extensions.
+      - name: Add Enzyme
+        run: julia --project=test -e 'using Pkg, TOML; Pkg.add("Enzyme"); Pkg.compat("Enzyme", TOML.parsefile("Project.toml")["compat"]["Enzyme"])'
+      - uses: julia-actions/julia-runtest@v1
+        with:
+          optimize: "1"
+          coverage: "false"
+        env:
+          BRAMBLE_TEST_GROUP: quality
+
+  jetls:
+    name: JETLS check (Julia ${{ inputs.julia || '1.14' }})
+    if: ${{ inputs.only == '' || inputs.only == 'jetls' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: ${{ inputs.julia || '1.14' }}
+          # A prerelease series has only betas and rcs, which setup-julia skips unless told.
+          include-all-prereleases: true
+      # Keep `rev` with nightly.yml's `jetls`.
+      - name: Install jetls
+        run: |
+          export PATH="$HOME/.julia/bin:$PATH"  # else Pkg warns the app is not on PATH
+          julia --startup-file=no --color=yes -e '
+            using Pkg
+            Pkg.Apps.add(; url="https://github.com/aviatesk/JETLS.jl", rev="2026-12-16")'
+          echo "$HOME/.julia/bin" >> "$GITHUB_PATH"
+      - name: Run jetls check
+        run: jetls --color=yes -- check --quiet --progress=none src/Bramble.jl
+
+  grids:
+    name: Full combinatorial grids (Julia ${{ inputs.julia || '1.14' }}, ubuntu-latest)
+    if: ${{ inputs.only == '' || inputs.only == 'grids' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: ${{ inputs.julia || '1.14' }}
+          # A prerelease series has only betas and rcs, which setup-julia skips unless told.
+          include-all-prereleases: true
+      - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
         with:
           optimize: "1"
@@ -293,276 +169,37 @@ jobs:
         env:
           BRAMBLE_TEST_GROUP: grids
 
-      # As in `full`.
-      - name: Delete the superseded cache entry
-        if: ${{ github.ref == 'refs/heads/main' && (inputs.julia || '1.13') == '1.13' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/delete_superseded_cache.sh "${{ steps.cache.outputs.cache-key }}"
-
-  # The `unit` group with every direct dependency at the lowest version its [compat] entry
-  # allows. Nothing else tests the lower bounds, and a release that starts using a newer
-  # dependency API without raising the bound breaks users who resolve older versions.
-  # `projects: .,test` resolves Bramble and test/Project.toml together, at the lowest versions
-  # they agree on. With `.` alone the shared workspace manifest lacked the test deps
-  # (ThreadTeams first), and resolving them around Bramble's floors fails: QuadGK 2.2 holds
-  # DataStructures at 0.17, which leaves no MathTeXEngine for Makie 0.24. So the test deps
-  # (weak deps included) are floored too, and a floor can sit above its bound when the
-  # joint graph needs it. `allow_reresolve: false` keeps Pkg.test from undoing the downgrade.
-  #
-  # One shard per job, the five CI.yml gives `unit` (BRAMBLE_TEST_SHARD, test/TestUtils.jl).
-  # The group in one process hit the 60-minute limit at file 132 of 161, then the 90-minute
-  # one, on every Weekly run since 2026-12-01 (it never finished once). A shard is about a
-  # fifth of that.
-  downgrade:
-    name: Lower compat bounds (Julia 1.13, ubuntu-latest, ${{ matrix.shard }})
-    needs: changed
-    if: ${{ needs.changed.outputs.run == 'true' && (inputs.julia || '1.13') == '1.13' && (!inputs.shard || !(startsWith(inputs.shard, 'ad-') || startsWith(inputs.shard, 'ext-') || inputs.shard == 'grids')) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    permissions:
-      contents: read
+  # nightly.yml's `extensions` shards. An `ad-*` shard stops its known failures 300 minutes
+  # after the tests start (test/runtests.jl), inside the limit here and GitHub's 360.
+  extensions:
+    name: Package extensions (Julia ${{ inputs.julia || '1.14' }}, ${{ startsWith(matrix.shard, 'ad-') && 'ubuntu-latest' || 'macOS-latest' }}, ${{ matrix.shard }})
+    if: ${{ inputs.only == '' || startsWith(inputs.only, 'ad-') || startsWith(inputs.only, 'ext-') }}
+    runs-on: ${{ startsWith(matrix.shard, 'ad-') && 'ubuntu-latest' || 'macOS-latest' }}
+    timeout-minutes: ${{ startsWith(matrix.shard, 'ad-') && 350 || 150 }}
     env:
-      JULIA_NUM_THREADS: 4
+      JULIA_NUM_THREADS: ${{ startsWith(matrix.shard, 'ad-') && 4 || 3 }}
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ inputs.shard && fromJSON(format('["{0}"]', inputs.shard)) || fromJSON('["forms-1", "forms-2", "ghost", "rest", "autodiff"]') }}
+        shard: ${{ inputs.only && fromJSON(format('["{0}"]', inputs.only)) || fromJSON('["ad-11", "ad-7", "ad-1", "ad-8", "ad-10", "ad-9", "ad-3", "ad-5", "ad-2", "ad-6", "ext-polyester", "ad-4", "ext-solvers"]') }}
     steps:
       - uses: actions/checkout@v7
-
       - uses: julia-actions/setup-julia@v3
         with:
-          version: "1.13"
-
-      - uses: julia-actions/julia-downgrade-compat@v2
-        with:
-          mode: deps
-          skip: LinearAlgebra,Random,SparseArrays
-          projects: .,test
-
+          version: ${{ inputs.julia || '1.14' }}
+          # A prerelease series has only betas and rcs, which setup-julia skips unless told.
+          include-all-prereleases: true
       - uses: julia-actions/julia-buildpkg@v1
-
+      # As nightly.yml's `extensions` job: no fallback, since without Enzyme each file skips.
+      - name: Add Enzyme
+        if: startsWith(matrix.shard, 'ad-')
+        run: julia --project=test -e 'using Pkg; Pkg.add("Enzyme")'
       - uses: julia-actions/julia-runtest@v1
         with:
           optimize: "1"
           coverage: "false"
-          allow_reresolve: "false"
+          check_bounds: ${{ startsWith(matrix.shard, 'ad-') && 'auto' || 'yes' }}
         env:
-          BRAMBLE_TEST_GROUP: unit
+          BRAMBLE_TEST_GROUP: backends
           BRAMBLE_TEST_SHARD: ${{ matrix.shard }}
-
-  # Per-file coverage floor over the two coverage halves merged: the thirteen
-  # `lcov-backends-<shard>` parts from this run, and the five `lcov-suite-<part>` parts (the
-  # four `slow` shards and the `convergence` job) from the newest nightly.yml run on this
-  # run's commit. The halves
-  # must come from the same commit: lcov records line numbers, so merging halves from two
-  # commits that touched a file measures the wrong lines (the 2026-10-11 run reported 55% for
-  # a file covered at 87%). Without a nightly half on this commit the floor is skipped with a
-  # warning; the backends half alone leaves most of src/ below it. Writes the report to the
-  # job summary, then
-  # fails the job when a non-exempt src/ file is below the floor (`--fail --prefix src/`);
-  # ext/ files stay in the report but cannot fail it.
-  coverage-floor:
-    name: Per-file coverage floor
-    needs: full
-    # Not when `full` was skipped for an unchanged `main`: there is nothing to report on.
-    # Nor for a prerelease dispatch, which uploads no coverage.
-    if: ${{ always() && needs.full.result != 'skipped' && (inputs.julia || '1.13') == '1.13' && !inputs.shard }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      actions: read  # to download nightly.yml's `lcov-suite-*` artifacts
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: julia-actions/setup-julia@v3
-        with:
-          version: "1.13"
-
-      # A leg that died before processing coverage uploads nothing; report on what exists.
-      - uses: actions/download-artifact@v8
-        continue-on-error: true
-        with:
-          pattern: lcov-*
-          path: lcov
-
-      - name: Fetch the `slow` half from the newest nightly on this commit
-        id: suite
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          run_id=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=lcov-suite-forms-1&per_page=20" \
-            --jq '[.artifacts[] | select(.expired | not) | select(.workflow_run.head_branch == "main")
-                   | select(.workflow_run.head_sha == "${{ github.sha }}")][0].workflow_run.id // ""')
-          if [ -z "$run_id" ]; then
-            echo "::warning::No unexpired lcov-suite artifact from nightly.yml on ${{ github.sha }}."
-            exit 0
-          fi
-          gh run download "$run_id" --repo "${{ github.repository }}" --pattern 'lcov-suite-*' --dir lcov
-          # One part per nightly shard, and one from its `convergence` job; with a part
-          # missing the floor would measure part of the `slow` half and fail files that part
-          # covers.
-          parts=$(find lcov -path 'lcov/lcov-suite-*/lcov.info' | wc -l)
-          if [ "$parts" -ne 5 ]; then
-            echo "::warning::nightly.yml run $run_id has $parts of 5 lcov-suite parts."
-            exit 0
-          fi
-          echo "found=true" >> "$GITHUB_OUTPUT"
-
-      - name: Report the per-file coverage floor
-        run: |
-          if [ "${{ steps.suite.outputs.found }}" != "true" ]; then
-            echo "::warning::No nightly coverage half on this commit; skipping the coverage floor."
-            echo "No nightly.yml \`lcov-suite\` on ${{ github.sha }}; floor not computed." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          # One part per backends shard; with one missing the floor would fail the files
-          # that shard covers. The count is the `full` job's `shard` list: it read 8 while
-          # that list had 9 entries, so the floor was skipped every run.
-          if [ "$(find lcov -path 'lcov/lcov-backends-*/lcov.info' | wc -l)" -ne 13 ]; then
-            echo "::warning::A backends shard uploaded no lcov part; skipping the coverage floor."
-            echo "A \`lcov-backends\` part is missing; floor not computed." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          files=$(find lcov -name lcov.info 2>/dev/null | sort)
-          if [ -z "$files" ]; then
-            echo "::warning::No lcov artifacts found; skipping the coverage floor."
-            echo "No lcov artifacts from the coverage legs; floor not computed." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          # Capture the status so the summary is written before the step fails.
-          julia .github/scripts/coverage_floor.jl --floor 90 --fail --prefix src/ \
-            --exempt .github/coverage_exemptions.toml $files > floor.txt && status=0 || status=$?
-          {
-            echo "## Per-file coverage floor (90%, src/)"
-            echo
-            echo "Inputs: $(echo $files | tr '\n' ' ')"
-            echo
-            echo '```'
-            cat floor.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          cat floor.txt
-          exit "$status"
-
-  # Dependency vulnerability audit against the OSV database, which ingests Julia's own
-  # JLSEC advisories from JuliaLang/SecurityAdvisories.jl alongside the CVE feeds. Weekly
-  # rather than per push: advisories are published on the database's schedule, not on
-  # Bramble's, so a push-triggered run would re-ask the same question for nothing.
-  #
-  # The manifests are gitignored, so there is nothing in a fresh checkout to scan and the
-  # job resolves one first. That is also the more useful question: not "was anything
-  # published against the versions someone last committed", which is no one's install, but
-  # "would today's resolution of this Project.toml install anything with a known advisory".
-  # One resolve is enough for all of it -- the root Project.toml declares a `[workspace]`
-  # with `test`, `docs` and `benchmark` as members, so the four environments share a single
-  # root Manifest.toml (382 packages as of 2026-09-13, Documenter and Supposition among
-  # them).
-  #
-  # Report, not gate, for the same reason the rest of this workflow is a canary: all 11
-  # packages the audit currently flags (84 advisories) are JLL binaries -- LibCURL_jll,
-  # OpenSSL_jll, FFMPEG_jll and friends -- whose versions come from the Julia distribution
-  # and upstream builders rather than from anything a commit here controls. Failing on them
-  # would paint the workflow red every week over something this repository cannot fix. The
-  # findings go to the job summary for a person to read.
-  #
-  # What *is* gated is that the audit ran. Exit codes carry that (osv-scanner docs, "Exit
-  # Codes"): 0 is a clean scan, 1 is "packages scanned, advisories found", and anything else
-  # is an error -- notably 128, "no packages found", which is what a silently broken
-  # extractor, or a manifest that failed to resolve, looks like. So 0 and 1 pass and the
-  # rest fails, and a green run means the manifest was parsed rather than that nothing was
-  # found.
-  security-audit:
-    name: Dependency vulnerability audit
-    # A prerelease dispatch is about Julia, not the dependencies, and a `shard` dispatch is
-    # about one shard.
-    if: ${{ (inputs.julia || '1.13') == '1.13' && !inputs.shard }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    env:
-      # Pinned to an exact release, with the SHA-256 that release publishes. Bump both
-      # together: the checksum is the one thing that makes downloading a binary into CI
-      # different from running whatever the URL happens to serve that morning.
-      OSV_SCANNER_VERSION: v2.5.1
-      OSV_SCANNER_SHA256: f9f25499a2c8cc367b3af45df2ea7eeca7fbccceab9c35079968f4b3652194be
-    steps:
-      - uses: actions/checkout@v7
-
-      # The current stable release, not the 1.13 the test matrix pins: the
-      # question is what an install done today resolves to, and the stdlib JLL versions a
-      # manifest pins come from the Julia release that wrote it.
-      - uses: julia-actions/setup-julia@v3
-        with:
-          version: "1"
-
-      # `resolve`, not `instantiate`: the scan reads pinned versions out of the manifest and
-      # never loads a package, so downloading the artifacts behind Makie and friends would
-      # be minutes spent on bytes nothing here opens.
-      #
-      # The registry has to be added by hand first. `Pkg.add` installs General on demand
-      # when a depot has no registries, but `Pkg.resolve` does not: on a fresh runner it
-      # fails outright with "no registries have been installed", which is what the first
-      # dispatched run of this job did.
-      - name: Resolve the workspace manifest
-        run: |
-          julia --project=. -e '
-            using Pkg
-            isempty(Pkg.Registry.reachable_registries()) && Pkg.Registry.add("General")
-            Pkg.resolve()'
-
-      # The binary rather than `google/osv-scanner-action`: the scan needs a flag the action
-      # does not pass through (`--experimental-plugins`, below) and needs to read the exit
-      # code itself rather than let a non-zero one fail the step.
-      - name: Install osv-scanner
-        run: |
-          curl -sSfL -o osv-scanner \
-            "https://github.com/google/osv-scanner/releases/download/${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
-          echo "${OSV_SCANNER_SHA256}  osv-scanner" | sha256sum --check --strict -
-          chmod +x osv-scanner
-
-      # `--experimental-plugins julia/manifesttoml` is load-bearing, not decorative. The
-      # Julia extractor lives in osv-scalibr and is *not* among the plugins osv-scanner
-      # enables by default (its own supported-lockfiles table lists no Julia), so without
-      # this flag the run ends in "could not determine extractor suitable to this file" and
-      # audits nothing at all. Should the flag graduate or be renamed upstream, the scan
-      # fails with exit 127/128 rather than passing empty -- which is the point of reading
-      # the exit code below.
-      - name: Audit the manifest against the OSV database
-        run: |
-          status=0
-          ./osv-scanner scan source \
-            --experimental-plugins julia/manifesttoml \
-            -L Manifest.toml \
-            --format markdown \
-            --verbosity error > osv-report.md || status=$?
-          echo "osv-scanner exited $status"
-
-          {
-            echo "## Dependency vulnerability audit"
-            echo
-            cat osv-report.md
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          case "$status" in
-            0) echo "No known advisories against the resolved workspace manifest." ;;
-            1) echo "::notice::Known advisories found; read the job summary. Weekly.yml audits, it does not gate." ;;
-            *) echo "::error::osv-scanner exited $status: the audit did not run. See the log above."
-               exit "$status" ;;
-          esac
-
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: osv-report
-          path: osv-report.md
-          if-no-files-found: error
-
-  # Docs are not built here, or on any schedule: `docs-on-demand.yml` owns them and deploys
-  # on a release tag or on demand. A broken `@ref` is an error the test suite cannot see (a
-  # docstring is only cross-referenced when it is rendered), so that check runs when the docs
-  # are built -- at release time, and in the local gate the release procedure requires.
+          JULIA_PKG_PRECOMPILE_AUTO: ${{ startsWith(matrix.shard, 'ad-') && '0' || '1' }}

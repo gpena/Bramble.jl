@@ -17,7 +17,7 @@ using ..TestUtils: _fd, _have
 # groups, same reasoning and the same `_have`/`@test_skip` idiom `autodiff_heavy.jl` already
 # uses for Enzyme: it is not a `test/Project.toml` dependency (kept out of the ordinary
 # dependency graph so an every-push run never pays its ~30 s first-call compilation), and
-# `Weekly.yml`'s "add the expensive differentiation backends" step installs it at CI runtime
+# `nightly.yml`'s "add the expensive differentiation backends" step installs it at CI runtime
 # for exactly this group.
 #
 # `test/ext/chainrules_ext.jl` already checks the rrule's own math against finite differences
@@ -524,7 +524,7 @@ Base.:\(f::NoAdjointFactorization, b::AbstractVector) = f.A \ b
             # `umfpack_dl_defaults` ("No augmented forward pass found"); either is accepted.
             # The loss runs in a child with the parent's `--check-bounds` and `--optimize`
             # (`Base.julia_cmd()` carries the first; `_child_gradient` the second), the flags
-            # the weekly ad-4 shard sees. `@test_broken` on the child's success turns an
+            # the nightly ad-4 shard sees. `@test_broken` on the child's success turns an
             # upstream fix into an unexpected pass, which says so.
             code, d_ad, d_cd, text = _child_gradient("loss_no_rule"; losses = CHILD_LOSS_NO_RULE)
             @test code == 0 || occursin("function failed verification", text) ||

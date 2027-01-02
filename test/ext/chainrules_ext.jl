@@ -22,7 +22,7 @@ using ..TestUtils: _fd
 # Duals, so central differences are the reference instead.
 #
 # Enzyme composition lives in chainrules_enzyme_ext.jl instead, behind the "ad"/"full" groups
-# -- Enzyme is not a `test/Project.toml` dependency (Weekly.yml installs it at runtime only),
+# -- Enzyme is not a `test/Project.toml` dependency (nightly.yml installs it at runtime only),
 # so this file must not need it.
 #
 # `Bramble.domain`/`Bramble.mesh`/`Bramble.element` are qualified throughout for the reason

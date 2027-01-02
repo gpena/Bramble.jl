@@ -3,6 +3,7 @@ module QualityJetTests
 using Test
 using JET
 using Bramble
+using ..TestUtils: RUN_VERSION_SKIPS, record_known_failure
 
 @testset "JET" begin
     if isempty(VERSION.prerelease)
@@ -17,6 +18,17 @@ using Bramble
             @error "JET could not analyse Bramble" exception = e
             @test false
         end
+    elseif RUN_VERSION_SKIPS
+        clean = try
+            jet_report = JET.report_package(
+                Bramble; target_modules = (Bramble,), toplevel_logger = nothing
+            )
+            isempty(JET.get_reports(jet_report))
+        catch e
+            @warn "JET could not analyse Bramble" exception = e
+            false
+        end
+        record_known_failure("JET full-package analysis", clean)
     else
         @test_skip "JET full-package static analysis is skipped on prerelease Julia"
     end

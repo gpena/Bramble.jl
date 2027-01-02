@@ -1,16 +1,16 @@
 name: CI
 
-# The fast gate: only the Julia version matrix that actually tests Bramble's code, on macOS
-# only, and only the `unit` and `convergence` test groups, plus the `quality` group (Aqua &
-# JET) and the JETLS check on every PR. Formatting, the docs build/deploy, coverage upload,
-# Linux test legs, and the test blocks too expensive to pay for per push all moved to
-# nightly.yml, once a day — see the comment there for why.
+# The gate every PR passes: the `slow` group (the whole unit suite with its deferred blocks)
+# and the convergence studies on macOS, then the quality group (Aqua and JET), JETLS and the
+# format check on Linux. All on Julia 1.13.
+#
+# The other tiers: nightly.yml adds what is too long for a PR (the extension and Enzyme shards,
+# the full grids, the lower compat bounds, the coverage floor), and Weekly.yml runs everything
+# on the coming Julia, 1.14 today.
 #
 # A dispatch with `julia` set to a prerelease series (`gh workflow run CI.yml --ref <branch>
-# -f julia=1.14`) runs the test legs on that Julia's newest build, beta or rc; `quality` and
-# `jetls` stay on 1.13. The test legs restore no cache, since the one below is the 1.13
-# entry. As with the same input on Weekly.yml and nightly.yml, the point is to try a new
-# Julia early; a PR run always uses 1.13.
+# -f julia=1.14`) runs the test legs on that Julia's newest build, beta or rc; the other jobs
+# stay on 1.13. The test legs restore no cache, since the one below is the 1.13 entry.
 
 permissions:
   contents: read
@@ -73,8 +73,8 @@ jobs:
     # the same suite over the same tree and disagree only where something is genuinely
     # architecture-dependent. Linux ran the `slow` group daily in nightly.yml until
     # 2026-10-20, when that leg was dropped after its runner was shut down mid-run (run
-    # 39411520084). On Linux the core suite now runs only through Weekly.yml's `backends` and
-    # `grids` groups, on the same Julia 1.13.
+    # 39411520084). On Linux the core suite now runs through nightly.yml's `downgrade`, `grids`
+    # and `ad-*` jobs, on the same Julia 1.13.
     #
     # Ubuntu was measured for #480 and not adopted. On PR run 37626129647 (commit e5a1a939)
     # the shards took 14m03s (forms-1), 11m54s (forms-2) and 14m18s (rest) on macOS, and
@@ -95,9 +95,9 @@ jobs:
     # flaked is not the shape running today, but that is a reason to expect less of it, not a
     # fix. If a Linux-only allocation assertion fails, that fold is where to
     # look first.
-    # 60, as nightly.yml's `slow` has: a cold run takes 30 to 38 minutes, and without a limit
-    # a hung run would hold the runner for GitHub's default of six hours.
-    timeout-minutes: 60
+    # 120: nightly.yml's `slow` shards took up to 45 minutes warm (2027-01-02), a cold cache
+    # adds 30 of precompiling, and slow runners have taken 1.9 times as long.
+    timeout-minutes: 120
     permissions:
       contents: read
     strategy:
@@ -110,7 +110,10 @@ jobs:
         # changes it.
         version: ["${{ inputs.julia || '1.13' }}"]
         os: [macOS-latest]
-        # The unit group split into four parallel jobs, each running one shard of it (see
+        # The `slow` group, which is `unit` plus its deferred blocks, split into five shards
+        # (`autodiff` among them) as nightly.yml splits it. The figures below are older, from
+        # when this gate ran `unit`. The unit group split into four parallel jobs, each running
+        # one shard of it (see
         # BRAMBLE_TEST_SHARD in test/TestUtils.jl), so the gate takes about the longest
         # shard plus precompile instead of the whole group. Three, not two: two would leave
         # `Forms` alone near 22 minutes, over the 20-minute bar. The fourth, `ghost`, came
@@ -190,7 +193,7 @@ jobs:
       # on, so every run here rebuilds Bramble, which takes seconds without it.
       - name: Turn the precompile workloads off
         run: printf '[Bramble]\nprecompile_workload = false\n' > LocalPreferences.toml
-      # The unit group runs at `--optimize=1` (julia-runtest's `optimize` input, which reaches
+      # The tests run at `--optimize=1` (julia-runtest's `optimize` input, which reaches
       # the test process through `julia_args`) because the run is more than 95% compile: on
       # the plain `test/runtests.jl` run, -O1 cuts 661 s to 461 s with all 14952 tests
       # passing, the static allocation checks included. `-O0` is faster (231 s) but breaks the
@@ -213,9 +216,12 @@ jobs:
           optimize: "1"
           force_latest_compatible_version: "false"
         env:
-          # The `convergence` leg runs its own group, unsharded; the others a `unit` shard.
-          BRAMBLE_TEST_GROUP: ${{ matrix.shard == 'convergence' && 'convergence' || 'unit' }}
+          # The `convergence` leg runs its own group, unsharded; the others a `slow` shard.
+          BRAMBLE_TEST_GROUP: ${{ matrix.shard == 'convergence' && 'convergence' || 'slow' }}
           BRAMBLE_TEST_SHARD: ${{ matrix.shard != 'convergence' && matrix.shard || '' }}
+          # `slow` draws part of each combinatorial grid at random. Fixed here, so a PR is not
+          # failed by a pair it has nothing to do with; nightly.yml draws afresh every night.
+          BRAMBLE_TEST_GRID_SEED: "0"
           # 0.7 of the runner's memory (4.9 GB on 7 GB), so a blow-up fails by name (see
           # TestUtils.jl) before the runner just kills the job. Coverage is on here, as it was
           # by default.
@@ -301,13 +307,41 @@ jobs:
       - name: Run jetls check
         run: jetls --color=yes -- check --quiet --progress=none src/Bramble.jl
 
+  # SciMLStyle, on every PR, with no changed-files filter: docs/ and benchmark/ are formatted
+  # too. release-gate.yml relies on this job.
+  format:
+    name: Format check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: "1"
+
+      - name: Check SciMLStyle
+        run: |
+          julia --color=yes -e '
+            using Pkg
+            Pkg.activate(mktempdir())
+            # Pinned: a formatter release can reformat untouched code. Keep in step with
+            # .claude/scripts/format.sh.
+            Pkg.add(name = "JuliaFormatter", version = "2.14.0")
+            using JuliaFormatter
+            format(["src", "test", "docs", "ext", "benchmark"]; overwrite = false) && exit(0)
+            @error "Source is not SciMLStyle formatted. Run JuliaFormatter over src, test, docs, ext and benchmark."
+            exit(1)'
+
   # The check branch protection requires, for the reason release-gate.yml's `result` job
   # gives: `test` is a matrix job skipped by its `if:` when no code changed, and a skipped
   # matrix job reports under its unexpanded name.
   result:
     name: CI result
     if: always()
-    needs: [changes, test, quality, jetls]
+    needs: [changes, test, quality, jetls, format]
     runs-on: ubuntu-latest
     steps:
       - run: |

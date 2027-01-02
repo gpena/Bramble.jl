@@ -3,7 +3,7 @@
 #     julia coverage_floor.jl --floor <pct> [--exempt <toml>] [--compare <before.info>] [--prefix <dir/>] [--fail] <lcov>...
 #     julia coverage_floor.jl --check-exempt <toml>
 #
-# A line counts as covered if any input covers it, so split uploads (the Weekly `suite` and
+# A line counts as covered if any input covers it, so split uploads (nightly.yml's `suite` and
 # `backends` halves) merge. Prints `<pct> <path> [exempt|BELOW|DROPPED]` per file, sorted by
 # coverage, then a summary line.
 #

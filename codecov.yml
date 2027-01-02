@@ -20,10 +20,10 @@ ignore:
   - "ext"
   - "ext/**/*"
 
-# The two coverage halves are uploaded from different workflows on different days: the
-# `slow` group daily from nightly.yml (flag `suite`), the `backends` group weekly from
-# Weekly.yml (flag `backends`). Carryforward keeps each flag's last upload on commits
-# that only received the other half, so the total does not drop between them.
+# nightly.yml uploads the coverage in two flags: `suite` for the `slow` and `convergence`
+# groups, `backends` for the extension and Enzyme shards. Carryforward keeps each flag's
+# last upload on commits that only received the other, as after a one-job dispatch, so the
+# total does not drop between them.
 flag_management:
   default_rules:
     carryforward: true

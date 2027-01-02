@@ -59,7 +59,7 @@ const TEST_GROUP = get(ENV, "BRAMBLE_TEST_GROUP", "all")
 # before it, so the file times of one split do not add up to another's, so measure a move.
 # It also narrows the package extensions block (the `ext` and
 # `backends` groups) to one of two parts, and the `backends`
-# group's AD block to one of eleven more, which Weekly.yml runs on separate runners: `ext-solvers`
+# group's AD block to one of eleven more, which nightly.yml runs on separate runners: `ext-solvers`
 # is the plotting, solver and Kronecker files, `ext-polyester` the Polyester files, and `ad-1`
 # to `ad-11` the AD files (`ENZYME_FILE_SHARDS`). Unset runs everything, which is what every local run does; the quality, gpu,
 # examples and grids blocks ignore it. The gate sits at the include sites in
@@ -85,10 +85,9 @@ function in_shard(name::AbstractString)
     return isempty(TEST_SHARD) || TEST_SHARD == name
 end
 
-# `slow` is the every-push gate's overflow: the unit suite plus the files whose cost is out
-# of proportion to what a *push* learns from them. CI.yml (macOS, per push) runs `unit` and
-# so skips them; nightly.yml runs `slow` on both platforms once a day, and Weekly.yml
-# runs `slow` as the suite half of its matrix. A run with no group set gets `all`, which includes them --
+# `slow` is the unit suite plus the files whose cost is out of proportion to what a quick local
+# run learns from them. CI.yml runs it on every PR, nightly.yml once a day and Weekly.yml on the
+# coming Julia. A run with no group set gets `all`, which includes them --
 # so `.claude/scripts/test.sh` and a bare `Pkg.test` are unaffected.
 #
 # What is behind it, and why, with the measured cost of each on Julia 1.13, macOS, 4
@@ -147,9 +146,10 @@ const WITH_ACCELERATE = Sys.isapple()
 # sizes:
 #
 #   unit    the cover alone: a deterministic subset, chosen by the test, that puts every
-#           item through on each side. No randomness on the push gate.
-#   slow    the cover plus `budget` more, drawn at random from the rest (nightly.yml).
-#   grids   every combination (Weekly.yml; `.claude/scripts/test.sh grids` locally). The
+#           item through on each side.
+#   slow    the cover plus `budget` more, drawn at random from the rest. CI.yml fixes the
+#           seed, so a PR always gets the same draw; nightly.yml draws afresh.
+#   grids   every combination (nightly.yml; `.claude/scripts/test.sh grids` locally). The
 #           group runs only the files that hold such grids, listed in test/runtests.jl.
 #
 # The draw is seeded by `GRID_SEED` mixed with the grid's name, so each grid draws
@@ -209,7 +209,7 @@ end
 # DifferentiationInterface ones are in `unit`, their packages being in test/Project.toml. The
 # Enzyme ones are in the `backends` group, each file that needs Enzyme in its own Julia
 # process (`ENZYME_FILES` below, test/runtests.jl). Enzyme is not in test/Project.toml, so
-# Weekly.yml installs it for the `backends` group's `ad-*` shards, and a file run where it is
+# nightly.yml installs it for the `backends` group's `ad-*` shards, and a file run where it is
 # absent skips (`_have(:Enzyme)`) rather than erroring.
 #   whole files, `unit` (and slow/full/all)
 #     space/autodiff.jl, space/autodiff_backends.jl   test/runtests.jl
@@ -229,6 +229,27 @@ end
 #     backend" testset that used to sit inline in utils/backends.jl),
 #     ext/metal_fullstack.jl, ext/metal_form_assembly.jl.
 const WITH_GPU_TESTS = get(ENV, "BRAMBLE_TEST_GPU", "false") == "true"
+
+# Whether the tests skipped on a Julia that isn't out yet run anyway. Only Weekly.yml sets it.
+# Such a test reports through `record_known_failure` instead of `@test`.
+const RUN_VERSION_SKIPS = get(ENV, "BRAMBLE_TEST_NO_VERSION_SKIPS", "false") == "true"
+
+"""
+    record_known_failure(name, ok)
+
+Record the outcome of a test known to fail on this Julia: Broken when it fails, so the run
+stays green, and a pass with a notice on the run's page when it passes, so its skip can go.
+"""
+function record_known_failure(name::AbstractString, ok::Bool)
+    if ok
+        println("::notice title=Known failure passes::", name, " passes on Julia ", VERSION,
+            "; its skip can be removed.")
+        @test ok
+    else
+        @test_broken ok
+    end
+    return nothing
+end
 
 # Per-file trace, active only under CI (which sets `CI=true`) or `BRAMBLE_TEST_TRACE=1`,
 # silent otherwise -- a maintainer's local run stays quiet by default. Exists because macOS
@@ -1039,7 +1060,7 @@ const THREADTEAMS_GHOST_MF_SHARD = "ad-7"
 # metal_fullstack.jl used to gate solely on `Metal.functional()`, on the assumption that a
 # CI runner has no working device -- true for a nested VM, but not for GitHub's hosted
 # macOS runners, which are real Apple Silicon hardware and expose a functional Metal device
-# for headless compute. Weekly.yml's `backends` group therefore risks actually executing GPU
+# for headless compute. nightly.yml's `backends` group therefore risks actually executing GPU
 # kernels, unattended, on a shared CI runner. `_run_gpu_tests()` adds an explicit opt-out on
 # top of `Metal.functional()`: `BRAMBLE_SKIP_GPU_TESTS=true` (set by intent) or `CI=true`
 # (GitHub Actions sets this on every runner) forces a skip regardless of what the host

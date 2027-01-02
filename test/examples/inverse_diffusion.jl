@@ -8,7 +8,7 @@ using ..TestUtils: _run_example_page, _have
 # "ext" or the every-push path, since it needs `Enzyme` (the page's gradient descent is
 # `DI.gradient` with an `AutoEnzyme` backend through `pde_solve`'s adjoint rule). Those groups
 # run it in a Julia process of its own (`TestUtils.ENZYME_FILES`).
-# `Enzyme` is not a `test/Project.toml` dependency -- `Weekly.yml` installs it at CI runtime
+# `Enzyme` is not a `test/Project.toml` dependency -- `nightly.yml` installs it at CI runtime
 # only, the same reasoning `test/space/autodiff_heavy.jl` documents -- so this file skips
 # rather than errors when it is absent locally.
 #
