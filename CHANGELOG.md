@@ -14,6 +14,9 @@ refactors that keep behaviour do not.
 
 - Serial `assemble!` of a source takes about 0.6 of the old time at 129² and 0.4 at 33³ (M4), with
   bitwise the same result; a source plus a `D₋ₓ` term at 129² takes 1.18 (#1597).
+- Warm serial `assemble!` of long forms at 129² takes 2.6 ms, down from 9.5 ms, for a sum of 40
+  products and 9.2 ms, down from 24.9 ms, for `innerₕ(Δₕ(Δₕ(Δₕ(u))), v)` (M2). The first call on
+  a 729-entry stencil takes about 20% longer (#1688).
 - Loading Enzyme no longer invalidates compiled `CpuThreadTeams` code: with it, first team calls
   take 1.54 s, down from 2.19 s (M4, 2 threads). EnzymeCore is a new dependency (#1617).
 - The AppleAccelerate extension supports AppleAccelerate 0.9 (#1573).
