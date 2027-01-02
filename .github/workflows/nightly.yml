@@ -416,9 +416,12 @@ jobs:
       - name: Add Enzyme
         run: julia --project=test -e 'using Pkg, TOML; Pkg.add("Enzyme"); Pkg.compat("Enzyme", TOML.parsefile("Project.toml")["compat"]["Enzyme"])'
 
+      # No coverage: nothing uploads it from here. CI.yml's `quality` job must set the same, or
+      # it cannot use the images saved here.
       - uses: julia-actions/julia-runtest@v1
         with:
           optimize: "1"
+          coverage: "false"
         env:
           BRAMBLE_TEST_GROUP: quality
 

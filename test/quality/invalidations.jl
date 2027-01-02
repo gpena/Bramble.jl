@@ -162,7 +162,7 @@ end
         end
     end
 
-    # Without coverage: a covered package's precompiled code is not used, so under CI's
+    # Without coverage: a covered package's precompiled code is not used, so under
     # `coverage=true` every Bramble method infers again whatever Polyester did.
     jl_nocov = Cmd(filter(a -> !startswith(a, "--code-coverage"), jl.exec))
     out = _subprocess_output(
