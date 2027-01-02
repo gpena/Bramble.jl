@@ -2,7 +2,7 @@ module ExtEnzymeUpstreamPinsTests
 
 # Pins on the upstream bugs that shape Bramble's Enzyme workarounds. Each pin is a
 # `@test_broken`: while the bug stands it records Broken, and the day an upstream release
-# fixes it the pin reports an Unexpected Pass and the Weekly `ad` run fails. That failure
+# fixes it the pin reports an Unexpected Pass and the nightly `ad` run fails. That failure
 # means "re-probe this workaround", not "remove it": revert the workaround in a scratch
 # worktree, run the test file that pinned it, and only then delete it and its pin
 # (.claude/skills/bramble-code-review/upstream-workarounds.md).

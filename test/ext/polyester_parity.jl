@@ -273,7 +273,7 @@ end
 # (gpena/Bramble.jl#942, test/ext/polyester_parity_repro.jl): this process's own images are
 # whatever the depot held, so the testset above cannot pin it. `Repro942.run` checks that
 # the child loaded those images, and puts back the depot's image times. About a minute,
-# so it runs in the backends group (Weekly's backends job) and full only (#942).
+# so it runs in the backends group (nightly.yml's `extensions` job) and full only (#942).
 if TestUtils.TEST_GROUP in ("backends", "full")
     @testset "1D parity at split image levels (#942)" begin
         if Threads.nthreads() >= Repro942.NTHREADS

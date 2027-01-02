@@ -80,7 +80,7 @@ include("TestUtils.jl")
 # group the same way this does.
 const __bramble_test_group = TestUtils.TEST_GROUP
 
-# `full` deliberately does *not* imply `quality`. No workflow runs `full`: Weekly.yml splits
+# `full` deliberately does *not* imply `quality`. No workflow runs `full`: nightly.yml splits
 # it into its `slow` and `backends` halves, and a local `.claude/scripts/test.sh full` is its
 # only caller. Aqua/JET/explicit-imports/exports/invalidations already run daily in
 # `nightly.yml`'s own `quality` job, so repeating them under `full` would learn nothing the
@@ -98,22 +98,22 @@ const __bramble_with_quality = __bramble_test_group in ("all", "quality")
 const __bramble_with_unit_tests = __bramble_test_group in ("all", "unit", "full", "slow")
 
 # `slow` is `unit` plus the blocks whose cost is out of proportion to what a *push*
-# learns from them -- CI.yml runs `unit` and skips them, nightly.yml runs `slow` on both
-# platforms daily. TestUtils holds the definition (WITH_SLOW_TESTS, read by the subsystem
-# runtests.jl files and test files), and the list, with measured costs.
+# learns from them: `unit` is the quick local group, and CI.yml and nightly.yml run `slow`.
+# TestUtils holds the definition (WITH_SLOW_TESTS, read by the subsystem runtests.jl files and
+# test files), and the list, with measured costs.
 
 # GPU tests are off in every group until milestone 38 closes; TestUtils holds the switch and says how to
 # turn them back on.
 const __bramble_with_gpu_tests = TestUtils.WITH_GPU_TESTS
 
 # The expensive differentiation backends (Enzyme and the policy crossings). Enzyme is not in
-# test/Project.toml: Weekly.yml installs it for the `ad-*` shards, and each file skips when it is
+# test/Project.toml: nightly.yml installs it for the `ad-*` shards, and each file skips when it is
 # absent, so a local run reports a skip rather than an error.
 #
 # The AD extension files (sparse AD and the AD backend verification) run here too, not under
 # `ext`, so that `ext` is CPU extensions only.
 #
-# `backends` is `ad` plus `ext` with no unit suite: Weekly.yml runs it as one half of the
+# `backends` is `ad` plus `ext` with no unit suite: nightly.yml runs it as one half of the
 # full suite and `slow` as the other, since the Julia 1.12 legs outgrew one 90-minute job.
 const __bramble_with_ad_backends = __bramble_test_group in ("ad", "full", "backends")
 
@@ -138,13 +138,13 @@ const __bramble_with_examples = __bramble_test_group == "examples"
 
 # Every convergence study -- a refinement sequence with an observed order asserted -- lives
 # under test/convergence/ and runs only here, in its own group, so CI.yml can give it a leg
-# of its own beside the `unit` shards; nightly.yml runs it too, for coverage. `all` and
+# of its own beside the `slow` shards; nightly.yml runs it too, for coverage. `all` and
 # `full` include them.
 const __bramble_with_convergence = __bramble_test_group in ("all", "full", "convergence")
 
 # The combinatorial grids in full (gpena/Bramble.jl#789): `unit` runs each grid's cover,
 # `slow` the cover plus a random draw (TestUtils `_grid_sample`), and this group every
-# combination, once a week (Weekly.yml). Only the files holding such grids run here.
+# combination, once a day (nightly.yml). Only the files holding such grids run here.
 const __bramble_with_grids = __bramble_test_group == "grids"
 
 # `manual/test_snippets.jl` checks that the code in the 12-chapter PDF manual still
@@ -335,8 +335,9 @@ end
 
 # The Enzyme files that fail on Julia 1.14.0-rc1 with Enzyme 0.13.226 (Weekly run
 # 50551337785): threaded reverse gradients segfault in the GC, and the rest hit the Enzyme
-# errors gpena/Bramble.jl#1379 tracks. On 1.14 they skip and start no process; the other
-# Enzyme files run. enzyme_threadteams_ext.jl is here because its ad-11 half timed out.
+# errors gpena/Bramble.jl#1379 tracks. On 1.14 they skip and start no process, except in
+# Weekly.yml's run (`TestUtils.RUN_VERSION_SKIPS`); the other Enzyme files run.
+# enzyme_threadteams_ext.jl is here because its ad-11 half timed out.
 # enzyme_relations_dense.jl was part of enzyme_relations.jl then and has not been tried alone.
 const __BRAMBLE_ENZYME_FAILS_114 = ("space/ad_coverage.jl", "space/autodiff_policies.jl",
     "ext/enzyme_polyester_hooks.jl", "ext/enzyme_ghost_mf_dynamic.jl",
@@ -351,10 +352,16 @@ const __BRAMBLE_ENZYME_FAILS_114 = ("space/ad_coverage.jl", "space/autodiff_poli
 # nothing else. `Base.julia_cmd()` carries this process's coverage, `--optimize` and
 # `--check-bounds` flags; the thread count is passed beside it, and `--project` carries the
 # test environment.
+#
+# The files known to fail run last and are stopped `__BRAMBLE_KNOWN_FAILURES_END` seconds
+# after this process started, so one that hangs costs no other file its result.
+const __BRAMBLE_KNOWN_FAILURES_END = 300 * 60
+const __bramble_started = time()
 function __bramble_run_enzyme_files()
     script = @__FILE__
-    for file in __bramble_shard_enzyme_files()
-        if VERSION >= v"1.14-" && file in __BRAMBLE_ENZYME_FAILS_114
+    fails(file) = VERSION >= v"1.14-" && file in __BRAMBLE_ENZYME_FAILS_114
+    for file in sort!(collect(__bramble_shard_enzyme_files()); by = fails)
+        if fails(file) && !TestUtils.RUN_VERSION_SKIPS
             @testset "$file" begin
                 @test_skip "Enzyme on Julia 1.14: gpena/Bramble.jl#1379"
             end
@@ -366,7 +373,13 @@ function __bramble_run_enzyme_files()
             "BRAMBLE_TEST_SHARD" => (isempty(TestUtils.TEST_SHARD) ? nothing : TestUtils.TEST_SHARD),
             "BRAMBLE_TEST_FILE" => file)
         @testset "$file" begin
-            @test __bramble_run_enzyme_child(cmd)
+            if fails(file)
+                left = __BRAMBLE_KNOWN_FAILURES_END - (time() - __bramble_started)
+                TestUtils.record_known_failure(
+                    file, left > 0 && __bramble_run_enzyme_child(cmd; limit = left))
+            else
+                @test __bramble_run_enzyme_child(cmd)
+            end
         end
     end
     return nothing
@@ -375,11 +388,18 @@ end
 # Runs one Enzyme child and forwards its stderr, less Enzyme's "Using fallback BLAS
 # replacements" warnings (two lines each: `┌ Warning: ...`, `└ @ Enzyme.Compiler ...`). One
 # line after the file counts them and names the routines, as the logger above does for the
-# warnings it sees. Returns whether the child succeeded.
-function __bramble_run_enzyme_child(cmd)
+# warnings it sees. Returns whether the child succeeded. With a finite `limit` in seconds, the
+# child gets a process group of its own, killed whole when the time is up: a grandchild left
+# alive would hold the pipe open.
+function __bramble_run_enzyme_child(cmd; limit = Inf)
     err = Pipe()
-    proc = run(pipeline(cmd; stdout = stdout, stderr = err); wait = false)
+    proc = run(pipeline(Cmd(cmd; detach = isfinite(limit)); stdout = stdout, stderr = err);
+        wait = false)
     close(err.in)
+    timer = isfinite(limit) ? Timer(limit) do _
+        println("  stopped after ", round(Int, limit), " s")
+        ccall(:kill, Cint, (Cint, Cint), -getpid(proc), Base.SIGKILL)
+    end : nothing
     count, routines, at = 0, Set{String}(), false
     for line in eachline(err; keep = true)
         plain = replace(line, r"\e\[[0-9;]*m" => "")
@@ -396,6 +416,7 @@ function __bramble_run_enzyme_child(cmd)
         print(stderr, line)
     end
     wait(proc)
+    timer === nothing || close(timer)
     count > 0 && println("  hidden Enzyme BLAS fallbacks: ", count, " (",
         join(sort!(collect(routines)), ", "), ")")
     return success(proc)

@@ -9,7 +9,7 @@ using ..TestUtils: _have
 # Enzyme is the expensive backend to compile, and Zygote is the one that cannot run at all.
 #
 # Enzyme's first-call compilation is what makes it expensive, so it sits behind the
-# `backends` group and the weekly workflow rather than running on every push. What it
+# `backends` group and the nightly workflow rather than running on every push. What it
 # establishes changes when a *backend* changes rather than when Bramble does.
 #
 # `check_backend` comes from autodiff_backends.jl, which the group includes first; `_have`

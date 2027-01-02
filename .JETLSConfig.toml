@@ -1,4 +1,4 @@
-# Read by `jetls check` (the `jetls` jobs in nightly.yml and release-gate.yml) and by an
+# Read by `jetls check` (the `jetls` jobs in CI.yml, nightly.yml and Weekly.yml) and by an
 # editor running JETLS. Inference findings are warnings, so the check fails on them as on
 # what lowering sees, such as a name that is undefined in a branch no test reaches.
 [[diagnostic.patterns]]

@@ -3,7 +3,7 @@ module QualityCoverageExemptionsTests
 using Test
 
 # `.github/coverage_exemptions.toml` names files, functions and method prefixes in `src/`. A
-# source move that renames or deletes one leaves a stale entry, which `Weekly.yml`'s
+# source move that renames or deletes one leaves a stale entry, which `nightly.yml`'s
 # `coverage-floor` job would only report after a week. `coverage_floor.jl --check-exempt`
 # resolves every entry against the source with no lcov. The script ends in
 # `exit(main(ARGS))`, so it runs in a child process, from the repository root: it resolves
@@ -24,7 +24,7 @@ function _check_exempt(toml)
     return success(p), String(take!(out))
 end
 
-# What the report prints for lcov files `infos` in `dir`, run from `dir` as Weekly does from the
+# What the report prints for lcov files `infos` in `dir`, run from `dir` as nightly.yml does from the
 # root: each `SF` path is read relative to the working directory.
 function _floor_report(dir, infos...)
     out = IOBuffer()

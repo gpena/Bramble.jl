@@ -1,14 +1,12 @@
 name: Release gate
 
-# What a release PR has to pass on top of CI.yml before it merges into `main`. CI.yml's gate
-# runs the `unit`, `convergence` and `quality` groups and JETLS; formatting and the docs build
-# otherwise run only daily (nightly.yml) or on a tag (docs-on-demand.yml), so a green
-# ordinary PR can still be unformatted or break the manual. A release is the one merge where
-# finding that out the next morning is too late: the tag goes on the merge commit.
+# What a release PR has to pass on top of CI.yml before it merges into `main`: the docs build,
+# which otherwise runs only on a tag or a dispatch (docs-on-demand.yml), so a green ordinary PR
+# can still break the manual. A release is the one merge where finding that out later is too
+# late: the tag goes on the merge commit.
 #
 # Only PRs from a `release/*` branch run it, so everyday PRs stay as cheap as CI.yml makes
-# them. The jobs repeat nightly.yml's `format` and docs-on-demand.yml's build; keep them in
-# step when either moves.
+# them. The job repeats docs-on-demand.yml's build; keep them in step when either moves.
 #
 # The docs job builds and never deploys: it gets no token, and Documenter's `deploydocs`
 # does not deploy a pull-request build without `push_preview`. Deploying stays with the tag.
@@ -25,31 +23,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  format:
-    name: Format check
-    if: startsWith(github.head_ref, 'release/')
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: julia-actions/setup-julia@v3
-        with:
-          version: "1"
-
-      - name: Check SciMLStyle
-        run: |
-          julia --color=yes -e '
-            using Pkg
-            Pkg.activate(mktempdir())
-            # Pinned: a formatter release can reformat untouched code. Keep in step with
-            # .claude/scripts/format.sh.
-            Pkg.add(name = "JuliaFormatter", version = "2.14.0")
-            using JuliaFormatter
-            format(["src", "test", "docs", "ext", "benchmark"]; overwrite = false) && exit(0)
-            @error "Source is not SciMLStyle formatted. Run JuliaFormatter over src, test, docs, ext and benchmark."
-            exit(1)'
-
   docs:
     name: Documentation build
     if: startsWith(github.head_ref, 'release/')
@@ -92,7 +65,7 @@ jobs:
   result:
     name: Release gate result
     if: always()
-    needs: [format, docs]
+    needs: [docs]
     runs-on: ubuntu-latest
     steps:
       - run: |
