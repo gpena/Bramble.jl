@@ -75,6 +75,10 @@ mis = [m for m in map(_mi, flatten(tinf)) if m isa Core.MethodInstance && m.def 
 _from_main(T) = false
 _from_main(T::UnionAll) = _from_main(Base.unwrap_unionall(T))
 _from_main(T::Union) = _from_main(T.a) || _from_main(T.b)
+# On Julia 1.14 `Type{X}` is a `Core.TypeEgal`, not a `DataType`; its field `T` is `X`.
+@static if isdefined(Core, :TypeEgal)
+    _from_main(T::Core.TypeEgal) = _from_main(T.T)
+end
 _from_main(T::DataType) = parentmodule(T) in (Main, @__MODULE__) || any(_from_main, T.parameters)
 function hit(mi)
     !_from_main(mi.specTypes) &&

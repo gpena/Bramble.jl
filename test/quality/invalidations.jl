@@ -119,7 +119,8 @@ end
 # The reverse order: Bramble loaded first, then the package. Each Base method Bramble defines
 # on a function type (`eltype`) was an invalidation root when one of these loaded (#1416).
 # On Julia 1.14 AlgebraicMultigrid's count is skipped: the 14 `iterate(::typeof(op))` methods
-# each invalidate `Base._check_valid_region(::Function)` there (measured on 1.14.0-rc2).
+# each invalidate `Base._check_valid_region(::Function)` there, which SparseArrays compiles
+# (JuliaSparse/SparseArrays.jl#1365).
 @testset "Loading $pkg after Bramble" for pkg in ("SciMLBase", "AlgebraicMultigrid")
     script = joinpath(_SNOOP, "invalidations_trigger_snoop.jl")
     jl = Base.julia_cmd()
@@ -178,9 +179,8 @@ end
             # inlined into the CpuPolyester `copyto!` arm): `materialize!` and `copyto!`
             # of `w .= 2.0 .* u .+ w`. The Mac and 3a800c56 give 0. Bound at 3 until the
             # cause is found (tuple `map`, a typed constructor, explicit recursion and a
-            # generated unroll each left it at 3). Julia 1.14.0-rc2 on the Mac gives 6, so the
-            # bound is skipped there.
-            @test n_reinferred <= 3 skip = (VERSION >= v"1.14-")
+            # generated unroll each left it at 3).
+            @test n_reinferred <= 3
             n_reinferred > 0 && @info "Re-inference after loading Polyester:\n$out"
         end
         # New user functions in the split sweeps infer nothing of Polyester's family;
