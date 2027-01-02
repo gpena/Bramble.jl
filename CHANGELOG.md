@@ -39,6 +39,10 @@ refactors that keep behaviour do not.
   linear forms, refill without allocating (#1289, #1329).
 - The same holds when those summands sit under a constant scale or a minus sign,
   `x + 2.0 * (a + b)` or `x - (a + b)`, and Enzyme now differentiates such forms (#1577).
+- Bilinear forms with such a scale or minus sign over two or more restricted products also refill
+  without allocating, in `assemble!` and matrix-free `mul!` (#1591).
+- Chains of five or more alternating differences applied to a `restrict_to` term refill without
+  allocating (six of them took 2.3 MB per call), and Enzyme reverse no longer crashes on them (#1594).
 - `jacobian!` refuses a `u` its state cannot hold (a `ForwardDiff.Dual`) with an
   `ArgumentError` naming the element type, instead of failing inside `copyto!`.
 - `CpuThreadTeams` at one thread runs the serial algorithm, and the row-wise ILU sweep walks
@@ -56,6 +60,22 @@ refactors that keep behaviour do not.
   `CpuThreadTeams`, down from 56 (M4, 2 threads) (#1612).
 - Enzyme's reverse of a fill under `CpuThreadTeams` allocates 58 kB, down from 183 kB, and of a
   scatter 102 kB, down from 241 kB (2 threads); `CpuPolyester` gains as much (#1660).
+- The first Enzyme reverse gradient through a ghost matrix-free operator built in the loss
+  compiles in 225 s under `CpuThreadTeams`, down from 406 s on an M-series Mac at 2 threads (#1543).
+- The reverse gradient through a ghost matrix-free product under `CpuThreadTeams` allocates no
+  more than under `CpuPolyester` (#1613).
+- On x86, small Kronecker products under `CpuThreadTeams` take at most 1.11 times the faster of
+  `CpuThreaded` and `CpuPolyester`, down from up to 1.20; at 4 threads the timed `lift!` is 17 to
+  29% faster and `prolongate!` 21 to 27% faster on the smaller grids (#1550).
+- `innerₕ(Δₕ(Δₕ(u)), Δₕ(Δₕ(v)))` in 2D reassembles under `CpuThreadTeams` in at most 1.06 times
+  `CpuPolyester`'s time on an iMac M4, down from up to 1.29 (#1395).
+- On x86, `jacobian!` of a 3D form under `CpuThreadTeams` takes at most 1.05 times
+  `CpuPolyester`'s time, down from up to 1.32 (#1395).
+- `Rₕ!` and `project!` in 2D under `CpuThreadTeams` take at most 1.09 times `CpuPolyester`'s time
+  on an iMac M4, down from up to 1.37 (#1395).
+- Filling a composite with one function for all components under `CpuThreadTeams` takes at most
+  1.03 times `CpuPolyester`'s time on an iMac M4, down from up to 1.84, and 1.13 on x86. A
+  function that returns no tuple now throws a clear `ArgumentError` (#1395).
 - These in-place calls no longer allocate under `CpuThreadTeams`, whichever caller compiles them
   first: red-black smoothers, composite gradients, `Rₕ!` on polygon spaces, and `ldiv!` or
   `smooth!` of a real solver on complex or `Dual` vectors (#1651, #1649, #1628).

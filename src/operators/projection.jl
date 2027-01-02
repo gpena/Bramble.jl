@@ -257,6 +257,8 @@ struct _MaskedKernel{K, M, Z}
     zeroval::Z
 end
 
+_splits_kernel(::Type{<:_MaskedKernel{K}}) where {K} = _splits_kernel(K)
+
 @inline (mk::_MaskedKernel)(i) = _in_any_marker(mk.masks, i) ? mk.kernel(i) : mk.zeroval
 
 # --- the driver -------------------------------------------------------------------- #

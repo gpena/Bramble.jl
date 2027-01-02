@@ -85,4 +85,56 @@ WITH_3D_TESTS && @testset "Δₕ² in 3D: 81 entries (#853)" begin
     @test dot(parent(w), A*parent(u))≈innerₕ(Δₕ(Δₕ(u)), w) rtol=1e-10 atol=1e-12
 end
 
+# A shift between two restrictions boxed 46080 B with the `Int` distance that fixes the chain
+# below, until a leaf had a `shifted_inner_stencil` method of its own (gpena/Bramble.jl#1594).
+# Keep it before that chain: once the chain has compiled, this form reads 0 B either way.
+@testset "shift between two restrictions (#1594)" begin
+    Ω = domain(interval(0.0, 1.0) × interval(0.0, 1.0), :l => :left, :c => x -> x[1] < 0.5)
+    Random.seed!(774)
+    Ωₕ = mesh(Ω, (9, 8), (false, false))
+    Wₕ = gridspace(Ωₕ)
+    a = form(Wₕ, Wₕ,
+        (u, v) -> innerₕ(u,
+            Bramble.D₊ₓ(Bramble.D₋ₓ(Bramble.restrict_to(
+                :c, Bramble.S₋(Bramble.D₊ₓ(Bramble.restrict_to(:l, v)), Val(1)))))))
+    A = assemble(a)
+    @test_allocs Bramble.assemble!(A, a)
+
+    on_left = vec([i == 1 ? 1.0 : 0.0 for i in 1:9, _ in 1:8])
+    in_c = vec([x < 0.5 ? 1.0 : 0.0 for x in points(Ωₕ)[1], _ in 1:8])
+    u = element(Wₕ, rand(ndofs(Wₕ)))
+    w = element(Wₕ, rand(ndofs(Wₕ)))
+    shifted = Bramble.S₋(Bramble.D₊ₓ(element(Wₕ, on_left .* parent(w))), Val(1))
+    wᵣ = element(Wₕ, in_c .* parent(shifted))
+    @test dot(parent(w), A*parent(u))≈innerₕ(u, Bramble.D₊ₓ(Bramble.D₋ₓ(wᵣ))) rtol=1e-10
+end
+
+# Six alternating differences over a restriction boxed on every refill (2344896 B on this
+# mesh): the shift distance went down the recursion as `Val(1)` and `Val(-1)` in turn, which
+# inference widened to `Any` (gpena/Bramble.jl#1594). Keep this chain the first of its kind in
+# the file: once a chain of four or five over the same restriction has compiled, the deep one
+# reads 0 B with or without the fix.
+@testset "deep chain over a restriction (#1594)" begin
+    chain(w) = foldl((a, k) -> isodd(k) ? Bramble.D₋ₓ(a) : Bramble.D₊ₓ(a), 1:6; init = w)
+    sides(w) = Bramble.restrict_to(:l, w) + Bramble.restrict_to(:r, w)
+    Ω = domain(interval(0.0, 1.0) × interval(0.0, 1.0), :l => :left, :r => :right)
+    Random.seed!(774)
+    Wₕ = gridspace(mesh(Ω, (9, 8), (false, false)))
+    on_sides = vec([i in (1, 9) ? 1.0 : 0.0 for i in 1:9, _ in 1:8])
+    u = element(Wₕ, rand(ndofs(Wₕ)))
+    w = element(Wₕ, rand(ndofs(Wₕ)))
+    uᵣ = element(Wₕ, on_sides .* parent(u))
+    wᵣ = element(Wₕ, on_sides .* parent(w))
+
+    test_side = form(Wₕ, Wₕ, (u, v) -> innerₕ(u, chain(sides(v))))
+    A = assemble(test_side)
+    @test_allocs Bramble.assemble!(A, test_side)
+    @test dot(parent(w), A*parent(u))≈innerₕ(u, chain(wᵣ)) rtol=1e-10
+
+    trial_side = form(Wₕ, Wₕ, (u, v) -> innerₕ(chain(sides(u)), v))
+    B = assemble(trial_side)
+    @test_allocs Bramble.assemble!(B, trial_side)
+    @test dot(parent(w), B*parent(u))≈innerₕ(chain(uᵣ), w) rtol=1e-10
+end
+
 end # module

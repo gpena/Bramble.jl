@@ -30,7 +30,7 @@
 # read `x` across the band edge. The form's spaces and AST cross in a `Ref` of their own, so
 # a float the form holds by value (a scalar in its AST) adds into the caller's shadow too.
 # `x` and the parts are kept on the tape for every live call, since `overwritten` misses
-# writes to them after the call (`_act_tape`).
+# writes to them after the call (`_asm_tape`, ext/BrambleEnzymeExt/threaded_rules.jl).
 #
 # Batch width: every rule takes `Duplicated` or `BatchDuplicated` arguments. The
 # compressed-row rules run every lane in each `@batch` iteration, the Kronecker rules one
@@ -127,72 +127,22 @@ function _mf_bands_slab!(s::Base.RefValue, form::Base.RefValue, info::Base.RefVa
     return nothing
 end
 
-# Whether some lane of an action target carries a cotangent for `y`.
-function _act_live(target, W::Val)
-    pe = _polyester_ext()
-    y = first(pe._replay_parts(target.val[]))
-    return any(d -> d !== nothing && first(pe._replay_parts(d[])) !== y, _lanes(target, W))
-end
-
-# The tape of an action target's call: the parts the slab reads and `x`, whenever a lane is
-# live. `overwritten` does not see writes made through the target's or the parts' `Ref`, so
-# neither is trusted.
-function _act_tape(config, target, parts)
-    live = _act_live(target, Val(EnzymeRules.width(config)))
-    parts_tape = live && !(parts isa Const) ? _graph_copy(parts.val, false) : nothing
-    x_tape = live ? copy(_polyester_ext()._replay_parts(target.val[])[2]) : nothing
-    return (parts_tape, x_tape)
-end
-
-# The reverse of an action target's hook: `slab` the serial walk of items `r`, `n` tasks
-# over `len` items, `parts` the shadowed parts it reads, `rest` its constant arguments.
-# Each task's parts shadow adds into the caller's `Ref` itself, so a float the parts hold
-# by value (a scalar in the AST) reaches the caller's shadow too.
-function _act_reverse!(config, slab::F, n::Int, len::Int, target, parts, tape,
+# An action target's tape and reverse, the ones the `CpuThreadTeams` band rule takes too
+# (`_asm_tape` and `_asm_reverse` on a sink, ext/BrambleEnzymeExt/threaded_rules.jl), here
+# with the `@batch` launcher. assembly.jl's per-unit replays call both.
+@inline _act_tape(config, target, parts) = Bramble._asm_tape(config, target, parts)
+@inline function _act_reverse!(config, slab::F, n::Int, len::Int, target, parts, tape,
         rest::Tuple) where {F}
-    pe = _polyester_ext()
-    W = EnzymeRules.width(config)
-    y, x, cold = pe._replay_parts(target.val[])
-    live = [w for w in 1:W
-            if (dt = _shadow(target, w)) !== nothing && first(pe._replay_parts(dt[])) !== y]
-    isempty(live) && return nothing
-    parts_tape, x_tape = tape
-    xp = x_tape
-    p0 = parts.val
-    pp = something(parts_tape, p0)
-    scratch = Ref(pe._replay_join(_asm_scratch(y), xp, cold))
-    d_parts = _lanes(parts, Val(W))
-    cs = map(Const, rest)
-    function task(w)
-        dy, _, dcold = pe._replay_parts(_shadow(target, w)[])
-        dt = Ref(pe._replay_join(dy, zero(xp), _graph_copy(dcold, true)))
-        return (Duplicated(scratch, dt),
-            Duplicated(pp, _graph_copy(something(d_parts[w], pp), true)), cs...)
-    end
-    function add!(j, w, args)
-        dt = _shadow(target, w)
-        dy, dx, dcold = pe._replay_parts(dt[])
-        sinks = [args[j, b][1].dval[] for b in 1:n]
-        dx === x || _act_add_input!(pe, dx, [pe._replay_parts(s)[2] for s in sinks])
-        for s in sinks
-            c = pe._replay_parts(s)[3]
-            _accumulate!(dcold, c, cold)
-            dcold = _add(dcold, c)
-        end
-        dt[] = pe._replay_join(dy, dx, dcold)
-        d_parts[w] === nothing ||
-            foreach(b -> _accumulate!(d_parts[w], args[j, b][2].dval, p0), 1:n)
-        return nothing
-    end
-    return _reverse_tasks!(config, slab, n, len, live, task, add!)
+    return Bramble._asm_reverse(_reverse_tasks!, config, slab, n, len, target, parts, tape,
+        rest, _act_add_batched!)
 end
 
 # Adds the tasks' `x̄` copies into `dx`: under `@batch` for an array (`_bands_reduce!`), one
 # by one otherwise.
-function _act_add_input!(pe, dx::Array, copies)
-    return _bands_reduce!(_handed, pe._take, dx, copies, nothing)
+function _act_add_batched!(dx::Array, copies)
+    return _bands_reduce!(_handed, _polyester_ext()._take, dx, copies, nothing)
 end
-function _act_add_input!(pe, dx, copies)
+function _act_add_batched!(dx, copies)
     foreach(c -> dx .+= c, copies)
     return nothing
 end

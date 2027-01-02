@@ -9,7 +9,8 @@
 # the coarse values are injected at the points odd along every axis, then sweep `d` fills the
 # points even along axis `d` and odd along every later axis from their two neighbours along
 # `d`, which earlier sweeps (or the injection) wrote. The sweeps partition the fine points by
-# their last even axis, so each is written once, and no intermediate buffer is needed.
+# their last even axis, so each is written once, and no intermediate buffer is needed. The
+# injection and the sweeps before the last run in one parallel region, the last in a second.
 #
 # `coarsen!` is not the reverse sweep: that would work on a fine-sized array, which is either
 # the caller's input (which must not change) or a buffer, and a buffer has nowhere to live
@@ -20,7 +21,8 @@
 # Both sweep through `_run_bands!` (utils/threading.jl), which bands the last axis of
 # each sweep's index range: serial on `CpuSerial`, one band per thread under
 # `Threads.@threads` on `CpuThreaded`, `Polyester.@batch` on `CpuPolyester`. Within one
-# sweep the points written and the points read are disjoint, so the bands never race.
+# region no band reads a point another band writes (`_gmg_odd_planes_band!`,
+# `_gmg_axis_band!`), so the bands never race.
 
 """
     prolongate!(xf, H::GeometricMeshHierarchy, l::Integer, xc) -> xf
@@ -32,10 +34,10 @@ takes ``((x_{j+1} - x) u_j + (x - x_{j}) u_{j+1}) / (x_{j+1} - x_{j})``, per axi
 actual (non-uniform) coordinates. `P` equals
 `Bramble.interpolation_matrix(gridspace(H[l]), gridspace(H[l - 1]))`, which is never built.
 
-The product runs as one sweep per axis, in place in `xf`, under the execution policy of the
-backend of `H[l]`. It allocates nothing on a [`CpuSerial`](@ref) backend; on
-[`CpuThreaded`](@ref) only the task spawns, whatever the grid size. It keeps no state, so
-transfers on one hierarchy may run from several tasks at once.
+The product runs as one sweep per axis, in place in `xf`, in two parallel regions under the
+execution policy of the backend of `H[l]`. It allocates nothing on a [`CpuSerial`](@ref)
+backend; on [`CpuThreaded`](@ref) only the task spawns, whatever the grid size. It keeps no
+state, so transfers on one hierarchy may run from several tasks at once.
 
 # Arguments
 - `xf`: The fine grid function, overwritten: a vector of length `npoints(H[l])` or a
@@ -75,11 +77,9 @@ function prolongate!(
 )
     Ωf, fd, cd, policy = _gmg_transfer_setup(:prolongate!, H, l, xf, xc)
     nf = npoints(Ωf, Tuple)
-    _run_bands!(policy, _gmg_inject_band!, fd, cd, nf)
     xs = _gmg_axis_points(Ωf)
-    for d in 1:length(xs)
-        _run_bands!(policy, _gmg_axis_band!, fd, xs[d], nf, d)
-    end
+    _run_bands!(policy, _gmg_odd_planes_band!, fd, cd, xs, nf)
+    _run_bands!(policy, _gmg_axis_band!, fd, last(xs), nf, length(xs))
     return xf
 end
 
@@ -207,6 +207,21 @@ end
     R = _gmg_band_last(ntuple(k -> 1:1:nc[k], Val(D)), nbands, b)
     @inbounds for J in CartesianIndices(R)
         fd[lf[CartesianIndex(map(j -> 2j - 1, Tuple(J)))]] = cd[lc[J]]
+    end
+    return nothing
+end
+
+# The fine points odd along the last axis: the injection, then every sweep but the last. Each
+# of these cuts the same `nc[D]` odd planes into the same bands, and a sweep `d < D` reads its
+# neighbours along `d`, in the plane it writes, so a band reads only what it wrote itself. The
+# last sweep reads the planes on both sides of an even one, which two bands may have written:
+# it needs the join, so it is a region of its own.
+@inline function _gmg_odd_planes_band!(
+        fd, cd, xs::NTuple{D, Any}, nf::NTuple{D, Int}, nbands::Int, b::Int
+) where {D}
+    _gmg_inject_band!(fd, cd, nf, nbands, b)
+    for d in 1:(D - 1)
+        _gmg_axis_band!(fd, xs[d], nf, d, nbands, b)
     end
     return nothing
 end

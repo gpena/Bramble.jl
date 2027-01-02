@@ -690,3 +690,113 @@ function EnzymeRules.reverse(config::RevConfig, func::Const{_MFRunBands}, ::Type
         return _closure_reverse(config, _mf_parts_task, nbands.val, _MFPARTS, ins, tape)
     end
 end
+
+# --- Action targets ------------------------------------------------------------------- #
+#
+# `y += α A x` with the sink behind a `Ref`: `ȳ` is only read, and the tasks share it. Each
+# task replays its items into a scratch `y` and pulls `ȳ` back into its own zeroed copies of
+# `x̄` and of the parts' shadow (the coefficient elements), which the host adds into the
+# caller's after the join. The tape is `x` and the parts, once a call. These are the methods
+# of `_asm_tape` and `_asm_reverse` for a sink: the team's band rule below takes them with
+# its own launcher, and `BrambleEnzymePolyesterExt`'s products with `@batch`'s.
+const _ActRef = Annotation{<:Base.RefValue{<:Bramble._ActionTarget}}
+
+# A sink as the two arrays a task gets its own of and the rest, and back around them.
+@inline _act_parts(s::Bramble.ActionSink) = s.y, s.x, (s.α, s.mask, s.geom)
+@inline function _act_parts(s::Bramble._PairActionSink)
+    return s.y, s.x, (s.α1, s.α2, s.mask, s.dr, s.dc, s.half, s.geom)
+end
+@inline _act_join(::Bramble.ActionSink, y, x, cold) = Bramble.ActionSink(y, x, cold...)
+@inline _act_join(::Bramble._PairActionSink, y, x, cold) = Bramble._PairActionSink(y, x, cold...)
+
+# Whether some lane carries a cotangent for `y`.
+function _act_live(target, W::Val)
+    y = first(_act_parts(target.val[]))
+    return any(d -> d !== nothing && first(_act_parts(d[])) !== y, _lanes(target, W))
+end
+
+# The parts the slab reads and `x`, whenever a lane is live. `overwritten` does not see
+# writes made through the target's or the parts' `Ref`, so neither is trusted.
+function Bramble._asm_tape(config, target::_ActRef, parts)
+    live = _act_live(target, Val(EnzymeRules.width(config)))
+    parts_tape = live && !(parts isa Const) ? _graph_copy(parts.val, false) : nothing
+    x_tape = live ? copy(_act_parts(target.val[])[2]) : nothing
+    return (parts_tape, x_tape)
+end
+
+# `slab` the serial walk of items `r`, `n` tasks over `len` items, `parts` the shadowed parts
+# it reads, `rest` its constant arguments. `launch!` runs the tasks, `_asm_reverse_tasks` on
+# its runner, and `add_input!(dx, copies)` adds the tasks' `x̄`. Each task's parts shadow adds
+# into the caller's `Ref` itself, so a float the parts hold by value (a scalar in the AST)
+# reaches the caller's shadow too.
+function Bramble._asm_reverse(launch!::L, config, slab::F, n::Int, len::Int, target::_ActRef,
+        parts, tape, rest::Tuple, add_input!::AI = _act_add_input!) where {L, F, AI}
+    W = EnzymeRules.width(config)
+    sink = target.val[]
+    y, x, cold = _act_parts(sink)
+    live = [w for w in 1:W
+            if (dt = _shadow(target, w)) !== nothing && first(_act_parts(dt[])) !== y]
+    isempty(live) && return nothing
+    parts_tape, x_tape = tape
+    xp = x_tape
+    p0 = parts.val
+    pp = something(parts_tape, p0)
+    scratch = Ref(_act_join(sink, Bramble._asm_scratch(y), xp, cold))
+    d_parts = _lanes(parts, Val(W))
+    cs = map(Const, rest)
+    function task(w)
+        dy, _, dcold = _act_parts(_shadow(target, w)[])
+        dt = Ref(_act_join(sink, dy, zero(xp), _graph_copy(dcold, true)))
+        return (Duplicated(scratch, dt),
+            Duplicated(pp, _graph_copy(something(d_parts[w], pp), true)), cs...)
+    end
+    function add!(j, w, args)
+        dt = _shadow(target, w)
+        dy, dx, dcold = _act_parts(dt[])
+        sinks = [args[j, b][1].dval[] for b in 1:n]
+        dx === x || add_input!(dx, [_act_parts(s)[2] for s in sinks])
+        for s in sinks
+            c = _act_parts(s)[3]
+            Bramble._accumulate!(dcold, c, cold)
+            dcold = _add(dcold, c)
+        end
+        dt[] = _act_join(sink, dy, dx, dcold)
+        d_parts[w] === nothing ||
+            foreach(b -> Bramble._accumulate!(d_parts[w], args[j, b][2].dval, p0), 1:n)
+        return nothing
+    end
+    return launch!(config, slab, n, len, live, task, add!)
+end
+
+@inline function _team_reverse_tasks!(config, slab::F, n::Int, len::Int, live, task::TK,
+        add!::AD) where {F, TK, AD}
+    return Bramble._asm_reverse_tasks(_team_run!, config, slab, n, len, live, task, add!)
+end
+
+function _act_add_input!(dx, copies)
+    foreach(c -> dx .+= c, copies)
+    return nothing
+end
+
+# The team's matrix-free bands in reverse, on the action target's tape and reverse, as
+# `CpuPolyester`'s are: the closure route's tape of every argument and its shadow copies
+# allocated more (gpena/Bramble.jl#1613). Forward keeps the closure rule above.
+function EnzymeRules.augmented_primal(config::RevConfig, func::Const{_MFRunBands},
+        ::Type{RT}, policy::Annotation{CpuThreadTeams}, s::_MFSinkRef,
+        parts::Annotation{<:Base.RefValue}, form::Annotation{<:Base.RefValue},
+        nbands::Annotation{Int}) where {RT}
+    _entered!(:_mf_run_bands!)
+    tape = Bramble._asm_tape(config, s, form)
+    func.val(policy.val, s.val, parts.val, form.val, nbands.val)
+    return AugmentedReturn(nothing, nothing, tape)
+end
+
+function EnzymeRules.reverse(config::RevConfig, func::Const{_MFRunBands}, ::Type{RT}, tape,
+        policy::Annotation{CpuThreadTeams}, s::_MFSinkRef,
+        parts::Annotation{<:Base.RefValue}, form::Annotation{<:Base.RefValue},
+        nbands::Annotation{Int}) where {RT}
+    n = nbands.val
+    Bramble._asm_reverse(_team_reverse_tasks!, config, _mf_bands_slab!, n, n, s, form, tape,
+        (_mf_info(parts.val), n))
+    return ntuple(_ -> nothing, Val(5))
+end

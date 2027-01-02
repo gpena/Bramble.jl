@@ -649,9 +649,9 @@ end
 # The one reverse driver of the assembly and the action hooks. The caller has set up the
 # live lanes `live`: `task(w)` is lane `w`'s arguments for one task, and `add!(j, w, args)`
 # adds the tasks' results (`args[j, b]` for each task `b`) into the caller's shadows of the
-# `j`-th live lane `w`, once the join is done. Those two are all that an assembly target
-# (`_asm_reverse`) and an action target (`_act_reverse!`, BrambleEnzymePolyesterExt) do
-# differently.
+# `j`-th live lane `w`, once the join is done. Those two are all that the methods of
+# `_asm_reverse` for an assembly target and for an action target (`_ActRef`,
+# threaded_rules.jl) do differently.
 function Bramble._asm_reverse_tasks(run!::R, config, slab::F, n::Int, len::Int, live,
         task::TK, add!::AD) where {R, F, TK, AD}
     args = [task(w) for w in live, _ in 1:n]

@@ -78,6 +78,8 @@ struct _RₕKernel{F, X, IX}
     x::X
     idxs::IX
 end
+_splits_kernel(::Type{<:_RₕKernel{F}}) where {F} = isbitstype(F)
+
 @inline (k::_RₕKernel)(i) = k.f(_condition_point(k.x, k.idxs[i]))
 
 # The plain methods above ensure that unmasked restriction calls (the primary path during
